@@ -50,28 +50,6 @@ const PRINT_SWITCHES: &[&str] = &["-p", "--print"];
 /// The forms that carry the inline source after an equals sign.
 const INLINE_SOURCE_ASSIGNMENTS: &[&str] = &["--eval=", "--print="];
 
-/// Whether `exec_argv` holds only the inline source's options and their sources, as the CLI
-/// records them (none at all included): the bootstrap reads no other option.
-pub(crate) fn names_only_inline_source(exec_argv: &[String]) -> bool {
-    let mut entries = exec_argv.iter().peekable();
-    while let Some(entry) = entries.next() {
-        if INLINE_SOURCE_ASSIGNMENTS
-            .iter()
-            .any(|form| entry.starts_with(form))
-        {
-            continue;
-        }
-        if !INLINE_SOURCE_OPTIONS.contains(&entry.as_str()) {
-            return false;
-        }
-        let switch = PRINT_SWITCHES.contains(&entry.as_str())
-            && entries.peek().is_none_or(|next| next.starts_with('-'));
-        if !switch {
-            entries.next();
-        }
-    }
-    true
-}
 
 /// The process's memory policy. Every runtime the process starts (its entry's, a restore's
 /// replacement, its Workers') uses it: the pages a policy returns at collections

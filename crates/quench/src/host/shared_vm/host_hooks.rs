@@ -68,8 +68,7 @@ impl quench_runtime::Host for NodeHost {
         );
     }
 
-    /// Snapshots and compile-cache entries are tracked read-only mappings
-    /// (`startup_snapshot::load_or_schedule`, `CacheEntry::load`).
+    /// Kept bytes are tracked read-only mappings (a native image's embedded programs).
     fn kept_bytes_read(bytes: &[u8]) {
         crate::host::resident_pages::release_tracked_bytes(bytes);
     }
@@ -83,42 +82,6 @@ impl quench_runtime::Host for NodeHost {
         match self.native_program_resolver.as_mut() {
             Some(resolve) => resolve(name, parts),
             None => Ok(None),
-        }
-    }
-
-    fn kept_compiled_program(
-        &mut self,
-        name: &str,
-        parts: &[&str],
-    ) -> Option<quench_runtime::KeptBytes> {
-        crate::host::resident_pages::release_at_module_load();
-        self.compile_cache.entry(name, parts)?.load()
-    }
-    fn keeps_compiled_programs(&self) -> bool {
-        self.compile_cache.directory().is_some()
-    }
-    fn keep_compiled_program(&mut self, name: &str, parts: &[&str], bytes: &[u8]) {
-        if let Some(entry) = self.compile_cache.entry(name, parts) {
-            entry.store(bytes);
-        }
-        crate::host::resident_pages::after_program_kept();
-    }
-    /// A decoded program after bootstrap (the entry and its modules, a builtin or library
-    /// module loaded on first use) releases what loading it touched, as its compilation would
-    /// have at its phase boundary: with the compile cache warm, a run otherwise reaches no
-    /// release between bootstrap and its first collection (CoreMark as a Wasm ES module,
-    /// static x86_64 unbolted, 2026-10-21: max RSS 4404 -> 3412 KiB; through
-    /// `WebAssembly.instantiate`, 4920 -> 4016). Bootstrap's own programs decode back to back,
-    /// where a release after each only refaulted the same loader code (an empty script's run
-    /// 11 -> 18 ms). Decodes after bootstrap release at most once per interval, as code
-    /// generation does (`resident_pages::at_compile_phase`): an npm package decodes hundreds
-    /// of modules back to back, and a release after each paged out every mapping again
-    /// (lodash scenario, x86_64 VM, 2026-10-22: 45,700 madvise calls, 87 -> 372 ms).
-    fn cached_program_decoded(&mut self) {
-        if self.bootstrapped {
-            crate::host::resident_pages::at_compile_phase(
-                quench_runtime::CompilePhase::CodeGeneration,
-            );
         }
     }
 

@@ -1,5 +1,6 @@
-//! The Node host's part of a startup snapshot (`quench_runtime::Runtime::build_snapshot`):
-//! the host state a bootstrapped VM's heap is bound to. A snapshot is taken at one point of
+//! The Node host's part of a bootstrap snapshot (`quench_runtime::Runtime::build_snapshot`), which
+//! a native image (`quench compile`) is built from: the host state a bootstrapped VM's heap is
+//! bound to. A snapshot is taken at one point of
 //! `NodeHost::initialize`, before anything of the process's own (its options, its entry, its
 //! IPC channel) is installed; a restored host continues from there (`Host::resume`).
 //!
@@ -9,18 +10,11 @@
 //! not compile until it is given one of those places.
 
 use crate::modules::js::node_host;
-mod builder;
-mod entry_graph;
 
 /// Bump when the serialized host state or its bootstrap/resume invariants change.
 pub(crate) const BOOTSTRAP_SCHEMA_VERSION: u64 = 7;
 
 mod host_snap;
-pub(crate) use builder::{
-    bootstrap_bytes, build, empty_entry, load_or_schedule, publish, schedule,
-};
-#[cfg(test)]
-use builder::{remove_unfinished_writes, unfinished_write};
 pub(crate) use host_snap::{host_snap_struct, HostSnap};
 
 /// Refuses a snapshot unless `quiescent`: the named state must be empty at the snapshot point.
@@ -67,12 +61,12 @@ macro_rules! host_snap_state {
 pub(crate) use host_snap_state;
 
 /// Environment variables that give the process a channel of its own (an IPC descriptor): a
-/// process that sets any boots without a snapshot.
+/// native image's bootstrap is built and restored without them.
 const REFUSED_VARIABLES: &[&str] = &["NODE_CHANNEL_FD", "NODE_CHANNEL_SERIALIZATION_MODE"];
 /// Process inputs rebound by `Host::resume`, rather than captured in the image.
 const REBOUND_VARIABLES: &[&str] = &["HOME"];
-/// Environment variables the bootstrap reads before the snapshot point: they key the
-/// snapshot, which a builder started with this process's environment bootstraps under.
+/// Environment variables the bootstrap reads before the snapshot point: a native image's
+/// bootstrap is built without them, and restored only where they are unset.
 const KEYED_VARIABLES: &[&str] = &[
     "NODE_OPTIONS",
     "NODE_PENDING_DEPRECATION",
@@ -107,48 +101,6 @@ pub(crate) fn neutralize_native_bootstrap_environment(command: &mut std::process
         command.env_remove(name);
     }
 }
-/// On macOS ARM64 the bootstrap-only image avoids more initialization code than
-/// restoring it faults in. Matched M4 startup probes (TOD-123, 2026-11-03) reduce
-/// RSS for both self-contained and console entries; retain other platforms' policy.
-const BOOTSTRAP_SMALL_ENTRIES: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
-
-/// Whether an eligible process boots from a snapshot: for an inline entry, always; for a file,
-/// when BOOTSTRAP_SMALL_ENTRIES applies or it loads modules (`EntryLoading::Modules`). A
-/// program that loads modules spends most of its start loading the builtins the snapshot holds (npm scenarios, x86_64
-/// 4 vCPU, pinned, median of 7, 2026-10-25, without -> with: lodash 67 -> 30 ms, express
-/// 123 -> 80, zod 85 -> 53, axios 132 -> 87, playwright 428 -> 382). A script that names no
-/// module boots without one: a fresh boot loads only what it uses, while a restored
-/// `Preloaded` realm keeps every preloaded builtin resident (V8-v7 max RSS, without ->
-/// with: RegExp 12.3 -> 17.1 MB, Splay 32.6 -> 39.0, EarleyBoyer 12.3 -> 15.9; a one-line
-/// `console.log` 12.9M -> 23.6M instructions). An inline entry boots in full without one,
-/// whatever it names (`quench -e 'console.log(42)'`, the child the tinyexec and execa npm
-/// scenarios spawn: 27.4 -> 15.4 ms; the same line from a file 9.4 ms fresh). Only under a
-/// policy that keeps pages resident: the preloaded realm is the memory a memory-first
-/// process exists to avoid (V8-v7 DeltaBlue under memory-first, whose comments name
-/// `require`, static x86_64 + BOLT, pinned, 2026-10-25: max RSS 2852 KiB without, 9112 with).
-fn restores(
-    entry: &SnapshotEntry<'_>,
-    loading: entry_graph::EntryLoading,
-    policy: Option<quench_runtime::MemoryPolicy>,
-) -> bool {
-    (BOOTSTRAP_SMALL_ENTRIES
-        || matches!(entry, SnapshotEntry::Inline(_))
-        || loading == entry_graph::EntryLoading::Modules)
-        && !policy.is_some_and(quench_runtime::MemoryPolicy::returns_pages_at_collections)
-}
-/// Set in the environment of the process that builds a snapshot, to the file it writes.
-pub(crate) const SNAPSHOT_BUILD_ENV: &str = "QUENCH_BUILD_STARTUP_SNAPSHOT";
-/// The snapshots' directory beside the compile cache's (`CompileCache::directory`).
-const SNAPSHOT_SUBDIRECTORY: &str = "snapshot";
-/// The startup images' directory beside the executable (`image_stem`).
-const IMAGE_SUBDIRECTORY: &str = ".quench-startup";
-const SNAPSHOT_EXTENSION: &str = "qss";
-const LOCK_EXTENSION: &str = "lock";
-/// Builds whose snapshots are kept: a few builds in use side by side (an installed one and a
-/// development one) keep theirs, while older ones go.
-/// A build lock older than this belongs to a builder that died, or to a build that failed and
-/// kept it so that eligible processes do not each start a failing build: another may start.
-const STALE_BUILD: std::time::Duration = std::time::Duration::from_secs(60);
 /// The Node builtins a `Preloaded` snapshot loads, as Node's own startup snapshot does: the
 /// modules nearly every program that loads modules loads, whose loading is most of its run.
 /// `zlib` costs a restore that loads none of it 0.35 ms (11.61 -> 11.95 ms, 31 interleaved
@@ -172,61 +124,22 @@ const PRELOADED_BUILTINS: &[&str] = &[
     "zlib",
 ];
 
-/// What a snapshot holds beyond the bootstrap. A restore decodes everything a snapshot holds
-/// (heap, programs, shapes, atoms), so the builtins cost every process that restores them
-/// whether it loads them or not: a process whose entry can load none restores without them
-/// (`entry_graph::snapshot_kind`).
+/// What a bootstrap snapshot holds beyond the bootstrap. A restore decodes everything a snapshot
+/// holds (heap, programs, shapes, atoms), so its builtins cost every process that restores it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SnapshotKind {
     /// The bootstrap alone.
     Bootstrap,
     /// The bootstrap with `PRELOADED_BUILTINS` loaded.
     Preloaded,
-    /// The bootstrap with what every file entry's start loads (`IMAGE_BUILTINS`,
-    /// `IMAGE_GLOBALS`): the startup image's (`startup_image`), whose pages cost only once
-    /// touched, so what every start makes costs nothing to keep there.
-    Image,
 }
 
-/// The builtins every file entry loads before its own code runs (`commonjs::finish_initialize`
-/// runs it through `module`'s `runMain`).
-const IMAGE_BUILTINS: &[&str] = &["module"];
-/// The lazy globals nearly every program reads (`commonjs::initialize`): `console`'s facade
-/// binds its writers and defines its lazy members, 0.7M instructions of a `console.log(1)`.
-const IMAGE_GLOBALS: &[&str] = &["console"];
-
 impl SnapshotKind {
-    const ALL: [Self; 3] = [Self::Bootstrap, Self::Preloaded, Self::Image];
-
-    /// The kind's part of its snapshot's file name, from which its builder reads it back.
-    fn name(self) -> &'static str {
-        match self {
-            Self::Bootstrap => "bootstrap",
-            Self::Preloaded => "preloaded",
-            Self::Image => "image",
-        }
-    }
-
     fn builtins(self) -> &'static [&'static str] {
         match self {
             Self::Bootstrap => &[],
             Self::Preloaded => PRELOADED_BUILTINS,
-            Self::Image => IMAGE_BUILTINS,
         }
-    }
-
-    /// The lazy globals a snapshot of this kind holds made.
-    fn globals(self) -> &'static [&'static str] {
-        match self {
-            Self::Bootstrap | Self::Preloaded => &[],
-            Self::Image => IMAGE_GLOBALS,
-        }
-    }
-
-    /// The kind of the snapshot `snapshot_path` named `path`.
-    fn of_path(path: &std::path::Path) -> Option<Self> {
-        let name = std::path::Path::new(path.file_stem()?).extension()?;
-        Self::ALL.into_iter().find(|kind| name == kind.name())
     }
 }
 
@@ -250,13 +163,7 @@ pub(crate) fn preload(
     context: &mut quench_runtime::NativeContext<'_>,
     kind: SnapshotKind,
 ) -> Result<(), quench_runtime::RootedError> {
-    preload_named(context, kind.builtins())?;
-    let global = context.global_root()?;
-    for name in kind.globals() {
-        let key = context.string_rooted(name);
-        context.get_property_rooted(global, key)?;
-    }
-    Ok(())
+    preload_named(context, kind.builtins())
 }
 
 pub(crate) fn preload_named(
@@ -276,134 +183,6 @@ pub(crate) fn preload_named(
         })?;
     }
     Ok(())
-}
-
-/// The entry a process restores a snapshot for: a file, or the inline source of `-e`/`-p`.
-#[derive(Clone, Copy)]
-pub(crate) enum SnapshotEntry<'a> {
-    File(&'a std::path::Path),
-    Inline(&'a str),
-}
-
-/// Where a process with these inputs finds its startup snapshot and its startup image, from
-/// one scan of its entry graph (`eligible_stem`), when it may use one: the main thread of a
-/// file or inline entry run without options beyond the inline source's own
-/// (`shared_run::names_only_inline_source`), which only the part after the snapshot point
-/// reads (`commonjs::finish_initialize` installs the eval globals, `refresh_identity` the
-/// argv), under an environment that changes nothing the bootstrap reads. An inline entry had
-/// booted in full: 27 ms for `-e 'console.log(42)'` against 5.5 ms for the same file, which
-/// every child process the execa and tinyexec npm scenarios spawn paid.
-///
-/// A snapshot serves an entry it restores (`restores`). An image (`startup_image`) serves a
-/// file entry that loads no module, which boots in full rather than restoring a snapshot,
-/// under a policy that keeps pages resident; it holds the bootstrap alone.
-pub(crate) fn startup_paths(
-    host: &crate::host::NodeHost,
-    entry: Option<SnapshotEntry<'_>>,
-    worker: bool,
-) -> (Option<std::path::PathBuf>, Option<std::path::PathBuf>) {
-    let Some((entry, (loading, stem))) =
-        entry.and_then(|entry| Some((entry, eligible_stem(host, &entry, worker)?)))
-    else {
-        return (None, None);
-    };
-    let policy = crate::shared_run::process_memory_policy();
-    if restores(&entry, loading, policy) {
-        return (
-            Some(stem.with_extension(format!(
-                "{}.{SNAPSHOT_EXTENSION}",
-                loading.snapshot_kind().name()
-            ))),
-            None,
-        );
-    }
-    let file = matches!(entry, SnapshotEntry::File(_));
-    let keeps_pages =
-        !policy.is_some_and(quench_runtime::MemoryPolicy::returns_pages_at_collections);
-    let image = (file && keeps_pages && loading != entry_graph::EntryLoading::Modules)
-        .then(|| image_stem(host, stem).with_extension(crate::host::startup_image::EXTENSION));
-    (None, image)
-}
-
-/// How `entry` loads modules, and its snapshots' path without kind or extension, where its
-/// process may restore one: see `snapshot_path`.
-fn eligible_stem(
-    host: &crate::host::NodeHost,
-    entry: &SnapshotEntry<'_>,
-    worker: bool,
-) -> Option<(entry_graph::EntryLoading, std::path::PathBuf)> {
-    // A build-time evaluation boots fresh, so that the process identity it installs stays lazy.
-    if worker
-        || crate::aot::prefix::active()
-        || !crate::shared_run::names_only_inline_source(&host.shared_state.borrow().exec_argv)
-    {
-        return None;
-    }
-    if REFUSED_VARIABLES
-        .iter()
-        .any(|name| std::env::var_os(name).is_some())
-    {
-        return None;
-    }
-    let loading = match entry {
-        SnapshotEntry::File(path) => entry_graph::entry_loading(path),
-        SnapshotEntry::Inline(source) => entry_graph::inline_entry_loading(source),
-    };
-    // Each build's snapshots share a directory, which a builder of another build removes.
-    let directory = host
-        .compile_cache
-        .directory()?
-        .parent()?
-        .join(SNAPSHOT_SUBDIRECTORY);
-    Some((loading, keyed(&directory, host)))
-}
-
-/// `directory`'s file for this build and this environment, without kind or extension.
-fn keyed(directory: &std::path::Path, host: &crate::host::NodeHost) -> std::path::PathBuf {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    for name in KEYED_VARIABLES {
-        std::hash::Hash::hash(&std::env::var_os(name), &mut hasher);
-    }
-    directory
-        .join(super::compile_cache::hex16(host.compile_cache.build()))
-        .join(super::compile_cache::hex16(std::hash::Hasher::finish(
-            &hasher,
-        )))
-}
-
-/// Where the startup images live: beside the executable where it may write there, as the part
-/// of its build every run of it maps (Node and Bun carry their snapshots in the executable),
-/// else beside the snapshots.
-fn image_stem(
-    host: &crate::host::NodeHost,
-    snapshot_stem: std::path::PathBuf,
-) -> std::path::PathBuf {
-    #[cfg(not(unix))]
-    let beside: Option<std::path::PathBuf> = None;
-    #[cfg(unix)]
-    let beside = crate::shared_run::current_executable()
-        .ok()
-        .and_then(|executable| {
-            let directory = executable.parent()?.to_owned();
-            let name = std::ffi::CString::new(directory.as_os_str().as_encoded_bytes()).ok()?;
-            // SAFETY: `access` reads the NUL-terminated path only.
-            (unsafe { libc::access(name.as_ptr(), libc::W_OK) } == 0)
-                .then(|| directory.join(IMAGE_SUBDIRECTORY))
-        });
-    beside.map_or(snapshot_stem, |directory| keyed(&directory, host))
-}
-
-/// Reports whether a snapshot was restored, and why not (`QUENCH_TRACE=startup-snapshot`).
-pub(crate) fn report(path: Option<&std::path::Path>, outcome: Result<(), &str>) {
-    if quench_runtime::trace::Channel::StartupSnapshot.on() {
-        let kind = path
-            .and_then(SnapshotKind::of_path)
-            .map_or("", SnapshotKind::name);
-        match outcome {
-            Ok(()) => eprintln!("quench: startup snapshot restored ({kind})"),
-            Err(error) => eprintln!("quench: startup snapshot ({kind}) not restored: {error}"),
-        }
-    }
 }
 
 #[cfg(test)]

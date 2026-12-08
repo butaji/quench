@@ -45,7 +45,6 @@ use record::{
 pub(super) use writer::BinaryWriter;
 use writer::{AtomEncoding, CompactAtoms};
 
-pub(crate) use module::{decode_static_module_analysis, encode_static_module_analysis};
 pub(crate) use record::{
     LoadEncoding, LoadRecords, PackedUnlowered, decode_deferred_function, deferred_record_bytes,
     pack_unlowered, packs_alike, unpack_unlowered,

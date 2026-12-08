@@ -112,8 +112,6 @@ extern "C" fn main(_: libc::c_int, _: *const *const libc::c_char) -> libc::c_int
 }
 
 fn run() -> std::process::ExitCode {
-    // A run that dumps the startup image allocates from the dump arena from its first allocation.
-    quench::host::startup_image::begin();
     if let Err(error) = quench::host::process_start::begin_main() {
         eprintln!("{error}");
         return std::process::ExitCode::FAILURE;

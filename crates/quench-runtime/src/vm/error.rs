@@ -331,13 +331,6 @@ impl JsError {
     }
 }
 
-/// The Function-constructor programs one VM offers the host's compile cache. Validator and
-/// template compilers create a few large functions with the same text in every run (ajv's npm
-/// scenarios create at most seven), which the cache saves compiling again (schema-utils: -9.5%
-/// instructions); code generated with different text each time would otherwise write an entry
-/// per call. Past the budget, programs still load from the cache but are no longer offered.
-pub(super) const DYNAMIC_FUNCTIONS_KEPT: u16 = 64;
-
 impl Vm {
     pub(super) fn install_errors(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         for &(name, native) in ERROR_CONSTRUCTORS {

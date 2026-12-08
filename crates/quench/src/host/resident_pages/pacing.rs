@@ -25,11 +25,11 @@ pub(super) const LOAD_RELEASE_INTERVAL: u64 = 100_000_000;
 static HELD_UNTIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Keeps every read-only page this process maps until the run has done `work` more engine
-/// work (`u64::MAX`: for its life). A process that dumps its runtime (`startup_image::dump`)
+/// work (`u64::MAX`: for its life). A process that dumps its runtime (`aot::image_dump`)
 /// holds them for its life: finding the segments to release runs the loader's callback
 /// (`loaded_segments`), whose frame leaves the loader's addresses in stack slots that a later
 /// value copied whole (padding included) carries into the dump. A run that maps its runtime
-/// (`startup_image::adopt`) holds them for one release pace (`LOAD_RELEASE_INTERVAL`): the
+/// (`NodeHost::adopt_process`) holds them for one release pace (`LOAD_RELEASE_INTERVAL`): the
 /// start-up releases drop the bootstrap's code, which such a run never touches, so they would
 /// only refault the pages its own start touched (P0 hello, x86_64, best of 60, 2026-11-29:
 /// 5.3 -> 4.1 ms, minor faults 2,300 -> 1,256, max RSS 3.4 -> 4.8 MB).
@@ -102,7 +102,6 @@ const RUN_CODE_RELEASE_WORK: u64 = 100_000_000;
 pub(super) enum CompileRelease {
     CodeGeneration,
     Encoding,
-    Kept,
 }
 
 impl CompileRelease {
@@ -110,7 +109,7 @@ impl CompileRelease {
         not(all(target_os = "linux", target_arch = "x86_64")),
         allow(dead_code)
     )]
-    const COUNT: usize = 3;
+    const COUNT: usize = 2;
 }
 
 /// When each compile-phase release last ran, indexed by `CompileRelease`.

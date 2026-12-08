@@ -307,8 +307,6 @@ impl DynamicImportJob {
     }
 }
 
-/// The compile-cache part naming a static module's analysis (`Vm::static_module_analysis`).
-const STATIC_MODULE_ANALYSIS_GOAL: &str = "static-module-analysis";
 
 /// The slot of each atom among a function's locals: the first slot naming it, as a scan from
 /// the first local finds it. Module linking looks up every import, export and hoisted binding.

@@ -21,8 +21,8 @@ mod touched;
 mod tracked;
 
 pub use compile::{
-    after_program_kept, at_compile_phase, at_native_compilation, release_after_entry_compile,
-    release_at_module_load, release_before_entry_compile, release_main_text_at_phase_boundary,
+    at_compile_phase, at_native_compilation, release_after_entry_compile,
+    release_before_entry_compile, release_main_text_at_phase_boundary,
     NativeCompilation,
 };
 pub use pacing::{hold_read_only_pages, ADOPTED_HOLD_WORK};

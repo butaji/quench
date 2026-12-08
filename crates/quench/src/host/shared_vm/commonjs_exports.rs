@@ -79,26 +79,13 @@ struct FileExports {
     reexports: Vec<String>,
 }
 
-/// The compile-cache name a file's `FileExports` is kept under, keyed by its exact text.
-const FILE_EXPORTS_NAME: &str = "\0quench:commonjs-exports";
-
-/// `FileExports` of `source`, kept across runs: an ES module importing a CommonJS package
-/// otherwise parsed each of its files on every run.
+/// `FileExports` of `source`. A strict image has no front end to parse a text with, so it
+/// recognizes no exports.
 fn file_exports(source: &str) -> FileExports {
-    let entry = super::commonjs::text_facts_cache().entry(FILE_EXPORTS_NAME, &[source]);
-    if let Some(found) = entry
-        .as_ref()
-        .and_then(|entry| entry.load())
-        .and_then(|bytes| FileExports::decode(bytes.as_ref().as_ref()))
-    {
-        return found;
-    }
-    // A strict image carries facts its build wrote; without the front end it cannot parse
-    // text it did not see. (`parse` of a text the build kept still reads its cache entry.)
     #[cfg(not(feature = "source"))]
     {
-        let _ = (&entry, source);
-        return FileExports::default();
+        let _ = source;
+        FileExports::default()
     }
     #[cfg(feature = "source")]
     {
@@ -112,52 +99,10 @@ fn file_exports(source: &str) -> FileExports {
             required: std::collections::BTreeMap::new(),
         };
         exports.visit_program(&parsed.program);
-        let found = FileExports {
+        FileExports {
             names: exports.names.into_iter().collect(),
             reexports: exports.reexports.into_iter().collect(),
-        };
-        if let Some(entry) = entry {
-            entry.store(&found.encode());
         }
-        found
-    }
-}
-
-impl FileExports {
-    /// Each list as its length, then each string as its byte length and bytes (u32 LE).
-    #[cfg(feature = "source")]
-    fn encode(&self) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        for list in [&self.names, &self.reexports] {
-            bytes.extend_from_slice(&(list.len() as u32).to_le_bytes());
-            for text in list {
-                bytes.extend_from_slice(&(text.len() as u32).to_le_bytes());
-                bytes.extend_from_slice(text.as_bytes());
-            }
-        }
-        bytes
-    }
-
-    fn decode(mut bytes: &[u8]) -> Option<Self> {
-        let number = |bytes: &mut &[u8]| -> Option<usize> {
-            let (head, rest) = bytes.split_first_chunk::<{ size_of::<u32>() }>()?;
-            *bytes = rest;
-            usize::try_from(u32::from_le_bytes(*head)).ok()
-        };
-        let list = |bytes: &mut &[u8]| -> Option<Vec<String>> {
-            let count = number(bytes)?;
-            (0..count)
-                .map(|_| {
-                    let length = number(bytes)?;
-                    let (text, rest) = bytes.split_at_checked(length)?;
-                    *bytes = rest;
-                    String::from_utf8(text.to_vec()).ok()
-                })
-                .collect()
-        };
-        let names = list(&mut bytes)?;
-        let reexports = list(&mut bytes)?;
-        bytes.is_empty().then_some(Self { names, reexports })
     }
 }
 

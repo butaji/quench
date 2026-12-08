@@ -63,29 +63,6 @@ fn at_code_generation() {
     )
 }
 
-/// The release before a kept program loads (`Host::kept_compiled_program`), at most once per
-/// `LOAD_RELEASE_INTERVAL`. A bootstrap loads its builtin modules from the compile cache
-/// with no compilation boundary between them, so the code each module's set-up ran stayed
-/// resident beside the next one's: V8-v7 Richards start-up peaked at 4.0 MB, 3.2 MB with
-/// these releases and the two before the bootstrap (`execute_shared_on_worker`).
-pub fn release_at_module_load() {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    if release_due() {
-        release_read_only_pages();
-    }
-}
-
-/// The host's action once a compilation offers its program to the compile cache
-/// (`Host::keep_compiled_program`): the compilation is over, and the program runs from its
-/// kept form, so the parser's, code generator's and encoder's pages leave before its decode
-/// and run fault theirs. A cold run compiles its entry (V8-v7 MemoryFirst cold first run,
-/// bolted static x86_64, 9 interleaved runs, 2026-10-25: median max RSS Richards 2700 ->
-/// 2448 KiB, DeltaBlue 2880 -> 2604, Crypto 3060 -> 2928, RayTrace 2852 -> 2784); a warm
-/// run keeps nothing and never reaches it.
-pub fn after_program_kept() {
-    release_once_per_interval(CompileRelease::Kept, release_read_only_code_and_data);
-}
-
 /// Releases before the entry's compilation, the start-up peak, and lets its own code
 /// generation boundary release again whatever the release pace says: only the
 /// parser's and compiler's pages, not the bootstrap's, need be resident across it, and the

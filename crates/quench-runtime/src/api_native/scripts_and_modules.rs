@@ -258,8 +258,7 @@ impl<'a> NativeContext<'a> {
 
     /// Compile and evaluate a host wrapper `prefix + body + suffix` whose body is static
     /// host text (an embedded library module): the program retains the body instead of a
-    /// copy of the wrapped source, and positions start at the wrapper origin. The compiled
-    /// program goes through the host's compile cache (`Host::kept_compiled_program`).
+    /// copy of the wrapped source, and positions start at the wrapper origin.
     pub fn evaluate_specialized_static_body_rooted(
         &mut self,
         prefix: &str,

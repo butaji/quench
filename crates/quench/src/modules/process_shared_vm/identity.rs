@@ -26,10 +26,10 @@ pub(super) fn install_identity(
         ))?;
         return context.define_lazy_data_properties_rooted(process, IDENTITY, true, initializer);
     }
-    // A startup image's dumping run leaves them all unread, in their eager order: each run that
-    // maps the image builds its own at the first read (`refresh_identity`), and a run that
-    // never reads them, P0's, never builds them (38K instructions of its start, 2026-11-29).
-    if crate::host::startup_image::dumping() {
+    // An image's dumping run leaves them all unread, in their eager order: each run that maps
+    // the image builds its own at the first read (`refresh_identity`), and a run that never
+    // reads them never builds them (38K instructions of its start, 2026-11-29).
+    if crate::aot::image_dump::requested_wait().is_some() {
         let initializer = context.host_function(crate::host::shared_vm::operation!(
             "processIdentityInitialize"
         ))?;

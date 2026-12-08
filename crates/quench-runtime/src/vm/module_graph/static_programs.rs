@@ -22,9 +22,7 @@ impl Vm {
         }
     }
 
-    /// `Engine::static_module_analysis` of a module, kept across runs in the host's compile
-    /// cache for its exact text, as its compiled program is: a process otherwise parses every
-    /// static module it links once more than it compiles it.
+    /// `Engine::static_module_analysis` of a module, or the plan of its admitted program.
     pub(in crate::vm) fn static_module_analysis(
         &mut self,
         module: &ModuleSource,
@@ -42,17 +40,11 @@ impl Vm {
                     .source_text()
                     .is_some_and(|text| crate::Engine::compiled_module_text_is(text, source))
             });
-        let host = &mut *self.host;
         crate::Engine::static_module_analysis_with(source, name, module.typescript, |analyze| {
             if let Some(program) = program {
                 return admitted_static_module_analysis(&program);
             }
-            let parts = [
-                STATIC_MODULE_ANALYSIS_GOAL,
-                module.compilation_goal(),
-                source,
-            ];
-            host_compiled_static_module_analysis(host, name, &parts, analyze)
+            analyze()
         })
     }
 
@@ -461,27 +453,4 @@ fn admitted_static_module_analysis(
             has_top_level_await: program.function(0).is_async,
         }),
     }
-}
-
-/// A static module analysis the host's compile cache keeps under `parts`; a miss runs
-/// `analyze` and keeps its result there.
-fn host_compiled_static_module_analysis(
-    host: &mut dyn crate::Host,
-    name: &str,
-    parts: &[&str],
-    analyze: &dyn Fn() -> crate::compile::StaticModuleAnalysis,
-) -> crate::compile::StaticModuleAnalysis {
-    if let Some(analysis) = host
-        .kept_compiled_program(name, parts)
-        .and_then(|bytes| crate::bytecode::decode_static_module_analysis((*bytes).as_ref()).ok())
-    {
-        return analysis;
-    }
-    let analysis = analyze();
-    host.keep_compiled_program(
-        name,
-        parts,
-        &crate::bytecode::encode_static_module_analysis(&analysis),
-    );
-    analysis
 }

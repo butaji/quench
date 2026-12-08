@@ -29,9 +29,7 @@ impl Vm {
         )
     }
 
-    /// `prepare_embedding_library_body` through the host's compile cache
-    /// (`Host::kept_compiled_program`): a kept program that decodes for this VM is used as is;
-    /// otherwise the body compiles and its compact form is offered to the host.
+    /// `prepare_embedding_library_body`, or the native program compiled ahead of time for it.
     pub(crate) fn prepare_embedding_library_body_kept(
         &mut self,
         prefix: &str,
@@ -39,73 +37,24 @@ impl Vm {
         suffix: &str,
         name: &str,
     ) -> Result<crate::PreparedScript, JsError> {
-        let parts = [self.specialization_part(), prefix, &*body, suffix];
         #[cfg(feature = "native-execution")]
         if let Some(native) = self
-            .resolve_native_program(name, &parts)
+            .resolve_native_program(name, &[self.specialization_part(), prefix, &*body, suffix])
             .map_err(|error| JsError::validation(error.to_string()))?
         {
             return self.prepare_native_script(native);
         }
-        if let Some(bytes) = self.host.kept_compiled_program(name, &parts)
-            && let Ok(program) = self.decode_cached_program(
-                bytes,
-                body.clone(),
-                prefix.len(),
-                name,
-                self.specialized,
-            )
-        {
-            return Ok(crate::PreparedScript {
-                program: Rc::new(program),
-                #[cfg(feature = "native-execution")]
-                native: None,
-            });
-        }
-        let prepared = self.prepare_embedding_library_body(prefix, body.clone(), suffix, name)?;
-        if let Some(bytes) = self.encode_cached_program(&prepared.program) {
-            self.host.keep_compiled_program(name, &parts, &bytes);
-        }
-        Ok(prepared)
+        self.prepare_embedding_library_body(prefix, body, suffix, name)
     }
 
-    /// `program`'s compile-cache form, when every atom it names is found again by its text:
-    /// a VM atom whose UTF-16 has no lossless host spelling cannot be cached by name.
-    /// Names this VM's specialization in a compile-cache key: a program compiled under the
-    /// other does not decode here (`decode_cached_program`). Without it, processes that run
-    /// a module under each specialization replaced each other's entry, and each compiled it
-    /// again (typescript.js, 9 MB of source, about 3 s per process).
+    /// Names this VM's specialization in a native program's key: a program compiled under the
+    /// other is not this VM's.
     pub fn specialization_part(&self) -> &'static str {
         if self.specialized {
             "specialized"
         } else {
             "unspecialized"
         }
-    }
-
-    /// What a compilation keeps of the records its load releases: their compile-cache
-    /// encoding when its program is `cached` and the host keeps compiled programs, which
-    /// `encode_cached_program` then copies.
-    pub(in crate::vm) fn released_records(&self, cached: bool) -> crate::compile::ReleasedRecords {
-        if cached && self.host.keeps_compiled_programs() {
-            crate::compile::ReleasedRecords::Encoded
-        } else {
-            crate::compile::ReleasedRecords::Dropped
-        }
-    }
-
-    pub(in crate::vm) fn encode_cached_program(
-        &self,
-        program: &crate::ResidualProgram,
-    ) -> Option<Vec<u8>> {
-        // The compilation is over either way (`CompilePhase::Encoding`); a host that keeps no
-        // programs is offered none, so nothing is encoded (async-fs, cold: 43 encodings,
-        // 2.4% of its instructions).
-        crate::compile::compile_phase_boundary(crate::compile::CompilePhase::Encoding);
-        if !self.host.keeps_compiled_programs() {
-            return None;
-        }
-        self.encode_compact_program(program)
     }
 
     /// `program`'s compact form, when every atom it names is found again by its text.
@@ -124,7 +73,7 @@ impl Vm {
             .then_some(bytes)
     }
 
-    /// A program `encode_cached_program` encoded, with this VM's atom ids and `text` as its
+    /// A program `encode_compact_program` encoded, with this VM's atom ids and `text` as its
     /// source, which must be what it compiled from `name` after a `base`-byte prefix, with
     /// `specialized` as its specialization.
     pub(in crate::vm) fn decode_cached_program(
@@ -157,26 +106,9 @@ impl Vm {
             self.atom.sequence.clone(),
             self.atom.sequence.len(),
         );
-        // The bytes are this build's compiler output (the host keys them by build, and their
-        // checksum held), which runs unvalidated when compiled in place; the decoder checked
-        // their structure and every atom is now one of this VM's.
-        self.host.cached_program_decoded();
+        // The bytes are this process's compiler output, which runs unvalidated when compiled in
+        // place; the decoder checked their structure and every atom is now one of this VM's.
         Ok(program)
-    }
-
-    /// The script `source` as the host's compile cache keeps it under `goal`, decoded for this
-    /// VM with its origin, when the cache holds it.
-    pub(super) fn kept_script(
-        &mut self,
-        source: &str,
-        name: &str,
-        goal: &str,
-        origin: Option<(u32, u32)>,
-    ) -> Option<crate::PreparedScript> {
-        let entry = self
-            .host
-            .kept_compiled_program(name, &[self.specialization_part(), goal, source])?;
-        self.decode_kept_script(entry, source, name, origin)
     }
 
     /// The script `source` decoded for this VM from `entry`, its kept form (`append_kept_source`),
@@ -256,7 +188,7 @@ impl Vm {
         let cache_key = retained.is_none().then(|| options.cache_goal());
         let goal = cache_key.as_deref();
         if let Some(prepared) =
-            self.cached_embedding_script(&program, name, source, origin, goal)?
+            self.cached_embedding_script(&program, name, source, goal)?
         {
             return Ok(prepared);
         }
@@ -266,14 +198,13 @@ impl Vm {
         self.finish_embedding_script(residual, source, name, options, goal, scratch)
     }
 
-    /// The script `source` as native execution or the host's compile cache holds it under `goal`.
-    /// The embedding must be able to compile source before the cache is consulted.
+    /// The script `source` as native execution holds it under `goal`. The embedding must be
+    /// able to compile source otherwise.
     fn cached_embedding_script(
         &mut self,
         program: &crate::ResidualProgram,
         name: &str,
         source: &str,
-        origin: Option<(u32, u32)>,
         goal: Option<&str>,
     ) -> Result<Option<crate::PreparedScript>, JsError> {
         #[cfg(feature = "native-execution")]
@@ -287,7 +218,7 @@ impl Vm {
             }
         }
         self.require_source_compilation(program)?;
-        Ok(goal.and_then(|goal| self.kept_script(source, name, goal, origin)))
+        Ok(None)
     }
 
     /// Compiles host script `source` for `program`'s embedding, with the scratch phase of a
@@ -345,39 +276,27 @@ impl Vm {
             .with_compile_failure(kind)
     }
 
-    /// Keeps the compiled `residual` of a host script under `goal`, encoded with its source, and
-    /// returns the program that runs from that kept form; `None` when it cannot be encoded.
+    /// The compiled `residual` of a host script encoded with its source, as the program that
+    /// runs from that compact form; `None` when it cannot be encoded.
     fn keep_compiled_embedding_script(
         &mut self,
         residual: &crate::ResidualProgram,
         source: &str,
         name: &str,
-        goal: &str,
         origin: Option<(u32, u32)>,
     ) -> Option<crate::PreparedScript> {
         let mut bytes = self.encode_compact_program(residual)?;
         crate::bytecode::append_kept_source(&mut bytes, source);
-        let mode = self.specialization_part();
-        if self.host.keeps_compiled_programs() {
-            self.host
-                .keep_compiled_program(name, &[mode, goal, source], &bytes);
-        }
-        // The program then runs from its kept form, as every later run of the text does,
-        // whether or not the host could keep it: one execution path for an entry, never one
-        // for a writable cache and another without (a run with no cache had kept every
-        // recursive function in its unlowered tier, fib(32) 8x slower, all tiers). Its
-        // records decode on first call from the host's mapped entry, which the host can
-        // page out, or from these bytes where the host kept none (V8-v7 MemoryFirst max
-        // RSS of a cold entry, static x86_64, 5 pairs, 2026-10-24: NavierStokes 4708 ->
-        // 4172 KiB, RayTrace 3332 -> 3016, Crypto 3480 -> 3292, RegExp 6228 -> 6028; a
-        // whole cold typescript-eslint run's CPU unchanged).
-        self.kept_script(source, name, goal, origin).or_else(|| {
-            self.decode_kept_script(Rc::new(bytes) as crate::KeptBytes, source, name, origin)
-        })
+        // The program runs from its compact form: its records decode on first call from these
+        // bytes (V8-v7 MemoryFirst max RSS of a cold entry, static x86_64, 5 pairs,
+        // 2026-10-24: NavierStokes 4708 -> 4172 KiB, RayTrace 3332 -> 3016, Crypto 3480 ->
+        // 3292, RegExp 6228 -> 6028). Settling the records instead kept every recursive
+        // function in its unlowered tier (fib(32) 8x slower, all tiers).
+        self.decode_kept_script(Rc::new(bytes) as crate::KeptBytes, source, name, origin)
     }
 
-    /// Keeps the compiled `residual` of a host script when the host caches it under `goal`, else
-    /// settles its records, and prepares the script that runs from it.
+    /// Prepares the script that runs from the compiled `residual` of a host script: from its
+    /// compact form when it compiled from its own text (`goal`), else with its records settled.
     fn finish_embedding_script(
         &mut self,
         mut residual: crate::ResidualProgram,
@@ -387,13 +306,11 @@ impl Vm {
         goal: Option<&str>,
         scratch: Option<ScratchPhase>,
     ) -> Result<crate::PreparedScript, JsError> {
-        // Kept before its records are released: encoding reads every record. Every distinct
-        // text a user runs adds an entry; a store that fails (a full disk) keeps the cache
-        // as it was, and costs only the compilation it would have saved.
+        // Encoded before its records are released: encoding reads every record.
         crate::compile::compile_phase_boundary(crate::compile::CompilePhase::Encoding);
-        if let Some(goal) = goal
+        if goal.is_some()
             && let Some(kept) =
-                self.keep_compiled_embedding_script(&residual, source, name, goal, options.origin)
+                self.keep_compiled_embedding_script(&residual, source, name, options.origin)
         {
             drop(residual);
             drop(scratch);

@@ -1,18 +1,11 @@
 //! A residual program run in this process: the functions a residual image would hold
 //! (`lower::functions`), compiled for executable memory, linked in one mapping beside the data
 //! they address, with the edge rows this process's own (`host`), then called. Default mode runs
-//! a script so when the analysis keeps it (`run`), before any engine starts: the run is the
-//! image's, without its build and link.
-//!
-//! The linked mapping is kept in the compile cache, keyed by the build (whose edge rows sit at
-//! fixed addresses: the executable is not position independent), the processor's features, the
-//! script's path and its text. Every image is linked at `IMAGE_BASE`, so a later run maps the
-//! entry's file there and calls it: no specialization, analysis or compile. A script the
-//! analysis does not keep leaves an empty entry, so later runs go to the engine at once.
+//! a script so when the analysis keeps it (`run`), before any engine starts. Every run builds
+//! and links its image: nothing is kept across runs.
 use super::body_compile::Compiled;
 use super::host;
 use super::lower;
-use crate::host::compile_cache::CompileCache;
 use quench_layers::engine::{
     NativeData, NativeFunction, NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE,
 };
@@ -28,17 +21,8 @@ const FUNCTION_ALIGNMENT: usize = 16;
 /// This address is clear of the executable and of its `brk` heap, which grows up from the
 /// executable's end. A mapping that cannot take this address falls back elsewhere and declines.
 const IMAGE_BASE: usize = 0x6000_0000;
-/// The bytes after an image's code and data: the offset of its writable records (`NativeData::writable`, a closed
-/// program's static storage), then the entry's offset.
-const TRAILER_BYTES: usize = 2 * std::mem::size_of::<u64>();
-/// The page an image's protection changes at: its writable records start on one and end before the trailer's.
+/// The page an image's protection changes at: its writable records start on one.
 use quench_alloc::PAGE_BYTES;
-/// The trailer's words, counted back from its end: the writable records' offset, then the entry's.
-const WRITABLE_WORD: usize = 2;
-const ENTRY_WORD: usize = 1;
-/// The name of the cache's residual images (`CompileCache::entry`).
-const CACHE_NAME: &str = "residual-image";
-
 /// Runs the script `entry` with `arguments` (`process.argv.slice(2)`) as its residual program:
 /// its exit status, or `None` where the analysis does not keep it (the engine runs it then).
 pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
@@ -49,28 +33,13 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
     }
     let source = std::fs::read_to_string(entry).ok()?;
     let path = std::fs::canonicalize(entry).ok()?.display().to_string();
-    let processor = processor_features().to_string();
-    let slot = CompileCache::from_environment().entry(CACHE_NAME, &[&processor, &path, &source]);
-    let main = match slot
-        .as_ref()
-        .map_or(Cached::Absent, |slot| cached(slot.path()))
-    {
-        Cached::Program(main) => main,
-        Cached::Declined => return None,
-        Cached::Absent => {
-            let built = build(&source, &path);
-            if let (Err(reason), true) = (&built, quench_runtime::trace::Channel::AotLanes.on()) {
+    let main = match build(&source, &path) {
+        Ok(main) => main,
+        Err(reason) => {
+            if quench_runtime::trace::Channel::AotLanes.on() {
                 eprintln!("QUENCH_RESIDUAL declined: {reason}");
             }
-            // An image linked away from `IMAGE_BASE` (the address was taken) runs only here.
-            match (&slot, &built) {
-                (Some(slot), Ok(image)) if image.base as usize == IMAGE_BASE => {
-                    slot.store(image.bytes())
-                }
-                (Some(slot), Err(_)) => slot.store(&[]),
-                _ => {}
-            }
-            built.ok()?.entry()
+            return None;
         }
     };
     release_compiler_pages();
@@ -90,8 +59,8 @@ pub(super) fn release_compiler_pages() {
     quench_alloc::release_scratch();
 }
 
-/// The script `source` at `path` as its residual image, linked and sealed at `IMAGE_BASE`.
-fn build(source: &str, path: &str) -> Result<Mapping, String> {
+/// The script `source` at `path` as its residual image, linked and sealed: its entry's address.
+fn build(source: &str, path: &str) -> Result<usize, String> {
     let module = crate::host::shared_vm::commonjs::source_kind(Path::new(path))?
         == quench_runtime::SourceKind::Module;
     // No build-time run proves standard input the sole pending source here (`strict::Outcome::Waits`), and the engine
@@ -115,98 +84,6 @@ fn build(source: &str, path: &str) -> Result<Mapping, String> {
     link(lay_out(imports, compiled)?, records, sites)
 }
 
-/// What the cache holds for a script.
-enum Cached {
-    /// Its image, mapped: the entry's address.
-    Program(usize),
-    /// An empty entry: the analysis does not keep the script.
-    Declined,
-    /// No entry, or one that cannot be mapped.
-    Absent,
-}
-
-/// The image in the cache file `path`, mapped executable at `IMAGE_BASE`.
-fn cached(path: &Path) -> Cached {
-    use std::os::fd::AsRawFd;
-    let Ok(file) = std::fs::File::open(path) else {
-        return Cached::Absent;
-    };
-    let Ok(size) = file.metadata().map(|metadata| metadata.len() as usize) else {
-        return Cached::Absent;
-    };
-    if size == 0 {
-        return Cached::Declined;
-    }
-    if size < TRAILER_BYTES {
-        return Cached::Absent;
-    }
-    // SAFETY: a private read-only mapping of a whole file at an address nothing else holds
-    // (`MAP_FIXED_NOREPLACE` fails rather than replace one); entries are replaced by rename,
-    // never written in place.
-    let base = unsafe {
-        libc::mmap(
-            IMAGE_BASE as *mut libc::c_void,
-            size,
-            libc::PROT_READ | libc::PROT_EXEC,
-            libc::MAP_PRIVATE | libc::MAP_FIXED_NOREPLACE,
-            file.as_raw_fd(),
-            0,
-        )
-    };
-    if base as usize != IMAGE_BASE {
-        return Cached::Absent;
-    }
-    // SAFETY: the trailer, the mapping's last two words.
-    let [writable, offset] = [WRITABLE_WORD, ENTRY_WORD].map(|word| unsafe {
-        std::ptr::read_unaligned(
-            (IMAGE_BASE + size - word * std::mem::size_of::<u64>()) as *const u64,
-        )
-    } as usize);
-    let trailer = size - TRAILER_BYTES;
-    if offset >= size || writable > trailer || (writable < trailer && writable % PAGE_BYTES != 0) {
-        return Cached::Absent;
-    }
-    // The writable records' pages, private to this process (copied on write, never written to the file).
-    // SAFETY: pages inside the mapping just made.
-    if writable < trailer
-        && unsafe {
-            libc::mprotect(
-                (IMAGE_BASE + writable) as *mut libc::c_void,
-                trailer - writable,
-                libc::PROT_READ | libc::PROT_WRITE,
-            )
-        } != 0
-    {
-        return Cached::Absent;
-    }
-    Cached::Program(IMAGE_BASE + offset)
-}
-
-/// The features of this processor that the code may use (`cpuid` leaves 1 and 7), which a
-/// cached image was compiled for.
-fn processor_features() -> u64 {
-    #[cfg(target_arch = "x86_64")]
-    {
-        use std::hash::{Hash, Hasher};
-        let (basic, extended) = (
-            std::arch::x86_64::__cpuid(1),
-            std::arch::x86_64::__cpuid_count(7, 0),
-        );
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        (
-            basic.ecx,
-            basic.edx,
-            extended.ebx,
-            extended.ecx,
-            extended.edx,
-        )
-            .hash(&mut hasher);
-        hasher.finish()
-    }
-    #[cfg(not(target_arch = "x86_64"))]
-    0
-}
-
 /// One function's code and where it lands in the mapping.
 struct Placed {
     index: usize,
@@ -225,8 +102,8 @@ struct Layout {
     main: Option<usize>,
 }
 
-/// Links the laid-out program and `records` into one executable mapping: the entry.
-fn link(mut layout: Layout, mut records: Vec<NativeData>, sites: Option<usize>) -> Result<Mapping, String> {
+/// Links the laid-out program and `records` into one executable mapping: the entry's address.
+fn link(mut layout: Layout, mut records: Vec<NativeData>, sites: Option<usize>) -> Result<usize, String> {
     // The site table (`jit_backend::code_sites`): its bytes now, each function's address once the code is placed.
     let site_addresses = match sites.and_then(|at| records.get_mut(at)) {
         Some(record) => {
@@ -258,7 +135,7 @@ fn link(mut layout: Layout, mut records: Vec<NativeData>, sites: Option<usize>) 
         }
     };
     place(&mut layout, false);
-    // An image with no writable record keeps every page sealed: its writable range is empty, at the trailer.
+    // An image with no writable record keeps every page sealed: its writable range is empty, at the end.
     let unit = if records.iter().any(|record| record.writable) {
         PAGE_BYTES
     } else {
@@ -267,8 +144,8 @@ fn link(mut layout: Layout, mut records: Vec<NativeData>, sites: Option<usize>) 
     layout.size = layout.size.next_multiple_of(unit);
     let writable = layout.size;
     place(&mut layout, true);
-    let trailer = layout.size.next_multiple_of(unit);
-    let mapping = Mapping::new(trailer + TRAILER_BYTES)?;
+    let end = layout.size.next_multiple_of(unit);
+    let mapping = Mapping::new(end)?;
     if quench_runtime::trace::Channel::AotIr.on() {
         eprintln!("QUENCH_TRACE aot-ir: mapped at {:#x}", mapping.address(0));
     }
@@ -299,11 +176,9 @@ fn link(mut layout: Layout, mut records: Vec<NativeData>, sites: Option<usize>) 
             )?;
         mapping.write(place.offset, &linked);
     }
-    let main = layout.addresses[layout.main.ok_or("no main")?] - mapping.address(0);
-    mapping.write(trailer, &(writable as u64).to_ne_bytes());
-    mapping.write(trailer + std::mem::size_of::<u64>(), &main.to_ne_bytes());
-    mapping.seal(writable..trailer)?;
-    Ok(mapping)
+    let main = layout.addresses[layout.main.ok_or("no main")?] as usize;
+    mapping.seal(writable..end)?;
+    Ok(main)
 }
 
 /// Writes each record's function addresses (a dispatch table's entries) and record addresses (the root table's
@@ -394,21 +269,6 @@ impl Mapping {
             base: base.cast(),
             size,
         })
-    }
-
-    /// The entry's address: the offset the image's trailer holds.
-    fn entry(&self) -> usize {
-        let bytes = self.bytes();
-        let trailer = bytes[bytes.len() - std::mem::size_of::<u64>()..]
-            .try_into()
-            .unwrap_or_default();
-        self.base as usize + u64::from_ne_bytes(trailer) as usize
-    }
-
-    /// The whole image, trailer included.
-    fn bytes(&self) -> &[u8] {
-        // SAFETY: the mapping, readable for the life of the process.
-        unsafe { std::slice::from_raw_parts(self.base, self.size) }
     }
 
     fn address(&self, offset: usize) -> u64 {

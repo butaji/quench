@@ -278,8 +278,6 @@ macro_rules! vm_field_guard {
                 direct_var_program: _,
                 parameter: _,
                 script_context: _,
-                // Each process keeps its own budget.
-                dynamic_functions_to_keep: _,
                 // A snapshot is taken between runs, with no lane activation's eval running.
                 callers: _,
             },
