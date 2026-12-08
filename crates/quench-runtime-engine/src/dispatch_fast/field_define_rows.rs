@@ -18,10 +18,9 @@ script_handler! {
             FieldSiteTier::Inherited => returning_field_hit::<RETURNING_FIELD_INHERITED>(unsafe { vm(cx) }, code, object, i.c),
             FieldSiteTier::Nested | FieldSiteTier::General | FieldSiteTier::Getter | FieldSiteTier::Polymorphic => None,
         });
-        // An own hit binds the row's hint, which reads it from now on: this read is the row's.
+        // An own hit binds the row's hint, which reads it from now on.
         if let (Some(_), FieldSiteTier::Own, Some(object)) = (value, tier, object) {
             local_fields::bind_local_field_hint(cx, ip, object, i.c);
-            resume!(cx, general_step(cx, r, ip, Carried::script(cx)))
         }
         // A read the site's tier does not hold (another shape, an array's length) that runs no guest code.
         let plain = || object.and_then(|object| plain_field_in_lane(unsafe { vm(cx) }, object, i.imm()));
