@@ -60,6 +60,9 @@ pub struct NativeImageInputs {
     objects: Vec<PathBuf>,
     host_exports: BTreeSet<String>,
     bootstrap: Option<PathBuf>,
+    /// The residual object the image runs before its engine, as `quench` runs a script: its entry
+    /// is `quench_residual_main`, and a failed check restarts the run as the engine's.
+    residual: Option<PathBuf>,
     /// No dynamic interface: nothing the image runs loads native code, so it links its C
     /// runtime statically and exports nothing (`NativeImageInputs::self_contained`).
     self_contained: bool,
@@ -72,6 +75,7 @@ impl NativeImageInputs {
             objects,
             host_exports,
             bootstrap: None,
+            residual: None,
             self_contained: false,
         }
     }
@@ -90,6 +94,10 @@ impl NativeImageInputs {
         self.bootstrap = Some(bootstrap);
         self
     }
+    pub fn with_residual(mut self, residual: PathBuf) -> Self {
+        self.residual = Some(residual);
+        self
+    }
     pub fn catalog(&self) -> PathBuf {
         self.directory.join(CATALOG_FILENAME)
     }
@@ -97,6 +105,6 @@ impl NativeImageInputs {
         self.directory.join(REQUIRED_EXPORTS_FILENAME)
     }
     pub fn objects(&self) -> impl Iterator<Item = &Path> {
-        self.objects.iter().map(PathBuf::as_path)
+        self.objects.iter().chain(&self.residual).map(PathBuf::as_path)
     }
 }

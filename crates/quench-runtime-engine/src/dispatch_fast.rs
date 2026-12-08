@@ -200,7 +200,6 @@ pub mod scoped_names;
 pub(crate) mod window_owner;
 pub(crate) mod with_scopes;
 use lane_roots::LaneRoot;
-#[cfg(feature = "jit")]
 use lane_roots::LaneStart;
 pub(crate) mod async_requests;
 pub(crate) mod generator_windows;

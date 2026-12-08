@@ -271,6 +271,7 @@ pub(super) fn edge(name: &str) -> Option<usize> {
 }
 
 /// Ignores `SIGPIPE`, as Node does.
+#[unsafe(no_mangle)]
 extern "C" fn quench_ignore_sigpipe() {
     // SAFETY: setting a signal's disposition to ignore.
     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };

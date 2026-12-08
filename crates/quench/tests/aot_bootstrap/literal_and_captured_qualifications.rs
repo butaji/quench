@@ -133,7 +133,6 @@ fn compile_literal_import_entry(
     let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
     compiler
         .arg("compile")
-        .arg("--engine-fallback")
         .arg(&entry)
         .arg("-o")
         .arg(&binary)
@@ -278,7 +277,6 @@ fn compile_captured_entry(
     let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
     compiler
         .arg("compile")
-        .arg("--engine-fallback")
         .arg(&entry)
         .arg("-o")
         .arg(&binary)
@@ -343,7 +341,6 @@ fn compile_function_entry(
     let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
     compiler
         .arg("compile")
-        .arg("--engine-fallback")
         .arg(&entry)
         .arg("-o")
         .arg(&binary)

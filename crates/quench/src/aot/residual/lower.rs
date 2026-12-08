@@ -85,6 +85,18 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 44] = [
 /// The import index of the bump record (`host::BUMP_SYMBOL`), the one support symbol past the edge rows the residual
 /// takes the address of rather than calls; the reached functions are declared after it.
 pub(super) const BUMP_IMPORT: u32 = EDGES.len() as u32;
+/// The entry's symbol in a program its engine's process runs first, where a failed check restarts the run as the
+/// engine's (`kinds::Host::Engine`): beside the engine's own `main` (`memory::run`, `run_linked`).
+pub(crate) const ENGINE_ENTRY: &str = "quench_residual_main";
+
+/// The entry's symbol: the process's `main` in an image of its own, else `ENGINE_ENTRY`.
+fn entry_symbol() -> &'static str {
+    match super::heap::fallback() {
+        true => ENGINE_ENTRY,
+        false => "main",
+    }
+}
+
 const DEFINED_FROM: usize = BUMP_IMPORT as usize + 1;
 
 /// An edge row by its index in `EDGES`.
@@ -364,7 +376,7 @@ fn define_functions<T>(
         };
         provenance += emitted;
         let name = match index == module.analysis.entry {
-            true => "main".to_owned(),
+            true => entry_symbol().to_owned(),
             false => super::symbol_name(module, index),
         };
         if quench_runtime::trace::Channel::AotIr.on() {

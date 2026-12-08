@@ -152,7 +152,11 @@ pub(super) fn frame_state_in_lane(
         .and_then(quench_runtime::vm::program_store::derived_lane_view);
     let view_in_lane = match derived {
         Some(view) => view,
+        #[cfg(feature = "jit")]
         None => derive_lane_view(vm, program, function),
+        // Without the base JIT no host runs a lane: the derivation is left out of the build.
+        #[cfg(not(feature = "jit"))]
+        None => unreachable!("a host without the base JIT runs no lane"),
     };
     let base = view_in_lane.records();
     let r = Registers(vm.frames[frame].registers.as_mut_ptr());
@@ -170,6 +174,7 @@ pub(super) fn frame_state_in_lane(
 
 /// The lane view of `function` when the program's table holds none yet: derived here, as every
 /// entry derives it (`ahead_runner::view_in_lane`), once per function.
+#[cfg(feature = "jit")]
 #[cold]
 #[inline(never)]
 fn derive_lane_view<'a>(vm: &mut Vm, program: ProgramId, function: u32) -> &'a LaneView {

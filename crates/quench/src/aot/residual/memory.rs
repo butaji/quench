@@ -42,9 +42,7 @@ const CACHE_NAME: &str = "residual-image";
 /// Runs the script `entry` with `arguments` (`process.argv.slice(2)`) as its residual program:
 /// its exit status, or `None` where the analysis does not keep it (the engine runs it then).
 pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
-    // The engine's run after a failed check (`fallback::quench_restart`) runs the program itself.
-    if !cfg!(target_arch = "x86_64") || std::env::var_os(super::fallback::RESTARTED).is_some() {
-        std::env::remove_var(super::fallback::RESTARTED);
+    if super::fallback::restarted() {
         return None;
     }
     let source = std::fs::read_to_string(entry).ok()?;
@@ -74,11 +72,7 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
         }
     };
     release_compiler_pages();
-    host::set_arguments(arguments);
-    // SAFETY: `main` is a linked entry, `() -> i32` on this ISA's calling convention.
-    let status = unsafe { std::mem::transmute::<usize, unsafe extern "C" fn() -> i32>(main)() };
-    super::fallback::release();
-    Some(status)
+    Some(super::fallback::call(main, arguments))
 }
 
 /// Returns the compiler's freed heap and code pages before the image runs: the image never touches
@@ -341,7 +335,7 @@ fn lay_out(imports: Vec<NativeFunction>, compiled: Vec<Compiled>) -> Result<Layo
     for Compiled { index, name, code, sites, alignment } in compiled {
         let offset = layout.size.next_multiple_of(alignment.max(FUNCTION_ALIGNMENT));
         layout.size = offset + code.code.len();
-        layout.main = layout.main.or((name == "main").then_some(index));
+        layout.main = layout.main.or((name == lower::ENGINE_ENTRY).then_some(index));
         if quench_runtime::trace::Channel::AotIr.on() {
             eprintln!("QUENCH_TRACE aot-ir: placed {name} at {offset:#x} for {:#x}", code.code.len());
         }
