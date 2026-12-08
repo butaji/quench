@@ -396,7 +396,12 @@ fn define_native_data(
     let pointer_bytes = usize::from(isa.pointer_bytes());
     check_native_data(&item, symbols.len(), data_ids.len(), pointer_bytes)?;
     let mut description = DataDescription::new();
-    description.define(item.bytes.into_boxed_slice());
+    // Writable zeros take no bytes of the object: zero-initialized storage (`.bss`), which the loader clears.
+    let zeros = item.writable && item.bytes.iter().all(|byte| *byte == 0);
+    match zeros {
+        true => description.define_zeroinit(item.bytes.len()),
+        false => description.define(item.bytes.into_boxed_slice()),
+    }
     description.set_align(item.alignment);
     for address in item.function_addresses {
         let function =
