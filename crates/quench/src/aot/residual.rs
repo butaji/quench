@@ -25,6 +25,7 @@ mod preserving;
 mod frame_objects;
 mod folded;
 mod fresh_this;
+mod heads;
 #[path = "residual/heap.rs"]
 mod heap;
 #[path = "residual/heap_emit.rs"]

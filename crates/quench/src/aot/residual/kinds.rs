@@ -2262,7 +2262,8 @@ fn solve(
     }
     let mut states = super::states::States::new(code.len(), entry.len());
     let mut tables = vec![LeTable::default(); code.len()];
-    let mut heads = trails::Heads::new(code, trails::indexed_keys(&cx, code));
+    let handlers = function.handlers.iter().map(|handler| handler.target as usize);
+    let mut heads = super::heads::Heads::new(code, handlers, trails::indexed_keys(&cx, code));
     let mut returns = Val::Unset;
     let mut throws = Val::Unset;
     let mut work = Worklist::starting(code.len());
@@ -2458,7 +2459,11 @@ fn propagate(
             (pc, next),
             states.reached(next).then(|| &tables[next]),
         );
-        let (changed, exact) = states.join(next, state, combine);
+        // A pc one edge enters holds the state that edge brings: the edge's state only grows, so the join is the state.
+        let (changed, exact) = match heads.entered_once(next) {
+            true => (states.set(next, state), (true, true)).1,
+            false => states.join(next, state, combine),
+        };
         if changed | table.is_some() {
             work.push(next);
             held = (exact && std::ptr::eq(state, after)).then_some(next);
@@ -2475,7 +2480,7 @@ type Points<'a> = (
     &'a mut Worklist,
     &'a mut super::states::States,
     &'a mut [LeTable],
-    &'a trails::Heads,
+    &'a super::heads::Heads,
 );
 
 /// The value of `operand` in `state`.
