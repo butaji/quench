@@ -68,11 +68,11 @@ impl ParsedProgramShape<'_> {
     }
 
     /// Which functions of a source of this shape of `source_bytes` compile on first call
-    /// (`first_call`): an eval's that compile again from their text alone, and a direct eval's
-    /// of a source of megabytes, which its caller's scopes complete when its chunk compiles. A chunk
-    /// costs more than the function's compile at load (its text is parsed and checked again),
-    /// so only a source that mostly goes uncalled gains: a large bundle, as engines' lazy
-    /// parsing assumes of a script.
+    /// (`first_call`): a classic script's and an eval's that compile again from their text alone,
+    /// and a direct eval's of a source of megabytes, which its caller's scopes complete when its
+    /// chunk compiles. A script (a CommonJS module included) loads far more functions than it
+    /// calls, as engines' lazy parsing assumes; measured on npm packages, first-call compile cuts
+    /// cold startup by up to 45% at unchanged throughput.
     ///
     pub(super) fn stubbing(self, replayable: bool, source_bytes: usize, module: bool) -> Stubbing {
         if matches!(self, Self::FirstCallChunk(_)) {
@@ -83,11 +83,9 @@ impl ParsedProgramShape<'_> {
             };
         }
         let direct = self.direct_eval_stubbed(replayable, source_bytes);
-        let script = matches!(self, Self::FirstCallScript)
-            && !module
-            && (source_bytes >= FIRST_CALL_SCRIPT_BYTES || crate::trace::Dev::ScriptStubs.on());
+        let script = matches!(self, Self::FirstCallScript) && !module;
         let dynamic = matches!(self, Self::DynamicFunction { eager: false, .. })
-            && source_bytes >= FIRST_CALL_SCRIPT_BYTES;
+            && source_bytes >= FIRST_CALL_DYNAMIC_BYTES;
         let eval = matches!(self, Self::Eval(..));
         Stubbing {
             functions: (eval || script) && replayable || direct || dynamic,
@@ -133,14 +131,13 @@ const DIRECT_EVAL_STUB_BYTES: usize = 4 << 20;
 const DYNAMIC_FUNCTION_ROOT_START: u32 = 1;
 
 /// Source bytes from which a classic script's functions compile on first call (`stubbing`).
-/// Callgrind Ir per JetStream 3 iteration against compiling at load (no-jit, Nov 18), with the
-/// compile cache unused / warm: babel-wtb (5.6 MB) first -16.7% / +4.3% (a warm load
-/// compiled nothing), steady -10.1% / -9.8%. Scripts under a megabyte mostly run their code:
-/// stubbed, chai-wtb (530 KB) went +0.3% / +8.4% first, +0.7% / +3.6% steady; postcss-wtb
-/// (1.2 MB) +0.8% / +1.4% steady; espree and source-map within 2%. typescript (4.6 MB, a
-/// compiler that runs most of its bundle) went +1.8% first, +4.8% steady at a 2 MiB threshold,
-/// so the threshold stays above it until stubbing weighs how much of a script runs.
-const FIRST_CALL_SCRIPT_BYTES: usize = 5 << 20;
+/// Size from which a lazily built Function-constructor program's functions compile on first
+/// call. Callgrind Ir per JetStream 3 iteration (no-jit, Nov 18): stubbing a script under a
+/// megabyte that mostly runs its code costs +0.3..+1.8% first load; a 5.6 MB bundle gains 16.7%.
+/// Classic scripts stub at any size since the compile cache went: cold npm startup (Dec 8,
+/// Quench-only no-jit matrix) fell 10-45% on react-ssr, fastify, zod, express, pino and lodash
+/// at throughput within 5% and RSS +0..15%.
+const FIRST_CALL_DYNAMIC_BYTES: usize = 5 << 20;
 
 /// Which functions of a source compile on first call.
 #[derive(Clone, Copy)]
