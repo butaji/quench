@@ -76,7 +76,7 @@ fn decode_call_out(
         quench_runtime::staged::DecodeContext::of(code),
     )
     .and_then(|row| row.call_out())
-    .expect("a call-out record decodes")
+    .unwrap_or_else(|| panic!("a call-out record decodes: {:?}", instruction.op()))
 }
 
 /// The status of a call-out that completed over the body's own registers: `LANE_CALL_HOLDS` where it
