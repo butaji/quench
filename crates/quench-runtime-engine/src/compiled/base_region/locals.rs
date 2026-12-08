@@ -44,8 +44,12 @@ fn frame_owned(function: &Function, id: u32, slot: usize) -> bool {
 /// window handlers' `ENVIRONMENT` flavor reads it (`specialize_environment_window`): the function resolves no names at
 /// run time and no mapped `arguments` aliases the slot.
 pub(crate) fn env_owned(function: &Function, id: u32, slot: usize) -> bool {
-    id != quench_runtime::vm::ROOT_FUNCTION_ID
-        && function.local_slot_uses_environment(slot)
+    id != quench_runtime::vm::ROOT_FUNCTION_ID && env_owned_slot(function, slot)
+}
+
+/// Whether `slot` of a non-root `function` lives in its activation's environment storage (`env_owned`).
+pub(crate) fn env_owned_slot(function: &Function, slot: usize) -> bool {
+    function.local_slot_uses_environment(slot)
         && !function.has_dynamic_scope_access()
         && quench_runtime::vm::arguments::mapped_arguments_slot(function, slot).is_none()
 }

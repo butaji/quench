@@ -331,16 +331,9 @@ pub(super) fn local_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     if const { FLAG == FLAG_KEPT_MARKER || FLAG == FLAG_KEPT_OBJECT } {
         return LaneFrame::derived(r, view, cx, ip, kept_arguments_capabilities::<FLAG>());
     }
-    // A window record (`FLAG_WINDOW`) in an activation that holds an environment reads the window's locals
-    // instead. Any other leaves to its miss (`row_miss`).
     let environment_free = unsafe { (*cx).registers }.env().is_deleted();
-    if FLAG == FLAG_WINDOW && !environment_free {
-        return LaneFrame::<ACC> {
-            window: Some(
-                r.0.wrapping_add(usize::from(quench_runtime::staged::window_base(i.imm()))),
-            ),
-            ..LaneFrame::<ACC>::new(r, view)
-        };
+    if !environment_free && let Some(frame) = window_frame::<ACC, FLAG>(cx, r, ip, i, view) {
+        return frame;
     }
     let vm = unsafe { vm(cx) };
     let frame = &mut vm.frames[unsafe { (*cx).frame() }];
@@ -349,6 +342,47 @@ pub(super) fn local_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     }
     let (slots, len) = (frame.locals.as_mut_ptr(), frame.locals.len());
     LaneFrame::<ACC>::with_locals(r, view, Value::DELETED, slots, len)
+}
+
+/// The frame of a window record in an activation that holds an environment: a plain slot's (`FLAG_WINDOW`)
+/// reads the window's locals, an environment-owned slot's (`FLAG_WINDOW_ENVIRONMENT`) its environment. Any
+/// other record's is `None`, and it leaves to its miss (`row_miss`).
+#[inline]
+fn window_frame<const ACC: u8, const FLAG: u8>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: crate::dispatch_fast::Ip,
+    i: &LaneInstruction,
+    view: Carried,
+) -> Option<LaneFrame<ACC>> {
+    match FLAG {
+        FLAG_WINDOW => Some(LaneFrame::<ACC> {
+            window: Some(
+                r.0.wrapping_add(usize::from(quench_runtime::staged::window_base(i.imm()))),
+            ),
+            ..LaneFrame::<ACC>::new(r, view)
+        }),
+        FLAG_WINDOW_ENVIRONMENT => Some(LaneFrame::derived(
+            r,
+            view,
+            cx,
+            ip,
+            environment_capabilities(),
+        )),
+        _ => None,
+    }
+}
+
+/// The capabilities of a local record of an environment-owned slot (`FLAG_WINDOW_ENVIRONMENT`): the activation's
+/// environment, which its local store writes (`frame_store_local`).
+#[inline]
+const fn environment_capabilities() -> &'static CapabilityTable {
+    const {
+        &CapabilityTable {
+            environment: super::environment_reads_of,
+            ..CapabilityTable::NONE
+        }
+    }
 }
 
 /// The capabilities of a local read of a keeping activation's `arguments` binding (`kept_binding_of`).

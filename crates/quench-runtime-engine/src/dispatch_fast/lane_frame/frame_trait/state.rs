@@ -198,7 +198,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     #[inline]
     pub(super) fn frame_store_local(
         &mut self,
-        _stage: &mut Concrete,
+        stage: &mut Concrete,
         slot: u16,
         value: u64,
         _miss: Option<()>,
@@ -211,7 +211,11 @@ impl<const ACC: u8> LaneFrame<ACC> {
             },
             None => {
                 let Some((locals, len)) = self.locals else {
-                    return false;
+                    // A frame without locals stores to the activation's environment, where the only
+                    // store is the hole of a dead zone's opening (`FLAG_WINDOW_ENVIRONMENT`).
+                    return self
+                        .frame_environment_write(stage, slot, value, true)
+                        .is_some();
                 };
                 if usize::from(slot) >= len {
                     return false;

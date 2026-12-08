@@ -1,7 +1,8 @@
 //! How an environment window specializes the records that read its locals or make its closures
 //! (`specialize_environment_window`): which records it takes and the handler each gets. A local
 //! record of a plain slot takes its generated row with `FLAG_WINDOW` (`lane_frame::row_frame` reads
-//! the window's locals there); any other local record takes its miss, which leaves to the general path.
+//! the window's locals there); an environment-owned slot's dead-zone opening defines the hole in the window's
+//! environment (`FLAG_WINDOW_ENVIRONMENT`); any other local record takes its miss, which leaves to the general path.
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
@@ -58,21 +59,41 @@ pub(crate) fn window_local_handler(
     if let Some(handler) = scoped_store_handler(function, op, own, scoped) {
         return Some(handler);
     }
-    let environment_slot = quench_runtime::staged::addresses_environment_slot(op);
     // A plain slot of a non-root function: the frame's own local, which the window holds too
     // (`plain_frame_local`). A program's root is not one: its slots may stand for bindings outside
     // its window (`Vm::root_binding`).
-    let plain = function.parent.is_some() && plain_frame_local(function, own);
-    if !plain {
-        // The record leaves for the general store, load or initialization (`row_miss`), which takes the
-        // binding rules of the activation it runs in. An environment slot keeps its own row.
-        return if environment_slot {
-            None
-        } else {
-            Some(row_miss::<FLAG_UNREAD>(op))
-        };
+    if function.parent.is_some() && plain_frame_local(function, own) {
+        return plain_local_row(op);
     }
-    plain_local_row(op)
+    unowned_local_handler(function, op, own)
+}
+
+/// The handler of a window record of `op` on slot `own`, which is not the frame's own: an environment slot
+/// keeps its own row, an environment-owned slot's dead zone opens in the environment, and any other record
+/// leaves for the general store, load or initialization (`row_miss`), which takes the binding rules of the
+/// activation it runs in.
+fn unowned_local_handler(function: &Function, op: Op, own: usize) -> Option<Handler> {
+    if quench_runtime::staged::addresses_environment_slot(op) {
+        return None;
+    }
+    Some(if opens_environment_slot(function, op, own) {
+        generated_row!(
+            quench_runtime::staged::LOCAL_INITIALIZE_ROW,
+            ACC_NONE,
+            FLAG_WINDOW_ENVIRONMENT
+        ) as Handler
+    } else {
+        row_miss::<FLAG_UNREAD>(op)
+    })
+}
+
+/// Whether `op` opens the dead zone of slot `own`, which `function`'s environment owns: its window record
+/// defines the hole there (`FLAG_WINDOW_ENVIRONMENT`).
+fn opens_environment_slot(function: &Function, op: Op, own: usize) -> bool {
+    function.parent.is_some()
+        && quench_runtime::staged::local_access_row(op)
+            == Some(quench_runtime::staged::LOCAL_INITIALIZE_ROW)
+        && crate::compiled::base_region::locals::env_owned_slot(function, own)
 }
 
 /// The handler of a window's clone or closure record of `op`: its generated clone row, or the

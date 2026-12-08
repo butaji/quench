@@ -142,6 +142,9 @@ pub(crate) const FLAG_COMPLETING: u8 = 20;
 /// frame slot: the row computes into that register number, moves the value to the slot and puts the register
 /// back (`numeric_local_slot`, as `Vm::run_row_completed`). Other rows' `FLAG`s are site facts (21 is `HELD_OTHER_THIS`).
 pub(crate) const FLAG_LOCAL_RESULT: u8 = 21;
+/// `FLAG` of a window's local-initialize record of a slot its environment owns (`env_owned_slot`): the row
+/// opens the slot's dead zone in the activation's environment (`environment_slot_define` of the hole).
+pub(crate) const FLAG_WINDOW_ENVIRONMENT: u8 = 22;
 pub(crate) const fn local_result_site(op: u16, flag: u8) -> bool {
     flag == FLAG_LOCAL_RESULT
         && (op == quench_runtime::staged::BINARY_ROW

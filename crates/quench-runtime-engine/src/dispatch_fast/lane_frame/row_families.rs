@@ -280,7 +280,7 @@ fn arguments_count_of<const FLAG: u8>() -> unsafe fn(*mut (), u16) -> Option<Val
 
 /// The environment of the running lane's `cx`: its reads and writes, and its slot reads and writes.
 #[inline]
-fn environment_reads_of(
+pub(super) fn environment_reads_of(
     cx: *mut LaneContext,
     _: Registers,
     _: super::super::Ip,
