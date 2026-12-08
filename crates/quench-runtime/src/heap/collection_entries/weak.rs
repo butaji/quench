@@ -88,9 +88,13 @@ impl<T: CollectionEntry> WeakEntries<T> {
         self.entries.len()
     }
 
+    /// Keeps the entries `keep` admits; the key index is rebuilt only when one left.
     pub(crate) fn retain(&mut self, keep: impl FnMut(&T) -> bool) {
+        let before = self.entries.len();
         self.entries.retain(keep);
-        *self = Self::from_entries(std::mem::take(&mut self.entries));
+        if self.entries.len() != before {
+            *self = Self::from_entries(std::mem::take(&mut self.entries));
+        }
     }
 
     pub(crate) fn allocated_bytes(&self) -> usize {

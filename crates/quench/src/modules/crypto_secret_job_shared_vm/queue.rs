@@ -23,7 +23,11 @@ pub(super) fn queue(
     let execution = resource_execution(c, resource, callback, receiver)?;
     shared.borrow_mut().scheduler.queue_shared_immediate(
         id,
-        super::super::shared_event_loop::SharedImmediateOwner::Host,
+        if completion {
+            super::super::shared_event_loop::SharedImmediateOwner::Host
+        } else {
+            super::super::shared_event_loop::SharedImmediateOwner::Worker
+        },
         super::super::shared_event_loop::SharedCallback {
             execution,
             callback,

@@ -312,6 +312,14 @@ pub trait Frame<S: Stage> {
         None
     }
 
+    /// ToPropertyKey of the register `source` where its word is no direct string (a row decides those): the key
+    /// the frame defines with the fact it keeps of it. `None` where the frame has no host, or the conversion
+    /// raised or would run guest code the frame does not run, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn property_key(&mut self, _stage: &mut S, _source: Register) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+
     /// The `typeof` kind of the heap value `word`, which its cell decides (a string, a BigInt, a
     /// symbol, an object or a function), where the frame proves it; `None` leaves the row at the
     /// frame's miss edge, where the interpreter names it.

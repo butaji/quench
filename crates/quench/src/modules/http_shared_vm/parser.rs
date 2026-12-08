@@ -4,6 +4,7 @@
 //! at a time, so the caller can decide how a message's body is read once its head is known.
 
 use crate::modules::http_protocol::HTTP_METHODS;
+use memchr::memmem::find;
 
 #[path = "parser/failure.rs"]
 mod failure;
@@ -68,6 +69,9 @@ const HEAD_END: &[u8] = b"\r\n\r\n";
 const HTTP_PREFIX: &str = "HTTP/";
 /// A status code's digit count.
 pub(crate) const STATUS_DIGITS: usize = 3;
+/// A consumed prefix of the buffer is reclaimed once it is at least this long and at least as
+/// long as the unread bytes, so reclaiming moves no more bytes than consuming them paid for.
+const COMPACT_MIN_CONSUMED: usize = 4096;
 use crate::modules::http_shared_vm::outgoing::CHUNK_SIZE_RADIX;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -103,8 +107,12 @@ enum Framing {
 pub(crate) struct Parser {
     kind: Kind,
     state: State,
+    /// The input bytes; `buffer[start..]` is the unread part.
     buffer: Vec<u8>,
-    /// The unconsumed bytes of earlier inputs at the start of the current one.
+    start: usize,
+    /// The unread offset a pending delimiter search resumes from.
+    resume: usize,
+    /// The unread bytes of earlier inputs at the start of the current one.
     carried: usize,
     /// The bytes of the current input consumed so far.
     consumed: usize,
@@ -124,6 +132,8 @@ impl Parser {
             kind,
             state: State::Head,
             buffer: Vec::new(),
+            start: 0,
+            resume: 0,
             carried: 0,
             consumed: 0,
             max_header_size,
@@ -141,26 +151,41 @@ impl Parser {
         self.head_request = head_request;
     }
 
-    pub(crate) fn push(&mut self, bytes: &[u8]) {
-        self.carried = self.buffer.len();
+    /// The input not yet parsed.
+    fn unread(&self) -> &[u8] {
+        &self.buffer[self.start..]
+    }
+
+    /// Adds an input after the unread bytes of earlier ones. An input that arrives with nothing
+    /// unread becomes the buffer itself, without a copy.
+    pub(crate) fn push(&mut self, bytes: impl Into<Vec<u8>>) {
+        self.carried = self.unread().len();
         self.consumed = 0;
-        self.buffer.extend_from_slice(bytes);
+        let bytes: Vec<u8> = bytes.into();
+        if self.carried == 0 {
+            self.buffer = bytes;
+            self.start = 0;
+            self.resume = 0;
+        } else {
+            self.buffer.extend_from_slice(&bytes);
+        }
     }
 
     /// Whether a message has started and not yet ended.
     pub(crate) fn in_message(&self) -> bool {
         !matches!(self.state, State::Head | State::Upgraded | State::Failed)
-            || !self.buffer.is_empty()
+            || !self.unread().is_empty()
     }
 
     /// Whether the current message's head is still being read.
     pub(crate) fn in_head(&self) -> bool {
-        self.state == State::Head && !self.buffer.is_empty()
+        self.state == State::Head && !self.unread().is_empty()
     }
 
     /// The bytes after an upgraded message's head.
     pub(crate) fn take_remaining(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.buffer)
+        let len = self.unread().len();
+        self.take_unread(len)
     }
 
     fn fail(&mut self, (code, reason): Failure, position: usize) -> ParseError {
@@ -172,10 +197,56 @@ impl Parser {
         }
     }
 
+    /// Marks `count` unread bytes parsed: the cursor moves past them, and the buffer is
+    /// reclaimed once its consumed prefix outweighs the unread bytes.
     fn consume(&mut self, count: usize) {
-        self.buffer.drain(..count);
+        self.account(count);
+        self.start += count;
+        self.resume = self.resume.saturating_sub(count);
+        if self.start == self.buffer.len() {
+            self.buffer.clear();
+            self.start = 0;
+            self.resume = 0;
+        } else if self.start >= COMPACT_MIN_CONSUMED && self.start >= self.unread().len() {
+            self.buffer.drain(..self.start);
+            self.start = 0;
+        }
+    }
+
+    /// The `consumed` and `carried` bookkeeping for `count` bytes of unread input.
+    fn account(&mut self, count: usize) {
         self.consumed += count.saturating_sub(self.carried);
         self.carried = self.carried.saturating_sub(count);
+    }
+
+    /// The first `count` unread bytes as an owned Vec: moved out when they are the whole
+    /// buffer, copied otherwise.
+    fn take_unread(&mut self, count: usize) -> Vec<u8> {
+        if self.start == 0 && count == self.buffer.len() {
+            self.account(count);
+            self.resume = 0;
+            return std::mem::take(&mut self.buffer);
+        }
+        let piece = self.unread()[..count].to_vec();
+        self.consume(count);
+        piece
+    }
+
+    /// The offset of `needle` in the unread bytes. A search that finds nothing leaves the next
+    /// one to resume where a match could still begin, so each byte is scanned once.
+    fn search(&mut self, needle: &[u8]) -> Option<usize> {
+        let unread = &self.buffer[self.start..];
+        match find(&unread[self.resume..], needle) {
+            Some(offset) => {
+                let found = self.resume + offset;
+                self.resume = 0;
+                Some(found)
+            }
+            None => {
+                self.resume = unread.len().saturating_sub(needle.len() - 1);
+                None
+            }
+        }
     }
 
     /// Settle how the body of the head `next` just yielded is read.
@@ -228,12 +299,11 @@ impl Parser {
         pending: fn(usize) -> State,
         done: State,
     ) -> Option<Event> {
-        if self.buffer.is_empty() {
+        if self.unread().is_empty() {
             return None;
         }
-        let take = remaining.min(self.buffer.len());
-        let body = self.buffer[..take].to_vec();
-        self.consume(take);
+        let take = remaining.min(self.unread().len());
+        let body = self.take_unread(take);
         self.state = if take == remaining {
             done
         } else {
@@ -244,17 +314,18 @@ impl Parser {
 
     /// A body read until EOF yields whatever the buffer holds.
     fn until_eof_piece(&mut self) -> Option<Event> {
-        if self.buffer.is_empty() {
+        let len = self.unread().len();
+        if len == 0 {
             return None;
         }
-        Some(Event::Body(std::mem::take(&mut self.buffer)))
+        Some(Event::Body(self.take_unread(len)))
     }
 
     fn chunk_data_end(&mut self) -> Result<Option<Event>, ParseError> {
-        if self.buffer.len() < CRLF.len() {
+        if self.unread().len() < CRLF.len() {
             return Ok(None);
         }
-        if !self.buffer.starts_with(CRLF) {
+        if !self.unread().starts_with(CRLF) {
             return Err(self.fail(failure::CHUNK_DATA_END, 0));
         }
         self.consume(CRLF.len());
@@ -269,10 +340,10 @@ impl Parser {
                 self.state = State::Head;
                 Ok(Some(Event::Complete(Vec::new())))
             }
-            State::Head if self.buffer.is_empty() => Ok(None),
+            State::Head if self.unread().is_empty() => Ok(None),
             State::Upgraded | State::Failed => Ok(None),
             _ => {
-                let position = self.buffer.len();
+                let position = self.unread().len();
                 Err(self.fail(failure::INVALID_EOF, position))
             }
         }
@@ -282,33 +353,33 @@ impl Parser {
         // A message may be preceded by empty lines (RFC 9112 2.2): llhttp's start state
         // skips each CR and LF before a request or a response.
         let blank = self
-            .buffer
+            .unread()
             .iter()
             .take_while(|byte| CRLF.contains(byte))
             .count();
         self.consume(blank);
-        if self.buffer.is_empty() {
+        if self.unread().is_empty() {
             return Ok(None);
         }
         if let Some(failure) = self.early_failure() {
             return Err(self.fail(failure, 1));
         }
-        let Some(end) = find(&self.buffer, HEAD_END) else {
-            if self.buffer.len() > self.max_header_size {
-                let position = self.buffer.len();
-                return Err(self.fail(failure::HEADER_OVERFLOW, position));
+        let Some(end) = self.search(HEAD_END) else {
+            let unread_len = self.unread().len();
+            if unread_len > self.max_header_size {
+                return Err(self.fail(failure::HEADER_OVERFLOW, unread_len));
             }
             return Ok(None);
         };
         let head_length = end + HEAD_END.len();
         if head_length > self.max_header_size {
             // llhttp counts a head's size as each line ends: the first line past the limit.
-            let position = line_ends(&self.buffer[..end])
+            let position = line_ends(&self.unread()[..end])
                 .find(|&line_end| line_end > self.max_header_size)
                 .map_or(head_length, |line_end| line_end + 1);
             return Err(self.fail(failure::HEADER_OVERFLOW, position));
         }
-        let parsed = parse_head(self.kind, &self.buffer[..end], self.lenient);
+        let parsed = parse_head(self.kind, &self.unread()[..end], self.lenient);
         let (head, framing) = match parsed.and_then(|(head, offsets)| self.framing(head, &offsets))
         {
             Ok(value) => value,
@@ -321,9 +392,10 @@ impl Parser {
 
     /// A failure the first bytes of a head already prove (llhttp fails as it reads them).
     fn early_failure(&self) -> Option<Failure> {
-        let first_space = self.buffer.iter().position(|&byte| byte == b' ');
-        let token_end = first_space.unwrap_or(self.buffer.len());
-        let token = &self.buffer[..token_end];
+        let unread = self.unread();
+        let first_space = unread.iter().position(|&byte| byte == b' ');
+        let token_end = first_space.unwrap_or(unread.len());
+        let token = &unread[..token_end];
         match self.kind {
             Kind::Request => {
                 let known = HTTP_METHODS.iter().any(|method| {
@@ -345,8 +417,9 @@ impl Parser {
     }
 
     fn chunk_size(&mut self) -> Result<Option<Event>, ParseError> {
-        let line_end = find(&self.buffer, CRLF);
-        let line = &self.buffer[..line_end.unwrap_or(self.buffer.len())];
+        let unread = self.unread();
+        let line_end = find(unread, CRLF);
+        let line = &unread[..line_end.unwrap_or(unread.len())];
         let digits_end = line
             .iter()
             .position(|&byte| byte == b';')
@@ -378,15 +451,15 @@ impl Parser {
     }
 
     fn trailers(&mut self) -> Result<Option<Event>, ParseError> {
-        if self.buffer.starts_with(CRLF) {
+        if self.unread().starts_with(CRLF) {
             self.consume(CRLF.len());
             self.state = State::Head;
             return Ok(Some(Event::Complete(Vec::new())));
         }
-        let Some(end) = find(&self.buffer, HEAD_END) else {
+        let Some(end) = self.search(HEAD_END) else {
             return Ok(None);
         };
-        let trailers = match header_lines(&self.buffer[..end], 0, self.lenient) {
+        let trailers = match header_lines(&self.unread()[..end], 0, self.lenient) {
             Ok(lines) => lines.into_iter().map(|(header, _)| header).collect(),
             Err((failure, position)) => return Err(self.fail(failure, position)),
         };
@@ -404,12 +477,6 @@ const INFORMATIONAL: std::ops::Range<u16> = 100..200;
 
 pub(crate) fn is_informational(status: u16) -> bool {
     INFORMATIONAL.contains(&status)
-}
-
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
 }
 
 #[cfg(test)]

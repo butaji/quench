@@ -8,7 +8,6 @@ use crate::bytecode::{FieldLookup, Operand};
 /// The tag byte of each `CallOut`, which a helper-call row passes as its immediate.
 pub(crate) const TAG_EQUALITY: u8 = 0;
 pub(crate) const TAG_BINARY: u8 = 1;
-pub(crate) const TAG_PROPERTY_KEY: u8 = 2;
 pub(crate) const TAG_PROTOCOL: u8 = 3;
 pub(crate) const TAG_FOR_IN_NEXT: u8 = 4;
 pub(crate) const TAG_LOAD_ENV_LOCAL: u8 = 5;
@@ -26,9 +25,6 @@ pub(crate) const TAG_CLONE_ENV: u8 = 16;
 pub(crate) const TAG_ARGUMENT_GET: u8 = 17;
 // merge: HEAD's Accessor keeps its variant (used by vm/call_out.rs) under a fresh tag, since theirs took 16 and 17.
 pub(crate) const TAG_ACCESSOR: u8 = 18;
-pub(crate) const TAG_TO_NUMERIC: u8 = 19;
-pub(crate) const TAG_INC_DEC: u8 = 20;
-pub(crate) const TAG_UNARY: u8 = 21;
 pub(crate) const TAG_STORE_FIELD: u8 = 22;
 pub(crate) const TAG_STORE_ELEMENT: u8 = 23;
 pub(crate) const TAG_LOAD_FIELD: u8 = 24;
@@ -36,6 +32,13 @@ pub(crate) const TAG_LOAD_ELEMENT: u8 = 25;
 pub(crate) const TAG_DECIDE_OPERAND: u8 = 26;
 pub(crate) const TAG_GLOBAL_LEXICAL_LOAD: u8 = 27;
 pub(crate) const TAG_GLOBAL_LEXICAL_STORE: u8 = 28;
+
+/// The VM's numeric update of a value (`Frame::general_update`): ToNumeric, or a `++`/`--` step.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NumericUpdate {
+    ToNumeric,
+    Step { decrement: bool },
+}
 
 /// A VM operation and the registers and immediates it reads: plain data, whose tag byte
 /// (`repr(u8)`) and fields a helper-call row passes as immediates.
@@ -57,9 +60,6 @@ pub enum CallOut {
         right: Operand,
         operator: u32,
     } = TAG_BINARY,
-    /// ToPropertyKey of `source` (`Vm::to_property_key`): a Number allocates, an object runs
-    /// guest code.
-    PropertyKey { source: Register } = TAG_PROPERTY_KEY,
     /// An iteration or spread step over its operand registers (`Protocol`).
     Protocol {
         step: Protocol,
@@ -156,14 +156,6 @@ pub enum CallOut {
         atom: u32,
         site: u16,
     } = TAG_ACCESSOR,
-    /// ToNumeric of `source` (`Vm::to_numeric`): a non-Number value's conversion, which may run guest code.
-    ToNumeric { source: Register } = TAG_TO_NUMERIC,
-    /// The `++` (or `--`) of `source` (`decrement`) by the VM's update: a Number's step, else ToNumeric and
-    /// the BigInt update (`Vm::inc_dec_value`). Defines the updated value.
-    IncDec { source: Register, decrement: bool } = TAG_INC_DEC,
-    /// The unary operator `operator` (a `UnaryOperator`) of `value` by the VM's `unary`: a non-int32
-    /// operand's negation, plus or bitwise not. Defines the result.
-    Unary { operator: u32, value: Register } = TAG_UNARY,
     /// `object.atom = value` through cache `site` by the VM's named store (`Vm::set_field_cached`), which
     /// refuses by throwing where `strict`. `object` is the register the store names, or `None` for the frame's
     /// `this` (a store to `this`, which the VM reads with `checked_this_binding`). Defines no register.

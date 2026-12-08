@@ -215,7 +215,7 @@ fn local_step<S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// `IncDecLocal`: the `++` (or `--`) of `source` written to frame local `local`, by the Number step of an
-/// int32 or binary64 operand, else the VM's update (`CallOut::IncDec`). Defines the updated value.
+/// int32 or binary64 operand, else the VM's update (`Frame::general_update`). Defines the updated value.
 #[inline(always)]
 pub(super) fn inc_dec_local<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -291,7 +291,7 @@ fn inc_dec_local_by_vm<S: NumericStage, F: NumericFrame<S>>(
     if !frame.general_operators() {
         return Step::Unresolved;
     }
-    match frame.vm_step(stage, super::CallOut::IncDec { source, decrement }, None) {
+    match frame.general_update(stage, super::NumericUpdate::Step { decrement }, source) {
         // The update has run, so the local must take it: a frame that answers an update keeps its locals.
         Some((word, fact)) => {
             assert!(

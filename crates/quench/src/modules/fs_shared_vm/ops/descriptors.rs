@@ -63,7 +63,7 @@ pub(super) fn ftruncate(c: &mut Context<'_>, args: &[RootId]) -> Call {
 }
 
 /// `open(2)` with Node's flags (and close-on-exec, as libuv opens every file).
-fn open_file(path: &Path, flags: i32, mode: u32) -> io::Result<std::fs::File> {
+pub(super) fn open_file(path: &Path, flags: i32, mode: u32) -> io::Result<std::fs::File> {
     use std::os::fd::FromRawFd;
     let path = c_path(path)?;
     // SAFETY: `path` is NUL-terminated and `mode` has the promoted C varargs type.

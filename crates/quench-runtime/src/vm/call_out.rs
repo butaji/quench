@@ -1,12 +1,14 @@
 //! The VM operations staged rows call out for (`staged::CallOut`), and the interpreter's frame
-//! that runs those rows in place. The lane's helper (`dispatch_fast::vm_operation_step`) makes the same
-//! step by `Vm::call_out`, so every tier shares the one definition.
+//! that runs those rows in place. The lane's helper (`dispatch_fast::vm_operation_step`) runs the
+//! same row on that frame over its own registers (`Vm::call_out_row`), so every tier shares the one
+//! definition.
 
 mod access_steps;
 mod binding_steps;
 mod getter_reads;
 mod host_frame;
 pub(super) use host_frame::*;
+pub use host_frame::HostRegisters;
 
 use super::*;
 use crate::bytecode::{FieldLookup, Operand, Register, WideInstruction};
@@ -134,12 +136,6 @@ impl Vm {
         operand: Value,
     ) -> Result<Option<Value>, JsError> {
         match operation {
-            CallOut::PropertyKey { .. } => self.to_property_key(p, operand).map(Some),
-            CallOut::ToNumeric { .. } => self.to_numeric(p, operand).map(Some),
-            CallOut::IncDec { decrement, .. } => {
-                self.inc_dec_value(p, operand, decrement).map(Some)
-            }
-            CallOut::Unary { operator, .. } => self.unary(p, operator, operand).map(Some),
             CallOut::Equality { .. }
             | CallOut::Binary { .. }
             | CallOut::Delete { .. }
@@ -210,6 +206,19 @@ impl Vm {
 
     /// `++` (or `--`) of `input`: the Number step, else ToNumeric and the step of the converted value
     /// (its BigInt update). The value the update defines.
+    /// The numeric update `update` of `value` (`Frame::general_update`): ToNumeric, or the `++`/`--` step.
+    pub(super) fn numeric_update_of(
+        &mut self,
+        p: &ResidualProgram,
+        update: crate::staged::NumericUpdate,
+        value: Value,
+    ) -> Result<Value, JsError> {
+        match update {
+            crate::staged::NumericUpdate::ToNumeric => self.to_numeric(p, value),
+            crate::staged::NumericUpdate::Step { decrement } => self.inc_dec_value(p, value, decrement),
+        }
+    }
+
     pub(super) fn inc_dec_value(
         &mut self,
         p: &ResidualProgram,
@@ -414,17 +423,53 @@ impl Vm {
         row: Operation<u64, ()>,
         op: crate::bytecode::Op,
     ) -> Result<(), JsError> {
+        self.host_row(p, site, row, OwnerRegisters)
+            .map(drop)
+            .map_err(|raised| raised.unwrap_or_else(|| panic!("a step left to the VM raised: {op:?}")))
+    }
+
+    /// The call-out row `instruction` of `function`, whose next record is `resume`, made in place
+    /// over `registers` (a runner's own register file): its destination written through them, and
+    /// the edge a decision takes. An error the VM raised is returned.
+    pub fn call_out_row<R: HostRegisters>(
+        &mut self,
+        p: &ResidualProgram,
+        (function, resume): (u32, usize),
+        instruction: WideInstruction,
+        registers: R,
+    ) -> Result<Option<Edge>, JsError> {
+        let row = Operation::<u64, ()>::decode(instruction, crate::staged::DecodeContext::of(p))
+            .expect("a call-out row decodes");
+        let site = CallSite {
+            owner: self.running_owner(),
+            function,
+            resume,
+        };
+        self.host_row(p, site, row, registers)
+            .map_err(|raised| raised.expect("a call-out row left to the VM raised"))
+    }
+
+    /// `row` on the host frame over `registers`: the edge it took, if any, or what the VM raised
+    /// (`None` where the row left with nothing raised).
+    fn host_row<R: HostRegisters>(
+        &mut self,
+        p: &ResidualProgram,
+        site: CallSite,
+        row: Operation<u64, ()>,
+        registers: R,
+    ) -> Result<Option<Edge>, Option<JsError>> {
         let mut frame = HostFrame {
             vm: self,
             program: p,
             site,
+            registers,
             raised: None,
         };
         match crate::staged::step(&mut Concrete::new(std::ptr::null()), &mut frame, row) {
-            Step::Unresolved => Err(frame
-                .raised
-                .unwrap_or_else(|| panic!("a step left to the VM raised: {op:?}"))),
-            Step::Value(_) | Step::Control(_) => Ok(()),
+            Step::Value(_) => Ok(None),
+            Step::Control(HostControl::Edge(edge)) => Ok(Some(edge)),
+            Step::Control(HostControl::Suspend(_)) => unreachable!("a host row does not suspend"),
+            Step::Unresolved => Err(frame.raised),
         }
     }
 }

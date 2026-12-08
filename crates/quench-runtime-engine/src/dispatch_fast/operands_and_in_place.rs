@@ -39,6 +39,34 @@ pub(super) fn call_operand_in_lane(
     operand_value_in_lane(cx, r, operand.0).expect("a call-out operand is a register or a constant")
 }
 
+/// A lane run's registers as a host frame's (`Vm::call_out_row`), re-read from the run's context at
+/// each access: guest code the VM runs may make the activations frames, whose registers the context
+/// names from then on.
+pub(super) struct LaneRegisters(pub(super) *mut LaneContext);
+
+impl quench_runtime::vm::call_out::HostRegisters for LaneRegisters {
+    fn read(&mut self, _: &mut Vm, _: VarOwner, register: Register) -> Value {
+        unsafe { (*self.0).registers }.get(register)
+    }
+
+    fn write(&mut self, _: &mut Vm, _: VarOwner, register: Register, value: Value) {
+        unsafe { (*self.0).registers }.set(register, value);
+    }
+
+    fn operand(&mut self, _: &mut Vm, _: VarOwner, operand: quench_runtime::bytecode::Operand) -> Value {
+        call_operand_in_lane(self.0, unsafe { (*self.0).registers }, operand)
+    }
+
+    fn call_owner(
+        &mut self,
+        vm: &mut Vm,
+        _: VarOwner,
+        operation: quench_runtime::staged::CallOut,
+    ) -> VarOwner {
+        vm.call_out_owner(operation)
+    }
+}
+
 /// A local operand of the running function that is a plain slot, which the general loop
 /// reads as `LoadLocalPlain` does (`Vm::operand_value`): generators and other functions that
 /// keep frame locals compare and compute with them in place, and an environment
@@ -250,17 +278,13 @@ pub(super) fn memory_after_step(cx: *mut LaneContext, incoming: MemoryView) -> M
     memory
 }
 
-/// `general_step_in_lane` within a frameless activation: a value step (`Vm::call_out`) of
+/// `general_step_in_lane` within a frameless activation: a call-out row (`Vm::call_out_row`) of
 /// the activation's registers, made beside the activations as a native runs beside them
 /// (`DeferredLaneCall`), so guest code it reaches makes them frames first; its result lands
 /// in the running function's registers then. Any other step takes the general path.
 #[cold]
 #[inline(never)]
-pub(super) fn step_beside_activations_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-) -> Resumed {
+pub(super) fn step_beside_activations_in_lane(cx: *mut LaneContext, ip: Ip) -> Resumed {
     let vm = unsafe { vm(cx) };
     let Some(function) = vm
         .lane_stack
@@ -274,7 +298,7 @@ pub(super) fn step_beside_activations_in_lane(
     let (code, pc) = unsafe { (&*(*cx).code, record_pc(cx, ip) as usize) };
     let body = code.function(function as usize);
     let instruction = body.widened(body.code[pc]);
-    let r = match beside_call_out(cx, code, r, ip, (function, pc), instruction) {
+    let r = match beside_call_out(cx, code, ip, (function, pc), instruction) {
         Ok(r) => r,
         Err(next) => return Resumed::Exit(next),
     };
@@ -294,7 +318,6 @@ pub(super) fn step_beside_activations_in_lane(
 fn beside_call_out(
     cx: *mut LaneContext,
     code: &ResidualProgram,
-    r: Registers,
     ip: Ip,
     (function, pc): (u32, usize),
     instruction: WideInstruction,
@@ -303,37 +326,23 @@ fn beside_call_out(
     if !instruction.op().steps_with_result() || instruction.result_flags() & RETURN_REGISTER != 0 {
         return Err(exit(ip));
     }
-    let (operation, result) = quench_runtime::staged::Operation::<(), ()>::decode(
+    let step = quench_runtime::staged::Operation::<(), ()>::decode(
         instruction,
         quench_runtime::staged::DecodeContext::of(code),
     )
-    .and_then(|row| row.call_out())
-    .expect("a result step is a call-out row");
+    .and_then(|row| row.host_step())
+    .expect("a result step is a host step");
     // A step of the activation's own names has its owner only beside a native's deferred call
     // (`Vm::running_owner`'s window); beside any other frameless activation, such as a resumed
     // job's, the general path makes the activations frames first.
-    if operation.names_activation() && unsafe { vm(cx) }.lane.deferred.is_none() {
+    if step.names_activation && unsafe { vm(cx) }.lane.deferred.is_none() {
         return Err(exit(ip));
     }
-    let operands = operation
-        .operands()
-        .read(&code.method_arguments, |operand| {
-            call_operand_in_lane(cx, r, operand)
-        });
-    let value = unwound_in_place(cx, ip, |vm, code| {
-        let site = CallSite {
-            owner: vm.call_out_owner(operation),
-            function,
-            resume: pc + 1,
-        };
-        vm.call_out(code, site, operation, operands)
+    unwound_in_place(cx, ip, |vm, code| {
+        vm.call_out_row(code, (function, pc + 1), instruction, LaneRegisters(cx))
     })?;
     // Guest code the step ran made the activations frames, whose registers these are.
-    let r = unsafe { (*cx).registers };
-    if let (Some(value), Some(result)) = (value, result) {
-        r.set(result, value);
-    }
-    Ok(r)
+    Ok(unsafe { (*cx).registers })
 }
 
 /// Make `operation` of the record at `ip` from the lane, as its general step would: in a

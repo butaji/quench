@@ -16,7 +16,8 @@ const CALL_OUT_INLINE_ARGUMENTS: usize = 8;
 mod lowering;
 #[path = "callout/vocabulary.rs"]
 mod vocabulary;
-pub use vocabulary::CallOut;
+pub use lowering::HostStep;
+pub use vocabulary::{CallOut, NumericUpdate};
 
 /// The registers the VM reads for a `CallOut`: up to two of fixed place, and a list a call
 /// passes (`Arguments`), which a handle names without copying it.
@@ -174,13 +175,7 @@ impl CallOut {
                 base: left,
                 key: right,
             } => [Some(left), Some(right)],
-            Self::PropertyKey { source: operand }
-            | Self::ForInNext { state: operand }
-            | Self::ToNumeric { source: operand }
-            | Self::IncDec {
-                source: operand, ..
-            }
-            | Self::Unary { value: operand, .. } => [None, Some(operand)],
+            Self::ForInNext { state: operand } => [None, Some(operand)],
             Self::ArgumentGet { index, .. } => [Some(index), None],
             _ => return self.store_operands(),
         };
@@ -301,7 +296,20 @@ pub(super) fn calling<S: NumericStage, F: NumericFrame<S>>(
     call: CallOut,
     destination: Option<Register>,
 ) -> Step<S::Word, F::Control> {
-    match frame.vm_step(stage, call, destination) {
+    let answer = frame.vm_step(stage, call, destination);
+    defining(stage, frame, answer, destination)
+}
+
+/// The step of a frame's answer to an operation a row's words leave to it (`Frame::vm_step`,
+/// `Frame::general_unary`, `Frame::general_update`): its word, written to `destination` with its fact; unresolved without one.
+#[inline(always)]
+pub(super) fn defining<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    answer: Option<(S::Word, F::Fact)>,
+    destination: Option<Register>,
+) -> Step<S::Word, F::Control> {
+    match answer {
         Some((value, fact)) => {
             if let Some(destination) = destination {
                 frame.write(stage, destination, value, fact);

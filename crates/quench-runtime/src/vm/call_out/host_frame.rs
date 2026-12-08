@@ -2,12 +2,50 @@
 
 use super::*;
 
+/// Where a host frame's row reads and writes its registers and call-out operands: the site owner's
+/// (`OwnerRegisters`, a VM frame or window), or a register file its runner keeps, such as a lane
+/// run's, which guest code the VM runs may move (each access re-reads it).
+pub trait HostRegisters {
+    fn read(&mut self, vm: &mut Vm, owner: VarOwner, register: Register) -> Value;
+    fn write(&mut self, vm: &mut Vm, owner: VarOwner, register: Register, value: Value);
+    /// A call-out operand: a register, a program constant, or a local the runner resolves.
+    fn operand(&mut self, vm: &mut Vm, owner: VarOwner, operand: Operand) -> Value;
+    /// The owner the VM makes `operation` for: the site's, unless the runner's registers belong
+    /// to no VM frame (a lane run's activations), whose call-outs name the VM's (`Vm::call_out_owner`).
+    fn call_owner(&mut self, _vm: &mut Vm, owner: VarOwner, _operation: CallOut) -> VarOwner {
+        owner
+    }
+}
+
+/// The registers of the site's owner, a VM frame or window, as the interpreter runs it.
+pub(in crate::vm) struct OwnerRegisters;
+
+impl HostRegisters for OwnerRegisters {
+    fn read(&mut self, vm: &mut Vm, owner: VarOwner, register: Register) -> Value {
+        vm.owner_register(owner, register)
+    }
+
+    fn write(&mut self, vm: &mut Vm, owner: VarOwner, register: Register, value: Value) {
+        vm.set_owner_register(owner, register, value);
+    }
+
+    fn operand(&mut self, vm: &mut Vm, owner: VarOwner, operand: Operand) -> Value {
+        match operand.register_index() {
+            Some(register) => vm.owner_register(owner, register),
+            None => vm
+                .active_constant(usize::from(operand.payload()))
+                .expect("a call-out's constant is in its program"),
+        }
+    }
+}
+
 /// The interpreter's frame for staged rows: the running frame's live registers, and the VM that
 /// answers a row's call-out in place. Its suspension hooks are `suspension`'s.
-pub(in crate::vm) struct HostFrame<'a> {
+pub(in crate::vm) struct HostFrame<'a, R: HostRegisters = OwnerRegisters> {
     pub(in crate::vm) vm: &'a mut Vm,
     pub(in crate::vm) program: &'a ResidualProgram,
     pub(in crate::vm) site: CallSite,
+    pub(in crate::vm) registers: R,
     /// What the VM raised, for the step's caller to throw.
     pub(in crate::vm) raised: Option<JsError>,
 }
@@ -19,19 +57,19 @@ pub(in crate::vm) enum HostControl {
     Suspend(crate::staged::Suspending<u64>),
 }
 
-impl Frame<Concrete> for HostFrame<'_> {
+impl<R: HostRegisters> Frame<Concrete> for HostFrame<'_, R> {
     type Fact = ();
     type Control = HostControl;
 
     fn fact(&self, _register: Register) {}
 
     fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        self.vm.owner_register(self.site.owner, register).to_bits()
+        self.registers.read(self.vm, self.site.owner, register).to_bits()
     }
 
     fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: ()) {
-        self.vm
-            .set_owner_register(self.site.owner, register, Value::from_bits(value));
+        let value = Value::from_bits(value);
+        self.registers.write(self.vm, self.site.owner, register, value);
     }
 
     fn this(&mut self, _stage: &mut Concrete) -> u64 {
@@ -116,26 +154,28 @@ impl Frame<Concrete> for HostFrame<'_> {
         stash_raise(&mut self.raised, result)
     }
 
+    /// The VM's ToPropertyKey of the register `source`. A raise is stashed for the runner.
+    fn property_key(&mut self, stage: &mut Concrete, source: Register) -> Option<(u64, ())> {
+        let value = Value::from_bits(self.read(stage, source));
+        let key = self.vm.to_property_key(self.program, value);
+        stash_raise(&mut self.raised, key).map(|key| (key.to_bits(), ()))
+    }
+
     fn vm_step(
         &mut self,
         _stage: &mut Concrete,
         operation: CallOut,
         _result: Option<Register>,
     ) -> Option<(u64, ())> {
-        let (vm, owner) = (&*self.vm, self.site.owner);
+        let (vm, registers, owner) = (&mut *self.vm, &mut self.registers, self.site.owner);
         let operands = operation
             .operands()
             .read(&self.program.method_arguments, |operand| {
-                match operand.register_index() {
-                    Some(register) => vm.owner_register(owner, register),
-                    None => vm
-                        .active_constant(usize::from(operand.payload()))
-                        .expect("a call-out's constant is in its program"),
-                }
+                registers.operand(vm, owner, operand)
             });
-        match self
-            .vm
-            .call_out(self.program, self.site, operation, operands)
+        let owner = self.registers.call_owner(self.vm, owner, operation);
+        let site = CallSite { owner, ..self.site };
+        match self.vm.call_out(self.program, site, operation, operands)
         {
             Ok(value) => Some((value.map_or(0, Value::to_bits), ())),
             Err(error) => {
@@ -146,11 +186,11 @@ impl Frame<Concrete> for HostFrame<'_> {
     }
 }
 
-impl GlobalFrame<Concrete> for HostFrame<'_> {}
+impl<R: HostRegisters> GlobalFrame<Concrete> for HostFrame<'_, R> {}
 
-impl EnvironmentFrame<Concrete> for HostFrame<'_> {}
+impl<R: HostRegisters> EnvironmentFrame<Concrete> for HostFrame<'_, R> {}
 
-impl PropertyFrame<Concrete> for HostFrame<'_> {
+impl<R: HostRegisters> PropertyFrame<Concrete> for HostFrame<'_, R> {
     type Plans = NoPlans;
 
     fn plans(&self) -> NoPlans {
@@ -158,16 +198,18 @@ impl PropertyFrame<Concrete> for HostFrame<'_> {
     }
 }
 
-impl crate::staged::ElementFrame<Concrete> for HostFrame<'_> {}
+impl<R: HostRegisters> crate::staged::ElementFrame<Concrete> for HostFrame<'_, R> {}
 
-impl NumericFrame<Concrete> for HostFrame<'_> {
+/// The host frame proves no Number: its registers hold tagged words it does not decode, so a Number
+/// row takes the VM's general operator in place, whose result is a tagged value (`Fact` is `()`).
+impl<R: HostRegisters> NumericFrame<Concrete> for HostFrame<'_, R> {
     fn int_operand(
         &mut self,
         _stage: &mut Concrete,
         _operand: Operand,
         _miss: (),
     ) -> Option<crate::staged::Int32<u64>> {
-        unreachable!("a call-out row has no numeric operand")
+        None
     }
 
     fn number_operand(
@@ -176,7 +218,7 @@ impl NumericFrame<Concrete> for HostFrame<'_> {
         _operand: Operand,
         _miss: (),
     ) -> Option<crate::staged::Float64<u64>> {
-        unreachable!("a call-out row has no numeric operand")
+        None
     }
 
     fn prove_number(
@@ -187,6 +229,35 @@ impl NumericFrame<Concrete> for HostFrame<'_> {
     ) -> Option<()> {
         None
     }
+
+    fn general_operators(&self) -> bool {
+        true
+    }
+
+    /// The VM's unary operator of the register `source`. A raise is stashed for the runner.
+    fn general_unary(
+        &mut self,
+        stage: &mut Concrete,
+        operator: u32,
+        source: Register,
+    ) -> Option<(u64, ())> {
+        let operand = Value::from_bits(self.read(stage, source));
+        let result = self.vm.unary(self.program, operator, operand);
+        stash_raise(&mut self.raised, result).map(|value| (value.to_bits(), ()))
+    }
+
+    /// The VM's numeric update of the register `source`. A raise is stashed for the runner.
+    fn general_update(
+        &mut self,
+        stage: &mut Concrete,
+        update: crate::staged::NumericUpdate,
+        source: Register,
+    ) -> Option<(u64, ())> {
+        let operand = Value::from_bits(self.read(stage, source));
+        let result = self.vm.numeric_update_of(self.program, update, operand);
+        stash_raise(&mut self.raised, result).map(|value| (value.to_bits(), ()))
+    }
+
     /// The host's registers hold tagged words, so an int32 a row computes is written as its
     /// tagged int (`IntCaseIndex`'s slot, which the branch table after it reads as an int).
     fn int_result(&mut self, _stage: &mut Concrete, word: u64) -> u64 {

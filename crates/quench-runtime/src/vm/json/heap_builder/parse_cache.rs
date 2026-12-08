@@ -49,6 +49,10 @@ pub(in crate::vm::json) const JSON_CACHE_BYTES_PER_EDGE: usize = 16;
 /// Distinct keys past which the atom table is cleared at the end of a parse, so texts with
 /// ever-new keys do not grow it without bound. Atoms are re-interned on their next use.
 pub(in crate::vm::json) const JSON_CACHE_KEYS: usize = 1 << 12;
+/// Bytes of distinct string runs the string table keeps. Past it a new run is made fresh and
+/// not recorded, so a text of many distinct strings (UUIDs, ids) neither grows the table nor
+/// drops the layouts the same parse learned; repeated runs seen before the bound still share.
+pub(in crate::vm::json) const JSON_CACHE_STRING_BYTES: usize = 1 << 18;
 
 impl JsonParseState {
     /// Readies this cache for a parse in `epoch` of the realm of `object_prototype`, whose
@@ -91,9 +95,10 @@ impl JsonParseState {
         }
     }
 
-    /// Whether the cache is within its byte and edge budgets, so the next parse keeps it.
+    /// Whether the cache is within its key and edge budgets, so the next parse keeps it. The
+    /// string table is bounded on insert (`JSON_CACHE_STRING_BYTES`), so it does not decide.
     pub(super) fn small(&self) -> bool {
-        self.key_bytes.len() + self.string_bytes.len() <= JSON_CACHE_BYTES
+        self.key_bytes.len() <= JSON_CACHE_BYTES
             && self.edges.len() <= JSON_CACHE_BYTES / JSON_CACHE_BYTES_PER_EDGE
     }
 }

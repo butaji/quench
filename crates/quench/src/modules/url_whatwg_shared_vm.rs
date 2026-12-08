@@ -18,7 +18,7 @@ pub(crate) use params::{
     append, construct_params, delete, for_each, get_all, get_value, has, is_search_params,
     params_to_string, set, size, sort,
 };
-use params::{parse_pairs, store_pairs};
+use params::{parse_pairs, refresh_query, store_pairs};
 pub(crate) use params_iter::{
     entries, iterator_inspect, iterator_next, keys, params_inspect, values,
 };
@@ -32,6 +32,9 @@ const ITERATOR_SLOT: &str = "\0node/url/iterator";
 const URL_CLASS: &str = "\0node/url/URL";
 const PARAMS_CLASS: &str = "\0node/url/URLSearchParams";
 const ITERATOR_PROTOTYPE: &str = "\0node/url/iteratorPrototype";
+/// The href a searchParams change left behind, whose query the list rebuilds on the next read;
+/// the href slot holds `undefined` meanwhile, so a read that finds a string there reads it as is.
+const QUERY_STALE_SLOT: &str = "\0node/url/queryStale";
 
 /// The URL accessors, in Node's prototype order, with whether each has a setter.
 #[derive(Clone, Copy, PartialEq)]
@@ -239,12 +242,21 @@ pub(crate) fn can_parse(
     Ok(c.boolean(parsed))
 }
 
-/// The parsed URL of a URL object; the receiver check of Node's private fields.
+/// The parsed URL of a URL object; the receiver check of Node's private fields. A query its
+/// searchParams changed is rebuilt here, on the first read after the change.
 fn this_url(c: &mut Context<'_>, this: RootId) -> Result<Url, RootedError> {
     let Some(href) = slots::read(c, this, HREF_SLOT)? else {
         let error = c.type_error_rooted("Receiver must be an instance of class URL")?;
         return Err(c.throw(error));
     };
+    if crate::modules::js::is_string(c, href) {
+        return parse_href(c, href);
+    }
+    refresh_query(c, this)
+}
+
+/// The URL a serialization names; it always reparses.
+fn parse_href(c: &mut Context<'_>, href: RootId) -> Result<Url, RootedError> {
     let href = c.to_string(href)?;
     Url::parse(&href).map_err(|_| RootedError::host("a URL's serialization reparses"))
 }

@@ -2,6 +2,38 @@ use super::*;
 use crate::staged::{Frame as _, NumericFrame};
 
 impl NumericFrame<Concrete> for InterpreterFrame<'_> {
+    /// The VM's unary operator of the register `source` at the frame's site. A raise is stashed for the runner.
+    #[inline(always)]
+    fn general_unary(
+        &mut self,
+        _stage: &mut Concrete,
+        operator: u32,
+        source: Register,
+    ) -> Option<(u64, InterpreterFact)> {
+        let (program, owner) = (self.program, self.site.owner);
+        let vm = self.vm();
+        let operand = vm.owner_register(owner, source);
+        let result = vm.unary(program, operator, operand);
+        crate::vm::call_out::stash_raise(&mut self.raised, result)
+            .map(|value| (value.to_bits(), InterpreterFact::Value))
+    }
+
+    /// The VM's numeric update of the register `source` at the frame's site. A raise is stashed for the runner.
+    #[inline(always)]
+    fn general_update(
+        &mut self,
+        _stage: &mut Concrete,
+        update: crate::staged::NumericUpdate,
+        source: Register,
+    ) -> Option<(u64, InterpreterFact)> {
+        let (program, owner) = (self.program, self.site.owner);
+        let vm = self.vm();
+        let operand = vm.owner_register(owner, source);
+        let result = vm.numeric_update_of(program, update, operand);
+        crate::vm::call_out::stash_raise(&mut self.raised, result)
+            .map(|value| (value.to_bits(), InterpreterFact::Value))
+    }
+
     /// An int32 operand's word, from its register's tagged word.
     #[inline(always)]
     fn int_operand(

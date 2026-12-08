@@ -82,16 +82,21 @@ pub(crate) fn with_import_resolver<R>(
     IMPORT_RESOLVER.with(use_resolver)
 }
 
-/// Resolves through a kept resolver. One that finds nothing clears its cache and resolves
-/// again, so a file created since a lookup cached its absence is found: Node keeps resolved
-/// requests, never failed ones.
+/// Resolves through a kept resolver. One that finds nothing resolves again through a resolver of
+/// its options whose cache starts empty, so a file created since a lookup cached its absence is
+/// found: Node keeps resolved requests, never failed ones. Only such a find clears the kept cache,
+/// which held the stale absence; a request still missing (an optional dependency's probe) leaves
+/// what the kept cache learned of every other path.
 pub(crate) fn resolve_kept<T, E>(
     resolver: &oxc_resolver::Resolver,
     resolve: impl Fn(&oxc_resolver::Resolver) -> Result<T, E>,
 ) -> Result<T, E> {
     resolve(resolver).or_else(|_| {
-        resolver.clear_cache();
-        resolve(resolver)
+        let found = resolve(&oxc_resolver::Resolver::new(resolver.options().clone()));
+        if found.is_ok() {
+            resolver.clear_cache();
+        }
+        found
     })
 }
 

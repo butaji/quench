@@ -340,6 +340,19 @@ pub(crate) fn channel_release(
 }
 
 /// `native.query(channel, kind, req, name)`: 0 once sent, or a libuv error code.
+type QueryJob = Box<dyn FnOnce() -> Result<Reply, Status> + Send>;
+
+/// The resolver work for one query; `None` when a reverse query names no literal address
+/// (`ReverseTraits::Send`).
+fn query_job(config: Config, kind: QueryKind, name: &str) -> Option<QueryJob> {
+    if kind == QueryKind::Reverse {
+        let address = system::parse_ip(name)?;
+        return Some(Box::new(move || reverse(&config, address)));
+    }
+    let name = to_ascii(name);
+    Some(Box::new(move || resolve(&config, &name, kind)))
+}
+
 pub(crate) fn query(
     c: &mut Context<'_>,
     _: RootId,
@@ -354,17 +367,13 @@ pub(crate) fn query(
     let request = arg(c, args, 2);
     let name = text(c, args, 3)?;
     let config = with_channel(c, args, |config| config.clone())?;
-    let job: Box<dyn FnOnce() -> Result<Reply, Status> + Send> = if kind == QueryKind::Reverse {
-        // `ReverseTraits::Send`: only a literal address can be reversed.
-        let Some(address) = system::parse_ip(&name) else {
-            return Ok(c.number(f64::from(system::uv_code("EINVAL"))));
-        };
-        Box::new(move || reverse(&config, address))
-    } else {
-        let name = to_ascii(&name);
-        Box::new(move || resolve(&config, &name, kind))
+    let Some(job) = query_job(config, kind, &name) else {
+        return Ok(c.number(f64::from(system::uv_code("EINVAL"))));
     };
     let (id, completions) = register(c, request, channel)?;
+    // The loop's wake descriptor ends its idle wait when this query's completion lands.
+    let wake = crate::modules::napi::thread_wake()
+        .map_err(|error| RootedError::host(error.to_string()))?;
     std::thread::Builder::new()
         .name("quench-dns".to_owned())
         .spawn(move || {
@@ -374,7 +383,8 @@ pub(crate) fn query(
                     request: id,
                     outcome: job(),
                 },
-            )
+            );
+            crate::modules::napi::notify_wake(&wake);
         })
         .map_err(|error| RootedError::host(error.to_string()))?;
     Ok(c.number(0.0))

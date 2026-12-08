@@ -187,7 +187,7 @@ fn a_decided_equality_or_key_does_not_call_the_vm_and_a_declining_host_leaves_th
         source: 0,
     };
     assert!(matches!(run(&mut frame, key), Step::Value(_)));
-    assert_eq!(frame.calls, [(CallOut::PropertyKey { source: 0 }, Some(2))]);
+    assert_eq!(frame.property_keys, [0]);
     frame.declines = true;
     assert!(matches!(run(&mut frame, key), Step::Unresolved));
     assert!(

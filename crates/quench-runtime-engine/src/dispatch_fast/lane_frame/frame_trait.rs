@@ -242,6 +242,14 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         result
     }
 
+    /// ToPropertyKey of a primitive (`primitive_property_key`); an object's conversion is the general step's.
+    #[inline(always)]
+    fn property_key(&mut self, stage: &mut Concrete, source: Register) -> Option<(u64, Boxing)> {
+        let value = Value::from_bits(self.read(stage, source));
+        // SAFETY: the running lane's context, live for the row's step.
+        unsafe { names_step::primitive_property_key(self.names?.0, value) }.map(|key| (key.to_bits(), Boxing::Value))
+    }
+
     #[inline(always)]
     fn vm_step(
         &mut self,

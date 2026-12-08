@@ -67,6 +67,23 @@ impl Vm {
         self.binary(&program, operation as u32, left, right)
     }
 
+    pub(crate) fn embedding_array_primordial(
+        &mut self,
+        method: crate::ArrayPrimordial,
+        this: RootId,
+        args: &[RootId],
+    ) -> Result<Value, JsError> {
+        use crate::ArrayPrimordial;
+        let this = self.embedding_value(this)?;
+        let args = self.embedding_arguments(args)?;
+        let program = self.embedding_program()?;
+        match method {
+            ArrayPrimordial::IndexOf => self.array_index_of_native(&program, this, &args),
+            ArrayPrimordial::Push => self.array_push_native(&program, this, &args),
+            ArrayPrimordial::Splice => self.array_splice_native(&program, this, &args),
+        }
+    }
+
     pub(crate) fn embedding_numeric_update(
         &mut self,
         root: RootId,

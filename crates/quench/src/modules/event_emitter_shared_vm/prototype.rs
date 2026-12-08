@@ -161,7 +161,6 @@ pub(crate) fn proto_emit(
     this: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let (missing, event) = (c.undefined(), arg(c, args, 0));
-    let rest = c.array_rooted(args.get(1..).unwrap_or(&[]))?;
-    emit(c, missing, &[this, event, rest])
+    let event = arg(c, args, 0);
+    emit(c, this, event, args.get(1..).unwrap_or(&[]))
 }
