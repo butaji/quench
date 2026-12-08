@@ -81,6 +81,35 @@ pub const NATIVE_ARRAY_LAYOUT: NativeArrayLayout = NativeArrayLayout {
     integrity_mask: crate::value_vec::VALUE_VEC_INTEGRITY_BITS,
 };
 
+/// The native reader's view of an iterator record (`IteratorRecord`), as the array values step reads it
+/// (`staged::iteration_steps::array_values_next`): its kind and done bytes, its source, and its
+/// position, whose low half the step stores (a word no collector traces, past no barrier). The
+/// offsets are the declaration's in this build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeIteratorLayout {
+    pub record_size: usize,
+    pub source_offset: usize,
+    pub kind_offset: usize,
+    pub done_offset: usize,
+    pub index_offset: usize,
+    pub position_high_offset: usize,
+    /// The kinds below this one step an array's values (`IteratorKind::VALUES_KINDS`).
+    pub values_kinds: u8,
+}
+
+pub const NATIVE_ITERATOR_LAYOUT: NativeIteratorLayout = {
+    use cell::IteratorRecord as R;
+    NativeIteratorLayout {
+        record_size: std::mem::size_of::<R>(),
+        source_offset: std::mem::offset_of!(R, source),
+        kind_offset: std::mem::offset_of!(R, kind),
+        done_offset: std::mem::offset_of!(R, done),
+        index_offset: std::mem::offset_of!(R, index),
+        position_high_offset: std::mem::offset_of!(R, ext.position_high),
+        values_kinds: cell::IteratorKind::VALUES_KINDS,
+    }
+};
+
 /// The native view of a hot record space's allocation cursor (`records::RecordCursor`): the run
 /// `[next, limit)` of fresh ids whose occupancy is already set. An inline allocation loads
 /// `next` and `limit`, and when `next < limit` stores `next + 1`, takes the old `next` as the

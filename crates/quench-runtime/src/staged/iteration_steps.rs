@@ -1,0 +1,98 @@
+//! The array values step of the iteration protocol as a staged row: `%ArrayIteratorPrototype%.next`
+//! of a built-in array iterator over a plain array, whose step a for-of or destructuring site makes
+//! with no call and, delivered to the step's own `done` and `value` reads
+//! (`call_iteration::step_yielded`), no result object. The interpreter runs it on `Concrete`; a step
+//! the row does not prove leaves at `miss` for the general step, which also takes the step past the
+//! end (it marks the iterator done, once per loop) and any hole.
+
+use super::region::Region;
+use super::{Concrete, Stage, elements};
+use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
+use crate::heap::NATIVE_ITERATOR_LAYOUT as ITERATOR;
+use crate::value::ValueLayout;
+
+/// The record of the direct iterator `iterator` among the iterator records at `iterators`, which
+/// must be present: else leave at `miss`.
+#[inline(always)]
+fn iterator_record<S: Stage>(
+    stage: &mut S,
+    iterators: S::Word,
+    iterator: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let family = stage.and_imm(iterator, ValueLayout::HEAP_FAMILY_MASK);
+    let direct = stage.eq_imm(family, ValueLayout::DIRECT_ITERATOR_TAG);
+    stage.guard(direct, miss)?;
+    let present = stage.ne_imm(iterators, 0u32);
+    stage.guard(present, miss)?;
+    let index = stage.and_imm(iterator, u64::from(u32::MAX));
+    let offset = stage.mul_imm(index, ITERATOR.record_size as u64);
+    Some(stage.add(iterators, offset))
+}
+
+/// The low half of the position of the iterator record `record`, where it steps an array's values,
+/// is not done, and its position fits that half (an array's dense backing never passes it): else
+/// leave at `miss`.
+#[inline(always)]
+fn values_position<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
+    let at = Region::Records.mutable();
+    let kind = stage.load_u8(at, record, ITERATOR.kind_offset as i32);
+    let other = stage.ugt_imm(kind, u64::from(ITERATOR.values_kinds - 1));
+    let values = stage.not(other);
+    stage.guard(values, miss)?;
+    let done = stage.load_u8(at, record, ITERATOR.done_offset as i32);
+    let running = stage.eq_imm(done, 0u32);
+    stage.guard(running, miss)?;
+    let high = stage.load_u32(at, record, ITERATOR.position_high_offset as i32);
+    let narrow = stage.eq_imm(high, 0u32);
+    stage.guard(narrow, miss)?;
+    Some(stage.load_u32(at, record, ITERATOR.index_offset as i32))
+}
+
+/// The element the step of `iterator` by `method` yields, the iterator moved past it: `method` is
+/// `next`, the shared `%ArrayIteratorPrototype%.next` the native table roots, `iterator` a direct
+/// array values iterator not done (among the records at `iterators`), its source a direct array
+/// without extras (among the records at `arrays`: no indexed descriptor, arguments map or sparse
+/// elements) and a present element at its position. Anything else leaves at `miss` before any
+/// write: the general step decides it.
+#[inline(always)]
+pub(crate) fn array_values_next<S: Stage>(
+    stage: &mut S,
+    (iterators, arrays): (S::Word, S::Word),
+    (iterator, method, next): (S::Word, S::Word, S::Word),
+    miss: S::Miss,
+) -> Option<S::Word> {
+    super::guard::same_word(stage, method, next, miss)?;
+    let record = iterator_record(stage, iterators, iterator, miss)?;
+    let position = values_position(stage, record, miss)?;
+    let at = Region::Records.mutable();
+    let source = stage.load_u64(at, record, ITERATOR.source_offset as i32);
+    let header = super::proof::ArrayRecord::guard(stage, arrays, source, miss)?
+        .plain_header(stage, miss)?;
+    let length = stage.load_u32(
+        Region::Elements.mutable(),
+        header,
+        ARRAY.header_length_offset as i32,
+    );
+    let values = stage.add_imm(header, ARRAY.header_values_offset as u64);
+    let (_, element) = elements::dense_element(stage, values, length, position, miss)?;
+    let moved = stage.add_imm(position, 1u32);
+    stage.store_u32(at, record, ITERATOR.index_offset as i32, moved);
+    Some(element)
+}
+
+/// The interpreter's reading of `array_values_next` over the iterator records at `iterators` and
+/// the array records at `arrays`; `None` leaves the step to the general one.
+#[inline(always)]
+pub fn concrete_array_values_next(
+    (iterators, arrays): (*const crate::heap::IteratorRecord, *const crate::heap::ArrayObject),
+    (iterator, method, next): (crate::Value, crate::Value, crate::Value),
+) -> Option<crate::Value> {
+    array_values_next(
+        &mut Concrete::new(std::ptr::null()),
+        (iterators as u64, arrays as u64),
+        (iterator.to_bits(), method.to_bits(), next.to_bits()),
+        (),
+    )
+    .map(crate::Value::from_bits)
+}

@@ -82,17 +82,16 @@ pub(crate) fn with_import_resolver<R>(
     IMPORT_RESOLVER.with(use_resolver)
 }
 
-/// Resolves through a kept resolver. One that finds nothing clears its cache and resolves
-/// again, so a file created since a lookup cached its absence is found: Node keeps resolved
-/// requests, never failed ones.
+/// Resolves through a kept resolver. One that finds nothing resolves again on an empty cache,
+/// so a file created since a lookup cached its absence is found: Node keeps resolved requests,
+/// never failed ones. The kept cache survives the miss: an optional-dependency probe
+/// (`try { require("fsevents") } catch {}`) must not make every later request read each
+/// `package.json` and directory again.
 pub(crate) fn resolve_kept<T, E>(
     resolver: &oxc_resolver::Resolver,
     resolve: impl Fn(&oxc_resolver::Resolver) -> Result<T, E>,
 ) -> Result<T, E> {
-    resolve(resolver).or_else(|_| {
-        resolver.clear_cache();
-        resolve(resolver)
-    })
+    resolve(resolver).or_else(|_| resolve(&oxc_resolver::Resolver::new(resolver.options().clone())))
 }
 
 pub(crate) use crate::modules::keys::NODE_MODULES;

@@ -252,7 +252,7 @@ impl FunctionCompiler<'_, '_> {
         clone_environment: bool,
         label: Option<Atom>,
     ) {
-        let state_atom = self.hidden_local("\0quench:for-in:state");
+        let state_atom = self.frame_temporary("for-in-state");
         self.store_atom(state_atom, state);
         let head = self.code.len() as u32;
         let state = self.load_atom(state_atom);
@@ -310,7 +310,7 @@ impl FunctionCompiler<'_, '_> {
         clone_environment: bool,
         label: Option<Atom>,
     ) {
-        let iterator_atom = self.hidden_local("\0quench:for-of:iterator");
+        let iterator_atom = self.frame_temporary("for-of-iterator");
         let iterator = self.reg();
         self.emit(
             if await_values {
@@ -335,7 +335,7 @@ impl FunctionCompiler<'_, '_> {
             next_cache,
             next_atom,
         );
-        let next_method_atom = self.hidden_local("\0quench:for-of:next-method");
+        let next_method_atom = self.frame_temporary("for-of-next-method");
         self.store_atom(next_method_atom, next_method);
         let head = self.code.len() as u32;
         let iterator = self.load_atom(iterator_atom);
@@ -391,7 +391,7 @@ impl FunctionCompiler<'_, '_> {
         let disposal_error = using_iteration.map(|_| {
             self.push_disposal_scope();
             self.push_disposal_context();
-            self.hidden_local("\0quench:for-of-using-error")
+            self.frame_temporary("for-of-using-error")
         });
         let cloned = (clone_environment
             && matches!(

@@ -228,7 +228,4 @@ const _: () = assert!(FUNCTION_TARGETS.is_power_of_two());
 // A plan's values fill a receiver's inline slots (`ConstructPlan::allocate`).
 const _: () = assert!(INLINE_PROPERTY_COUNT <= CONSTRUCT_PLAN_FIELDS);
 
-// `ConstructPlan::defaulted` holds a bit per field.
-const _: () = assert!(CONSTRUCT_PLAN_FIELDS <= u8::BITS as usize);
-
 const _: () = assert!(CONSTRUCT_PLANS.is_power_of_two());

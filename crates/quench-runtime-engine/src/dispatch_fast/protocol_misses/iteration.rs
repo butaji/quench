@@ -1,4 +1,5 @@
-//! Protocol misses of iterator and generator steps (`protocol_family::ITERATION`).
+//! Protocol misses of iterator and generator steps (`protocol_family::ITERATION`), all one body
+//! (`iteration_steps::iteration_step_miss`).
 
 /// A plain iterator step.
 pub(crate) const STEP: u8 = 0;
@@ -8,3 +9,4 @@ pub(crate) const READS_EMITTED: u8 = 1;
 pub(crate) const READS_THREADED: u8 = 2;
 /// A destructuring step.
 pub(crate) const BINDING: u8 = 3;
+

@@ -28,11 +28,14 @@ pub enum FunctionKind {
     Native(Native),
 }
 
+/// One byte, the array values kinds first (`VALUES_KINDS`), so compiled code tests a record's kind
+/// with one compare (`NATIVE_ITERATOR_LAYOUT`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum IteratorKind {
     Array,
-    ArrayKeys,
     ArrayValues,
+    ArrayKeys,
     ArrayEntries,
     String,
     MapKeys,
@@ -67,8 +70,11 @@ impl IteratorKind {
     /// An array iterator whose step yields the element itself: `values()` and the default.
     #[inline]
     pub(crate) fn is_array_values_iterator(self) -> bool {
-        matches!(self, Self::Array | Self::ArrayValues)
+        (self as u8) < Self::VALUES_KINDS
     }
+
+    /// The kinds below this one step an array's own values: the default and `values()`.
+    pub(crate) const VALUES_KINDS: u8 = Self::ArrayKeys as u8;
 
     #[inline]
     pub(crate) fn is_collection_iterator(self) -> bool {

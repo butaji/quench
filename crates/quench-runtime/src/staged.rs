@@ -207,6 +207,7 @@ pub mod frame;
 pub(crate) mod holder;
 pub mod inlined_call;
 pub(crate) mod iteration;
+pub mod iteration_steps;
 pub mod naming;
 pub(crate) mod native_frame;
 pub mod protocol;

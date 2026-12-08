@@ -55,13 +55,13 @@ pub struct ConstructPlan {
     pub parameters: [u16; CONSTRUCT_PLAN_FIELDS],
     /// Fields whose store defaults a falsy argument (`InitializerStore::fallback`), one bit
     /// per field index, each taking `fallbacks` at its index then.
-    pub defaulted: u8,
+    pub defaulted: PlanFieldMask,
     /// Fields whose store writes a constant (`InitializerValue::Constant`), one bit per field
     /// index, each taking `fallbacks` at its index whatever is passed.
-    pub constant: u8,
+    pub constant: PlanFieldMask,
     /// Fields whose store computes a Number from its parameter (`InitializerValue::Numeric`),
     /// one bit per field index, each with `operators` and the constant in `fallbacks` at it.
-    pub computed: u8,
+    pub computed: PlanFieldMask,
     /// Each field's class, derived from the masks with the header (`derive_header`), so a
     /// construction walks one dense array.
     pub classes: [FieldClass; CONSTRUCT_PLAN_FIELDS],
@@ -95,8 +95,14 @@ pub struct FieldUse {
     pub tagged: bool,
 }
 
-/// Fields a `ConstructPlan` names; an initializer storing more keeps running its adds.
-pub const CONSTRUCT_PLAN_FIELDS: usize = 8;
+/// One bit per field a `ConstructPlan` names (`defaulted`, `constant`, `computed`). Thirty-two
+/// covers the constructors of real packages (semver's `SemVer` stores ten fields): a constructor
+/// past the plan builds a plan attempt and moves its storage on every construction, about 13x
+/// the planned cost.
+pub type PlanFieldMask = u32;
+
+/// Fields a `ConstructPlan` names, one per mask bit; an initializer storing more keeps running its adds.
+pub const CONSTRUCT_PLAN_FIELDS: usize = PlanFieldMask::BITS as usize;
 
 /// Which constructions allocate from a `ConstructPlan`, and how they compute its fields.
 #[derive(Clone, Copy, PartialEq, Eq)]

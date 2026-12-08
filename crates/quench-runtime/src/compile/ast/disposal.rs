@@ -33,7 +33,7 @@ impl FunctionCompiler<'_, '_> {
     }
 
     pub(super) fn push_disposal_context(&mut self) {
-        let return_atom = self.hidden_local("\0quench:using-return");
+        let return_atom = self.frame_temporary("using-return");
         self.push_finally_context(return_atom);
     }
 

@@ -68,7 +68,7 @@ impl FunctionCompiler<'_, '_> {
                     VariableDeclarationKind::Using | VariableDeclarationKind::AwaitUsing
                 )
         )
-        .then(|| self.hidden_local("\0quench:for-using-error"));
+        .then(|| self.frame_temporary("for-using-error"));
         if disposal_error.is_some() {
             self.push_disposal_scope();
             self.push_disposal_context();
