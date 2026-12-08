@@ -380,7 +380,7 @@ unsafe fn body_read_answer(
 
 /// The target a lane body's call of `callee` activates: the site's linked entry, else the one
 /// the lane's call resolves for a script function of the running program
-/// (`script_call_resolve_miss`: `Vm::resolve_script_call_target`), which links the site.
+/// (`resolved_call_form`: `Vm::resolve_script_call_target`), which links the site.
 fn body_call_target_in_lane(
     cx: *mut LaneContext,
     vm: &mut Vm,

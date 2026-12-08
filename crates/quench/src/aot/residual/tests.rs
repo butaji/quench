@@ -27,7 +27,7 @@ const PRIMITIVES: &[(&str, Expect)] = &[
     // A finite `crlfDelay` pairs a `\r\n` split across reads by time, which the row does not.
     ("lines_crlf_finite.ts", Expect::Declines("crlfDelay")),
     // A line borrows the input's buffer: the heap may not hold it.
-    ("lines_kept.ts", Expect::Declines("push")),
+    ("lines_kept.ts", Expect::Declines("a growing array of Line")),
     // Nor may a frame read it past the next step, which moves the buffer.
     ("lines_held_across.ts", Expect::Declines("")),
     // A throw out of the loop closes the lines' iterator on the way to the async function's
@@ -143,7 +143,7 @@ fn only_summary(
 /// the row bases (`currentRow` 11, `lastRow` 10, `nextRow` 12) and their steps. The outer loops stay without a summary.
 #[test]
 fn loop_access_row_bases_are_forms_of_the_counter() {
-    use super::loop_access::{Access, Bound};
+    use super::{loop_access::Access, loop_counter::Bound};
     let summary = only_summary(loops_of("loop_row_bases.js", "lin_solve"))
         .expect("the inner loop has a summary");
     assert_eq!(summary.counter.register, 14);

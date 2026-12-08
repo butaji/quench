@@ -161,7 +161,7 @@ pub fn unfold(callee: Body<'_>, site: Site) -> Result<Unfolded, Refused> {
     for (argument, home) in &copied {
         out.push(
             None,
-            crate::staged::meaning::move_instruction(site.base + home, site.window + argument),
+            WideInstruction::new(Op::Move, site.base + home, site.window + argument, 0, 0),
         );
     }
     for (pc, instruction) in live_code(code, &unfolding.reached) {
@@ -375,9 +375,12 @@ pub struct Frame<'a> {
 /// The callee instruction `plain` over the caller's registers, with `this` taken from the call's receiver.
 fn this_or_renamed(plain: WideInstruction, frame: &Frame<'_>) -> Option<WideInstruction> {
     match plain.op() {
-        Op::LoadThis => Some(crate::staged::meaning::move_instruction(
+        Op::LoadThis => Some(WideInstruction::new(
+            Op::Move,
             (frame.register)(plain.result_register()),
             frame.this,
+            0,
+            0,
         )),
         op => match this_store(op) {
             Some(store) => Some(WideInstruction::new(
@@ -446,7 +449,7 @@ fn complete(
         Completion::Elide { last } => (value != frame.result, !last),
     };
     if moves {
-        out.push(crate::staged::meaning::move_instruction(frame.result, value));
+        out.push(WideInstruction::new(Op::Move, frame.result, value, 0, 0));
     }
     if jumps {
         out.push(WideInstruction::new(Op::Jump, 0, 0, 0, frame.continuation));
@@ -462,23 +465,17 @@ fn this_store(op: Op) -> Option<Op> {
     }
 }
 
-/// The registers `instruction` reads (`read_registers`), as far as the renamer names them.
+/// The registers `instruction` reads: every register it names, but its result (field A, named first).
 fn reads(instruction: WideInstruction) -> Vec<Register> {
-    read_registers(instruction).unwrap_or_else(|named| named)
-}
-
-/// The registers `instruction` reads: every register it names, windows whole, but its result (field A, named first);
-/// `Err` with those named so far where the renamer refuses it.
-pub fn read_registers(instruction: WideInstruction) -> Result<Vec<Register>, Vec<Register>> {
     let named = std::cell::RefCell::new(Vec::new());
     let record = |register: Register| {
         named.borrow_mut().push(register);
         register
     };
-    let renames = renamed(instruction, &record, 0, &|target| Some(target)).is_some();
+    let _ = renamed(instruction, &record, 0, &|target| Some(target));
     let mut registers = named.into_inner();
     if instruction.defined_register().is_some() && !registers.is_empty() {
         registers.remove(0);
     }
-    if renames { Ok(registers) } else { Err(registers) }
+    registers
 }

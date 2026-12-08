@@ -48,7 +48,7 @@ pub(super) fn keep_live_instructions(
 /// Overwrites the unread removable moves of `analysis` with `NOP`, returning their positions.
 pub(super) fn nop_unread_moves(function: &mut BcFunction, analysis: &CodeLiveness) -> Vec<usize> {
     let protected = function_protected_positions(function);
-    let parameter_storage = parameter_register_set(function);
+    let parameter_storage = parameter_storage(function);
     let changed = unread_move_positions(
         function,
         analysis,

@@ -9,7 +9,7 @@ use quench_layers::engine::closed_code::frontend::{
 };
 use quench_layers::engine::closed_code::ir::{self, types, AbiParam, TargetIsa};
 use quench_layers::engine::{
-    emit_native_module_with_sites, ImageContract, NativeData, NativeFunction, NATIVE_FUNCTION_NAMESPACE,
+    emit_native_module_with_sites, NativeData, NativeFunction, NATIVE_FUNCTION_NAMESPACE,
 };
 use quench_runtime::vm::jit_backend::NativeTarget;
 use quench_runtime::ResidualProgram;
@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 40] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 43] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -58,14 +58,21 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 40] = [
     ("quench_line_number", &[T::F64], &[]),
     ("quench_text_number", &[T::F64], &[]),
     ("quench_text_string", &[], &[T::P]),
-    ("quench_array_pop", &[T::P, T::I64], &[T::I64]),
     ("quench_array_reserve", &[T::P, T::I64, T::I64, T::I64], &[]),
     ("quench_input_line", &[], &[T::P, T::I64]),
     ("quench_withhold", &[], &[]),
     ("quench_restart", &[T::I64], &[]),
     ("quench_strings_equal", &[T::P, T::P], &[T::I8]),
-    ("quench_error_record", &[T::I64, T::P, T::I64], &[T::P]),
-    ("quench_arena_allocate_preserving", &[T::P], &[T::P]),
+    ("quench_regexp_find", &[T::I64, T::P, T::P, T::P, T::I32], &[T::I32]),
+    (
+        "quench_regexp_replace",
+        &[T::I64, T::P, T::P, T::P, T::P],
+        &[T::I32],
+    ),
+    ("quench_regexp_reset", &[T::I64], &[]),
+    ("quench_text_substring", &[T::P, T::I32, T::I32], &[T::I8]),
+    ("quench_string_units", &[T::P], &[T::I32]),
+    ("quench_string_unit", &[T::P, T::I32], &[T::I32]),
     ("quench_input_read", &[T::P, T::I64], &[T::I64]),
     (
         "quench_input_line_end",
@@ -119,8 +126,6 @@ pub(super) enum Edge {
     TextNumber,
     /// Ends the text as a string value (`kinds::Val::Str`).
     TextString,
-    /// Removes a growing array's last value (`Array.prototype.pop`).
-    ArrayPop,
     /// Grows a growing array to hold a store at a key past its length (an indexed store's edge).
     ArrayReserve,
     /// Standard input's next line: its UTF-16 units' address (null past the last) and count (`input::quench_input_line`).
@@ -133,10 +138,19 @@ pub(super) enum Edge {
     Restart,
     /// Whether two string values are equal (`text::quench_strings_equal`), as a byte.
     StringsEqual,
-    /// A new error record of a class word and a message (`edges::error_record`): every throw site's one call.
-    ErrorRecord,
-    /// `ArenaAllocate` keeping every register but its result (`preserving::PRESERVING`), where a float outlives it.
-    ArenaAllocatePreserving,
+    /// A literal's matcher run over an ASCII subject (`regexp_edges::quench_regexp_find`): a `regexp` status.
+    RegExpFind,
+    /// A literal's `replace` of an ASCII subject into the text (`regexp_edges::quench_regexp_replace`).
+    RegExpReplace,
+    /// A literal's evaluation: a new object of its site, whose `lastIndex` is 0 (`regexp_edges::quench_regexp_reset`).
+    RegExpReset,
+    /// `substring` of a string value written into the text, as a byte: whether it served the string
+    /// (`string_slice_edges::quench_text_substring`).
+    TextSubstring,
+    /// The UTF-16 unit count of a string past ASCII (`string_slice_edges::quench_string_units`).
+    StringUnits,
+    /// The UTF-16 unit of a string past ASCII at an index, or `NO_UNIT` (`string_slice_edges::quench_string_unit`).
+    StringUnit,
 }
 
 impl Edge {
@@ -147,8 +161,6 @@ impl Edge {
         matches!(
             self,
             Edge::ArenaAllocate
-                | Edge::ArenaAllocatePreserving
-                | Edge::ErrorRecord
                 | Edge::NumberFixed
                 | Edge::NumberPrecision
                 | Edge::NumberRadix
@@ -156,13 +168,6 @@ impl Edge {
         )
     }
 }
-
-/// The edge rows a leaf spliced into its callers may call (`native_object::inline_leaves`): plain safepoints, which
-/// raise nothing and read no site but their stack map.
-pub(super) const SAFEPOINTS: [&str; 2] = [
-    EDGES[Edge::ArenaAllocate as usize].0,
-    EDGES[Edge::ArenaAllocatePreserving as usize].0,
-];
 
 /// The ABI type of numeric rank `rank` (`Val::rank`).
 pub(super) fn rank_type(rank: u8) -> ir::Type {
@@ -204,16 +209,6 @@ impl Module<'_> {
         let mut signature = ir::Signature::new(self.call_conv);
         signature.params = abi(params);
         signature.returns = abi(returns);
-        signature
-    }
-
-    /// The signature of edge row `index` (`EDGES`), in its calling convention (`PRESERVING`).
-    pub(super) fn edge_signature(&self, index: usize) -> ir::Signature {
-        let (_, params, returns) = EDGES[index];
-        let mut signature = self.signature(params, returns);
-        if super::preserving::PRESERVING.iter().any(|(_, preserving)| *preserving as usize == index) {
-            signature.call_conv = ir::CallConv::PreserveAll;
-        }
         signature
     }
 
@@ -285,36 +280,30 @@ pub(super) fn object(
     // A call that may throw names its callee from the source (`throw_not_function`): the source's call sites are
     // parsed once here, not each function's text once per such call.
     program.freeze_native_diagnostics();
-    let (functions, records, sites, provenance) = functions(program, analysis, entry_path, &*isa)?;
+    let definition = |_, name, function| Ok(NativeFunction::Definition { name, function });
+    let (mut functions, defined, records, sites, provenance) =
+        functions(program, analysis, entry_path, &*isa, definition)?;
+    functions.extend(defined);
     Ok((
-        emit_native_module_with_sites(
-            "quench_residual_image",
-            functions,
-            records,
-            target,
-            ImageContract { sites, safepoints: &SAFEPOINTS, frames_by_stack_maps: true },
-        )?,
+        emit_native_module_with_sites("quench_residual_image", functions, records, target, sites)?,
         provenance,
     ))
 }
 
-/// The functions of `program` for `isa`, the support object's edge rows first as imports
-/// (`EDGES`), then each reached function, the entry as `main`; the data they address; and where their
-/// instructions came from.
-pub(super) fn functions(
+/// A program's functions: the support object's edge rows as imports (`EDGES`), then what `define` made of each
+/// reached function, by declaration index after them; the data they address, the site table's record, and where
+/// their instructions came from.
+pub(super) type Functions<T> = (Vec<NativeFunction>, Vec<T>, Vec<NativeData>, Option<usize>, Provenance);
+
+/// The functions of `program` for `isa`, each reached function, the entry as `main`, handed to `define` with its
+/// declaration index as it is emitted, callees first (`define_functions`).
+pub(super) fn functions<T>(
     program: &ResidualProgram,
     analysis: &Analysis,
     entry_path: &str,
     isa: &dyn TargetIsa,
-) -> Result<
-    (
-        Vec<NativeFunction>,
-        Vec<NativeData>,
-        Option<usize>,
-        Provenance,
-    ),
-    String,
-> {
+    define: impl FnMut(usize, String, ir::Function) -> Result<T, String>,
+) -> Result<Functions<T>, String> {
     let mut module = Module {
         program,
         analysis,
@@ -335,10 +324,11 @@ pub(super) fn functions(
         let signature = module.function_signature(*index, kinds)?;
         module.declared[*index as usize] = Some(((DEFINED_FROM + order) as u32, signature));
     }
-    let mut functions: Vec<NativeFunction> = (0..EDGES.len())
-        .map(|index| NativeFunction::Import {
-            name: EDGES[index].0.to_owned(),
-            signature: module.edge_signature(index),
+    let mut functions: Vec<NativeFunction> = EDGES
+        .iter()
+        .map(|(name, params, returns)| NativeFunction::Import {
+            name: (*name).to_owned(),
+            signature: module.signature(params, returns),
         })
         .collect();
     functions.push(NativeFunction::Import {
@@ -346,23 +336,23 @@ pub(super) fn functions(
         signature: module.signature(&[], &[]),
     });
     let mut data = crate::aot::replay::Data::default();
-    let (defined, provenance) = define_functions(&module, &mut data, &reached)?;
-    functions.extend(defined);
+    let (defined, provenance) = define_functions(&module, &mut data, &reached, define)?;
     data.finish_roots();
     let sites = data.sites.map(|index| index as usize);
-    Ok((functions, data.records, sites, provenance))
+    Ok((functions, defined, data.records, sites, provenance))
 }
 
-/// The definitions of `reached`, in its order, emitted callees first (`collects::order`), and where their
-/// instructions came from.
-fn define_functions(
+/// What `define` made of each definition of `reached`, in its order, emitted callees first (`collects::order`), and
+/// where their instructions came from. Past the first refusal nothing more is defined: the program declines.
+fn define_functions<T>(
     module: &Module<'_>,
     data: &mut crate::aot::replay::Data,
     reached: &[(u32, &FunctionKinds)],
-) -> Result<(Vec<NativeFunction>, Provenance), String> {
+    mut define: impl FnMut(usize, String, ir::Function) -> Result<T, String>,
+) -> Result<(Vec<T>, Provenance), String> {
     let mut context = FunctionBuilderContext::new();
     let mut provenance = Provenance::default();
-    let mut defined: Vec<Option<NativeFunction>> = (0..reached.len()).map(|_| None).collect();
+    let mut defined: Vec<Option<T>> = (0..reached.len()).map(|_| None).collect();
     // Every function's refusal, not the first one's: one compile names each blocker (R-cb).
     let mut refusals = Vec::new();
     for at in super::collects::order(module.program, module.analysis, reached) {
@@ -382,7 +372,9 @@ fn define_functions(
         if quench_runtime::trace::Channel::AotIr.on() {
             eprintln!("QUENCH_TRACE aot-ir: {name}\n{}", function.display());
         }
-        defined[at] = Some(NativeFunction::Definition { name, function });
+        if refusals.is_empty() {
+            defined[at] = Some(define(DEFINED_FROM + at, name, function)?);
+        }
     }
     if !refusals.is_empty() {
         return Err(refusals.join("; "));
@@ -574,12 +566,10 @@ fn emit_with(
         emitter.fields = super::field_cache::FieldCache::off(emitter.code.len());
     }
     let provenance = emitter.run()?;
-    quench_layers::engine::closed_code::remove_trivial_params(builder.func);
     quench_layers::engine::closed_code::declare_roots(&mut builder, module.pointer);
     if let Some(collects) = module.collects.borrow_mut().get_mut(index as usize) {
         *collects = builder.has_safepoint();
     }
     builder.finalize(module.frontend);
-    super::preserving::preserving(&mut function);
     Ok((function, provenance))
 }

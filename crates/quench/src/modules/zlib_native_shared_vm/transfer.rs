@@ -301,11 +301,18 @@ fn queue_write_poll(
 fn queue_poll(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
     let callback =
         c.host_function_with_data(crate::host::shared_vm::operation!("zlibNativePoll"), data)?;
+    let shared = node_state(c);
+    let id = shared
+        .borrow_mut()
+        .scheduler
+        .reserve_shared_immediate_id()
+        .ok_or_else(|| RootedError::host("compression completion identifiers exhausted"))?;
     let callback = c.retain(callback)?;
     let undefined = c.undefined();
     let receiver = c.retain(undefined)?;
-    // The worker's completion wakes the loop, whose poll phase runs the parked poll.
-    node_state(c).borrow_mut().scheduler.park_host_poll(
+    shared.borrow_mut().scheduler.queue_shared_immediate(
+        id,
+        crate::modules::shared_event_loop::SharedImmediateOwner::Worker,
         crate::modules::shared_event_loop::SharedCallback {
             execution: None,
             callback,

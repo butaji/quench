@@ -66,10 +66,6 @@ pub struct Context {
     /// Quench: a pass the embedder runs once known branches are folded (after the egraph), returning whether it
     /// changed the graph. Quench merges short-circuit tests and predicates the diamonds they leave there.
     pub after_branches: Option<fn(&mut Function) -> bool>,
-
-    /// Quench: whether the stores to stack slots nothing reads go after the egraph (`slot_stores`): only for an
-    /// embedder whose slots no runtime reads but through the function's loads and stack maps.
-    pub unread_slot_stores: bool,
 }
 
 impl Context {
@@ -96,7 +92,6 @@ impl Context {
             regalloc_ctx: regalloc2::Ctx::default(),
             release_ir: false,
             after_branches: None,
-            unread_slot_stores: false,
         }
     }
 
@@ -415,10 +410,6 @@ impl Context {
         );
         pass.run();
         log::debug!("egraph stats: {:?}", pass.stats);
-        // QUENCH: the stores the egraph forwarded to every load of their slot are dead (`slot_stores`).
-        if self.unread_slot_stores {
-            crate::slot_stores::run(&mut self.func);
-        }
         trace!("After egraph optimization:\n{}", self.func.display());
         crate::conditional_xor::run(&mut self.func);
         self.compute_cfg();

@@ -10,8 +10,8 @@ use super::readline_rules;
 mod text;
 use text::text_append;
 pub(super) use text::{
-    quench_strings_equal, quench_text_begin, quench_text_bytes, quench_text_end, quench_text_integer,
-    text_string, TEXT,
+    quench_strings_equal, quench_text_begin, quench_text_bytes, quench_text_end,
+    quench_text_integer, text_string, TEXT,
 };
 /// The line feed and carriage return as bytes (`readline_rules::line_ending` over bytes).
 const BYTE_LINE_FEED: u8 = b'\n';
@@ -273,20 +273,6 @@ fn scaled(mut value: u64, mut exponent: i32, sign: u64) -> f64 {
 
 /// The longest shortest round-trip decimal of a binary64: 17 significant digits.
 
-/// A new error record (`unwind::ERROR_WORDS`): class word `class` (`unwind::ERROR_NAMES`), then the message of
-/// `length` bytes at `bytes`. Out of line, a throw site's one call: a raise is cold, and the record is the same three
-/// words at every site.
-pub(super) extern "C" fn error_record(class: usize, bytes: *const u8, length: usize) -> *mut usize {
-    let record = super::arena::arena_allocate(super::unwind::ERROR_WORDS * core::mem::size_of::<usize>()).cast::<usize>();
-    // SAFETY: the arena hands out `ERROR_WORDS` writable, aligned words.
-    unsafe {
-        for (word, value) in [class, bytes as usize, length].into_iter().enumerate() {
-            record.add(word).write(value);
-        }
-    }
-    record
-}
-
 /// `Number.prototype.toFixed(digits)` of `value` (`digits` in 0..=100, which the residual proved): the text in the
 /// arena, its length in `length`. A non-finite value or one of magnitude 1e21 or more writes `Number::toString`.
 ///
@@ -357,7 +343,7 @@ fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) ->
         value if value == f64::NEG_INFINITY => b"-Infinity",
         0.0 => b"0",
         value => {
-            let (digits, count, point) = super::number_shortest::shortest(value);
+            let (digits, count, point) = super::system::shortest_digits(value);
             let mut at = 0;
             let mut put = |piece: &[u8]| {
                 if let Some(slot) = text.get_mut(at..at + piece.len()) {

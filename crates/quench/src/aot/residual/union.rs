@@ -75,18 +75,24 @@ pub(super) fn load_field(
         (all, 0) if all == classes.len() => Ok(Val::Method(atom)),
         // A chain a later store links (`Facts::protos`) may give the rest the method: nothing until the stores settle.
         (_, 0) if !facts.settled() => Ok(Val::Unset),
-        (_, 0)
-            if !builtin
-                && classes
-                    .iter()
-                    .all(|class| no_field_on_chain(facts, *class, atom)) =>
-        {
+        // Each class either lacks the field on its own chain, which then holds the method, or holds an own field of one
+        // closure that shadows it: the call runs that closure (`member`), as it runs another class's method.
+        _ if facts.settled() && !builtin && classes.iter().all(|class| dispatches(facts, *class, atom)) => {
             Ok(Val::Method(atom))
         }
         _ => Err(format!(
             "a field of a union that {methods} of its {} classes hold as a method and {fields} as a field (atom {atom})",
             classes.len()
         )),
+    }
+}
+
+/// Whether a call of method `atom` on an object of `class` runs one closure: its own field's, or its chain's method
+/// where no link holds the field.
+fn dispatches(facts: &Facts, class: u32, atom: u32) -> bool {
+    match facts.field(class, atom) {
+        Some(_) => own_closure(facts, class, atom).is_some(),
+        None => no_field_on_chain(facts, class, atom),
     }
 }
 
@@ -103,6 +109,14 @@ fn own_fields(facts: &Facts, classes: &[u32], atom: u32) -> Val {
             None if held && !facts.inherits_field(*class, atom) => kind.join(&Val::Undefined),
             None => kind,
         })
+}
+
+/// The one closure (no record's) an own field `atom` of `class` holds.
+fn own_closure(facts: &Facts, class: u32, atom: u32) -> Option<u32> {
+    match facts.field(class, atom) {
+        Some((_, Val::Closure(function))) => Some(*function),
+        _ => None,
+    }
 }
 
 /// Whether `class` reads `atom` as a method or as no field on its chain: a class with no method (`targets`' `Throws`)
@@ -124,8 +138,8 @@ pub(super) fn store_field(facts: &mut Facts, classes: &[u32], atom: u32, value: 
     }
 }
 
-/// What a `Method(atom)` call at `pc` does per receiver class: calls the class's closure, or, for a class with no
-/// method, throws the TypeError of calling `undefined` (`Throws`). The receiver must be the object the method was read
+/// What a `Method(atom)` call at `pc` does per receiver class: calls the class's closure (its own field's, else its
+/// method), or, for a class with no method, throws the TypeError of calling `undefined` (`Throws`). The receiver must be the object the method was read
 /// from (a receiver of another class would call another closure), so the read and the call must share a straight run
 /// (`read_by_call`).
 pub(super) fn targets(
@@ -147,9 +161,11 @@ pub(super) fn targets(
     classes
         .get()
         .iter()
-        .map(|class| match cx.facts.method(*class, atom) {
-            Some(Val::Closure(function)) => Ok(Target::Call(*class, *function)),
-            None => Ok(Target::Throws(*class)),
+        .map(|class| match (own_closure(cx.facts, *class, atom), cx.facts.method(*class, atom)) {
+            (Some(function), _) | (None, Some(&Val::Closure(function))) => {
+                Ok(Target::Call(*class, function))
+            }
+            (None, None) => Ok(Target::Throws(*class)),
             _ => Err("a union's method that is no one closure".into()),
         })
         .collect()
@@ -387,15 +403,11 @@ pub(super) fn last_distinct<T: PartialEq>(unions: Vec<T>) -> Vec<T> {
     kept
 }
 
-/// Links the growing arrays a union holds: the sites of every `Val::Arrays` the kinds hold form one group, whose
-/// members' values are their join, so each member's record holds the one representation a read through the union
-/// takes. A group with a member no `push` or `new Array(n)` grows is left as it is: a union of it declines where it is
-/// read (`union_site`).
+/// Links the growing arrays a union holds: the sites of every union of arrays the kinds hold (`array_union`) form one
+/// group, whose members' values are their join, so each member's record holds the one representation a read through
+/// the union takes. A member no `push` or `new Array(n)` grows takes the growing layout, holding its elements.
 pub(super) fn link_arrays(functions: &[Option<FunctionKinds>], facts: &mut Facts) {
-    let union_of = |kind: &Val| match kind {
-        Val::Arrays(sites) => Some(sites.get().to_vec()),
-        _ => None,
-    };
+    let union_of = |kind: &Val| array_union(kind).map(|sites| sites.to_vec());
     // `held_kinds`' order, with each function's states read from the unions its solve took of them.
     let mut unions: Vec<Vec<(u32, u32)>> = Vec::new();
     for kinds in functions.iter().flatten() {
@@ -419,18 +431,13 @@ pub(super) fn link_arrays(functions: &[Option<FunctionKinds>], facts: &mut Facts
         group.dedup();
         groups.push(group);
     }
-    for group in groups {
-        // An empty literal no store reaches grows as a union member: its record is the growing layout, holding no value.
+    for group in groups.into_iter().filter(|group| group.len() > 1) {
+        // A literal no push grows grows as a union member: its record is the growing layout, holding its elements.
         for site in &group {
-            let empty = facts.grown(*site).is_none()
-                && facts.element(*site, 0).is_none()
-                && !facts.sized.iter().any(|(at, _)| at == site);
-            if empty {
-                facts.push(*site, &Val::Unset);
+            if facts.grown(*site).is_none() {
+                let values = facts.values(*site);
+                facts.push(*site, &values);
             }
-        }
-        if group.iter().any(|site| facts.grown(*site).is_none()) {
-            continue;
         }
         let joined = group
             .iter()
@@ -439,6 +446,15 @@ pub(super) fn link_arrays(functions: &[Option<FunctionKinds>], facts: &mut Facts
         for site in &group {
             facts.set_grown(*site, &joined);
         }
+    }
+}
+
+/// The sites of the arrays a kind may be one of, where it may be more than one: a union of arrays, or a dynamic word's.
+pub(super) fn array_union(kind: &Val) -> Option<std::rc::Rc<[(u32, u32)]>> {
+    match kind {
+        Val::Arrays(sites) => Some(sites.get()),
+        Val::Dynamic(_, sites) if sites.get().len() > 1 => Some(sites.get()),
+        _ => None,
     }
 }
 
@@ -465,7 +481,7 @@ pub(super) fn union_values(facts: &Facts, sites: &[(u32, u32)]) -> Result<Val, S
 pub(super) fn tagged(functions: &[Option<FunctionKinds>], facts: &Facts) -> Vec<u32> {
     let mut classes: Vec<u32> = held_kinds(functions, facts)
         .filter_map(|kind| match kind {
-            Val::Union(classes, _) => Some(classes.get().to_vec()),
+            Val::Union(classes, _) | Val::Dynamic(classes, _) => Some(classes.get().to_vec()),
             _ => None,
         })
         .flatten()
@@ -485,7 +501,7 @@ const SPLIT_FIELDS: &str = "a union's field at different places";
 pub(super) fn align_fields(facts: &mut Facts, functions: &[Option<FunctionKinds>]) {
     let mut unions: Vec<Vec<u32>> = held_kinds(functions, facts)
         .filter_map(|kind| match kind {
-            Val::Union(classes, _) => Some(classes.get().to_vec()),
+            Val::Union(classes, _) | Val::Dynamic(classes, _) => Some(classes.get().to_vec()),
             _ => None,
         })
         .collect();

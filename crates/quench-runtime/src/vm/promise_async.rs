@@ -241,7 +241,7 @@ impl Vm {
     }
 
     /// A plain `Call` of an async function that never suspends (`CallPlan::settles_in_loop`),
-    /// pushed in place as `try_inline_user_call` pushes ordinary bodies: the call makes its
+    /// pushed in place as the run-time activation (`Vm::user_call_activation`) pushes ordinary bodies: the call makes its
     /// promise first, as `call_user_maybe_async` does, and the pending call settles it
     /// with the body's completion. A failed push rejects it at once.
     #[inline(never)]

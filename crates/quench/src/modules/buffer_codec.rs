@@ -126,11 +126,11 @@ pub(crate) fn decode_units_limited(
 }
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-/// A byte's Base64 digit (`B64`'s index), the URL-safe `-` and `_` as `+` and `/`; `NOT_DIGIT` for
-/// any other byte.
+/// A byte that is no digit of either alphabet (`BASE64_DIGITS`).
+const NOT_BASE64: u8 = u8::MAX;
+/// Each byte's digit in either alphabet, derived from `B64` with the URL-safe `-` and `_`.
 const BASE64_DIGITS: [u8; 256] = {
-    let mut digits = [NOT_DIGIT; 256];
+    let mut digits = [NOT_BASE64; 256];
     let mut digit = 0;
     while digit < B64.len() {
         digits[B64[digit] as usize] = digit as u8;
@@ -140,11 +140,6 @@ const BASE64_DIGITS: [u8; 256] = {
     digits[b'_' as usize] = digits[b'/' as usize];
     digits
 };
-/// `BASE64_DIGITS`' entry for a byte no alphabet names: past every six-bit digit.
-const NOT_DIGIT: u8 = u8::MAX;
-/// A Base64 group: four six-bit digits carry three bytes.
-const DIGITS_PER_GROUP: usize = 4;
-const BYTES_PER_GROUP: usize = 3;
 
 pub(crate) fn is_standard_base64_digit(byte: u8) -> bool {
     B64.contains(&byte)
@@ -170,18 +165,18 @@ pub(crate) fn base64_encode(bytes: &[u8], padding: bool, url: bool) -> String {
 /// Base64 decode: ignores whitespace and foreign bytes, accepts both
 /// alphabets, stops at `=` (Node's forgiving decoder).
 pub(crate) fn base64_decode(input: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(input.len().div_ceil(DIGITS_PER_GROUP) * BYTES_PER_GROUP);
+    let mut out = Vec::new();
     let mut acc = 0u32;
     let mut bits = 0u32;
     for &byte in input {
         if byte == b'=' {
             break;
         }
-        let digit = BASE64_DIGITS[usize::from(byte)];
-        if digit == NOT_DIGIT {
+        let digit = BASE64_DIGITS[byte as usize];
+        if digit == NOT_BASE64 {
             continue;
         }
-        acc = (acc << 6) | u32::from(digit);
+        acc = (acc << 6) | digit as u32;
         bits += 6;
         if bits >= 8 {
             bits -= 8;

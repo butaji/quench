@@ -195,3 +195,47 @@ pub fn install_callback<S: Stage>(
 
 #[cfg(test)]
 mod tests;
+
+/// A tier's primitives of an array step whose callback returned (`step_callback_returned_of`): the
+/// heap side (the result applied, the next element entered, the iteration finished) stays the tier's.
+pub trait CallbackReturned<S: Stage> {
+    type Out;
+    /// The method the step runs.
+    fn kind(&self) -> super::array_iteration::Kind;
+    /// The callback's `result` applied as the kind applies it (`apply`): the method's answer where it
+    /// ends the method.
+    fn apply(&mut self, stage: &mut S, result: S::Word) -> Option<S::Word>;
+    /// The activation count and limit the callback's next entry is admitted under.
+    fn depth(&mut self, stage: &mut S) -> (S::Word, S::Word);
+    /// The callback entered for the iteration's next present element; `None` where it has none.
+    fn again(&mut self, stage: &mut S) -> Option<Self::Out>;
+    /// The iteration finished in the callback's caller with the answer the result applied, if any.
+    fn finish(&mut self, stage: &mut S, applied: Option<S::Word>) -> Self::Out;
+}
+
+/// The step of an array callback method whose callback returned `result`: the result applied where
+/// the kind reads it (`applies_results`); then, unless that ended the method, the callback entered
+/// again for the next element where the activation limit admits one more record
+/// (`call_callback::admit_depth`, left at `miss`); else the iteration finished.
+#[inline(always)]
+pub fn step_callback_returned_of<S: Stage, R: CallbackReturned<S>>(
+    stage: &mut S,
+    call: &mut R,
+    result: S::Word,
+    miss: S::Miss,
+) -> R::Out {
+    let applied = if super::array_iteration::applies_results(call.kind()) {
+        call.apply(stage, result)
+    } else {
+        None
+    };
+    if applied.is_none() {
+        let (count, limit) = call.depth(stage);
+        if admit_depth(stage, count, limit, miss).is_some()
+            && let Some(entered) = call.again(stage)
+        {
+            return entered;
+        }
+    }
+    call.finish(stage, applied)
+}

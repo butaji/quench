@@ -2,7 +2,7 @@
 
 use crate::modules::js::node_state;
 use quench_runtime::{NativeContext, RootId, RootedError};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
 #[path = "shared_event_loop/timers.rs"]
 mod timers;
@@ -132,21 +132,36 @@ struct SharedCallbacks {
     /// Node toggles the host's Immediate reference only at counter zero
     /// crossings; wrapping can make this differ from `immediate_ref_count`.
     immediate_ref_latch: bool,
-    /// Host job polls waiting on a worker (`park_host_poll`): the poll phase runs each once, so an
-    /// unfinished job waits on its worker's wake, not on an immediate that requeues itself.
-    parked_polls: Vec<SharedCallback>,
-    timers: VecDeque<SharedTimer>,
+    /// The queued timers in firing order.
+    queued_timers: BTreeMap<TimerPlace, SharedTimer>,
+    /// Each live timer's lifecycle state, by id.
+    timer_states: HashMap<u64, TimerState>,
+    /// The ids in `TimerState::Firing`: the few whose callbacks are running.
+    firing_timer_ids: Vec<u64>,
+    /// How many queued timers are ref'd.
+    refed_queued_timers: usize,
+    next_timer_sequence: u64,
     next_timer_id: u64,
-    /// Live scheduler projections of each timer handle's private `refed` slot.
-    firing_timers: HashMap<u64, SharedFiringTimer>,
-    cancelled_timers: HashSet<u64>,
     exiting: bool, // AUDIT(TOD-2543 #30) open work order (do it, then delete this comment; never delete it unfixed): replace with one state enum Running -> Exiting(origin) -> Terminated; delete this bool.
 }
 
+/// A queued timer's place in firing order: its due time, then the sequence it was queued in,
+/// as libuv's timer heap orders timers.
+type TimerPlace = (std::time::Instant, u64);
+
+/// A timer's lifecycle: queued at its place in firing order, or firing while its callback runs.
+enum TimerState {
+    Queued(TimerPlace),
+    Firing(SharedFiringTimer),
+}
+
+/// A firing timer: the live projection of its handle's private `refed` slot, and what its
+/// callback did to it (a refresh, an interval's restart, a cancellation).
 struct SharedFiringTimer {
     refed: bool,
     refreshed_due: Option<std::time::Instant>,
     repeat_started: Option<std::time::Instant>,
+    cancelled: bool,
 }
 
 pub struct SharedImmediate {
@@ -159,6 +174,17 @@ pub struct SharedImmediate {
 pub enum SharedImmediateOwner {
     Guest,
     Host,
+    /// A host poll of a native worker's completion: it runs once per check phase, and running
+    /// it is no progress, so the loop waits for the worker's wake instead of spinning on it.
+    Worker,
+}
+
+impl SharedImmediateOwner {
+    /// Whether the host owns the immediate: it keeps the loop alive and runs ahead of the
+    /// guest's in the check phase.
+    pub fn is_host(self) -> bool {
+        self != Self::Guest
+    }
 }
 
 pub struct SharedTimer {
@@ -180,11 +206,12 @@ impl Default for SharedCallbacks {
             next_immediate_id: FIRST_SHARED_IMMEDIATE_ID,
             immediate_ref_count: 0,
             immediate_ref_latch: false,
-            parked_polls: Vec::new(),
-            timers: VecDeque::new(),
+            queued_timers: BTreeMap::new(),
+            timer_states: HashMap::new(),
+            firing_timer_ids: Vec::new(),
+            refed_queued_timers: 0,
+            next_timer_sequence: 0,
             next_timer_id: FIRST_SHARED_IMMEDIATE_ID,
-            firing_timers: HashMap::new(),
-            cancelled_timers: HashSet::new(),
             exiting: false,
         }
     }
@@ -232,19 +259,8 @@ impl SharedEventLoop {
     }
 
     pub fn shared_active_timer_counts(&self) -> (usize, usize) {
-        let timers = self
-            .shared
-            .timers
-            .iter()
-            .filter(|timer| timer.refed)
-            .count()
-            + self
-                .shared
-                .firing_timers
-                .iter()
-                .filter(|(id, refed)| refed.refed && !self.shared.cancelled_timers.contains(id))
-                .count();
-        (timers, self.shared.immediate_ref_count as usize)
+        let firing = self.firing_timers().filter(|timer| timer.refed && !timer.cancelled).count();
+        (self.shared.refed_queued_timers + firing, self.shared.immediate_ref_count as usize)
     }
 
     pub fn shared_guest_immediate_handles(&self) -> Vec<(u64, quench_runtime::RootId)> {
@@ -284,29 +300,25 @@ impl SharedEventLoop {
         self.shared.immediates.remove(index)
     }
 
-    /// Parks the poll of a host job its worker has not finished until the next poll phase
-    /// (`take_parked_host_polls`), which the worker's completion wakes.
-    pub fn park_host_poll(&mut self, callback: SharedCallback) {
-        self.shared.parked_polls.push(callback);
-    }
-
-    /// The parked host job polls, each to run once (`park_host_poll`).
-    pub fn take_parked_host_polls(&mut self) -> Vec<SharedCallback> {
-        std::mem::take(&mut self.shared.parked_polls)
-    }
-
-    /// How many host job polls wait on a worker: referenced work the loop waits for.
-    pub fn parked_host_polls(&self) -> usize {
-        self.shared.parked_polls.len()
-    }
-
-    pub fn take_shared_native_immediate(&mut self) -> Option<SharedImmediate> {
+    /// The next host immediate queued no later than `cutoff`: one a host immediate queues runs
+    /// in the next check phase, as libuv's check handles do.
+    pub fn take_shared_native_immediate_through(&mut self, cutoff: u64) -> Option<SharedImmediate> {
         let index = self
             .shared
             .immediates
             .iter()
-            .position(|immediate| immediate.owner == SharedImmediateOwner::Host)?;
+            .position(|immediate| immediate.owner.is_host() && immediate.id <= cutoff)?;
         self.shared.immediates.remove(index)
+    }
+
+    /// Whether an immediate other than a worker poll is pending: the loop runs it without waiting.
+    pub fn has_runnable_shared_immediates(&self) -> bool {
+        self.shared.immediates.iter().any(|immediate| immediate.owner != SharedImmediateOwner::Worker)
+    }
+
+    /// Whether a worker poll is pending: a polled source the loop's wait stays bounded for.
+    pub fn has_shared_worker_polls(&self) -> bool {
+        self.shared.immediates.iter().any(|immediate| immediate.owner == SharedImmediateOwner::Worker)
     }
 
     pub fn take_all_shared_immediates(&mut self) -> Vec<SharedImmediate> {
@@ -330,14 +342,14 @@ impl SharedEventLoop {
                 .shared
                 .immediates
                 .iter()
-                .any(|immediate| immediate.owner == SharedImmediateOwner::Host)
+                .any(|immediate| immediate.owner.is_host())
     }
 
     pub fn discard_unreferenced_shared_immediates(&mut self) -> Vec<SharedCallback> {
         let mut retained = VecDeque::new();
         let mut released = Vec::new();
         for immediate in std::mem::take(&mut self.shared.immediates) {
-            if immediate.owner == SharedImmediateOwner::Host {
+            if immediate.owner.is_host() {
                 retained.push_back(immediate);
             } else {
                 released.push(immediate.callback);
@@ -374,9 +386,10 @@ impl SharedEventLoop {
     pub(crate) fn reset_cached_vm_roots(&mut self) {
         self.shared.next_ticks.clear();
         self.shared.immediates.clear();
-        self.shared.timers.clear();
-        self.shared.firing_timers.clear();
-        self.shared.cancelled_timers.clear();
+        self.shared.queued_timers.clear();
+        self.shared.timer_states.clear();
+        self.shared.firing_timer_ids.clear();
+        self.shared.refed_queued_timers = 0;
         self.shared.immediate_ref_count = 0;
         self.shared.immediate_ref_latch = false;
     }
@@ -406,21 +419,19 @@ impl SharedEventLoop {
             next_immediate_id: _,
             immediate_ref_count,
             immediate_ref_latch,
-            parked_polls,
-            timers,
+            queued_timers: _,
+            timer_states,
+            firing_timer_ids: _,
+            refed_queued_timers: _,
+            next_timer_sequence: _,
             next_timer_id: _,
-            firing_timers,
-            cancelled_timers,
             exiting,
         } = &self.shared;
         next_ticks.is_empty()
             && immediates.is_empty()
             && *immediate_ref_count == 0
             && !immediate_ref_latch
-            && parked_polls.is_empty()
-            && timers.is_empty()
-            && firing_timers.is_empty()
-            && cancelled_timers.is_empty()
+            && timer_states.is_empty()
             && !exiting
     }
 }

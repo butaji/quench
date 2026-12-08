@@ -109,6 +109,8 @@ pub use operation::{COMPARE_JUMP_ROW, METHOD_CALL_ROW};
 mod binary_class;
 #[allow(unused_imports)]
 pub use binary_class::BinaryClass;
+mod operator_plan;
+pub use operator_plan::{BinaryProbe, RelationProbe, binary_probes, is_relation, relation_probes};
 mod edge;
 pub use edge::Edge;
 
@@ -190,6 +192,7 @@ pub mod call_complete;
 pub mod call_construct;
 pub mod call_environment;
 pub mod call_getter;
+pub mod runtime_activation;
 pub mod call_iteration;
 pub mod call_keeping;
 pub mod call_leaf;
@@ -211,6 +214,7 @@ pub mod protocol;
 pub(crate) mod string_replace;
 /// String search builtins (indexOf, lastIndexOf, includes, startsWith, endsWith) and cuts (slice, substring, substr).
 pub(crate) mod string_search;
+pub use string_search::cut as string_cut;
 /// String.prototype.split with a string separator: the cut offsets, once.
 pub(crate) mod string_split;
 #[allow(unused_imports)]
@@ -255,12 +259,14 @@ pub mod int32;
 pub mod poll;
 mod steps;
 pub mod value;
+/// The residual image's dynamic word (`aot::residual`): boxing and tag rows.
+pub mod residual_word;
 pub use apart::step_apart;
 mod control;
 mod generic;
 #[allow(unused_imports)]
 pub use steps::{
-    RowStep, row_step, step, step_arith, step_flow, step_generic, step_keyed, step_local,
+    RowStep, row_step, step, step_arith, step_back_edge_of, step_flow, step_generic, step_keyed, step_local,
     step_names, step_number, step_of, step_out_of_line, step_property, step_value,
     step_wasm_access, step_wasm_float, step_wasm_int, step_wasm_jump, step_wasm_state,
     step_wasm_vector,

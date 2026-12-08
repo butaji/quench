@@ -42,9 +42,8 @@ fn undefined_word(kind: &Val) -> i64 {
 
 impl Emitter<'_, '_> {
     /// The words `tag` writes of a new object of `class`: its class word where the class is tagged.
-    pub(super) fn tagged(&self, class: u32) -> impl Fn(usize) -> bool + use<> {
-        let tagged = self.module.analysis.is_tagged(class);
-        move |word| tagged && word == 0
+    pub(super) fn tagged_words(&self, class: u32) -> usize {
+        usize::from(self.module.analysis.is_tagged(class))
     }
 
     /// Stores `class` in the class word of `object` where the class is tagged.
@@ -304,7 +303,7 @@ impl Emitter<'_, '_> {
         let pointer = self.module.pointer;
         let length = code::constant(self.b, pointer, message.len() as i64);
         let bytes = self.data.address(self.b, message.into_bytes(), pointer);
-        let record = self.error_record(super::host::unwind::TYPE_ERROR, bytes, length);
+        let record = self.error_record(pc, super::host::unwind::TYPE_ERROR, bytes, length);
         self.throw(pc, record)
     }
 

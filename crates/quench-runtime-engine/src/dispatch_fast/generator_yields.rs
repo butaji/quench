@@ -7,7 +7,6 @@
 //! generator.
 use super::lane_frame::{LANE_YIELD, LaneControl, LaneFrame, Suspender, yield_star_kind};
 use super::*;
-use quench_runtime::staged::call_activation::step_activation_of;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::staged::{Concrete, Step, SuspendEffect, Suspending, Suspension};
@@ -437,24 +436,3 @@ unsafe fn environment_passed<'a>(
     &(unsafe { activation.window(kept + argc) })[kept..]
 }
 
-/// The environment activation (`activate_environment_in_lane`) of settling `target`, called at
-/// `ip` with registers `r`, passing `passed` with receiver `this`: its return settles the call's
-/// promise, whose root its side record keeps (`Completion::SettlesPromise`, `SidePayload::Settles`).
-/// An activation refused leaves the caller to release it, before any effect.
-pub(crate) fn activate_settling_environment(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    target: &ScriptCallTarget,
-    passed: &[Value],
-    this: Value,
-) -> Result<(Registers, Ip), Ip> {
-    let entered = step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LaneEnvironmentCall { cx, r, ip, target, passed, this, constructs: false }, ());
-    let vm = unsafe { vm(cx) };
-    // The caller attaches the promise's root to the activation (`SidePayload::Settles`), and
-    // releases it where the activation is refused.
-    if entered.is_ok() {
-        vm.lane_stack.recomplete_top(Completion::SettlesPromise);
-    }
-    entered
-}

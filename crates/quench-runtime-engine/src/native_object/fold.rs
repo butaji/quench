@@ -10,7 +10,7 @@ use cranelift_codegen::ir;
 use std::collections::HashMap;
 
 /// The symbol the C run time enters by name: its definition is kept under its own name.
-pub(super) const ENTRY_SYMBOL: &str = "main";
+const ENTRY_SYMBOL: &str = "main";
 
 /// A definition's counts of instructions, blocks and values, which identical bodies share: only definitions whose
 /// counts another definition shares are printed (`shape`), the printing being the fold's cost.

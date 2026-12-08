@@ -139,7 +139,10 @@ fn apart(pc: usize, instruction: WideInstruction, object: Register) -> bool {
 /// functions that keep their index (`Bodies::settled`). A literal's class counts past every function in the order of
 /// its function, so such an enumeration's class moves by the functions added (`renumbered`). One in a closure a copy
 /// makes, or over its literal, is proved again.
-pub(super) fn carried(bodies: &super::bodies::Bodies, enumerations: &[Enumeration]) -> Vec<Enumeration> {
+pub(super) fn carried(
+    bodies: &super::bodies::Bodies,
+    enumerations: &[Enumeration],
+) -> Vec<Enumeration> {
     let own = |function: u32| (function as usize) < bodies.settled();
     enumerations
         .iter()
@@ -158,11 +161,22 @@ pub(super) fn renumbered(carried: &mut [Enumeration], (from, to): (usize, usize)
 /// Whether the solve over the unrolled bodies holds each `carried` enumeration's object an object of its class alone
 /// where its block begins (the first instruction that keeps the `for-in`'s site): a copy's literal of the same keys,
 /// or any other value, that reaches the `for-in` there makes the unroll unproven, and the retry proves it again.
-pub(super) fn unrolled_as_proved(analysis: &super::kinds::Analysis, carried: &[Enumeration]) -> bool {
+pub(super) fn unrolled_as_proved(
+    analysis: &super::kinds::Analysis,
+    carried: &[Enumeration],
+) -> bool {
     carried.iter().all(|e| {
-        let at = analysis.bodies.sites(e.function).iter().position(|site| *site == e.site);
-        let kinds = analysis.functions.get(e.function as usize).and_then(Option::as_ref);
-        at.and_then(|pc| kinds?.states.slot(pc, usize::from(e.object))) == Some(&Val::Object(e.class))
+        let at = analysis
+            .bodies
+            .sites(e.function)
+            .iter()
+            .position(|site| *site == e.site);
+        let kinds = analysis
+            .functions
+            .get(e.function as usize)
+            .and_then(Option::as_ref);
+        at.and_then(|pc| kinds?.states.slot(pc, usize::from(e.object)))
+            == Some(&Val::Object(e.class))
     })
 }
 

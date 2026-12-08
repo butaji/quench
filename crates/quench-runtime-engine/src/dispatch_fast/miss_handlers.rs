@@ -23,7 +23,7 @@ lane_handler! {
 /// (`frame_record`), or beside frameless activations; a throw is stashed in `Vm::lane_raised`
 /// for the general path to raise at it. A cache miss its own row does not answer continues here.
 #[inline(never)]
-pub(super) fn general_step(cx: *mut LaneContext, r: Registers, ip: Ip, view: Carried) -> Resumed {
+pub(crate) fn general_step(cx: *mut LaneContext, r: Registers, ip: Ip, view: Carried) -> Resumed {
     let vm = unsafe { vm(cx) };
     // A running leaf becomes the activation its call would have pushed.
     materialize_running_leaf_in_lane(cx);
@@ -119,18 +119,21 @@ pub(super) enum InPlaceMade {
 
 script_handler! {
     /// `lane_load_capture` before the running function's slots are known: the walk from
-    /// the frame's cache, or from the activation's environment, which keeps them.
+    /// the frame's cache, or from the activation's environment, which keeps them, completes the read
+    /// with the binding it finds. A binding in its dead zone takes the general step, which throws.
     #[inline(never)]
     pub(super) fn load_capture_walk_miss<>(cx, r, ip, i, view) {
         let depth = ImmediateLayout::capture_depth(i.imm());
+        let Some(value) = read_capture_value::<true>(cx, depth, ImmediateLayout::capture_slot(i.imm())) else {
+            resume!(cx, general_step(cx, r, ip, view))
+        };
         // A walk that settles on a root binding requickens the record to its root row (`FLAG_ROOT`),
         // which reads the binding through the same reads the walk takes.
-        if read_capture_value::<true>(cx, depth, ImmediateLayout::capture_slot(i.imm())).is_some()
-            && capture_settles_on_root(cx, depth)
-        {
+        if capture_settles_on_root(cx, depth) {
             requicken(ip, generated_row!(quench_runtime::staged::LOAD_CAPTURE_ROW, ACC_NONE, FLAG_ROOT) as Handler);
         }
-        resume!(cx, general_step(cx, r, ip, view))
+        r.set(i.a, value);
+        next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
 }
 

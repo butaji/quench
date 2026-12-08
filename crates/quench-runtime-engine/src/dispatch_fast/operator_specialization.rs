@@ -103,7 +103,21 @@ fn specialize_operator_record(
     if let Some(handler) = arithmetic_row(acc, form, instruction.binary_operator()) {
         record.handler = handler as *const ();
         specialize_proven_operator(pc, instruction, record, (form, acc), kinds, speculating);
+    } else if let Some(handler) = equality_row_of(acc, instruction.binary_operator()) {
+        record.handler = handler as *const ();
     }
+}
+
+/// The staged Equality row of an equality `operator` (`==`, `!=`, `===`, `!==`) for the record's
+/// accumulator `acc`, which decides any operand pair its words hold, not only a Number pair.
+fn equality_row_of(acc: usize, operator: u32) -> Option<Handler> {
+    quench_runtime::vm::operations::equality_operator(operator)?;
+    const OP: u16 = quench_runtime::bytecode::BINARY_ROW as u16;
+    Some(match acc {
+        0 => lane_frame::equality_row::<OP, ACC_NONE> as Handler,
+        1 => lane_frame::equality_row::<OP, ACC_B> as Handler,
+        _ => lane_frame::equality_row::<OP, ACC_C> as Handler,
+    })
 }
 
 /// The accumulator index (`0` none, `1` B, `2` C) of a plain `Binary` record still running its

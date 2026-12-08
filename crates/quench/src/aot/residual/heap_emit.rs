@@ -12,6 +12,8 @@ use quench_runtime::bytecode::{
     Traits, WideInstruction,
 };
 use quench_runtime::staged::{sealed, Domain, NumberOperation};
+use quench_runtime::staged::machine::{Binary, MachineScalar, Relation};
+use quench_runtime::staged::residual_word as word;
 
 impl Emitter<'_, '_> {
     /// `null`: the address 0.
@@ -102,7 +104,9 @@ impl Emitter<'_, '_> {
     pub(super) fn field_of(&self, object: &Val, atom: u32) -> Result<(usize, Val), String> {
         let classes: Vec<u32> = match object {
             Val::Union(classes, _) => classes.get().to_vec(),
-            object => vec![object.class().ok_or_else(|| format!("a field of {object:?}, no object"))?],
+            object => vec![object
+                .class()
+                .ok_or_else(|| format!("a field of {object:?}, no object"))?],
         };
         // A decline names the field.
         self.module
@@ -195,6 +199,20 @@ impl Emitter<'_, '_> {
         self.b.use_var(var)
     }
 
+    /// `bytes` for an environment record, aligned to `closed_code::CLOSURE_RECORD_ALIGN`, so a closure set's word holds
+    /// its tag in the address's low bits: a collected cell of a size class of that multiple is (its page's cells lie
+    /// side by side from the page's start), and a region's bump, which keeps words, is aligned up past one more word.
+    fn aligned_record(&mut self, bytes: usize) -> ir::Value {
+        const ALIGN: usize = code::CLOSURE_RECORD_ALIGN as usize;
+        if !self.kinds.region {
+            return self.arena_object(bytes.next_multiple_of(ALIGN), 1);
+        }
+        let bumped = self.arena_object(bytes + ALIGN - super::heap::FIELD_BYTES, 1);
+        let machine = code::scalar_machine(self.b);
+        let raised = machine.raw_binary_imm(Binary::Add, bumped, code::CLOSURE_TAG_MASK);
+        machine.raw_binary_imm(Binary::And, raised, !code::CLOSURE_TAG_MASK)
+    }
+
     /// The function's environment record, where it keeps one (`Facts::records`): its words (the maker's record,
     /// then each slot) from the arena, the first its maker's record where it is a bound closure, else 0.
     pub(super) fn environment_record(&mut self) -> Result<(), String> {
@@ -204,7 +222,7 @@ impl Emitter<'_, '_> {
         }
         let words = 1 + facts.env.get(self.index as usize).map_or(0, Vec::len);
         let bound = facts.bound(self.index);
-        let record = self.arena_object(words * super::heap::FIELD_BYTES, |word| word == 0);
+        let record = self.aligned_record(words * super::heap::FIELD_BYTES);
         let maker = match bound {
             true => {
                 let var = self.vars.get(self.b, Key::Environment);
@@ -384,7 +402,7 @@ impl Emitter<'_, '_> {
             // A read of a name no binding holds raises its ReferenceError, built here at the edge (`kinds::unbound`).
             Some(Decoder::Proved) if kinds::raises_unbound(instruction) => {
                 return Ok(ClosedPlans {
-                    unbound: Some(self.reference_error(instruction.atom_index())?),
+                    unbound: Some(self.reference_error(pc, instruction.atom_index())?),
                     ..ClosedPlans::default()
                 });
             }
@@ -467,6 +485,8 @@ impl Emitter<'_, '_> {
                 | Val::Pop(_)
                 | Val::Join(_)
                 | Val::FromCharCode
+                | Val::Matcher(_)
+                | Val::Builtin(_)
         ) {
             return Ok(FieldAt::Known(None));
         }
@@ -484,11 +504,25 @@ impl Emitter<'_, '_> {
                 .ok_or("a field base past the frame")?,
             None => self.kinds.this.clone(),
         };
+        // A probe of a dynamic word's tag (`Val::StringProbe`): whether it holds a string, once it holds no nullish.
+        if let (Val::Dynamic(..), Val::StringProbe(_), Some(slot)) = (&kind, &result, slot) {
+            self.non_nullish(slot, &kind)?;
+            let Held::Pointer(boxed) = self.read(slot, &kind) else {
+                return Err("a dynamic word held as no word".into());
+            };
+            let string = word::is_tagged(code::scalar_machine(self.b), boxed, word::STRING_TAG);
+            return Ok(FieldAt::Known(Some((string, Rep::Byte))));
+        }
+        // A primitive's absent field (`ops::absent_from_primitive`): `undefined`, once a dynamic word holds no nullish.
+        if let (Val::Dynamic(..), Val::Undefined, Some(slot)) = (&kind, &result, slot) {
+            self.non_nullish(slot, &kind)?;
+            return Ok(FieldAt::Known(None));
+        }
         if let Some(at) = self.line_field(instruction, slot.unwrap_or_default(), &kind, &result)? {
             return Ok(at);
         }
         // A run-time string's length, and its methods, which the build holds whole (`ops::string_field`).
-        if matches!(kind, Val::Str | Val::NullishStr) {
+        if kind.string_value() {
             return Ok(FieldAt::Known(match result {
                 Val::Int(_) => Some((
                     self.string_length(slot.ok_or("a length of this")?, &kind)?,
@@ -501,7 +535,10 @@ impl Emitter<'_, '_> {
             let Held::Bytes(_, count) = self.read(slot, &kind) else {
                 return Err("a length of no edge row's string".into());
             };
-            return Ok(FieldAt::Known(Some((code::count(self.b, count), Rep::Int32))));
+            return Ok(FieldAt::Known(Some((
+                code::count(self.b, count),
+                Rep::Int32,
+            ))));
         }
         // A Static text's length is the constant the analysis folded (`ops::field`).
         if let (Val::Text(_), Val::Int(length)) = (&kind, &result) {
@@ -592,7 +629,9 @@ impl Emitter<'_, '_> {
         if field.whole() {
             return Ok(FieldAt::Known(None));
         }
-        Ok(FieldAt::Sealed(super::object_emit::property_place(offset, &field, atom)?))
+        Ok(FieldAt::Sealed(super::object_emit::property_place(
+            offset, &field, atom,
+        )?))
     }
 
     /// The integer a read of a field of a plain object gives where the read's `result` is one integer: the field's kind
@@ -643,24 +682,7 @@ impl Emitter<'_, '_> {
         }
         let place = super::object_emit::property_place(offset, &field, instruction.atom_index())?;
         let value = kinds::register(state, instruction.register_a())?;
-        let holds = match (value.held_rank(), field.held_rank()) {
-            // An integer in a field of int32s is its checked int32 (`converted_store`).
-            (Some(from), Some(to)) => {
-                from <= to || matches!((&value, &field), (Val::Integer(_), Val::Int(_)))
-            }
-            (None, None) => {
-                (value.is_pointer() && field.is_pointer())
-                    || (value == Val::Undefined && field.holds_undefined())
-                    || (one_closure(&value) && matches!(field, Val::Closures(..)))
-                    || (matches!(value, Val::Boolean | Val::Bool(_)) && field == Val::Boolean)
-                    || (value.string() && field == Val::Str)
-            }
-            // `undefined` or `null` in an int32-or-absent field is its absent word (`converted_store`).
-            _ => {
-                super::emit::absent(&value)
-                    && matches!(field, Val::Optional(..) | Val::NumberOptional(_))
-            }
-        };
+        let holds = field_holds(&value, &field);
         if !holds {
             return Err(format!("a store of {value:?} to a field of {field:?}"));
         }
@@ -688,6 +710,7 @@ impl Emitter<'_, '_> {
             && !(value.string() && value != Val::Str)
             && !integer
             && !one_closure(&value)
+            && !super::dynamic::admitted()
         {
             return Ok(None);
         }
@@ -709,6 +732,7 @@ impl Emitter<'_, '_> {
         field: &Val,
     ) -> Result<Option<(ir::Value, Rep)>, String> {
         Ok(match field {
+            Val::Dynamic(..) => Some((self.boxed_slot(slot, value)?, Rep::Word)),
             Val::Optional(..) => Some((self.optional_word(slot, value), Rep::Optional)),
             Val::Int(_) if matches!(value, Val::Integer(_)) => {
                 Some((self.checked_int32(slot, value)?, Rep::Int32))
@@ -772,6 +796,23 @@ impl Emitter<'_, '_> {
         Ok(self.int32_or_restart(number))
     }
 
+    /// The length `new Array(n)` takes of the `n` in `register`: its int32, where it is one at or above 0. A Number no
+    /// int32 holds, or a negative one, restarts the run as the engine's (whose RangeError it raises).
+    fn constructed_length(&mut self, state: &[Val], register: Register) -> Result<Held, String> {
+        let kind = kinds::register(state, register)?;
+        let length = match self.read(usize::from(register), &kind) {
+            Held::Number(number, kinds::RANK_NUMBER) => self.int32_or_restart(number),
+            Held::Number(int32, _) => int32,
+            _ => return Err(format!("an array length of {kind:?}")),
+        };
+        if kind.range().is_none_or(|range| range.min < 0) {
+            let machine = code::scalar_machine(self.b);
+            let sized = machine.raw_compare_imm(Relation::SignedGreaterEqual, length, 0);
+            self.restart_unless(|b, on, restart| code::branch(b, sized, on, restart));
+        }
+        Ok(Held::Number(length, kinds::RANK_INT32))
+    }
+
     /// The word an int32-or-absent field holds for the register's value at `slot`: an int32 sign-extended,
     /// `undefined` and `null` as the absent word (`closed_code::ABSENT_INT32`).
     fn optional_word(&mut self, slot: usize, value: &Val) -> ir::Value {
@@ -801,10 +842,7 @@ impl Emitter<'_, '_> {
                 (function, Some(record))
             }
             // `new Date()`: the time value the clock edge reads, which the Date holds whole (`Val::Date`).
-            Val::Constructor(Intrinsic::Date) => {
-                let time = self.edge_call(Edge::TimeValue, &[])[0];
-                return Ok(Held::Number(time, kinds::RANK_NUMBER));
-            }
+            Val::Constructor(Intrinsic::Date) => return Ok(self.time_value()),
             // `new Array(n)` of an n known only at run time: a growing array of n holes (`heap::construct`).
             Val::Constructor(Intrinsic::Array)
                 if window.count == 1
@@ -815,26 +853,26 @@ impl Emitter<'_, '_> {
                         .grown((self.index, pc as u32))
                         .is_some() =>
             {
-                let length = self.read(
-                    usize::from(window.base),
-                    &kinds::register(state, window.base)?,
-                );
+                let length = self.constructed_length(state, window.base)?;
                 return self.ranged_holes(pc, length).map(Held::Pointer);
             }
             // `new Array()` and `new Object()`: the literals `[]` and `{}` of this site (`heap::construct`).
             Val::Constructor(Intrinsic::Array) => return self.holes(pc).map(Held::Pointer),
             Val::Constructor(Intrinsic::Object) => return Ok(Held::Pointer(self.object_at(pc)?)),
             Val::Constructor(intrinsic) => {
-                return Ok(Held::Pointer(self.failure(state, intrinsic, window)?));
+                return Ok(Held::Pointer(self.failure(pc, state, intrinsic, window)?));
             }
             callee => return Err(format!("a construction of {callee:?}")),
         };
         // The object is the class of the copy that runs (`heap::construct`), whose origin's prototype holds its defaults.
         let bodies = &self.module.analysis.bodies;
         let body = bodies.callee(self.index, pc, class);
-        // A bound construction runs its own constructor: its record is the forwarded method's maker, not the class's.
-        let constructor = record.map_or_else(|| self.forwarded_constructor(body).unwrap_or(body), |_| body);
-        let object = self.constructed(pc, body, (constructor, record.is_none()));
+        let object = self.allocate(
+            pc,
+            self.module.analysis.object_bytes(body),
+            self.tagged_words(body),
+        );
+        self.tag(object, body);
         // The fields its prototype holds `null` for start as `null` (`heap::Facts::defaults`).
         let facts = &self.module.analysis.facts;
         let defaults = facts
@@ -843,13 +881,24 @@ impl Emitter<'_, '_> {
             .into_iter()
             .flatten()
             .filter_map(|&atom| facts.field(body, atom).map(|field| (atom, field)))
-            .map(|(atom, (index, kind))| (atom, self.module.analysis.field_offset(body, index), kind.clone()))
+            .map(|(atom, (index, kind))| {
+                (
+                    atom,
+                    self.module.analysis.field_offset(body, index),
+                    kind.clone(),
+                )
+            })
             .collect::<Vec<_>>();
         for (atom, offset, kind) in defaults {
             let null = code::constant(self.b, self.module.pointer, 0);
             let place = super::object_emit::property_place(offset, &kind, atom)?;
             quench_layers::engine::closed::field_write(self.b, object, place, null);
         }
+        // A bound construction runs its own constructor: its record is the forwarded method's maker, not the class's.
+        let constructor = record.map_or_else(
+            || self.forwarded_constructor(body).unwrap_or(body),
+            |_| body,
+        );
         self.call_function(state, constructor, record, Some(object), window)?;
         Ok(Held::Pointer(object))
     }
@@ -858,6 +907,7 @@ impl Emitter<'_, '_> {
     /// message's bytes and length, which the text rows build from the message's pieces (`print::Sink::Text`).
     pub(super) fn failure(
         &mut self,
+        pc: usize,
         state: &[Val],
         intrinsic: Intrinsic,
         window: RegisterWindow,
@@ -894,12 +944,12 @@ impl Emitter<'_, '_> {
                 (bytes, code::slot_word(self.b, pointer, length_at))
             }
         };
-        Ok(self.error_record(class, bytes, length))
+        Ok(self.error_record(pc, class, bytes, length))
     }
 
     /// The ReferenceError a read of the unbound name `atom` raises (`kinds::unbound`): its message is the engine's,
     /// "`name` is not defined".
-    pub(super) fn reference_error(&mut self, atom: u32) -> Result<ir::Value, String> {
+    pub(super) fn reference_error(&mut self, pc: usize, atom: u32) -> Result<ir::Value, String> {
         let name = self
             .module
             .program
@@ -910,14 +960,31 @@ impl Emitter<'_, '_> {
         let pointer = self.module.pointer;
         let length = code::constant(self.b, pointer, message.len() as i64);
         let bytes = self.data.address(self.b, message.into_bytes(), pointer);
-        Ok(self.error_record(super::host::unwind::REFERENCE_ERROR, bytes, length))
+        Ok(self.error_record(pc, super::host::unwind::REFERENCE_ERROR, bytes, length))
     }
 
-    /// An error record of class word `class` (`unwind::ERROR_NAMES`) and the message of `length` bytes at `bytes`: the
-    /// support's row builds it (`Edge::ErrorRecord`), so a throw site is one call, not an allocation laid out in line.
-    pub(super) fn error_record(&mut self, class: usize, bytes: ir::Value, length: ir::Value) -> ir::Value {
-        let class = code::constant(self.b, ir::types::I64, class as i64);
-        self.edge_call(Edge::ErrorRecord, &[class, bytes, length])[0]
+    /// An error record of class word `class` (`unwind::ERROR_NAMES`) and the message of `length` bytes at `bytes`,
+    /// allocated at `pc`.
+    pub(super) fn error_record(
+        &mut self,
+        pc: usize,
+        class: usize,
+        bytes: ir::Value,
+        length: ir::Value,
+    ) -> ir::Value {
+        let pointer = self.module.pointer;
+        let words = super::host::unwind::ERROR_WORDS;
+        let record = self.allocate(pc, words * super::heap::FIELD_BYTES, words);
+        let class = code::constant(self.b, pointer, class as i64);
+        for (word, value) in [class, bytes, length].into_iter().enumerate() {
+            quench_layers::engine::closed::field_write(
+                self.b,
+                record,
+                sealed::Place::word(word, sealed::Held::Word),
+                value,
+            );
+        }
+        record
     }
 
     /// A call a handler protects: Cranelift's `try_call`, whose call site names the handler's landing in the site
@@ -956,4 +1023,32 @@ fn slot_widen(stored: Option<u8>, slot: Option<u8>, kind: &Val) -> Result<bool, 
 /// Whether `value` is one closure, plain or bound, which a field of a closure set holds as its tagged word.
 fn one_closure(value: &Val) -> bool {
     matches!(value, Val::Closure(_) | Val::Bound(_))
+}
+
+/// Whether a store of `value` into a field of `field` writes a word the field holds, as it is or in the field's form
+/// (`Emitter::converted_store`).
+fn field_holds(value: &Val, field: &Val) -> bool {
+    if matches!(field, Val::Dynamic(..)) {
+        // Boxed (`dynamic`).
+        return super::dynamic::boxable(value);
+    }
+    match (value.held_rank(), field.held_rank()) {
+        // An integer in a field of int32s is its checked int32.
+        (Some(from), Some(to)) => {
+            from <= to || matches!((value, field), (Val::Integer(_), Val::Int(_)))
+        }
+        (None, None) => word_holds(value, field),
+        // `undefined` or `null` in an int32-or-absent field is its absent word.
+        _ => super::emit::absent(value) && field.may_be_absent(),
+    }
+}
+
+/// Whether a field of words of `field` holds a value of `value`, a word too: a pointer, `undefined` in a field that
+/// holds it, one closure in a closure set, a boolean, a string as a string value.
+fn word_holds(value: &Val, field: &Val) -> bool {
+    (value.is_pointer() && field.is_pointer())
+        || (*value == Val::Undefined && field.holds_undefined())
+        || (one_closure(value) && matches!(field, Val::Closures(..)))
+        || (matches!(value, Val::Boolean | Val::Bool(_)) && *field == Val::Boolean)
+        || (value.string() && *field == Val::Str)
 }

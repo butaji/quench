@@ -6,7 +6,7 @@
 //! or the one past it, lies strictly inside the rounding interval (on its edge too where the significand is even,
 //! as round-half-even reads it back). Where both do, the nearer is taken, and of two equally near the even one.
 //! Each digit costs a multiplication by ten and at most nine subtractions, not a conversion and a read-back.
-use super::number_format::{HIDDEN_BIT, LIMB_BITS, SIGN_MASK, SUBNORMAL_EXPONENT, decoded};
+use super::number_format::{decoded, HIDDEN_BIT, LIMB_BITS, SIGN_MASK, SUBNORMAL_EXPONENT};
 
 /// 32-bit limbs of a `Big`: past 2^1140, the largest scaled numerator (a subnormal's, times 10^324) times ten.
 const LIMBS: usize = 40;

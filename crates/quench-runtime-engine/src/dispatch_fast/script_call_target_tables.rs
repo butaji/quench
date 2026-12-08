@@ -15,7 +15,7 @@ pub(super) const TARGET_GATHERS_KEEPING: u8 = 4;
 
 /// `ScriptCallTarget::forms`: a rest body whose rest parameter only `RestGet` and
 /// `RestLength` read (`Function::rest_view`): a plain call's activation keeps the values
-/// passed and makes no rest array (`activate_gathering_in_lane`).
+/// passed and makes no rest array (`LaneWindowCall::gathering`).
 pub(super) const TARGET_REST_VIEW: u8 = 8;
 
 /// `ScriptCallTarget::forms`: an arrow that may read its maker's implicit bindings

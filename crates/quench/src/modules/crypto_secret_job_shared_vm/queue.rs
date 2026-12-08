@@ -1,8 +1,8 @@
-//! Parks a crypto job's poll until its worker finishes, or queues its completion callback on the shared immediate queue.
+//! Queues a crypto job's poll or completion callback on the shared immediate queue.
 use super::*;
 use crate::host::shared_vm::operation;
 
-/// Parks the job's `poll` (`SharedEventLoop::park_host_poll`), or queues its `complete` when `completion` is set. A completion
+/// Queues the job's `poll`, or its `complete` when `completion` is set. A completion
 /// releases the job's running resource once its callback owns the destruction.
 pub(super) fn queue(
     c: &mut Context<'_>,
@@ -10,9 +10,6 @@ pub(super) fn queue(
     completion: bool,
 ) -> Result<(), RootedError> {
     let callback = queued_callback(c, data, completion)?;
-    if !completion {
-        return park(c, callback);
-    }
     let shared = node_state(c);
     let id = shared
         .borrow_mut()
@@ -26,7 +23,11 @@ pub(super) fn queue(
     let execution = resource_execution(c, resource, callback, receiver)?;
     shared.borrow_mut().scheduler.queue_shared_immediate(
         id,
-        super::super::shared_event_loop::SharedImmediateOwner::Host,
+        if completion {
+            super::super::shared_event_loop::SharedImmediateOwner::Host
+        } else {
+            super::super::shared_event_loop::SharedImmediateOwner::Worker
+        },
         super::super::shared_event_loop::SharedCallback {
             execution,
             callback,
@@ -37,17 +38,6 @@ pub(super) fn queue(
     if let Some((_, resource_id)) = resource {
         release_resource(c, resource_id);
     }
-    Ok(())
-}
-/// Parks the job's `poll` callback: the worker's completion wakes the loop, whose poll phase runs it.
-fn park(c: &mut Context<'_>, callback: RootId) -> Result<(), RootedError> {
-    let (callback, receiver) = queued_roots(c, callback)?;
-    node_state(c).borrow_mut().scheduler.park_host_poll(super::super::shared_event_loop::SharedCallback {
-        execution: None,
-        callback,
-        receiver,
-        args: Vec::new(),
-    });
     Ok(())
 }
 /// The function a queued job runs: its `complete` when `completion` is set, else its `poll`.

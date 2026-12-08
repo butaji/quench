@@ -23,7 +23,7 @@ impl Vm {
     /// The loose equality decided before any boolean or object conversion: the primitive table, identity,
     /// `document.all`'s equality with nullish values, nullish values, and BigInt against a string or
     /// number. `None` when a conversion decides it.
-    fn equal_without_conversion(&mut self, a: Value, b: Value) -> Option<bool> {
+    pub(in crate::vm) fn equal_without_conversion(&mut self, a: Value, b: Value) -> Option<bool> {
         // Two primitives that convert without guest code or a BigInt decide by the one primitive
         // table (`primitive_loose_equality`), which the fast path reads too.
         if !a.is_deleted()

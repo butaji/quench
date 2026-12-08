@@ -4,9 +4,7 @@
 //! record (the saved frame pointer, then the return address), so the path that throws nothing pays nothing.
 //! Shared by the support object (`replay_support`) and the process's own residual run (`host`): one definition.
 
-use super::site_layout::{
-    CATCH_BYTES, FRAMED, FRAME_BITS, HEADER_BYTES, HEADER_COUNTS, SITE_BYTES, SPAN_BYTES,
-};
+use super::site_layout::{FRAMED, FRAME_BITS, HEADER_BYTES, NO_HANDLER, SITE_BYTES, SPAN_BYTES};
 
 /// The exit status of a process an uncaught throw ends.
 pub(crate) const UNCAUGHT_STATUS: i32 = 1;
@@ -33,37 +31,25 @@ pub(crate) struct Span {
     end: u32,
 }
 
-/// A call site: its return address's offset in its span's code, the stack pointer's distance below the frame pointer
-/// there with the count of its root words above `FRAME_BITS`, and where its root bitmap starts among the root words,
-/// which follow the catches: a bitmap of the slots above the stack pointer at the call, held once for every site
-/// that holds the same.
+/// A call site: its return address's offset in its span's code, its handler's offset or `NO_HANDLER`, and the stack
+/// pointer's distance below the frame pointer there, with the count of its root words above `FRAME_BITS`; the root
+/// words follow the sites in the sites' order: a bitmap of the slots above the stack pointer at the call.
 #[repr(C)]
 pub(crate) struct Site {
     ret: u32,
-    frame_roots: u32,
-    roots: u32,
-}
-
-/// A catching call site: its index among the sites, and its handler's offset in its span's code.
-#[repr(C)]
-pub(crate) struct Catch {
-    site: u32,
     handler: u32,
+    frame_roots: u32,
 }
 
-const _: () = assert!(
-    size_of::<Span>() == SPAN_BYTES && size_of::<Site>() == SITE_BYTES && size_of::<Catch>() == CATCH_BYTES
-);
+const _: () = assert!(size_of::<Span>() == SPAN_BYTES && size_of::<Site>() == SITE_BYTES);
 
 impl Site {
     fn frame(&self) -> usize {
         (self.frame_roots & ((1 << FRAME_BITS) - 1)) as usize
     }
 
-    /// Where its root bitmap lies among the root words.
-    fn bitmap(&self) -> core::ops::Range<usize> {
-        let start = self.roots as usize;
-        start..start + (self.frame_roots >> FRAME_BITS) as usize
+    fn root_words(&self) -> usize {
+        (self.frame_roots >> FRAME_BITS) as usize
     }
 }
 
@@ -78,7 +64,6 @@ pub(crate) struct Resume {
 pub(crate) struct Table {
     spans: &'static [Span],
     sites: &'static [Site],
-    catches: &'static [Catch],
     /// Each site's root bitmap, in the sites' order.
     roots: &'static [u32],
 }
@@ -93,21 +78,25 @@ impl Table {
             return Self {
                 spans: &[],
                 sites: &[],
-                catches: &[],
                 roots: &[],
             };
         }
-        // SAFETY: the caller's contract: the counts, then the spans, the sites, the catches and the roots.
+        // SAFETY: the caller's contract: the two counts, then the spans, the sites and their roots.
         unsafe {
-            let [spans, sites, catches, roots] = *(address as *const [u32; HEADER_COUNTS]);
+            let [spans, sites] = *(address as *const [u32; 2]);
             let first = (address + HEADER_BYTES) as *const Span;
             let spans = core::slice::from_raw_parts(first, spans as usize);
             let first_site = first.add(spans.len()) as *const Site;
             let sites = core::slice::from_raw_parts(first_site, sites as usize);
-            let first_catch = first_site.add(sites.len()) as *const Catch;
-            let catches = core::slice::from_raw_parts(first_catch, catches as usize);
-            let first_root = first_catch.add(catches.len()) as *const u32;
-            Self { spans, sites, catches, roots: core::slice::from_raw_parts(first_root, roots as usize) }
+            let roots = sites.iter().map(Site::root_words).sum();
+            Self {
+                spans,
+                sites,
+                roots: core::slice::from_raw_parts(
+                    first_site.add(sites.len()) as *const u32,
+                    roots,
+                ),
+            }
         }
     }
 
@@ -144,8 +133,12 @@ impl Table {
     /// no site names.
     pub(crate) fn roots(&self, pc: usize) -> Option<(usize, &[u32])> {
         let index = self.site(pc)?.0?;
+        let start: usize = self.sites.get(..index)?.iter().map(Site::root_words).sum();
         let site = self.sites.get(index)?;
-        Some((site.frame(), self.roots.get(site.bitmap())?))
+        Some((
+            site.frame(),
+            self.roots.get(start..start + site.root_words())?,
+        ))
     }
 
     /// Where a throw from the call whose return address is `pc`, in the frame whose frame pointer is `fp`, resumes:
@@ -156,9 +149,15 @@ impl Table {
     pub(crate) unsafe fn from_call(&self, mut pc: usize, mut fp: usize) -> Option<Resume> {
         loop {
             let (index, span) = self.site(pc)?;
-            let catch = index.and_then(|at| self.catches.iter().find(|catch| catch.site as usize == at));
-            if let (Some(catch), Some(site)) = (catch, index.and_then(|at| self.sites.get(at))) {
-                return Some(Resume { pc: span.function + catch.handler as usize, sp: fp - site.frame(), fp });
+            if let Some(site) = index
+                .and_then(|at| self.sites.get(at))
+                .filter(|site| site.handler != NO_HANDLER)
+            {
+                return Some(Resume {
+                    pc: span.function + site.handler as usize,
+                    sp: fp - site.frame(),
+                    fp,
+                });
             }
             // SAFETY: a frame that calls keeps its frame record at its frame pointer: the caller's frame pointer,
             // then the return address into the caller.

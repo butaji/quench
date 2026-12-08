@@ -252,7 +252,6 @@ fn poll_io(
         return Err(crate::aot::prefix::reach_wait(runtime, program, alone));
     }
     let mut progressed = poll_host_sources(runtime, program, shared_state)?;
-    progressed |= super::timers::run_parked_host_polls(runtime, program, shared_state)?;
     progressed |= poll_transport_sources(runtime, program, shared_state)?;
     progressed |= poll_watch_sources(runtime, program, shared_state)?;
     Ok(progressed)
@@ -440,11 +439,12 @@ fn has_polled_shared_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState
 /// The polled sources other than standard input (`has_polled_shared_work`).
 fn has_polled_work_besides_stdin(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
     crate::modules::dns_shared_vm::has_work(shared_state)
+        || shared_state.borrow().scheduler.has_shared_worker_polls()
         || has_polled_io_work(shared_state)
         || has_polled_watch_work(shared_state)
 }
 
-/// Whether a pipe, socket, child process, napi, worker, DNS source or host job has work to poll.
+/// Whether a pipe, socket, child process, napi, worker or DNS source has work to poll.
 fn has_polled_io_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
     crate::modules::pipe_binding::has_work(&shared_state.borrow())
         || shared_state.borrow().udp.has_work()
@@ -454,7 +454,6 @@ fn has_polled_io_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) 
         || crate::modules::net_shared_vm::has_work(&shared_state.borrow().tcp)
         || crate::modules::napi::has_work()
         || crate::modules::worker_shared_vm::has_work(shared_state)
-        || shared_state.borrow().scheduler.parked_host_polls() != 0
 }
 
 /// Whether a file watcher has work, or the HMR watcher, which keeps the process alive as a

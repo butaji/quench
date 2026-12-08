@@ -229,32 +229,38 @@ impl Bodies {
         function: u32,
         facts: &super::heap::Facts,
     ) -> bool {
-        // With no capture store, the captures the code names are those it loads.
-        let index = &self.index[function as usize];
-        self.bound_specializable(program, function)
-            && index.captures.iter().all(|&capture| self.static_capture(function, capture, facts))
+        program.function(self.origin(function)).handlers.is_empty()
+            && self.code(function).iter().all(|instruction| {
+                let traits = instruction.op().traits();
+                (!traits.has(Traits::CAPTURE_LOAD)
+                    || self.static_capture(function, *instruction, facts))
+                    && !traits.has(Traits::CAPTURE_STORE)
+                    && !traits.has(Traits::ENV_LOCAL_ACCESS)
+            })
     }
 
     /// Whether a bound closure's `function` may run as a copy of its own: it catches nothing and writes no capture or
     /// environment local, so the copy reads its captures through the record its calls pass, the closure's own.
     pub(super) fn bound_specializable(&self, program: &ResidualProgram, function: u32) -> bool {
-        let index = &self.index[function as usize];
         program.function(self.origin(function)).handlers.is_empty()
-            && index.capture_stores.is_empty()
-            && !index.environment_locals
+            && self.code(function).iter().all(|instruction| {
+                let traits = instruction.op().traits();
+                !traits.has(Traits::CAPTURE_STORE) && !traits.has(Traits::ENV_LOCAL_ACCESS)
+            })
     }
 
-    /// Whether the capture `(depth, slot)` `function` reads is static: its slot holds one closure, joined over every
+    /// Whether the capture `instruction` of `function` reads is static: its slot holds one closure, joined over every
     /// store the analysis made, and no capture store anywhere writes that slot (a store past the declaration), or one
     /// int32 every store holds. Its load is then that value in every activation, so a copy reads it without the
     /// environment.
     fn static_capture(
         &self,
         function: u32,
-        (depth, slot): (u16, u16),
+        instruction: WideInstruction,
         facts: &super::heap::Facts,
     ) -> bool {
-        let Some(&owner) = super::heap::scopes(facts, function, depth).last()
+        let slot = instruction.capture_slot();
+        let Some(&owner) = super::heap::scopes(facts, function, instruction.capture_depth()).last()
         else {
             return false;
         };
@@ -263,9 +269,13 @@ impl Bodies {
             .get(owner as usize)
             .and_then(|locals| locals.get(usize::from(slot)));
         let stored = (0..self.count() as u32).any(|other| {
-            self.index[other as usize].capture_stores.iter().any(|&(depth, stored)| {
-                stored == slot && super::heap::scopes(facts, other, depth).last() == Some(&owner)
-            })
+            self.index[other as usize]
+                .capture_stores
+                .iter()
+                .any(|&(depth, stored)| {
+                    stored == slot
+                        && super::heap::scopes(facts, other, depth).last() == Some(&owner)
+                })
         });
         match closure {
             Some(super::kinds::Val::Closure(_)) => !stored,
@@ -346,7 +356,9 @@ impl Bodies {
 
     /// Whether `function` holds a `for-in`, whose object each call site may pass of its own literal (`enumerate`).
     pub(super) fn enumerates(&self, function: u32) -> bool {
-        self.index[function as usize].enumerates
+        self.code[function as usize]
+            .iter()
+            .any(|i| quench_runtime::staged::meaning_residual::is_for_in_start_opcode(*i))
     }
 
     /// The function and pc of the object literal whose class is `class` (`literal_class`).
@@ -529,10 +541,6 @@ struct Index {
     landed: quench_runtime::bitset::BitSet,
     /// Whether the code reads its arguments (`reads_arguments`).
     reads_arguments: bool,
-    /// Whether the code holds a `for-in` (`enumerates`).
-    enumerates: bool,
-    /// Whether the code reads or writes an environment local (`Traits::ENV_LOCAL_ACCESS`).
-    environment_locals: bool,
     /// The closures the code makes, by function index (`MakeClosure`'s immediate).
     made: Vec<u32>,
     /// Per pc, whether it reads a field of `this` before anything may write it (`fresh_this::reads`).
@@ -549,10 +557,6 @@ impl Index {
             fresh_this: super::fresh_this::reads(code, &landed),
             landed,
             reads_arguments: reads_arguments(code),
-            enumerates: code
-                .iter()
-                .any(|i| quench_runtime::staged::meaning_residual::is_for_in_start_opcode(*i)),
-            environment_locals: code.iter().any(|i| i.op().traits().has(Traits::ENV_LOCAL_ACCESS)),
             made: code
                 .iter()
                 .filter(|instruction| is_make_closure_opcode(**instruction))

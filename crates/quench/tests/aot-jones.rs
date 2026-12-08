@@ -292,6 +292,73 @@ fn window_arguments_print_what_node_prints() {
     residual_prints("window_arguments", "2147483648\n");
 }
 
+/// Int32 elements of an array with holes summed and stepped (each read checked present), integers past int32 stored
+/// into a growing array of int32s (checked), and products past int32 a program means (binary64) print what Node prints.
+#[test]
+fn int32_assumptions_print_what_node_prints() {
+    default_run_prints(
+        "int32_assumptions",
+        "607545 202516 6052 3397654675456 176828486\n",
+    );
+}
+
+/// `Date.now()`, `getTime` and `valueOf` read the clock edge in a residual image, as Node reads the clock.
+#[test]
+fn date_now_compiles_residual() {
+    residual_prints("date_now", "499500 true true function true\n");
+}
+
+/// Loops that count down print what Node prints: their guards hold, or fail and run the checked copy.
+#[test]
+fn countdown_guard_prints_what_node_prints() {
+    default_run_prints("countdown_guard", "14850 3675 594 NaN\n");
+}
+
+/// A sum that reads a hole is NaN: the presence check fails, and the engine's run prints what Node prints.
+#[test]
+fn hole_read_restarts_print_what_node_prints() {
+    default_run_prints("hole_read_restarts", "NaN\n");
+}
+
+/// A constant array of different texts read at keys only the run knows: each word holds its text's string value.
+#[test]
+fn constant_text_elements_print_what_node_prints() {
+    default_run_prints("constant_text_elements", "alpha;be;gam; 10 3\n");
+}
+
+/// RegExp literals' `exec` and `replace` by a text, global and not, run the in-process matcher over ASCII subjects.
+#[test]
+fn regexp_literals_print_what_node_prints() {
+    default_run_prints(
+        "regexp_literals",
+        "[hello world|hello world|  hello world  |  hello world  |  hll wrld  ][a.b.c#d#|a.b.c#d#|a.b.cd|a.-.c#d#|.b.c#d#]\
+         [||||][||   |   |   ][abbbc|abbbc|abbbc|a-c|bbbc][x\t y|x\t y|x\t y|x\t y|x\t y][bad|bad|bad|-ad|bd]\n",
+    );
+}
+
+/// A subject past ASCII fails the matcher's check, and the run starts again as the engine's.
+#[test]
+fn regexp_restarts_print_what_node_prints() {
+    default_run_prints("regexp_restarts", "pln|cf\u{e9}  lt\n");
+}
+
+/// `substring` between Number bounds, `fromCharCode` of a Number and `charCodeAt` at a Number index print what Node
+/// prints, a NUL from `fromCharCode(NaN)` included (its run restarts as the engine's).
+#[test]
+fn string_slices_print_what_node_prints() {
+    default_run_prints(
+        "string_slices",
+        "abcdefgh|abcdefgh|abcdefgh,aecdefgh|bcdefgh|abcdefgh,abcjefgh|defgh|bcdefgh,abcdeogh|fgh|defgh,abcdefsh|gh|efgh,abcdefgh\0||gh\n",
+    );
+}
+
+/// Strings past ASCII: `length`, `charCodeAt`, `substring` and the matchers count the UTF-16 units of their UTF-8
+/// bytes, a surrogate pair included, and print what Node prints with no restart.
+#[test]
+fn string_wide_prints_what_node_prints() {
+    default_run_prints("string_wide", "12:215:af\u{00e9} au lai:\u{00e9}  :caf- au lait|5:242:\u{2030}y\u{2014}:\u{2030}\u{2014}:x\u{2030}y-z|5:222:lai::plain|2:328::\u{00a4}\u{00a4}:\u{00a4}\u{00a4}|4:195:\u{1f600}:\u{1f600}:a\u{1f600}b\n");
+}
+
 /// The default run of the fixture `name`, in-process with its exact fallback, prints `printed`.
 fn default_run_prints(name: &str, printed: &str) {
     let cache = directory(name);
@@ -339,4 +406,24 @@ fn residual_prints(name: &str, printed: &str) {
     let run = Command::new(&output).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&run.stdout), printed);
     fs::remove_dir_all(directory).unwrap();
+}
+
+/// Matcher calls whose answer nothing reads skip the search where nothing observes it, and keep it where a sticky
+/// literal's `lastIndex` moves: what Node prints, with no restart.
+#[test]
+fn regexp_unread_prints_what_node_prints() {
+    default_run_prints("regexp_unread", "axb,xab,axb;xab,aab,xab;aab,axb,aab;\n");
+}
+
+#[test]
+fn string_probes_print_what_node_prints() {
+    let round = |n: u32| format!("equal,equal,1.5,(){n};");
+    let rounds: String = (0..3).map(round).collect();
+    default_run_prints("string_probes", &format!("6 3 {rounds}\n"));
+}
+
+#[test]
+fn dynamic_words_print_what_node_prints() {
+    let round = "oP,n,nz,nN,sa,se,bT,bF,o,nf,;";
+    default_run_prints("dynamic_words", &format!("{}\n", round.repeat(3)));
 }

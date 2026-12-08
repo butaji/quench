@@ -191,7 +191,7 @@ pub(crate) use quench_runtime::vm::engine_types::SHARED_PLANS;
 /// them, are the record's own, bound as a call binds a fresh one; the frame's receiver and
 /// captures run with it. The registers and record the lane continues at, or `None`, before any
 /// effect, where the lane has no room or no view for it. Inlined into each caller, a for-of
-/// step's above all (`resume_generator_step_in_lane`), so a step makes one call.
+/// step's above all (the general step), so a step makes one call.
 #[inline(always)]
 pub(crate) fn resume_generator_in_lane(
     cx: *mut LaneContext,

@@ -25,9 +25,17 @@ mod number_format;
 #[path = "../../../../quench-runtime/src/number_radix.rs"]
 mod number_radix;
 #[path = "../../../../quench-runtime/src/number_shortest.rs"]
+#[allow(dead_code)] // Its layout only: the digits are the VM's (`system::shortest_digits`).
 mod number_shortest;
 #[path = "../replay_support/number_text.rs"]
 mod number_text;
+/// The matcher edge rows (`regexp`), which only this process links.
+#[path = "regexp_edges.rs"]
+mod regexp_edges;
+#[path = "string_slice_edges.rs"]
+mod string_slice_edges;
+#[path = "wide_text.rs"]
+mod wide_text;
 /// The engine's `toFixed` and `toPrecision` texts, which the edge rows write as they are.
 #[path = "../../modules/readline_rules.rs"]
 mod readline_rules;
@@ -80,7 +88,7 @@ pub(super) fn set_arguments(arguments: &[String]) {
 
 /// The address of the edge row `name` (`lower::EDGES`).
 pub(super) fn edge(name: &str) -> Option<usize> {
-    let rows: [(&str, usize); 40] = [
+    let rows: [(&str, usize); 44] = [
         (
             "quench_ignore_sigpipe",
             quench_ignore_sigpipe as *const () as usize,
@@ -116,10 +124,6 @@ pub(super) fn edge(name: &str) -> Option<usize> {
         (
             "quench_arena_allocate",
             frames::quench_arena_allocate as *const () as usize,
-        ),
-        (
-            "quench_arena_allocate_preserving",
-            frames::quench_arena_allocate_preserving as *const () as usize,
         ),
         (
             "quench_region_allocate",
@@ -200,14 +204,6 @@ pub(super) fn edge(name: &str) -> Option<usize> {
             frames::quench_text_string as *const () as usize,
         ),
         (
-            "quench_error_record",
-            frames::quench_error_record as *const () as usize,
-        ),
-        (
-            "quench_array_pop",
-            arena::quench_array_pop as *const () as usize,
-        ),
-        (
             "quench_array_reserve",
             arena::quench_array_reserve as *const () as usize,
         ),
@@ -234,6 +230,35 @@ pub(super) fn edge(name: &str) -> Option<usize> {
         (
             "quench_strings_equal",
             edges::quench_strings_equal as *const () as usize,
+        ),
+        (
+            "quench_regexp_find",
+            regexp_edges::quench_regexp_find as *const () as usize,
+        ),
+        (
+            "quench_regexp_replace",
+            regexp_edges::quench_regexp_replace as *const () as usize,
+        ),
+        (
+            "quench_regexp_reset",
+            regexp_edges::quench_regexp_reset as *const () as usize,
+        ),
+        (
+            "quench_text_substring",
+            string_slice_edges::quench_text_substring as *const () as usize,
+        ),
+        (
+            "quench_string_units",
+            string_slice_edges::quench_string_units as *const () as usize,
+        ),
+        (
+            "quench_string_unit",
+            string_slice_edges::quench_string_unit as *const () as usize,
+        ),
+        // The bump record, the support symbol past the edge rows (`BUMP_SYMBOL`): a datum, linked by its address.
+        (
+            BUMP_SYMBOL,
+            core::ptr::addr_of!(collector::quench_bump) as usize,
         ),
     ];
     rows.iter()
@@ -344,6 +369,9 @@ pub(super) unsafe fn write_all(fd: i32, bytes: *const u8, length: usize) {
 mod system {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    /// The shortest digits of a Number: the VM's own (Ryu), which match the strict image's exact ones.
+    pub(super) use quench_runtime::number_to_string::shortest_digits;
+
     /// The arena's reservation: address space only, which the kernel backs as it is touched.
     /// Where the system refuses that much (strict overcommit, or under valgrind), half of it is
     /// asked for, down to `LEAST_RESERVED_BYTES`.
@@ -389,6 +417,12 @@ mod system {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0.0, |since| since.as_millis() as f64)
+    }
+
+    /// The monotonic clock, in nanoseconds: what the collector times its work and the run's between collections by.
+    pub(super) fn monotonic_nanos() -> u64 {
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        START.get_or_init(std::time::Instant::now).elapsed().as_nanos() as u64
     }
 
     /// The arena grows within one reservation, so memory past a mark stays next to it.

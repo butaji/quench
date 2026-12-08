@@ -36,6 +36,7 @@ mod literal_and_own_reads;
 mod mru_chain;
 #[path = "object/native_field_loads.rs"]
 mod native_field_loads;
+mod nested_field_hits;
 #[path = "object/own_field_hits.rs"]
 mod own_field_hits;
 #[path = "object/polymorphic_field_lookup.rs"]

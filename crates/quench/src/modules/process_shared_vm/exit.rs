@@ -310,8 +310,8 @@ fn cleanup_native_work(runtime: &mut quench_runtime::Runtime<NodeHost>) {
     super::super::udp_binding::cleanup(runtime);
     super::super::native_async_wrap::cleanup(runtime);
     let callbacks = shared.borrow_mut().scheduler.take_all_shared_immediates();
-    let parked = shared.borrow_mut().scheduler.take_parked_host_polls();
-    for callback in callbacks.into_iter().map(|immediate| immediate.callback).chain(parked) {
+    for immediate in callbacks {
+        let callback = immediate.callback;
         if let Some(execution) = callback.execution {
             // No destroy dispatch is scheduled during final cancellation.
             super::super::async_hooks_shared_vm::clear_context(runtime, &shared, execution.id);

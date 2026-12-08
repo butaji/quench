@@ -2,7 +2,9 @@
 //! registers as variables of the kind each holds there (`kinds`), and on every edge the
 //! widening its target's kinds ask for (an int32 that joins a Number).
 use super::builtins;
-use super::kinds::{self, Argc, Context, FunctionKinds, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
+use super::kinds::{
+    self, Argc, Context, FunctionKinds, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL,
+};
 use super::lower::{Edge, Key, Module, Variables, EDGES};
 use super::ops;
 use quench_layers::engine::closed::{self, Absence, ClosedPlans, Rep};
@@ -63,6 +65,9 @@ pub(super) struct Emitter<'a, 'f> {
     pub(super) active: Option<usize>,
     /// The function's block a row's failed check restarts the run from (`trap_block`), once made.
     pub(super) trap_block: Option<ir::Block>,
+    /// The pcs of the program's entry that may run more than once (inside a loop), where it is the function emitted:
+    /// any other pc of it runs once per program (`object_emit::arena_object`). `None` for every other function.
+    pub(super) repeated: Option<quench_runtime::bitset::BitSet>,
 }
 
 /// Where a residual's instructions came from (the pure-win certificate, measured on the output): lowered by
@@ -116,6 +121,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             .collect();
         let copies = super::loop_copy::build(b, &blocks, super::loop_version::plan(module, kinds));
         let loops = super::loop_access::innermost_loops(&code);
+        let repeated = (index == module.analysis.entry).then(|| super::loop_access::in_loops(&code));
         Ok(Self {
             module,
             data,
@@ -149,6 +155,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             copies,
             active: None,
             trap_block: None,
+            repeated,
         })
     }
 
@@ -158,13 +165,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
         self.b.append_block_params_for_function_params(entry);
         self.b.switch_to_block(entry);
         self.parameters(entry)?;
-        // A parameter no call passes a value to (`Val::Unset`, where a call short of it passes `undefined`): no call
-        // reaches this copy, whose body never runs.
-        if self.index != self.module.analysis.entry && self.kinds.params.contains(&Val::Unset) {
-            code::unreachable(self.b);
-            self.b.seal_all_blocks();
-            return Ok(self.provenance);
-        }
         // Every forwarded field's variable is defined on entry, so no path reads it undefined.
         for atom in self.fields.atoms().to_vec() {
             let var = self.vars.get(self.b, Key::Field(atom));
@@ -275,8 +275,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
         self.at = pc;
         self.vars.at = pc;
         self.vars.steps = self.step_reads(pc);
-        let state = self.state(pc)?;
+        let mut state = self.state(pc)?;
         let (instruction, returning) = self.code[pc].split_return();
+        if self.module.analysis.facts.restarts {
+            self.present_operands(&mut state, instruction);
+        }
         if let Some(handler) = self.handler(pc) {
             self.own_fault(pc, &state, instruction, handler)?;
         }
@@ -291,6 +294,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
         if self.kind_jump(pc, &state, instruction)? {
             self.hand(instruction);
+            return Ok(());
+        }
+        self.assume(&mut state, instruction)?;
+        if self.tested(pc, &state, (instruction, returning))? {
             return Ok(());
         }
         if self.step(pc, &state, instruction, returning)? {
@@ -336,19 +343,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let operator = instruction.binary_operator_field();
         let (left, left_kind) = self.operand(state, instruction.operand_b())?;
         let (right, right_kind) = self.operand(state, instruction.operand_c())?;
-        let affirms = ops::affirms_equality(operator);
-        let (asked, answer) = if ops::string_equality(operator, &left_kind, &right_kind) {
-            let left = super::print::string(self, left, &left_kind)?;
-            let right = super::print::string(self, right, &right_kind)?;
-            (self.edge_call(Edge::StringsEqual, &[left, right])[0], affirms)
-        } else if ops::absence_test(operator, &left_kind, &right_kind) {
-            let ((Held::Number(word, RANK_OPTIONAL), _) | (_, Held::Number(word, RANK_OPTIONAL))) =
-                (left, right)
-            else {
-                return Err("an absence test of no int32-or-absent word".into());
-            };
-            (code::optional_present(self.b, word), !affirms)
-        } else {
+        let operands = ((left, &left_kind), (right, &right_kind));
+        let Some((asked, answer)) = self.value_test(operator, operands)? else {
             return Ok(false);
         };
         let (on, taken) = (self.b.create_block(), self.b.create_block());
@@ -362,6 +358,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// Returns `held`, of kind `kind`, from the function: `main` returns the exit status 0.
     pub(super) fn ret(&mut self, held: Held, kind: &Val) -> Result<(), String> {
+        // A value no solve reached (a call whose callee only restarts): the return is never taken.
+        if *kind == Val::Unset {
+            self.trap();
+            return Ok(());
+        }
         let returns = self.kinds.returns.clone();
         let held = self.conform(held, kind, &returns)?;
         if self.kinds.region {
@@ -414,6 +415,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
     fn narrow_words(&mut self, after: &[Val], edge: &[Val]) {
         let frame = self.frame_slots();
         for (slot, (have, narrowed)) in after.iter().zip(edge).enumerate().take(frame) {
+            if let (Val::Dynamic(..), Val::Str) = (have, narrowed) {
+                self.unboxed_string(slot, have);
+                continue;
+            }
             if !matches!((have, narrowed), (Val::Optional(..), Val::Int(_))) {
                 continue;
             }
@@ -461,14 +466,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             })?;
         let frame = self.frame_slots();
         for (slot, (have, want)) in after.iter().zip(&target).enumerate().take(frame) {
-            // A closure, or `null`, joined into a closure set takes the set's word; `undefined` joined into an object kind its own.
-            if (matches!(want, Val::Closures(..))
-                || (*have == Val::Undefined && want.holds_undefined())
-                || (matches!(want, Val::Optional(..) | Val::NumberOptional(_)) && absent(have))
-                || matches!((have, want), (Val::Bool(_), Val::Boolean))
-                || (*want == Val::Str && have.string()))
-                && have != want
-            {
+            if conformed(have, want) {
                 let held = self.read(slot, have);
                 let held = self.conform(held, have, want)?;
                 self.write(slot, want, held);
@@ -592,7 +590,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let messages = [null, undefined].map(|message| self.data.address(self.b, message, pointer));
         let bytes = code::chosen(self.b, object, &messages);
         let length = code::chosen(self.b, object, &lengths);
-        let record = self.error_record(super::host::unwind::TYPE_ERROR, bytes, length);
+        let record = self.error_record(pc, super::host::unwind::TYPE_ERROR, bytes, length);
         self.catch(pc, handler, record)?;
         self.b.switch_to_block(present);
         Ok(())
@@ -659,6 +657,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// `held`, of kind `have`, as kind `want` holds it: a closure or `null` that a closure set joins is the set's
     /// word, its record address (0 for none) tagged with its function's (`Val::Closures`); any other as it is.
     pub(super) fn conform(&mut self, held: Held, have: &Val, want: &Val) -> Result<Held, String> {
+        // A value joined into a dynamic word is boxed (`dynamic`).
+        if matches!(want, Val::Dynamic(..)) && !matches!(have, Val::Dynamic(..)) {
+            return self.boxed(held, have).map(Held::Pointer);
+        }
         if let Some(absent) = self.conform_absent(held, have, want) {
             return Ok(absent);
         }
@@ -671,7 +673,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             )));
         }
         // A string joined with others is its string value.
-        if matches!(want, Val::Str | Val::NullishStr) && have.string() {
+        if want.string_value() && have.string() {
             return super::print::string(self, held, have).map(Held::Pointer);
         }
         if !matches!(want, Val::Closures(..)) {
@@ -900,15 +902,23 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let helds = (0..count)
             .map(|slot| self.argument_held(slot))
             .collect::<Result<Vec<_>, _>>()?;
+        self.chosen_argument(index, helds)
+    }
+
+    /// `arguments[index]` of the parameters `helds`: the one the index selects among words of one shape, else among
+    /// their dynamic words (`boxed_argument`).
+    fn chosen_argument(&mut self, index: ir::Value, helds: Vec<Held>) -> Result<Held, String> {
         let shape = helds
             .first()
             .copied()
             .ok_or("an argument read of a function with no arguments")?;
-        let table = helds
+        let Some(table) = helds
             .iter()
             .map(|held| same_shape(shape, *held))
             .collect::<Option<Vec<ir::Value>>>()
-            .ok_or("arguments of no one held shape")?;
+        else {
+            return self.boxed_argument(index, helds);
+        };
         let chosen = code::chosen(self.b, index, &table);
         match shape {
             Held::Number(_, rank) => Ok(Held::Number(chosen, rank)),
@@ -918,6 +928,18 @@ impl<'a, 'f> Emitter<'a, 'f> {
     }
 
     /// The saved parameter at positional argument `slot`, as its held value.
+    /// `arguments[index]` of parameters held in different shapes (`helds`), which the read's kind joins into a dynamic
+    /// word: each boxed (`Emitter::boxed`), the word selected by the index.
+    fn boxed_argument(&mut self, index: ir::Value, helds: Vec<Held>) -> Result<Held, String> {
+        let kinds = self.kinds.params.clone();
+        let table = helds
+            .into_iter()
+            .zip(kinds.iter())
+            .map(|(held, kind)| self.boxed(held, kind))
+            .collect::<Result<Vec<ir::Value>, String>>()?;
+        Ok(Held::Pointer(code::chosen(self.b, index, &table)))
+    }
+
     pub(super) fn argument_held(&mut self, slot: usize) -> Result<Held, String> {
         let kind = self
             .kinds
@@ -1027,7 +1049,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 source,
                 decrement,
                 // An int32 step its operand's range does not keep inside int32 is checked (`ops::inc_dec`).
-                overflow: match ops::update_overflows(&kinds::register(state, instruction.register_b())?, decrement) {
+                overflow: match ops::update_overflows(
+                    &kinds::register(state, instruction.register_b())?,
+                    decrement,
+                ) && (decrement || !self.steps_covered_key(self.at, instruction.register_b()))
+                {
                     true => Overflow::Exit,
                     false => Overflow::Impossible,
                 },
@@ -1066,7 +1092,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let state = &*self.kinds.states.get(pc)?;
         let left = kinds::operand(&cx, state, instruction.operand_b()).ok()?;
         let right = kinds::operand(&cx, state, instruction.operand_c()).ok()?;
-        ops::decided_comparison(instruction.binary_operator_field(), &left, &right)
+        ops::decided(cx.facts, instruction.binary_operator_field(), &left, &right)
     }
 
     /// How the operator at `instruction` reads an operand that may be absent (`ops::absence`).
@@ -1237,12 +1263,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
         // A `Binary` of an arithmetic operator, or its specialized form (`NumericAdd`, `NumericMultiply`), which the
         // analysis types by the same `ops::number` (`ops::value`).
-        let arithmetic = matches!(
-            Operation::<u64, ()>::number_of(instruction),
-            Some(NumberOperation::Arithmetic(
-                quench_runtime::staged::numeric::ArithmeticOperation { .. }
-            ))
-        );
+        let arithmetic = ops::arithmetic(instruction);
         if !arithmetic
             && (op.immediate_role() != ImmediateRole::BinaryOperator
                 || op.control_flow_layout() == ControlFlowLayout::ConditionalJump)
@@ -1412,10 +1433,15 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.forwarded(pc, state, function, window)
             }
             Val::Method(atom) => self.dispatch(pc, state, instruction, atom),
-            Val::Push(site) => self.push(state, site, receiver, window),
+            Val::Push(site) => self.push_register(state, site, receiver, window.base),
             Val::Pop(array) => self.pop(pc, state, array, receiver, site.result),
             Val::Join(site) => self.join(state, site, receiver, window),
             Val::MathFunction(native) => self.math_call(state, native, window),
+            // `Date.now()` reads the clock; a Date's `getTime` and `valueOf` its time value, which it holds whole.
+            Val::Builtin(Native::DateNow) => Ok(self.time_value()),
+            Val::Builtin(Native::DateGetTime | Native::DateValueOf) => {
+                Ok(self.read(usize::from(receiver), &Val::Date))
+            }
             Val::Builtin(native) => match builtins::math_row(native) {
                 Some(call) => self.math_row_call(state, call, window),
                 None => self.builtin_call(pc, state, site.result, window),
@@ -1431,6 +1457,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.string_unit(state, receiver, window)
             }
             Val::FromCharCode => self.unit_string(state, window),
+            Val::Matcher(method) => {
+                self.regexp_call(state, method, (pc, site.result), (receiver, window))
+            }
             Val::CharAt if kinds::register(state, receiver)? == Val::Str => {
                 self.string_char(state, receiver, window)
             }
@@ -1448,6 +1477,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 _ => self.text_char(state, receiver, window),
             },
             Val::Substr => self.bytes_suffix(state, receiver, window),
+            Val::Substring(_) => self.string_slice(state, receiver, window),
+            Val::OwnString => Ok(self.read(usize::from(receiver), &Val::Str)),
             // `String(value)`: the value captured as its text's one part (`ops::call`).
             Val::Constructor(kinds::Intrinsic::String) => {
                 if window.count > 0 {
@@ -1458,7 +1489,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 Ok(Held::Known)
             }
             Val::Constructor(intrinsic) if super::heap::ERRORS.contains(&intrinsic) => {
-                Ok(Held::Pointer(self.failure(state, intrinsic, window)?))
+                Ok(Held::Pointer(self.failure(pc, state, intrinsic, window)?))
             }
             // Standard input's next line; `createInterface`'s interface, a value the build holds whole (`stdin_lines`).
             Val::LineNext => self.next_line(),
@@ -1476,20 +1507,21 @@ impl<'a, 'f> Emitter<'a, 'f> {
         receiver: u16,
         window: RegisterWindow,
     ) -> Result<Held, String> {
-        let (_, edge, ..) = ops::NUMBER_METHODS
-            .get(usize::from(index))
-            .copied()
-            .ok_or("a Number method past the table")?;
+        let (_, edge, _, _, absent) = ops::NUMBER_METHODS[usize::from(index)];
         let value = match self.read(usize::from(receiver), &kinds::register(state, receiver)?) {
             Held::Number(value, rank) => self.widen(value, rank, RANK_NUMBER),
             _ => return Err("a Number method of no Number".into()),
         };
-        let digits = match self.read(
-            usize::from(window.base),
-            &kinds::register(state, window.base)?,
-        ) {
-            Held::Number(digits, RANK_INT32) if window.count > 0 => digits,
-            _ => return Err("a Number method's digits that are no int32".into()),
+        let argument = match window.count {
+            0 => Val::Undefined,
+            _ => kinds::register(state, window.base)?,
+        };
+        let digits = match (&argument, absent) {
+            (Val::Undefined, Some(absent)) => code::constant(self.b, ir::types::I32, absent),
+            (argument, _) => match self.read(usize::from(window.base), argument) {
+                Held::Number(digits, RANK_INT32) => digits,
+                _ => return Err("a Number method's digits that are no int32".into()),
+            },
         };
         let pointer = self.module.pointer;
         let length_at = self.length_slot();
@@ -1599,14 +1631,14 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok(Held::Number(result, RANK_NUMBER))
     }
 
-    /// A push of the window's one value onto the growing array in `receiver`: the value as a word of the kind its
-    /// values are held in, appended by the push edge, which answers the new length.
-    fn push(
+    /// A push of the value in `value` onto the growing array of literal `site` in `receiver`: the value as a word of
+    /// the kind its values are held in, appended by the push edge, which answers the new length.
+    pub(super) fn push_register(
         &mut self,
         state: &[Val],
         site: (u32, u32),
         receiver: u16,
-        window: RegisterWindow,
+        value: u16,
     ) -> Result<Held, String> {
         let values = self
             .module
@@ -1619,8 +1651,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Held::Pointer(array) => array,
             _ => return Err("a push to no array".into()),
         };
-        let kind = kinds::register(state, window.base)?;
-        let held = self.read(usize::from(window.base), &kind);
+        let kind = kinds::register(state, value)?;
+        let held = self.read(usize::from(value), &kind);
         let (edge, word) = self.pushed_word(held, &kind, &values)?;
         Ok(Held::Number(
             self.pushed(array, edge, word),
@@ -1664,7 +1696,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// The word of a pushed value of kind `kind`, held as `held`, that an array of `values` takes, and the push edge
     /// that takes it: an int32 sign-extended, an int32-or-absent its word, an address as it is, a string its string
-    /// value (`print::string`); a binary64 by the edge that takes one.
+    /// value (`print::string`), a value in an array of dynamic words its word (`Emitter::boxed`); a binary64 by the edge
+    /// that takes one.
     fn pushed_word(
         &mut self,
         held: Held,
@@ -1684,13 +1717,15 @@ impl<'a, 'f> Emitter<'a, 'f> {
             (held, None) if *values == Val::Str => {
                 (Edge::ArrayPush, super::print::string(self, held, kind)?)
             }
+            (held, _) if matches!(values, Val::Dynamic(..)) => (Edge::ArrayPush, self.boxed(held, kind)?),
             (Held::Pointer(value), None) if values.is_pointer() => (Edge::ArrayPush, value),
             _ => return Err(format!("a push of {kind:?} to values of {values:?}")),
         })
     }
 
-    /// `array.pop()` of a growing array of pointers (`ops::call`): the pop edge removes its last word and answers it, or
-    /// the word the result's kind holds `undefined` as where the array is empty.
+    /// `array.pop()` of a growing array of pointers (`ops::call`), in place: its last word, cleared in its values (a popped
+    /// value stays alive only while the caller holds it), or the word the result's kind holds `undefined` as where the
+    /// array is empty.
     fn pop(
         &mut self,
         pc: usize,
@@ -1712,8 +1747,32 @@ impl<'a, 'f> Emitter<'a, 'f> {
             kind => return Err(format!("a pop answering {kind:?}")),
         };
         let absent = code::constant(self.b, types::I64, absent as i64);
-        let word = self.edge_call(Edge::ArrayPop, &[array, absent])[0];
-        Ok(Held::Pointer(word))
+        Ok(Held::Pointer(self.popped(array, absent)))
+    }
+
+    /// Removes the last word of the growing array `array` and answers it, else `absent` where it is empty; the arrays'
+    /// headers are reloaded after.
+    fn popped(&mut self, array: ir::Value, absent: ir::Value) -> ir::Value {
+        let length_place = sealed::Place::word(super::heap::GROWN_LENGTH, sealed::Held::Int32);
+        let length = closed::field_read(self.b, array, length_place);
+        let (held, empty, done) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        let word = self.b.append_block_param(done, types::I64);
+        code::branch(self.b, length, held, empty);
+        self.b.switch_to_block(empty);
+        code::jump(self.b, done, &[absent]);
+        self.b.switch_to_block(held);
+        let shorter = code::offset(self.b, length, -1);
+        closed::field_write(self.b, array, length_place, shorter);
+        let values = closed::field_read(self.b, array, sealed::Place::word(super::heap::GROWN_VALUES, sealed::Held::Word));
+        let address = closed::element(self.b, values, shorter);
+        let slot = sealed::Place::word(0, sealed::Held::Word);
+        let last = closed::element_read(self.b, address, slot);
+        let cleared = code::constant(self.b, types::I64, 0);
+        closed::element_write(self.b, address, slot, cleared);
+        self.reload_headers();
+        code::jump(self.b, done, &[last]);
+        self.b.switch_to_block(done);
+        word
     }
 
     /// `array.join(separator)` of a growing array of strings (`ops::call`): each string value's bytes, the
@@ -1842,6 +1901,18 @@ impl Emitter<'_, '_> {
 
 /// Whether `kind` is `undefined` or `null` alone, which an `Optional` holds as its absent word
 /// (`closed_code::ABSENT_INT32`), a `NumberOptional` as NaN.
+/// Whether a slot of kind `have` takes `want`'s word at a join (`Emitter::conform`): a closure, or `null`, joined into
+/// a closure set; `undefined` joined into an object kind; an absent value into an optional; a constant boolean into
+/// a boolean; a string into a string value; any boxable kind into a dynamic word.
+fn conformed(have: &Val, want: &Val) -> bool {
+    have != want
+        && (matches!(want, Val::Closures(..) | Val::Dynamic(..))
+            || (*have == Val::Undefined && want.holds_undefined())
+            || (want.may_be_absent() && absent(have))
+            || matches!((have, want), (Val::Bool(_), Val::Boolean))
+            || (*want == Val::Str && have.string()))
+}
+
 pub(super) fn absent(kind: &Val) -> bool {
     matches!(kind, Val::Undefined | Val::Null | Val::Nullish(None))
 }

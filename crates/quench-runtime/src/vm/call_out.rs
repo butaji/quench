@@ -4,6 +4,7 @@
 
 mod access_steps;
 mod binding_steps;
+mod getter_reads;
 mod host_frame;
 pub(super) use host_frame::*;
 

@@ -1,6 +1,9 @@
 //! Read memo rows: the memoized read handlers and the lane handler table entries.
 
 use super::*;
+use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call_native::{InPlaceCall, step_in_place_call_of};
+use super::native_calls::in_place_site;
 
 /// Slots of the read memo table (`LaneStack::resolved.read_memos`): it bounds the table's memory, and a
 /// table that fills starts again empty, so the sites that read since make their memos again.
@@ -18,12 +21,19 @@ script_handler! {
         if !unsafe { (*cx).script_calls } || (returns && !returning_call_admitted(cx)) {
             sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
         }
-        let Some(value) = (unsafe { memo_read_in_lane::<SHAPE>(cx, r, i) }) else {
+        // The callee admitted against the memo's, then its steps (`MemoLane`); a returning call
+        // writes its own register before it completes.
+        let site = InPlaceCall { result: i.a & quench_runtime::bytecode::REGISTER_MASK, ..in_place_site(i) };
+        let registers = r.0.expose_provenance() as u64;
+        let value = unsafe { MemoLane::<SHAPE>::at(cx, r, i) }.and_then(|mut body| {
+            let identity = body.held.callee.to_bits();
+            step_in_place_call_of(&mut Concrete::new(std::ptr::null()), &mut body, registers, identity, site, ())
+        });
+        let Some(value) = value.map(Value::from_bits) else {
             requicken(ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>());
             sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
         };
         if !returns {
-            r.set(i.a, value);
             next!(cx, r, following(ip), Carried::script_in(cx, view))
         }
         lane_return_value!(cx, ip, value)
@@ -34,7 +44,8 @@ script_handler! {
     /// A value record that returns its result from the frame (`returning_kind`): the value
     /// as the record's own handler computes it, then the activation's completion, or the VM
     /// frame's return of it from the general loop (`frame_return`). A value the
-    /// handler does not compute takes the general path.
+    /// handler does not compute takes the record's general step, which completes the activation
+    /// with it as well (`general_step`).
     pub(super) fn returning_miss<KIND: u8, LEAF: u8>(cx, r, ip, i, view) {
         let value = unsafe {
             match KIND {
@@ -69,7 +80,7 @@ script_handler! {
                     Some(value)
                 }
                 RETURNING_FIELD_NESTED => {
-                    let Some(value) = nested_value_in_lane(cx, r, ip, i) else {
+                    let Some(value) = nested_hit_in_lane(cx, r, ip, i) else {
                         sibling!(returning_miss::<RETURNING_FIELD, LEAF>, r, ip, Carried::script_in(cx, view))
                     };
                     Some(value)
@@ -110,7 +121,7 @@ script_handler! {
             }
         };
         let Some(value) = value else {
-            return exit(ip);
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         };
         lane_return_value!(cx, ip, value, LEAF)
     }
@@ -119,11 +130,11 @@ script_handler! {
 script_handler! {
     /// The miss of a returning constant-right `Binary` of relational operator `OP`
     /// (`relation_operators`), whose Number row declined the pair (`lst === null` of a list):
-    /// `comparison_decision` decides it with no guest code and the activation completes in the
+    /// its relation plan (`Vm::relation_without_guest`) decides it with no guest code and the activation completes in the
     /// lane, as the branching rows decide theirs; a pair it leaves (a relation that converts)
     /// takes the general step.
     pub(super) fn returning_relation_miss<OP: u32, LEAF: u8>(cx, r, ip, i, view) {
-        let Some(holds) = vm_steps::comparison_decision(unsafe { vm(cx) }, OP, r.get(i.b), i.constant()) else {
+        let Some(holds) = unsafe { vm(cx) }.relation_without_guest(OP, r.get(i.b), i.constant()) else {
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         };
         lane_return_value!(cx, ip, if holds { Value::TRUE } else { Value::FALSE }, LEAF)
@@ -193,34 +204,12 @@ script_handler! {
 }
 
 script_handler! {
-    /// A JavaScript `Call` of a user function that needs a VM frame (no frameless target,
-    /// `Vm::resolve_script_call_target`): the frame and pending call the general loop's
-    /// in-loop call makes (`Vm::push_in_loop_call`), entered in place. Lane activations become
-    /// frames first, as leaving the lane would make them (`materialize_lane_activations`).
-    /// Any other call takes the general path, and the record resolves anew on its next run.
-    #[inline(never)]
-    pub(super) fn frame_call_in_lane<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        // SAFETY: the context's program outlives the lane run.
-        let code = unsafe { &*(*cx).code };
-        let callee = r.get(i.b);
-        let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-        let target = vm.in_loop_call_target(code, callee);
-        let admitted = |target: &(ProgramId, u32, Value)| {
-            // SAFETY: the context outlives the lane run.
-            let script_calls = unsafe { (*cx).script_calls };
-            script_calls && (!returns || returning_call_admitted(cx))
-        };
-        let Some(target) = target.filter(admitted) else {
-            if let Some(resumed) = start_async_call_in_lane(cx, r, ip, i, callee)
-                .or_else(|| generator_windows::start_called_generator(cx, r, ip, i, callee))
-            {
-                resume!(cx, resumed)
-            }
-            requicken(ip, script_call_handler(i.imm()));
-            return exit(ip);
-        };
-        resume!(cx, push_frame_call_in_lane(cx, r, ip, i, target, callee, r.get(i.c), FrameCallArguments::Window(0)))
+    /// The frame call row's miss (`CallForm::frame`): a record its row does not admit (a forwarding
+    /// or listed call) leaves the lane, its record resolving anew.
+    pub(super) fn script_call_frame_miss<>(cx, r, ip, i, view) {
+        let _ = (cx, r, view);
+        requicken(ip, script_call_handler(i.imm()));
+        exit(ip)
     }
 }
 

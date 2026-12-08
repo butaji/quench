@@ -111,6 +111,12 @@ impl ResidualProgram {
         }
     }
 
+    /// The pattern and flags constants of regular expression literal site `site` (`CreateRegExpLiteral`).
+    pub fn regexp_literal_constants(&self, site: usize) -> Option<(u32, u32)> {
+        let site = self.regexp_literal_sites.get(site)?;
+        Some((site.pattern_constant, site.flags_constant))
+    }
+
     /// `function`, for an index that may lie outside the table.
     #[inline(always)]
     pub fn function_get(&self, index: usize) -> Option<&Function> {

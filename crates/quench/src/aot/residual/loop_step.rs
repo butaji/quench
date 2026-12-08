@@ -6,6 +6,7 @@
 use super::emit::{Emitter, Held};
 use super::kinds::{Val, RANK_INT32};
 use super::loop_access::Access;
+use super::loop_counter::{Counter, UP};
 use super::loop_forms::{self, Form, Forms};
 use super::loop_version::Version;
 use super::lower::Key;
@@ -36,9 +37,10 @@ pub(super) struct StepRead {
     pub(super) adjust: i64,
 }
 
-/// Whether `access` is one the fast copy steps: its key advances by one per iteration, and not as the counter itself.
-fn stepped(access: &Access, counter: u16) -> bool {
-    access.stride == 1 && access.base != counter
+/// Whether `access` is one the fast copy steps: its key advances by one per iteration, as a counter that counts up does,
+/// and not as the counter itself (a key's address is the counter's offset, `rel`, which a counter counting down breaks).
+fn stepped(access: &Access, counter: &Counter) -> bool {
+    access.stride == UP && counter.step == UP && access.base != counter.register
 }
 
 /// The form of the registers before `pc` of the span of `version`.
@@ -68,7 +70,7 @@ impl Emitter<'_, '_> {
         for access in version
             .accesses
             .iter()
-            .filter(|access| stepped(access, counter))
+            .filter(|access| stepped(access, &version.counter))
         {
             let Some(cd) = counter_delta(&version, access.pc, counter) else {
                 continue;
@@ -111,11 +113,9 @@ impl Emitter<'_, '_> {
             let after = before.map(|forms| self.transfer_at(pc, forms));
             int_at(pc) && own_form(before) && own_form(after.as_ref())
         }) && span.clone().all(|pc| {
-            self.exit_targets(pc).into_iter().all(|to| {
-                span.contains(&to)
-                    || !self.kinds.states.reached(to)
-                    || int_at(to)
-            })
+            self.exit_targets(pc)
+                .into_iter()
+                .all(|to| span.contains(&to) || !self.kinds.states.reached(to) || int_at(to))
         })
     }
 
@@ -233,8 +233,23 @@ impl Emitter<'_, '_> {
                 _ => None,
             };
         }
-        matches!(kind, Val::Array(..) | Val::Arrays(_))
+        kind.is_array()
             .then(|| self.grown_values(usize::from(slot)))
+    }
+
+    /// Whether `++` of `register` before `pc` in the fast copy being emitted steps a covered key: its form there is a
+    /// guard's base plus a delta the guard covers, so it holds a key below an array's length, an int32 word, and the step stays int32.
+    pub(super) fn steps_covered_key(&self, pc: usize, register: u16) -> bool {
+        let Some(version) = self.active.map(|active| &self.copies[active].version) else {
+            return false;
+        };
+        let form = forms_at(version, pc).and_then(|forms| loop_forms::form_of(forms, register));
+        let Some(Form { head, delta }) = form else {
+            return false;
+        };
+        version.guards.iter().any(|guard| {
+            guard.base == head && guard.stride == UP && (guard.low..=guard.high).contains(&delta)
+        })
     }
 
     /// The registers the fast copy reads at their stepped values before the instruction at `pc`.

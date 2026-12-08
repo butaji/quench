@@ -17,7 +17,7 @@ mod trivial_params;
 pub use trivial_params::remove_trivial_params;
 mod words;
 pub use words::{
-    ABSENT_INT32, CLOSURE_TAG_MASK, NULL_INT32, NULL_NUMBER, UNDEFINED_WORD,
+    ABSENT_INT32, CLOSURE_RECORD_ALIGN, CLOSURE_TAG_MASK, NULL_INT32, NULL_NUMBER, UNDEFINED_WORD,
 };
 mod strings;
 pub use strings::{

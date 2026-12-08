@@ -392,14 +392,17 @@ pub(crate) unsafe fn enter_kernel(
 }
 
 script_handler! {
-    /// A loop's head record holding its kernel (`LoopKernel`): runs the loop as far as the
-    /// kernel can, then the record's own handler.
+    /// A loop's head record holding its kernel (`LoopKernel`): its arrival is the loop's edge
+    /// (`EdgeAt::Kernel`), whose staged `BackEdge` row runs the loop as far as the kernel can, then the
+    /// record's own handler.
     fn loop_kernel_head<>(cx, r, ip, i, view) {
         // SAFETY: the record names a live kernel of its view (`install_loop_kernels`).
         let kernel = unsafe { &*(&*KERNELS.get())[usize::from(i.call_link.get())] };
+        let mut frame = crate::dispatch_fast::lane_frame::LaneFrame::<ACC_NONE>::new(r, Carried::script_in(cx, view))
+            .at_loop_edge(cx, ip, crate::dispatch_fast::lane_frame::EdgeAt::Kernel(kernel));
         // The loop's own records continue from where the kernel left the registers: its
         // head runs, then its test, which fails where the kernel ran the whole loop.
-        unsafe { enter_kernel(kernel, cx, r, ip) };
+        loop_edge_step(&mut frame);
         sibling!(kernel.original(), r, ip, Carried::script_in(cx, view))
     }
 }

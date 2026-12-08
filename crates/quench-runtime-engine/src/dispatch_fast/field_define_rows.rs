@@ -33,12 +33,12 @@ script_handler! {
 
 script_handler! {
     /// A nested `GetField` whose steps hit their entries without guest code
-    /// (`nested_value_in_lane`); any other read takes the general row (`general_step_in_lane`). A miss
+    /// (`nested_hit_in_lane`); any other read takes the general row (`general_step_in_lane`). A miss
     /// retires a formed instance to `NESTED_SITE`, and a hit re-chooses the instance from the hops read
     /// (`requicken_nested`).
     pub(crate) fn get_field_nested_miss<>(cx, r, ip, i, view) {
         requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, NESTED_SITE));
-        let Some(value) = (unsafe { nested_value_in_lane(cx, r, ip, i) }) else {
+        let Some(value) = (unsafe { nested_hit_in_lane(cx, r, ip, i) }) else {
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         };
         unsafe { requicken_nested(cx, r, ip, i) };

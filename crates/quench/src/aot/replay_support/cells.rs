@@ -21,7 +21,11 @@ pub(super) static CUTS: [Cut; KINDS] = cuts();
 
 /// `CUTS`.
 const fn cuts() -> [Cut; KINDS] {
-    let mut table = [Cut { reciprocal: 0, bytes: 0, cells: 0 }; KINDS];
+    let mut table = [Cut {
+        reciprocal: 0,
+        bytes: 0,
+        cells: 0,
+    }; KINDS];
     let mut kind = 0;
     while kind < KINDS {
         let bytes = CLASS_BYTES[kind % CLASSES];
@@ -37,7 +41,8 @@ const fn cuts() -> [Cut; KINDS] {
 
 /// The cell bytes of kind `kind` (either half of `KINDS`).
 pub(crate) fn class_bytes(kind: usize) -> usize {
-    CUTS.get(kind).map_or(SMALL_MOST, |cut| usize::from(cut.bytes))
+    CUTS.get(kind)
+        .map_or(SMALL_MOST, |cut| usize::from(cut.bytes))
 }
 
 /// The cells of `size` bytes a page holds.

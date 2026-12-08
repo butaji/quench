@@ -1,7 +1,7 @@
 //! Objects of methods, booleans and array literals in a residual function (`emit`): a method
 //! is a Static closure of the class's prototype, so its call is a direct call with the receiver
 //! as `this`; a comparison's value is a byte; an array literal is its words, each read at the
-//! index the build fixes (`ops::static_index`) with no bounds test.
+//! index the build fixes (`ops::fixed_index`) with no bounds test.
 use super::emit::{Emitter, Held};
 use super::heap::{FIELD_BYTES, GROWN_CAPACITY, GROWN_VALUES, GROWN_WORDS, INLINE_VALUES};
 use super::kinds::{self, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
@@ -37,44 +37,27 @@ impl Emitter<'_, '_> {
     /// (`regions::mark_regions`: none outlives its return) and builds this one at most once per
     /// entry keeps it in its frame (lifetime = the activation, no arena call), whose address is
     /// one `lea` at each use rather than a register held across calls; others take the arena. The caller writes the
-    /// words `written` holds before anything reads the object (`arena_object`).
-    pub(super) fn allocate(&mut self, pc: usize, bytes: usize, written: impl Fn(usize) -> bool) -> ir::Value {
+    /// first `written` words at once (`arena_object`).
+    pub(super) fn allocate(&mut self, pc: usize, bytes: usize, written: usize) -> ir::Value {
         if self.kinds.region && self.built_once(pc) {
-            return self.frame_object(bytes, true);
-        }
-        self.arena_object(bytes, written)
-    }
-
-    /// `bytes` of the frame for an object that dies with the activation: unzeroed, its words read by the marking where
-    /// it may hold a pointer (`marked`). An unmarked one that every read of was forwarded from its stores holds nothing
-    /// anything reads, and its stores go (`cranelift_codegen::slot_stores`).
-    pub(super) fn frame_object(&mut self, bytes: usize, marked: bool) -> ir::Value {
-        let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(
-            ir::StackSlotKind::ExplicitSlot,
-            bytes as u32,
-            WORD_ALIGN_SHIFT,
-        ));
-        if marked {
+            let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(
+                ir::StackSlotKind::ExplicitSlot,
+                bytes as u32,
+                WORD_ALIGN_SHIFT,
+            ));
             self.b
                 .declare_slot_needs_stack_map(slot, bytes.div_ceil(FIELD_BYTES) as u32);
+            return code::slot_address(self.b, self.module.pointer, slot);
         }
-        code::slot_address(self.b, self.module.pointer, slot)
-    }
-
-    /// Zeroes the words of the first `words` of `object` that `written` does not hold, which the marking reads.
-    pub(super) fn zero_unwritten(&mut self, object: ir::Value, words: usize, written: impl Fn(usize) -> bool) {
-        let zero = code::constant(self.b, self.module.pointer, 0);
-        for word in (0..words).filter(|word| !written(*word)) {
-            closed::field_write(self.b, object, sealed::Place::word(word, sealed::Held::Word), zero);
-        }
+        self.arena_object(bytes, written)
     }
 
     /// `bytes` of arena memory for a new object: the next cell of the class its static size takes, taken in line from
     /// the bump record where no region is open and the class's run has one (`closed::cell_next`), else the allocating
     /// row, which may collect and is the site's one call, on its cold way. The class is the size's fact, read when the
-    /// site compiles. The caller writes the words `written` holds before anything reads the object; a cell taken in
+    /// site compiles. The caller writes the first `written` words before anything reads the object; a cell taken in
     /// line is not zeroed, and the marking reads every word of it, so the site zeroes the rest (`host::cell_bytes`).
-    pub(super) fn arena_object(&mut self, bytes: usize, written: impl Fn(usize) -> bool) -> ir::Value {
+    pub(super) fn arena_object(&mut self, bytes: usize, written: usize) -> ir::Value {
         let pointer = self.module.pointer;
         // A function whose objects die when it returns has its region open (`regions::mark_regions`): its objects
         // bump the region arena, which never fails or collects (`arena::quench_region_allocate`).
@@ -82,7 +65,10 @@ impl Emitter<'_, '_> {
             let size = code::constant(self.b, pointer, bytes.next_multiple_of(FIELD_BYTES) as i64);
             return self.edge_call(Edge::RegionAllocate, &[size])[0];
         }
-        let Some(class) = super::host::allocation_class(bytes) else {
+        // A site that runs once per program (the entry's, outside its loops) calls the allocating row: a fast path in
+        // line would run once, and costs the build its code.
+        let once = self.repeated.as_ref().is_some_and(|repeated| !repeated.contains(self.at));
+        let Some(class) = super::host::allocation_class(bytes).filter(|_| !once) else {
             let size = code::constant(self.b, pointer, bytes as i64);
             return self.edge_call(Edge::ArenaAllocate, &[size])[0];
         };
@@ -90,8 +76,8 @@ impl Emitter<'_, '_> {
     }
 
     /// A new object's cell of the collected heap's class `class` (`bytes` of it the object's): taken in line where it
-    /// may be, its words `written` does not hold zeroed, else the allocating row's, zeroed already (`arena_object`).
-    fn class_cell(&mut self, class: usize, bytes: usize, written: impl Fn(usize) -> bool) -> ir::Value {
+    /// may be, its words past the first `written` zeroed, else the allocating row's, zeroed already (`arena_object`).
+    fn class_cell(&mut self, class: usize, bytes: usize, written: usize) -> ir::Value {
         let pointer = self.module.pointer;
         let cell = super::host::cell_bytes(class);
         let (record, run) = (self.bump_record(), super::host::cell_run(class));
@@ -106,7 +92,15 @@ impl Emitter<'_, '_> {
         self.b.set_cold_block(grow);
         self.b.switch_to_block(take);
         closed::cell_bump(self.b, record, run, (next, cell as u64));
-        self.zero_unwritten(next, cell / FIELD_BYTES, written);
+        let zero = code::constant(self.b, pointer, 0);
+        for word in written..cell / FIELD_BYTES {
+            closed::field_write(
+                self.b,
+                next,
+                sealed::Place::word(word, sealed::Held::Word),
+                zero,
+            );
+        }
         code::jump(self.b, done, &[next]);
         self.b.switch_to_block(grow);
         let size = code::constant(self.b, pointer, bytes as i64);
@@ -147,9 +141,8 @@ impl Emitter<'_, '_> {
     }
 
     /// The constant array `MakeConstArray` builds at `pc`: its words, each element written as the program constant
-    /// it holds (`heap::define_constants` joined their kinds into the site's elements), but a text the build holds,
-    /// which every read of it folds to (no word is read). The row then defines the value as the word `allocate_value`
-    /// takes.
+    /// it holds (`heap::define_constants` joined their kinds into the site's elements), a text as its string value
+    /// where a read may load it (`text_element`). The row then defines the value as the word `allocate_value` takes.
     fn constant_array(
         &mut self,
         pc: usize,
@@ -160,10 +153,13 @@ impl Emitter<'_, '_> {
         if let Some(shared) = self.shared_array(site, constant, count) {
             return Ok(shared);
         }
-        let allocated = self.array_at(pc, usize::from(count), |_| false);
+        let allocated = self.array_at(pc, usize::from(count));
+        // An indexed read the build does not hold the key of reads the join of every element (`Facts::values`).
+        let joined = self.module.analysis.facts.values(site);
         for index in 0..usize::from(count) {
             let (offset, element) = self.element_at(site, index)?;
             if matches!(element, Val::Text(_)) {
+                self.text_element(allocated, offset, &element, &joined)?;
                 continue;
             }
             let held = self.constant_held(constant as usize + index)?;
@@ -176,6 +172,24 @@ impl Emitter<'_, '_> {
             closed::element_write(self.b, allocated, place(offset, &element)?, word);
         }
         Ok(allocated)
+    }
+
+    /// Writes the text `element` at `offset` of the constant array `allocated` where the join of its elements `joined`
+    /// is a string value a read at a key the build does not hold loads: its string value's read-only data. Where the
+    /// join is the text itself, every read folds to it, and no word is written.
+    fn text_element(
+        &mut self,
+        allocated: ir::Value,
+        offset: usize,
+        element: &Val,
+        joined: &Val,
+    ) -> Result<(), String> {
+        if joined.whole() {
+            return Ok(());
+        }
+        let string = super::print::string(self, Held::Known, element)?;
+        closed::element_write(self.b, allocated, place(offset, joined)?, string);
+        Ok(())
     }
 
     /// The one read-only record every evaluation of the constant array at `site` is (`heap::Facts::shared`): its
@@ -232,22 +246,22 @@ impl Emitter<'_, '_> {
     }
 
     /// The array the literal or construction at `pc` builds with `length` elements: a growing array is its record
-    /// (length, values' address, capacity), empty, which the push edge grows; any other its words, of which the caller
-    /// writes those `written` holds before anything reads them.
-    pub(super) fn array_at(&mut self, pc: usize, length: usize, written: impl Fn(usize) -> bool) -> ir::Value {
-        match self.module.analysis.facts.grown((self.index, pc as u32)) {
-            None => self.allocate(pc, length.max(1) * FIELD_BYTES, written),
-            Some(_) => self.grown_record(pc),
+    /// (length, values' address, capacity), empty, which the push edge grows; any other its words.
+    pub(super) fn array_at(&mut self, pc: usize, length: usize) -> ir::Value {
+        if self
+            .module
+            .analysis
+            .facts
+            .grown((self.index, pc as u32))
+            .is_none()
+        {
+            return self.allocate(pc, length.max(1) * FIELD_BYTES, 0);
         }
-    }
-
-    /// The record of the growing array the literal or construction at `pc` builds, empty.
-    fn grown_record(&mut self, pc: usize) -> ir::Value {
         // The record holds its first values past its own words (`heap::INLINE_VALUES`): an array of a few pushes never
         // grows, and the record's one allocation is its values'. Every word is written, since a stack or region object
         // starts unzeroed and the marking reads every word of the record.
         let words = GROWN_WORDS + INLINE_VALUES;
-        let allocated = self.allocate(pc, words * FIELD_BYTES, |word| word < words);
+        let allocated = self.allocate(pc, words * FIELD_BYTES, words);
         let pointer = self.module.pointer;
         let zero = code::constant(self.b, pointer, 0);
         let values = code::offset(self.b, allocated, (GROWN_WORDS * FIELD_BYTES) as i64);
@@ -292,7 +306,7 @@ impl Emitter<'_, '_> {
         let Held::Number(length, RANK_INT32) = length else {
             return Err("a ranged array of no int32 length".into());
         };
-        let allocated = self.array_at(pc, 0, |_| false);
+        let allocated = self.array_at(pc, 0);
         let key = code::sign_extended(self.b, length);
         let element = self.module.analysis.facts.values((self.index, pc as u32));
         let absent = self.hole_word(&element)?;
@@ -309,22 +323,21 @@ impl Emitter<'_, '_> {
             .ok_or("an array construction of no length")?;
         // Every word in the kind of all elements, which an indexed read or store takes (`Facts::values`).
         let element = analysis.facts.values(site);
+        let allocated = self.array_at(pc, length);
+        // `new Array()` has no hole: an empty literal, which the push edge grows where it is pushed.
+        if length == 0 {
+            return Ok(allocated);
+        }
         let hole = match &element {
-            kind if kind.whole() || *kind == Val::Unset || length == 0 => None,
-            kind if kind.is_pointer() => Some(code::constant(
+            kind if kind.whole() || *kind == Val::Unset => return Ok(allocated),
+            kind if kind.is_pointer() => code::constant(
                 self.b,
                 self.module.pointer,
                 super::register_emit::UNDEFINED_WORD,
-            )),
-            Val::Optional(..) => Some(code::constant(self.b, ir::types::I64, code::ABSENT_INT32)),
-            Val::NumberOptional(_) => Some(code::number(self.b, f64::NAN)),
+            ),
+            Val::Optional(..) => code::constant(self.b, ir::types::I64, code::ABSENT_INT32),
+            Val::NumberOptional(_) => code::number(self.b, f64::NAN),
             kind => return Err(format!("a hole of an array of {kind:?}")),
-        };
-        // Every hole is a word written before any read, so the allocation zeroes none of them.
-        let allocated = self.array_at(pc, length, |word| hole.is_some() && word < length);
-        // `new Array()` has no hole: an empty literal, which the push edge grows where it is pushed.
-        let Some(hole) = hole else {
-            return Ok(allocated);
         };
         for index in 0..length {
             closed::element_write(
@@ -349,7 +362,7 @@ impl Emitter<'_, '_> {
         let allocated = self.allocate(
             pc,
             self.module.analysis.object_bytes(class),
-            self.tagged(class),
+            self.tagged_words(class),
         );
         self.tag(allocated, class);
         Ok(allocated)
@@ -368,7 +381,7 @@ impl Emitter<'_, '_> {
             // A growing array is its record (length, values' address, capacity), empty: the push edge grows it.
             Some((_, Allocation::Array { length, .. })) => {
                 return Ok(ClosedPlans {
-                    allocated: Some(self.array_at(pc, length as usize, |_| false)),
+                    allocated: Some(self.array_at(pc, length as usize)),
                     ..ClosedPlans::default()
                 });
             }
@@ -392,7 +405,7 @@ impl Emitter<'_, '_> {
                 let allocated = self.allocate(
                     pc,
                     self.module.analysis.object_bytes(class),
-                    self.tagged(class),
+                    self.tagged_words(class),
                 );
                 self.tag(allocated, class);
                 let (site, values) =
@@ -455,14 +468,28 @@ impl Emitter<'_, '_> {
                     ..ClosedPlans::default()
                 });
             }
+            // A literal whose matcher reads its `lastIndex` starts a new object of 0 (`regexp_edges`).
+            Some((_, Allocation::RegExp { site, .. })) => {
+                self.regexp_evaluated(site)?;
+                return Ok(ClosedPlans::default());
+            }
             Some(_) => return Ok(ClosedPlans::default()),
             None => {}
         }
         let Val::Array(function, at) = kinds::register(state, instruction.register_b())? else {
             return Err("an element of no array".into());
         };
+        // A growing literal's elements are pushed in order onto its record (`heap::define_element`).
+        if self.module.analysis.facts.grown((function, at)).is_some() {
+            self.push_register(state, (function, at), instruction.register_b(), instruction.register_a())?;
+            return Ok(ClosedPlans::default());
+        }
         let (offset, element) = self.element_at((function, at), instruction.imm() as usize)?;
         let kind = kinds::register(state, instruction.register_a())?;
+        // An element the build holds whole has no word to write (`element_plan` reads it as no load).
+        if element.whole() {
+            return Ok(ClosedPlans::default());
+        }
         let widen = match (kind.held_rank(), element.held_rank()) {
             (Some(from), Some(to)) if from == to => false,
             // An int32 widens to the element's word (`closed::widened`).
@@ -568,13 +595,14 @@ impl Emitter<'_, '_> {
     }
 
     /// The variable the element an indexed read of the literal at `site` names stays in (`element_key`), where the
-    /// build fixes the index (`ops::static_index`); `None` where it does not, or the element has no variable.
+    /// build fixes the index (`ops::fixed_index`); `None` where it does not, or the element has no variable.
     fn held_element(
         &mut self,
+        state: &[Val],
         instruction: WideInstruction,
         site: (u32, u32),
     ) -> Result<Option<ElementAt>, String> {
-        let Some(index) = ops::static_index(&self.context(), instruction.operand_c()) else {
+        let Some(index) = ops::fixed_index(&self.context(), state, instruction.operand_c(), site) else {
             return Ok(None);
         };
         let Ok((_, element)) = self.element_at(site, index) else {
@@ -615,7 +643,7 @@ impl Emitter<'_, '_> {
         true
     }
 
-    /// The plan of an indexed read of an array literal at the index the build fixes (`ops::static_index`): the
+    /// The plan of an indexed read of an array literal at the index the build fixes (`ops::fixed_index`): the
     /// variable it stays in, or its sealed word; an argument of `process.argv` is the host's (`argument_plan`).
     pub(super) fn element_plan(
         &mut self,
@@ -709,7 +737,7 @@ impl Emitter<'_, '_> {
         }
         // A fixed literal's element at an index the build fixes stays in its variable, guarded or not.
         if self.module.analysis.facts.grown((function, pc)).is_none() {
-            if let Some(at) = self.held_element(instruction, (function, pc))? {
+            if let Some(at) = self.held_element(state, instruction, (function, pc))? {
                 return Ok(ClosedPlans {
                     element_read: Some(at),
                     ..ClosedPlans::default()
@@ -752,24 +780,11 @@ impl Emitter<'_, '_> {
         instruction: WideInstruction,
         (function, pc): (u32, u32),
     ) -> Result<ClosedPlans, String> {
-        let Some(index) = ops::static_index(&self.context(), instruction.operand_c()) else {
-            // A key whose range is masked into the literal reads the union of the elements it reaches.
-            let Ok(key @ Val::Int(range)) =
-                kinds::operand(&self.context(), state, instruction.operand_c())
-            else {
-                return Ok(ClosedPlans::default());
-            };
-            if !ops::masked_within(&self.context(), (function, pc), range) {
-                return self.unbounded_element_plan(at, instruction, (function, pc), &key);
-            }
-            let element =
-                super::union::masked_element(&self.context(), (function, pc), ops::masked(range)?)?;
-            return Ok(ClosedPlans {
-                element_read: Some(self.indexed_at(at, instruction, place(0, &element)?, None)),
-                ..ClosedPlans::default()
-            });
+        let site = (function, pc);
+        let Some(index) = ops::fixed_index(&self.context(), state, instruction.operand_c(), site) else {
+            return self.masked_plan(at, state, instruction, site);
         };
-        let at = match self.held_element(instruction, (function, pc))? {
+        let at = match self.held_element(state, instruction, (function, pc))? {
             Some(at) => at,
             None => {
                 let (offset, element) = self.element_at((function, pc), index)?;
@@ -778,6 +793,28 @@ impl Emitter<'_, '_> {
         };
         Ok(ClosedPlans {
             element_read: Some(at),
+            ..ClosedPlans::default()
+        })
+    }
+
+    /// The plan of an element read at a key whose range is masked into the literal: the union of the elements it
+    /// reaches; any other key's is the unbounded read's (`unbounded_element_plan`).
+    fn masked_plan(
+        &mut self,
+        at: usize,
+        state: &[Val],
+        instruction: WideInstruction,
+        (function, pc): (u32, u32),
+    ) -> Result<ClosedPlans, String> {
+        let Ok(key @ Val::Int(range)) = kinds::operand(&self.context(), state, instruction.operand_c()) else {
+            return Ok(ClosedPlans::default());
+        };
+        if !ops::masked_within(&self.context(), (function, pc), range) {
+            return self.unbounded_element_plan(at, instruction, (function, pc), &key);
+        }
+        let element = super::union::masked_element(&self.context(), (function, pc), ops::masked(range)?)?;
+        Ok(ClosedPlans {
+            element_read: Some(self.indexed_at(at, instruction, place(0, &element)?, None)),
             ..ClosedPlans::default()
         })
     }
@@ -974,6 +1011,10 @@ impl Emitter<'_, '_> {
             (Some(RANK_INT32), Some(_)) => true,
             (Some(RANK_OPTIONAL), Some(RANK_NUMBER)) => false,
             (None, None) if kind.is_pointer() && element.is_pointer() => false,
+            // A string in another form is its string value, a value of another kind a dynamic word
+            // (`Emitter::converted_element`).
+            (None, None) if kind.string() && element.string_value() => false,
+            _ if matches!(element, Val::Dynamic(..)) => false,
             _ => {
                 return Err(format!(
                     "an element store of {kind:?} in an array of {element:?}"
@@ -1125,7 +1166,11 @@ pub(super) fn place(offset: usize, kind: &Val) -> Result<sealed::Place, String> 
 }
 
 /// The place of an object's field `atom` of `kind` at byte `offset`: `place`, in the alias region of its property.
-pub(super) fn property_place(offset: usize, kind: &Val, atom: u32) -> Result<sealed::Place, String> {
+pub(super) fn property_place(
+    offset: usize,
+    kind: &Val,
+    atom: u32,
+) -> Result<sealed::Place, String> {
     Ok(sealed::Place {
         property: Some(atom),
         ..place(offset, kind)?

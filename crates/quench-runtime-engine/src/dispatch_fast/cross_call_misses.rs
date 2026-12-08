@@ -1,6 +1,7 @@
 //! Cross-program call misses: the slow paths of calls into another program.
 
 use super::*;
+use quench_runtime::staged::call_activation::step_entry_of;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_activation_of;
 
@@ -25,9 +26,10 @@ script_handler! {
         };
         // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
         let target = unsafe { &*target };
-        // A callee that needs a frame takes it as `frame_call_in_lane` pushes one.
+        // A callee that needs a frame takes it by the frame call row.
         if !target.entry.activates_across() && target.entry != CallEntry::Environment {
-            sibling!(frame_call_in_lane, r, ip, Carried::script_in(cx, view))
+            let Some(row) = frame_call_form(cx, ip, i) else { return exit(ip) };
+            sibling!(row, r, ip, Carried::script_in(cx, view))
         }
         // A leaf runs on a window without an activation, as its own program's calls run it.
         if let Some((registers, base)) = leaf_calls::cross_leaf_call_in_lane(cx, r, ip, i, target) {
@@ -53,7 +55,7 @@ script_handler! {
             requicken(ip, cross_plain_handler(argc));
             // SAFETY: the record's window of `r` holds its values.
             let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
-            let (registers, base) = push_passed_in_lane::<true, false>(cx, r, ip, target, passed, argc, this, false);
+            let (registers, base) = step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<true, false> { cx, r, ip, target, passed, this, constructs: false }, (argc, ()));
             next!(cx, registers, base, Carried::script(cx))
         }
         let activated = if target.entry == CallEntry::Environment {
@@ -62,7 +64,7 @@ script_handler! {
         } else if target.forwards() {
             activate_keeping_in_lane::<true>(cx, r, ip, target, ActivationArguments::Window(arguments), this, false, None)
         } else {
-            step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainActivation { cx, r, ip, target, arguments, this, constructs: false }, ())
+            step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainActivation::new(cx, r, ip, target, arguments, (this, false)), ())
         };
         match activated {
             Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
@@ -101,54 +103,56 @@ script_handler! {
         };
         // SAFETY: the record's window of `r` holds its values.
         let passed = unsafe { r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm()))).cast_const() };
-        let (registers, base) = push_passed_in_lane::<true, false>(cx, r, ip, target, passed, ARGC, this, false);
+        let (registers, base) = step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<true, false> { cx, r, ip, target, passed, this, constructs: false }, (ARGC, ()));
         next!(cx, registers, base, Carried::script(cx))
     }
 }
 
-script_handler! {
-    /// `script_call_prove_miss` of a callee its target cache does not hold: resolving it
-    /// (`Vm::resolve_script_call_target`) makes a call, so it runs out of line and the call
-    /// continues at `script_call_prove_miss`, which then finds it, or at `native_call_miss`.
-    #[inline(never)]
-    pub(super) fn script_call_resolve_miss<>(cx, r, ip, i, view) {
-        // SAFETY: the context's program outlives the lane run.
-        let code = unsafe { &*(*cx).code };
-        let vm = unsafe { vm(cx) };
-        let callee = r.get(i.b);
-        if vm.cross_call_entry(callee).is_some() {
-            requicken(ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS as u16 }>());
-            sibling!(script_call_cross_miss, r, ip, Carried::script_in(cx, view))
-        }
-        if let Some(target) = vm.resolve_script_call_target(code, callee) {
-            if target.program() == vm.active.program {
-                // Under a pending construction no cached target admits a call
-                // (`LaneStack::set_refused`): the call leaves the lane, as it would. Nor in a run that
-                // makes no script calls (`NO_SCRIPT_CALLS`), whose admission no target carries: the
-                // miss would resolve the target again forever (zlib-wasm, tsf-wasm under `--no-jit`).
-                if vm.lane_stack.refuses() || !vm.lane_stack.script_calls_allowed() {
-                    return exit(ip);
-                }
-                sibling!(script_call_prove_miss::<ANY_ARGC, false>, r, ip, Carried::script_in(cx, view))
-            }
-            // Another program's callee that needs a frame takes it as `frame_call_in_lane`
-            // pushes one.
-            if !target.entry.activates() {
-                sibling!(frame_call_in_lane, r, ip, Carried::script_in(cx, view))
-            }
-            requicken(ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS as u16 }>());
-            sibling!(script_call_cross_miss, r, ip, Carried::script_in(cx, view))
-        }
-        // A site calling a native takes the native handler from now on, which hands any other
-        // callee back.
-        if let Some(FunctionRecord { kind: FunctionKind::Native(native), .. }) = vm.function_record(callee) {
-            let native = *native;
-            let handler = native_call_handler(native, i, || call_result_dead_in_lane(cx, ip, i), || regexp_calls::length_read(cx, ip, i));
-            requicken(ip, handler);
-            if handler as *const () != call_row::<{ protocol_family::NATIVE_CALL | protocol_misses::native_call::NATIVE as u16 }>() as *const () {
-                native_calls::install_math_field_call(cx, ip, native);
-            }
-        }
-        sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
+/// Where a call of `callee` at `ip`, whose target cache does not hold it, continues: resolving it
+/// (`Vm::resolve_script_call_target`) makes a call, so it runs out of line, and the call continues at
+/// `script_call_prove_miss`, which then finds it, at the cross or frame call of another program's, or
+/// at `native_call_miss`. `None` leaves the lane.
+#[cold]
+#[inline(never)]
+pub(super) fn resolved_call_form(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, callee: Value) -> Option<Handler> {
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    let vm = unsafe { vm(cx) };
+    let cross: Handler = call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS as u16 }>();
+    if vm.cross_call_entry(callee).is_some() {
+        requicken(ip, cross);
+        return Some(script_call_cross_miss);
     }
+    let Some(target) = vm.resolve_script_call_target(code, callee) else {
+        return Some(native_call_form(cx, ip, i, callee));
+    };
+    if target.program() == vm.active.program {
+        // Under a pending construction no cached target admits a call (`LaneStack::set_refused`): the
+        // call leaves the lane, as it would. Nor in a run that makes no script calls (`NO_SCRIPT_CALLS`),
+        // whose admission no target carries: the miss would resolve the target again forever
+        // (zlib-wasm, tsf-wasm under `--no-jit`).
+        return (!vm.lane_stack.refuses() && vm.lane_stack.script_calls_allowed())
+            .then_some(script_call_prove_miss::<ANY_ARGC, false> as Handler);
+    }
+    // Another program's callee that needs a frame takes it by the frame call row.
+    if !target.entry.activates() {
+        return frame_call_form(cx, ip, i);
+    }
+    requicken(ip, cross);
+    Some(script_call_cross_miss)
+}
+
+/// `resolved_call_form` of a callee no script target resolves: a site calling a native takes the
+/// native handler from now on, which hands any other callee back; the call runs at `native_call_miss`.
+fn native_call_form(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, callee: Value) -> Handler {
+    if let Some(FunctionRecord { kind: FunctionKind::Native(native), .. }) = unsafe { vm(cx) }.function_record(callee) {
+        let native = *native;
+        let handler = native_call_handler(native, i, || regexp_calls::length_read(cx, ip, i));
+        requicken(ip, handler);
+        // A returning call keeps the general native row (`native_call_handler`), which no fused field read runs.
+        if !quench_runtime::staged::call_complete::concrete_returns_callee_completion(i.a) {
+            native_calls::install_math_field_call(cx, ip, native);
+        }
+    }
+    native_call_miss
 }

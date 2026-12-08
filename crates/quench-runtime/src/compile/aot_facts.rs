@@ -23,7 +23,7 @@ mod truncation;
 mod types;
 mod value;
 
-pub use truncation::{may_read, truncated};
+pub use truncation::truncated;
 
 use std::collections::BTreeMap;
 

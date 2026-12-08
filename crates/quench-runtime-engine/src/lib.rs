@@ -379,10 +379,13 @@ pub mod api {
         LANE_ROW_GROUP, LaneRow, install_all_lane_rows, install_lane_rows, lane_rows,
     };
     pub use crate::native_object::{
-        ImageContract, NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeCode, NativeData,
+        NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeCode, NativeData,
         NativeDataAddress, NativeFunction, NativeFunctionAddress, NativeJsModule, NativeReloc,
         emit_native_module, emit_native_module_for, emit_native_module_with_sites,
-        emit_native_object, inline_leaves, lower_native_js_module, lower_native_js_module_for,
+        emit_native_object, LeafSplicer, lower_native_js_module, lower_native_js_module_for,
     };
     pub use crate::native_program::NativeJsProgramOps1;
+    /// The native search of a residual image's hot regexp programs (`regexp_native::enable_measured`).
+    #[cfg(feature = "jit")]
+    pub use crate::regexp_native::enable_measured as enable_native_regexp;
 }

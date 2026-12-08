@@ -17,36 +17,15 @@ pub(super) const OUT_OF_MEMORY: i32 = 134;
 static mut BASE: usize = 0;
 static mut TOP: usize = 0;
 static mut END: usize = 0;
-/// The regions open: how many marks no release has closed (`set_open`, which a site reads in line as
-/// `collector::Bump::open`). A
+/// The regions open (`collector::Bump::open`, where a site reads it in line): how many marks no release has closed. A
 /// throw past a region's return leaves one open until a release back to the arena's start, which no open region can
 /// have taken a mark above; meanwhile what is allocated stays in the region arena, which the collector reads as roots,
 /// and an outer release frees it only where it was allocated within that region.
 ///
 /// # Safety
 /// The run's one thread owns the arena.
-static mut OPEN: usize = 0;
-
-/// The regions open (`OPEN`).
-///
-/// # Safety
-/// The run's one thread owns the arena.
-unsafe fn open() -> usize {
-    unsafe { OPEN }
-}
-
-/// Sets the regions open to `count`, and the bump record's mask to match (`collector::Bump::open`).
-///
-/// # Safety
-/// The run's one thread owns the arena.
-unsafe fn set_open(count: usize) {
-    unsafe {
-        OPEN = count;
-        (*core::ptr::addr_of_mut!(super::collector::quench_bump)).open = match count {
-            0 => 0,
-            _ => usize::MAX,
-        };
-    }
+unsafe fn open() -> &'static mut usize {
+    unsafe { &mut (*core::ptr::addr_of_mut!(super::collector::quench_bump)).open }
 }
 
 /// `bytes` of memory for a new object, aligned: the region arena's inside an open region (where the break moves
@@ -76,7 +55,7 @@ pub(super) fn grow_unzeroed(bytes: usize, scanned: bool) -> (*mut u8, usize) {
     let size = (bytes + ALIGNMENT - 1) & !(ALIGNMENT - 1);
     // SAFETY: the run's one thread owns the arena.
     unsafe {
-        if !super::system::CONTIGUOUS || open() == 0 {
+        if !super::system::CONTIGUOUS || *open() == 0 {
             return super::collector::allocate_unzeroed(size, false, scanned);
         }
         if TOP + size > END {
@@ -94,8 +73,12 @@ fn allocate_in(bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
     let size = (bytes + ALIGNMENT - 1) & !(ALIGNMENT - 1);
     // SAFETY: the run's one thread owns the arena.
     unsafe {
-        if !super::system::CONTIGUOUS || open() == 0 {
-            return super::collector::allocate(size, collects, scanned);
+        if !super::system::CONTIGUOUS || *open() == 0 {
+            // Bytes the marking never reads are read only up to the length their caller writes: no zeroing.
+            return match scanned {
+                true => super::collector::allocate(size, collects, scanned),
+                false => super::collector::allocate_unzeroed(size, collects, scanned).0,
+            };
         }
         if TOP + size > END {
             refill(size);
@@ -157,6 +140,30 @@ unsafe fn start() {
     }
 }
 
+/// The sweeps the collected heap has run: a cell a sweep frees may hold another object after it, so a fact kept by an
+/// object's address holds until the next sweep (`collector::sweep`).
+static mut SWEEPS: u64 = 0;
+
+/// Counts a sweep of the collected heap.
+pub(super) fn swept() {
+    // SAFETY: the run's one thread owns the heap.
+    unsafe { SWEEPS += 1 }
+}
+
+/// The sweeps the collected heap has run. Only this process's matchers read it (an image links none).
+#[allow(dead_code)]
+pub(super) fn sweeps() -> u64 {
+    // SAFETY: the run's one thread owns the heap.
+    unsafe { SWEEPS }
+}
+
+/// Whether `address` lies in the region arena, whose objects a release frees with no sweep (read as `sweeps` is).
+#[allow(dead_code)]
+pub(super) fn holds(address: usize) -> bool {
+    // SAFETY: the run's one thread owns the arena.
+    unsafe { (BASE..END).contains(&address) }
+}
+
 /// The region arena's live bytes, which the collector reads as roots: an object there may hold a heap object.
 pub(super) fn live_range() -> (usize, usize) {
     // SAFETY: the run's one thread owns the arena.
@@ -212,26 +219,6 @@ pub extern "C" fn quench_array_push(array: *mut usize, value: u64) -> u32 {
     }
 }
 
-/// Removes the last value of the growing array `array` and answers it, or `absent` (the word its kind holds
-/// `undefined` as) where it holds none: `Array.prototype.pop`.
-#[unsafe(no_mangle)]
-pub extern "C" fn quench_array_pop(array: *mut usize, absent: u64) -> u64 {
-    // SAFETY: `array` is a growing array's record of three words, and its values hold `length` words; the run's one
-    // thread owns the arena.
-    unsafe {
-        let length = *array;
-        if length == 0 {
-            return absent;
-        }
-        *array = length - 1;
-        let slot = (*array.add(1) as *mut u64).add(length - 1);
-        let value = *slot;
-        // A popped value stays alive only while the array's caller holds it.
-        *slot = 0;
-        value
-    }
-}
-
 /// Stores `word` at `key` of the growing array `array`, making room first: a key past its length grows it to
 /// `key + 1` values, those between `absent` (the word its kind holds `undefined` as, a hole's value). The store is
 /// the edge's, so the stored word is the call's argument and nothing the caller holds lives across the call (a word
@@ -279,7 +266,7 @@ pub extern "C" fn quench_arena_mark() -> usize {
     // SAFETY: the run's one thread owns the arena.
     unsafe {
         start();
-        set_open(open() + 1);
+        *open() += 1;
         TOP
     }
 }
@@ -290,9 +277,9 @@ pub extern "C" fn quench_arena_release(mark: usize) {
     // SAFETY: the run's one thread owns the arena; memory past a mark in one region stays mapped.
     unsafe {
         TOP = mark;
-        set_open(match mark == BASE {
+        *open() = match mark == BASE {
             true => 0,
             false => open().saturating_sub(1),
-        });
+        };
     }
 }

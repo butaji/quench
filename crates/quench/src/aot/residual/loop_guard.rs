@@ -6,7 +6,7 @@
 use super::emit::{Emitter, Held};
 use super::heap;
 use super::kinds::{Val, RANK_INT32};
-use super::loop_access::Bound;
+use super::loop_counter::{Bound, Counter, DOWN, UP};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 
 impl Emitter<'_, '_> {
@@ -37,33 +37,46 @@ impl Emitter<'_, '_> {
     }
 
     /// Whether every guard of the copy holds at the entry: the counter's last value in the body is the bound (read at the
-    /// test, after the head's loads) plus `adjust`, so the iterations reach `last - counter` past the entry value.
+    /// test, after the head's loads) plus `adjust` (`reach`). A key that steps down spans `base - reach ..= base` (plus its
+    /// deltas), one that steps up `base ..= base + reach`.
     fn guard_holds(&mut self, copy: usize) -> Result<ir::Value, String> {
         let version = self.copies[copy].version.clone();
         let entry = self.state(version.head)?;
-        let at_test = self.state(version.counter.test)?;
-        let counter = self.int64(usize::from(version.counter.register), &entry)?;
-        let bound = match version.counter.bound {
-            Bound::Register(register) => self.int64(usize::from(register), &at_test)?,
-            Bound::Constant(value) => code::constant(self.b, types::I64, value),
-        };
-        let last = code::offset(self.b, bound, version.counter.adjust);
-        let reach = code::difference(self.b, last, counter);
+        let reach = self.reach(&version.counter, &entry)?;
         let mut holds: Option<ir::Value> = None;
         for guard in &version.guards {
             let base = self.int64(usize::from(guard.base), &entry)?;
             let length = self.array_length(usize::from(guard.array), &entry)?;
-            let advance = match guard.stride {
-                1 => reach,
-                _ => code::constant(self.b, types::I64, 0),
+            let (first, advance) = match guard.stride {
+                UP => (base, reach),
+                DOWN => (code::difference(self.b, base, reach), reach),
+                _ => (base, code::constant(self.b, types::I64, 0)),
             };
-            let within = code::keys_within(self.b, base, advance, (guard.low, guard.high), length);
+            let within = code::keys_within(self.b, first, advance, (guard.low, guard.high), length);
             holds = Some(match holds {
                 Some(holds) => code::conjoin(self.b, holds, within),
                 None => within,
             });
         }
         holds.ok_or_else(|| "a loop guard of no access".to_string())
+    }
+
+    /// How far the iterations reach past the entry: the comparison reads the counter plus `delta`, and the counter's last
+    /// value in the body is the bound (read at the test, after the head's loads) plus `adjust`, so `step * (last - counter
+    /// - delta)`.
+    fn reach(&mut self, counter: &Counter, entry: &[Val]) -> Result<ir::Value, String> {
+        let at_test = self.state(counter.test)?;
+        let first = self.int64(usize::from(counter.register), entry)?;
+        let bound = match counter.bound {
+            Bound::Register(register) => self.int64(usize::from(register), &at_test)?,
+            Bound::Constant(value) => code::constant(self.b, types::I64, value),
+        };
+        let last = code::offset(self.b, bound, counter.adjust);
+        let compared = code::offset(self.b, first, counter.delta);
+        Ok(match counter.step {
+            UP => code::difference(self.b, last, compared),
+            _ => code::difference(self.b, compared, last),
+        })
     }
 
     /// The int32 in `slot` of kind `state[slot]`, as an int64.

@@ -24,33 +24,55 @@ pub extern "C" fn quench_text_begin() {
 
 /// Appends `bytes` to the message.
 pub(super) fn text_append(bytes: &[u8]) {
-    // SAFETY: the run's one thread owns the text; a full block is copied to one with room first. The copy comes last,
-    // so the append ends in a jump to `memcpy`.
+    // SAFETY: the run's one thread owns the text; a full block is copied to one with room first.
     unsafe {
         let (at, length, capacity) = TEXT;
-        let at = if length + bytes.len() > capacity {
-            grown(length + bytes.len())
-        } else {
-            at
-        };
+        if length + bytes.len() > capacity {
+            return grown_append(bytes);
+        }
         TEXT.1 = length + bytes.len();
-        core::ptr::copy_nonoverlapping(bytes.as_ptr(), at.add(length), bytes.len());
+        copy_bytes(bytes, at.add(length));
     }
 }
 
-/// Moves the text to an arena block with room for `needed` bytes: twice its capacity, or `needed` where that is more.
-/// Its block's address.
+/// Copies `bytes` to `to`: a count of one to two words as its first and last words, which overlap (a literal piece or a
+/// number's digits, where a call to `memcpy` costs more than the copy), any other by `memcpy`.
+///
+/// # Safety
+/// `to` must have room for `bytes`, and not overlap them.
+#[inline(always)]
+unsafe fn copy_bytes(bytes: &[u8], to: *mut u8) {
+    const WORD: usize = size_of::<u64>();
+    let count = bytes.len();
+    // SAFETY: the caller's contract; both words lie within the `count` bytes at either end.
+    unsafe {
+        if (WORD..=2 * WORD).contains(&count) {
+            let (first, last) = (
+                bytes.as_ptr().cast::<u64>().read_unaligned(),
+                bytes.as_ptr().add(count - WORD).cast::<u64>().read_unaligned(),
+            );
+            to.cast::<u64>().write_unaligned(first);
+            to.add(count - WORD).cast::<u64>().write_unaligned(last);
+        } else {
+            core::ptr::copy_nonoverlapping(bytes.as_ptr(), to, count);
+        }
+    }
+}
+
+/// Appends `bytes` to a text with no room for them, moved first to an arena block with room: twice its capacity, or
+/// the room needed where that is more. Out of line, so the append with room saves no registers.
 #[cold]
 #[inline(never)]
-fn grown(needed: usize) -> *mut u8 {
+fn grown_append(bytes: &[u8]) {
     // SAFETY: the run's one thread owns the text, whose `length` bytes lie at `at`.
     unsafe {
         let (at, length, capacity) = TEXT;
+        let needed = length + bytes.len();
         let capacity = (2 * capacity).max(needed);
         let (grown, _) = super::super::arena::grow_unzeroed(capacity, false);
         core::ptr::copy_nonoverlapping(at, grown, length);
-        TEXT = (grown, length, capacity);
-        grown
+        core::ptr::copy_nonoverlapping(bytes.as_ptr(), grown.add(length), bytes.len());
+        TEXT = (grown, needed, capacity);
     }
 }
 
@@ -113,7 +135,7 @@ pub(crate) extern "C" fn text_string() -> *const u8 {
     unsafe {
         let (at, written, _) = TEXT;
         let string = super::super::arena::bytes_allocate(STRING_LENGTH_BYTES + written);
-        let ascii = written == 0 || core::slice::from_raw_parts(at, written).is_ascii();
+        let ascii = is_ascii(core::slice::from_raw_parts(at, written));
         let flag = if ascii { 0 } else { STRING_NON_ASCII };
         string.cast::<usize>().write_unaligned(written | flag);
         if written > 0 {
@@ -121,6 +143,19 @@ pub(crate) extern "C" fn text_string() -> *const u8 {
         }
         string
     }
+}
+
+/// Whether `bytes` are ASCII, a word at a time: their whole words, and for a count past a whole word its last word,
+/// which overlaps the one before it, so no byte is tested alone.
+fn is_ascii(bytes: &[u8]) -> bool {
+    const WORD: usize = size_of::<u64>();
+    const HIGH_BITS: u64 = u64::from_ne_bytes([0x80; WORD]);
+    let Some(last) = bytes.len().checked_sub(WORD) else {
+        return bytes.is_ascii();
+    };
+    let word = |chunk: &[u8]| chunk.try_into().map_or(0, u64::from_ne_bytes);
+    let tail = word(&bytes[last..]);
+    bytes.chunks_exact(WORD).fold(tail, |any, chunk| any | word(chunk)) & HIGH_BITS == 0
 }
 
 /// `undefined`'s word (`closed_code::UNDEFINED_WORD`): it and `null`'s 0 lie below every string value's address.

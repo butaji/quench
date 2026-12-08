@@ -4,7 +4,8 @@
 //! guard reads: a growing array's or a union of growing arrays' header, or a literal's count (`loop_access`).
 use super::heap;
 use super::kinds::{self, FunctionKinds, Val};
-use super::loop_access::{self, Access, Counter, Guard};
+use super::loop_access::{self, Access, Guard};
+use super::loop_counter::Counter;
 use super::loop_forms;
 use super::lower::Module;
 

@@ -6,7 +6,7 @@ use quench_runtime::staged::call_activation::step_activation_of;
 
 #[path = "forwarded_calls/linked_calls.rs"]
 mod linked_calls;
-pub(crate) use linked_calls::{passed_linked_call_in_lane, spread_linked_call_in_lane};
+pub(super) use linked_calls::{LinkedCall, passed_linked_binding_in_lane, spread_linked_binding_in_lane};
 
 /// Notes the function a forwarded call calls as the site's callee, through its native `through`, for a body that
 /// inlines it (`lane_unit::Planner::through_call`).
@@ -170,36 +170,30 @@ fn walked_bound_call_in_lane(
     Some((callee, receiver, args))
 }
 
-/// `function_call_miss`'s activation of the frameless `callee` with the forwarded `receiver`
-/// and `args`: the callee's registers and first record, or the record to continue at. Out of line, as `construct_keeping_activation_in_lane`.
+/// The binding of `function_call_miss`'s activation of the frameless `callee` with the forwarded
+/// `receiver` and `args`: its target (resolved into `resolved` where the site's link misses) and
+/// receiver, or the outcome of a frame call or a cell entry the binding made instead.
 #[inline(never)]
-pub(super) fn function_call_activation_in_lane(
+pub(super) fn forwarded_binding_in_lane<'a>(
     cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
+    (r, ip): (Registers, Ip),
     i: &LaneInstruction,
-    callee: Value,
-    receiver: Value,
+    (callee, receiver): (Value, Value),
     args: &[Value],
-) -> Resumed {
+    resolved: &'a mut Option<ScriptCallTarget>,
+) -> Result<(&'a ScriptCallTarget, Value), Resumed> {
     let vm = unsafe { vm(cx) };
-    let mut resolved = None;
-    let Some(target) = forwarded_target_in_lane(cx, ip, callee, args.len(), &mut resolved) else {
-        return Resumed::Exit(forwarded_frame_call_in_lane(
-            cx, r, ip, i, callee, receiver, args,
-        ));
+    let Some(target) = forwarded_target_in_lane(cx, ip, callee, args.len(), resolved) else {
+        return Err(Resumed::Exit(forwarded_frame_call_in_lane(cx, r, ip, i, callee, receiver, args)));
     };
     // `call_this_value` without its boxing of primitives, which allocates.
     let Some(this) = call_this_in_lane(vm, target, receiver) else {
-        return Resumed::Exit(exit(ip));
+        return Err(Resumed::Exit(exit(ip)));
     };
     if let Some(resumed) = forwarded_cell_entry_in_lane(cx, r, ip, i, target, args, this) {
-        return resumed;
+        return Err(resumed);
     }
-    match activate_passed_in_lane(cx, r, ip, target, args, this) {
-        Ok((registers, base)) => Resumed::At(registers, base, Carried::script(cx)),
-        Err(next) => Resumed::Exit(next),
-    }
+    Ok((target, this))
 }
 
 /// `passed_target_in_lane` of a forwarded call's `callee` at the call record `ip`, whose read
@@ -322,25 +316,6 @@ fn cross_or_own_target_in_lane(cx: *mut LaneContext, callee: Value) -> Option<Sc
     }
 }
 
-/// The activation of a `passed_target_in_lane` with receiver `this` and the `passed` values:
-/// an environment activation, a plain call's push where the callee keeps nothing past its
-/// parameters, or a keeping one, which keeps them; either may enter another program
-/// (`Completion::Cross`).
-#[inline(always)]
-pub(super) fn activate_passed_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    target: &ScriptCallTarget,
-    passed: &[Value],
-    this: Value,
-) -> Result<(Registers, Ip), Ip> {
-    if target.entry == CallEntry::Environment {
-        return step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LaneEnvironmentCall { cx, r, ip, target, passed, this, constructs: false }, ());
-    }
-    activate_kept_in_lane::<true>(cx, r, ip, target, passed, this)
-}
-
 /// The activation of `target`, of the running program unless `MAY_CROSS`, for the record at
 /// `ip` with receiver `this` and the `passed` values, which lie outside the caller's call
 /// window (a forwarded or applied call's, a getter's none): a callee that keeps no passed
@@ -365,16 +340,8 @@ pub(super) fn activate_kept_in_lane<const MAY_CROSS: bool>(
         && !vm.scope.with_entered
         && activation_room_in_lane(vm, target)
     {
-        return Ok(push_passed_in_lane::<MAY_CROSS, false>(
-            cx,
-            r,
-            ip,
-            target,
-            passed.as_ptr(),
-            argc.min(target.params),
-            this,
-            false,
-        ));
+        let entry = LanePlainEntry::<MAY_CROSS, false>::new(cx, (r, ip), target, passed.as_ptr(), (this, false));
+        return Ok(entry.enter(argc.min(target.params)));
     }
     let arguments = ActivationArguments::Kept(passed.as_ptr(), passed.len());
     activate_keeping_in_lane::<MAY_CROSS>(cx, r, ip, target, arguments, this, false, None)
@@ -408,7 +375,7 @@ pub(super) fn forwarded_frame_call_in_lane(
 }
 
 /// The frame call of `callee` with `receiver` and `passed` that `forwarded_frame_call_in_lane`
-/// and an applied call (`apply_activation_in_lane`) make.
+/// and an applied call (`apply_binding_in_lane`) make.
 pub(super) fn passed_frame_call_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -431,8 +398,8 @@ pub(super) fn passed_frame_call_in_lane(
     push_frame_call_in_lane(cx, r, ip, i, target, callee, receiver, passed)
 }
 
-/// The native call `native_call_miss` makes in place (`native_value_in_lane`), completed in its
-/// result register or as its caller's return (`native_complete_in_lane`).
+/// The value of the native call `native_call_miss` makes in place (`native_value_in_lane`), which
+/// its caller completes (`native_complete_in_lane`); `Err` where the call went on otherwise.
 #[inline(always)]
 pub(super) fn native_call_value_in_lane(
     cx: *mut LaneContext,
@@ -440,25 +407,24 @@ pub(super) fn native_call_value_in_lane(
     ip: Ip,
     i: &LaneInstruction,
     native: Native,
-) -> Resumed {
+) -> Result<Option<Value>, Resumed> {
     // A call that returns its result completes its caller: an activation in the lane, or
     // the frame in the general loop (`frame_return`).
     let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
     // The running function is the same activation or, once the call made activations
     // frames (`lane_call_native`), the frame it became.
     if returns && !returning_call_admitted(cx) {
-        return Resumed::Exit(exit(ip));
+        return Err(Resumed::Exit(exit(ip)));
     }
     // A generator's `next` resumes it as an activation, which makes no frame of the caller's
     // (one-frame-one-call.md, frame switches).
     if let Some((registers, start)) =
         generator_windows::resume_called_generator(cx, r, ip, i, native)
     {
-        return Resumed::At(registers, start, Carried::script(cx));
+        return Err(Resumed::At(registers, start, Carried::script(cx)));
     }
     // SAFETY: the call's window is registers of the running function, which the native
     // call copies before anything can move them.
     let args = unsafe { call_window_in_lane(r, i) };
-    let value = native_value_in_lane(cx, ip, i, native, r.get(i.b), r.get(i.c), args);
-    native_complete_in_lane(cx, ip, i, value)
+    Ok(native_value_in_lane(cx, ip, i, native, r.get(i.b), r.get(i.c), args))
 }

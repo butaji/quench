@@ -67,8 +67,8 @@ impl CodePublication {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum CompileLevel {
     Quick,
-    /// A body too large for the backtracking allocator's scratch memory: `Optimized` with
-    /// one-pass register allocation.
+    /// A body too large for the optimizer's and the backtracking allocator's scratch memory: no
+    /// mid-end, one-pass register allocation (`tier_policy::RESIDUAL_LARGE_BODY_INSTRUCTIONS`).
     Large,
     #[default]
     Optimized,
@@ -89,7 +89,7 @@ impl CompileLevel {
     fn settings(self) -> &'static [(&'static str, &'static str)] {
         match self {
             Self::Quick => &[("opt_level", "none")],
-            Self::Large => &[("regalloc_algorithm", "single_pass")],
+            Self::Large => &[("opt_level", "none"), ("regalloc_algorithm", "single_pass")],
             Self::Optimized => &[],
         }
     }
@@ -344,38 +344,10 @@ pub fn compile_function<T>(
 /// `compile_function` for a consumer that reads the compiled function's instructions too
 /// (`release_ir` false).
 pub fn compile_function_reading<T>(
-    function: cranelift_codegen::ir::Function,
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
-    max_code_bytes: Option<usize>,
-    release_ir: bool,
-    consume: impl FnOnce(
-        &cranelift_codegen::CompiledCode,
-        &cranelift_codegen::ir::Function,
-    ) -> Result<T, NativeCompileRejection>,
-) -> Result<T, NativeCompileRejection> {
-    compile_with(function, isa, max_code_bytes, (release_ir, false), consume)
-}
-
-/// `compile_function` for an AOT image's function, whose stack slots nothing reads but its own loads and its stack
-/// maps (no runtime walks its frame by offset), so the stores to a slot nothing reads go
-/// (`Context::unread_slot_stores`).
-pub fn compile_image_function<T>(
-    function: cranelift_codegen::ir::Function,
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
-    consume: impl FnOnce(
-        &cranelift_codegen::CompiledCode,
-        &cranelift_codegen::ir::Function,
-    ) -> Result<T, NativeCompileRejection>,
-) -> Result<T, NativeCompileRejection> {
-    compile_with(function, isa, None, (true, true), consume)
-}
-
-/// `compile_function_reading`, dropping the stores to unread slots where `unread_slot_stores`.
-fn compile_with<T>(
     mut function: cranelift_codegen::ir::Function,
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     max_code_bytes: Option<usize>,
-    (release_ir, unread_slot_stores): (bool, bool),
+    release_ir: bool,
     consume: impl FnOnce(
         &cranelift_codegen::CompiledCode,
         &cranelift_codegen::ir::Function,
@@ -395,7 +367,6 @@ fn compile_with<T>(
     context.clear();
     context.func = function;
     context.release_ir = release_ir;
-    context.unread_slot_stores = unread_slot_stores;
     #[cfg(feature = "jit")]
     {
         context.after_branches = Some(select::after_branches);

@@ -16,8 +16,8 @@ use quench_runtime::bytecode::{
 };
 use quench_runtime::staged::meaning_facts::is_binary_instruction;
 use quench_runtime::staged::meaning_residual::{
-    is_arguments_length_opcode, is_inc_dec_opcode, is_jump_binary_false_opcode,
-    is_jump_opcode, is_load_const_opcode, is_make_closure_opcode, is_move_opcode,
+    is_arguments_length_opcode, is_inc_dec_opcode, is_jump_binary_false_opcode, is_jump_opcode,
+    is_load_const_opcode, is_make_closure_opcode, is_move_opcode,
 };
 
 /// The most iterations a loop unrolls.

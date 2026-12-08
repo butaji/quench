@@ -82,6 +82,9 @@ pub(super) struct Facts {
     pub(super) settled: bool,
     /// The fields (class, atom) that hold integers past int32 as int32s, which each store checks (`held_integer`).
     pub(super) checked: Vec<(u32, u32)>,
+    /// The growing arrays (by site) whose elements hold integers past int32 as int32s, which each store checks, as a
+    /// field of `checked` does (`held_integer`).
+    pub(super) held_elements: Vec<(u32, u32)>,
     /// Whether the image checks a fact the analysis assumed and restarts on the engine where one fails: it then
     /// withholds its output until it ends (`fallback`).
     pub(super) restarts: bool,
@@ -98,6 +101,12 @@ pub(super) const GROWN_WORDS: usize = 3;
 /// The values a grown array's record holds past its words from its construction, its first capacity: a growing
 /// array's values move out only past them (`arena::quench_array_push`), as the C analogue's first block holds four.
 pub(super) const INLINE_VALUES: usize = 4;
+
+/// The intrinsic constructors whose prototypes the program may store methods on, beside `Object.prototype`: their
+/// methods are no array's or string's read the image models, so they fold as the closures they are.
+const PROTOTYPED: [Intrinsic; 2] = [Intrinsic::Array, Intrinsic::String];
+/// The prototypes past every class's: `PROTOTYPED`'s, then `Object.prototype`.
+const INTRINSIC_PROTOTYPES: usize = PROTOTYPED.len() + 1;
 
 std::thread_local! {
     /// Whether the engine runs the program again where an assumed fact fails its check (`kinds::Host::Engine`), set
@@ -144,8 +153,8 @@ impl Facts {
             parents: vec![None; functions],
             env: vec![Vec::new(); functions],
             classes: vec![Vec::new(); classes],
-            methods: vec![Vec::new(); classes + 1],
-            protos: vec![Val::Unset; classes + 1],
+            methods: vec![Vec::new(); classes + INTRINSIC_PROTOTYPES],
+            protos: vec![Val::Unset; classes + INTRINSIC_PROTOTYPES],
             clashed: Vec::new(),
             prototype_objects: Vec::new(),
             defaults: vec![Vec::new(); classes],
@@ -160,6 +169,7 @@ impl Facts {
             entry,
             settled: false,
             checked: Vec::new(),
+            held_elements: Vec::new(),
             restarts: false,
         }
     }
@@ -180,7 +190,8 @@ impl Facts {
         self.grown.iter().for_each(|(_, kind)| visit(kind));
     }
 
-    /// Joins `value` into environment local `slot` of `function`.
+    /// Joins `value` into environment local `slot` of `function`. A concatenation is stored as the string value it
+    /// makes (`Val::as_word`, `Emitter::converted_capture`).
     pub(super) fn store_env(&mut self, function: u32, slot: usize, value: &Val) {
         let Some(locals) = self.env.get_mut(function as usize) else {
             return;
@@ -188,7 +199,7 @@ impl Facts {
         if locals.len() <= slot {
             locals.resize(slot + 1, Val::Unset);
         }
-        locals[slot] = super::kinds::joined_across_rounds(&locals[slot], value);
+        locals[slot] = locals[slot].join(&value.as_word());
     }
 
     /// Joins `value` into field `atom` of `class`, which gains the field at its end. A concatenation is stored as the
@@ -301,7 +312,11 @@ impl Facts {
     /// next link (`protos`), ending at `Object.prototype`'s. `find` learns the class of the object the link is (another
     /// link's replacement), whose own fields it holds: that class itself, a copy's apart from its original's, whose
     /// prototype the link's `prototype` aliases. A chain is at most every class long.
-    fn find_link<T>(&self, class: u32, find: impl Fn(u32, Option<u32>) -> Option<T>) -> Option<T> {
+    pub(super) fn find_link<T>(
+        &self,
+        class: u32,
+        find: impl Fn(u32, Option<u32>) -> Option<T>,
+    ) -> Option<T> {
         let (mut at, mut object) = (class, None);
         for _ in 0..self.methods.len() {
             at = self.prototype(at);
@@ -348,6 +363,13 @@ impl Facts {
     /// The index of `Object.prototype` among the prototypes (`Val::Prototype`), past every class's.
     pub(super) fn object_prototype(&self) -> u32 {
         self.methods.len() as u32 - 1
+    }
+
+    /// The index among the prototypes of intrinsic constructor `intrinsic`'s (`PROTOTYPED`), before `Object.prototype`'s,
+    /// its chain's next link.
+    pub(super) fn intrinsic_prototype(&self, intrinsic: Intrinsic) -> Option<u32> {
+        let at = PROTOTYPED.iter().position(|prototyped| *prototyped == intrinsic)?;
+        Some(self.object_prototype() - (PROTOTYPED.len() - at) as u32)
     }
 
     /// Joins a replacement of `class`'s prototype (`C.prototype = value`): an object, or another class's prototype.
@@ -414,6 +436,16 @@ impl Facts {
 
     /// Joins `value` into the values the array literal at `site` grows by.
     pub(super) fn push(&mut self, site: (u32, u32), value: &Val) {
+        let held = self.held_elements.contains(&site);
+        let value = &match value {
+            Val::Integer(range) if held_integer(*range, held) => {
+                if !held {
+                    self.held_elements.push(site);
+                }
+                Val::Int(IntRange::FULL)
+            }
+            value => value.clone(),
+        };
         match self.grown.iter_mut().find(|(at, _)| *at == site) {
             Some((_, kind)) => *kind = kind.join(value),
             None => self.grown.push((site, value.clone())),
@@ -517,7 +549,9 @@ pub(super) fn scopes(facts: &Facts, function: u32, depth: u16) -> Vec<u32> {
 
 /// The captures `code` reads or writes, as (depth, slot), each once, in order.
 pub(super) fn captures(code: &[WideInstruction]) -> Vec<(u16, u16)> {
-    capture_sites(code, |instruction| instruction.op().traits().has(Traits::CAPTURE_LOAD))
+    capture_sites(code, |instruction| {
+        instruction.op().traits().has(Traits::CAPTURE_LOAD)
+    })
 }
 
 /// The captures `code` writes, as (depth, slot), each once, in order.
@@ -527,10 +561,15 @@ pub(super) fn capture_stores(code: &[WideInstruction]) -> Vec<(u16, u16)> {
 
 /// The captures of `code`'s capture stores and of the other instructions `also` keeps, as (depth, slot), each once,
 /// in order.
-fn capture_sites(code: &[WideInstruction], also: impl Fn(&WideInstruction) -> bool) -> Vec<(u16, u16)> {
+fn capture_sites(
+    code: &[WideInstruction],
+    also: impl Fn(&WideInstruction) -> bool,
+) -> Vec<(u16, u16)> {
     let mut captures: Vec<(u16, u16)> = code
         .iter()
-        .filter(|instruction| instruction.op().traits().has(Traits::CAPTURE_STORE) || also(instruction))
+        .filter(|instruction| {
+            instruction.op().traits().has(Traits::CAPTURE_STORE) || also(instruction)
+        })
         .map(|instruction| (instruction.capture_depth(), instruction.capture_slot()))
         .collect();
     captures.sort_unstable();
@@ -569,7 +608,7 @@ pub(super) fn capture(
     // reads as the stores' kind.
     if first_read_of_stored(cx, pc, instruction) && !assigned_in_scope(cx, *frame, instruction) {
         let absent = value.join(&Val::Undefined);
-        if !matches!(absent, Val::Optional(..) | Val::NumberOptional(_)) {
+        if !absent.may_be_absent() {
             value = absent;
         }
     }
@@ -585,7 +624,10 @@ pub(super) fn capture(
         return Ok(value);
     };
     let value = match state.get(home) {
-        Some(known) if !matches!(known, Val::Top | Val::Unset) && known.held_rank() == value.held_rank() => {
+        Some(known)
+            if !matches!(known, Val::Top | Val::Unset)
+                && known.held_rank() == value.held_rank() =>
+        {
             known.clone()
         }
         _ => value,
@@ -871,8 +913,13 @@ pub(super) fn construct(
                     sized_holes(facts, site, range.min as usize)?;
                 }
                 // An n the build bounds but does not know: a growing array of n holes, whose record takes n at run
-                // time (`heap_emit::construct`).
-                Val::Int(range) if range.min >= 0 => facts.push(site, &Val::Undefined),
+                // time (`heap_emit::construct`); one that may be negative checks it is not, the run restarting as the
+                // engine's where it is (whose RangeError it raises).
+                Val::Int(range) if range.min >= 0 || assume() => facts.push(site, &Val::Undefined),
+                // A Number n is checked an int32 as well (`Emitter::constructed_length`).
+                Val::Number | Val::Real(..) | Val::Integer(_) if assume() => {
+                    facts.push(site, &Val::Undefined)
+                }
                 Val::Unset => return Ok(Val::Unset),
                 other => return Err(format!("new Array of {other:?}")),
             }
@@ -932,7 +979,7 @@ fn seed_defaults(facts: &mut Facts, origin: usize, copy: u32) {
 }
 
 /// The object a field store writes: `this` or a register, which must be an object.
-fn store_target(
+pub(super) fn store_target(
     cx: &Context<'_>,
     state: &[Val],
     instruction: WideInstruction,
@@ -1161,8 +1208,10 @@ pub(super) fn define_element(
     let Val::Array(function, pc) = register(state, instruction.register_b())? else {
         return Err("an element of no array literal".into());
     };
+    // A literal that grows is built empty and its elements pushed in order (`grow_literal` keeps one of no holes).
     if facts.grown((function, pc)).is_some() {
-        return Err("an element of an array literal a push grows".into());
+        facts.push((function, pc), &pushed_kind(&value)?);
+        return Ok(());
     }
     let index = instruction.imm() as usize;
     let elements = match facts
@@ -1180,6 +1229,33 @@ pub(super) fn define_element(
         elements.resize(index + 1, Val::Unset);
     }
     elements[index] = elements[index].join(&value);
+    Ok(())
+}
+
+/// The kind a growing array holds a value of kind `value` as: a string as its string value's word (`Val::Str`); a
+/// number, `undefined` or a pointer as itself.
+pub(super) fn pushed_kind(value: &Val) -> Result<Val, String> {
+    match value {
+        value if value.string() || value.held_bytes() => Ok(Val::Str),
+        value if value.numeric_or_undefined() || value.is_pointer() || *value == Val::Unset => {
+            Ok(value.clone())
+        }
+        value => Err(format!("a growing array of {value:?}")),
+    }
+}
+
+/// Makes the array literal at `site`, of `length` elements, a growing array: its elements, which leave no hole, become
+/// the values it is built with by pushes (`define_element`).
+fn grow_literal(facts: &mut Facts, site: (u32, u32), length: usize) -> Result<(), String> {
+    let at = facts.arrays.iter().position(|(at, _)| *at == site);
+    let elements = at.map(|at| facts.arrays.remove(at).1).unwrap_or_default();
+    if elements.len() != length || elements.contains(&Val::Unset) {
+        return Err(format!("a literal of holes at {site:?} past its end"));
+    }
+    facts.stored.retain(|at| *at != site);
+    for element in &elements {
+        facts.push(site, &pushed_kind(element)?);
+    }
     Ok(())
 }
 
@@ -1227,19 +1303,7 @@ pub(super) fn store_element(
                 ));
             }
         };
-        let value = match value {
-            value if value.string() || value.held_bytes() => Val::Str,
-            value => value,
-        };
-        // A number past the end joins the holes it grows with, `undefined`: the values are then a `NumberOptional`.
-        if past && !(value.is_pointer() || value == Val::Unset || value.numeric_or_undefined()) {
-            return Err(format!("a store of {value:?} past a growing array's end"));
-        }
-        if !value.numeric_or_undefined() && !value.is_pointer() && value != Val::Unset {
-            return Err(format!(
-                "an element store of {value:?} into a growing array"
-            ));
-        }
+        let value = pushed_kind(&value)?;
         facts.push(site, &value);
         if past {
             facts.push(site, &Val::Undefined);
@@ -1258,6 +1322,12 @@ pub(super) fn store_element(
         }
         Val::Int(range) if range.min >= 0 && (range.max as i64) < length as i64 => {
             (range.min as usize, range.max as usize)
+        }
+        // A key past the literal, where the run has an exact fallback, makes it a growing array; the store then
+        // joins its values (`grow_literal`).
+        other if !shared && other.rank().is_some() && assume() => {
+            grow_literal(facts, site, length)?;
+            return store_element(cx, (pc, state), rels, instruction, facts);
         }
         other => {
             return Err(format!(
@@ -1473,6 +1543,14 @@ fn maybe_null_narrowed<'s>(
         (Some(Val::Ref(class) | Val::Nullish(Some(class))), true) => Val::Object(class),
         // A closure set that may be absent is not a closure on its falsy edge, where `undefined` may still be it.
         (Some(Val::Closures(functions, true)), true) => Val::Closures(functions, false),
+        // A probe that holds: the method, read from the string the word holds.
+        (Some(Val::StringProbe(method)), true) => {
+            let state = match super::ops::probed_word(cx, pc, instruction.register_a()) {
+                Some(word) => with_kind(Cow::Borrowed(state), word, Val::Str),
+                None => Cow::Borrowed(state),
+            };
+            return with_kind(state, usize::from(instruction.register_a()), Val::Closure(method));
+        }
         (Some(kind), _) => kind,
         (None, _) => return Cow::Borrowed(state),
     };
@@ -1498,8 +1576,17 @@ fn comparison_narrowed<'s>(
         kind_of(instruction.operand_c()),
     );
     // A comparison the kinds decide takes its one edge: the jump is taken where the comparison is false.
-    if let Some(holds) = super::ops::decided_comparison(operator, &left, &right) {
+    if let Some(holds) = super::ops::decided(cx.facts, operator, &left, &right) {
         return (holds != taken).then_some(Cow::Borrowed(state));
+    }
+    // The edge where an object test holds keeps the classes it holds for (`instance::held`).
+    if let Some(held) = super::instance::held(cx.facts, operator, &left, &right) {
+        let mut state = Cow::Borrowed(state);
+        if !taken {
+            let register = instruction.operand_b().register_index()?;
+            super::ops::set_narrowed(cx, pc, state.to_mut(), register, held);
+        }
+        return Some(state);
     }
     let unequal = operator == B::Inequality as u32 || operator == B::StrictInequality as u32;
     let equal = operator == B::Equality as u32 || operator == B::StrictEquality as u32;

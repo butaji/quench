@@ -31,35 +31,9 @@ pub(super) struct Bound {
 /// The holder of a length read through no frame slot (`Bound`).
 pub(super) const UNHELD: u16 = u16::MAX;
 
-/// The words of `HOLDERS`: one bit per frame slot a bound can hold to, below `UNHELD`.
-const HOLDER_WORDS: usize = (UNHELD as usize).div_ceil(u64::BITS as usize);
-
-/// Every frame slot a bound has held to (`ops::holder`, `held_to`) in this process. A slot no bound ever named has no
-/// bound to end, so its `unbind` skips the walk of the state; the set only grows, a superset being all that needs.
-static HOLDERS: [std::sync::atomic::AtomicU64; HOLDER_WORDS] =
-    [const { std::sync::atomic::AtomicU64::new(0) }; HOLDER_WORDS];
-
-/// The word of `HOLDERS` that holds `slot`'s bit, and the bit.
-fn holder_bit(slot: usize) -> Option<(&'static std::sync::atomic::AtomicU64, u64)> {
-    let word = HOLDERS.get(slot / u64::BITS as usize)?;
-    Some((word, 1 << (slot % u64::BITS as usize)))
-}
-
-/// `slot`, noted as the holder of a bound being made (`HOLDERS`).
-pub(super) fn held_to(slot: u16) -> u16 {
-    if let Some((word, bit)) = holder_bit(usize::from(slot)) {
-        word.fetch_or(bit, std::sync::atomic::Ordering::Relaxed);
-    }
-    slot
-}
-
 /// Ends each bound of `state` that holds to frame slot `slot`, which an instruction rewrites: a `Below` index is then
 /// the int32 it is, a `Length` the count it was.
 pub(super) fn unbind(state: &mut [Val], slot: usize) {
-    // A slot past the set (`UNHELD` and beyond) is never skipped.
-    if holder_bit(slot).is_some_and(|(word, bit)| word.load(std::sync::atomic::Ordering::Relaxed) & bit == 0) {
-        return;
-    }
     for kind in state.iter_mut() {
         *kind = match kind {
             Val::Below(bound, range) if usize::from(bound.holder) == slot => Val::Int(*range),
@@ -72,15 +46,24 @@ pub(super) fn unbind(state: &mut [Val], slot: usize) {
 }
 
 /// An element key's kind as a read of an array the key may not bound reads it: a `Below` index proves its own array's
-/// reads in bounds alone (`trails::in_bounds`), so of any other array it is the int32 it is.
+/// reads in bounds alone (`trails::in_bounds`), and a `Length` names its own array's end, so of any other array each is
+/// the int32 it is.
 pub(super) fn index_kind(kind: Val) -> Val {
     match kind {
-        Val::Below(_, range) => Val::Int(range),
+        Val::Below(..) | Val::Length(_) => Val::Int(kind.range().unwrap_or(IntRange::FULL)),
         kind => kind,
     }
 }
 
 /// A register's value at one instruction, ordered by `join`.
+/// Which string method cuts a run-time string (`Val::Substring`): `substring`, or `slice` from a start at least 0, where
+/// the two agree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Cut {
+    Substring,
+    Slice,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Val {
     /// No path has defined it yet.
@@ -143,8 +126,23 @@ pub(super) enum Val {
     /// `String.fromCharCode` (no program writes it): its call of one ASCII unit is that unit's one-unit string, a
     /// record of a table of them (`text_units`).
     FromCharCode,
+    /// `substring` or `slice` read from a run-time string: its call between int32 bounds is a string value, the bytes
+    /// between them where the string is ASCII (`string_slices`).
+    Substring(Cut),
+    /// `toString` or `valueOf` read from a run-time string: its call is the string.
+    OwnString,
+    /// A method the program stored on `String.prototype`, read from a dynamic word that holds a primitive: the method
+    /// where the word holds a string, else `undefined`; held as the byte of that test, which only a truthiness branch
+    /// reads (`heap::maybe_null_narrowed` narrows the word to its string on the truthy edge).
+    StringProbe(u32),
     /// `substr` read from an edge row's ASCII string: its call from a Static start is the bytes past it (`text_units`).
     Substr,
+    /// The object of regular expression literal site `site`, a Static value: its pattern and flags (`regexp`).
+    RegExp(u32),
+    /// A method that runs a literal's matcher, read from its object or from a string, a Static value (`regexp`).
+    Matcher(super::regexp::Method),
+    /// What `exec` answers where nothing reads it: its call runs for what it does, and holds no word (`regexp`).
+    Found,
     /// A string built of texts and values captured where it was built.
     Concat(Held<[Piece]>),
     Null,
@@ -252,6 +250,10 @@ pub(super) enum Val {
     LinePromise,
     LineStep,
     Line,
+    /// A value paths disagree on the kind of, each of which boxes (`dynamic`): one word that says what it holds, its
+    /// objects of these classes (sorted), each of which carries its class word (`union::tagged`), its arrays literals
+    /// of these sites (sorted).
+    Dynamic(Held<[u32]>, Held<[(u32, u32)]>),
     /// Paths disagree on what it is: reading it ends the residual program.
     Top,
 }
@@ -308,43 +310,6 @@ fn integers(left: &Val, right: &Val, widen: Widen) -> Val {
     }
 }
 
-/// The thresholds `hull`'s bounds widen to (`widened`): the nearest at or below its low bound and at or above its high
-/// one, of every program constant, of the compared ones in the late rounds and across rounds (`joined_across_rounds`),
-/// or of none across late rounds.
-fn thresholds_past(hull: IntRange) -> (Option<i64>, Option<i64>) {
-    let late = LATE_WIDENING.with(std::cell::Cell::get);
-    THRESHOLDS.with(|thresholds| {
-        let thresholds = thresholds.borrow();
-        let thresholds = match (late, ACROSS_ROUNDS.with(std::cell::Cell::get)) {
-            (true, true) => &[][..],
-            (_, across) => &thresholds[usize::from(late || across)][..],
-        };
-        (
-            thresholds
-                .iter()
-                .rev()
-                .copied()
-                .find(|t| *t <= hull.min && *t >= 0),
-            thresholds
-                .iter()
-                .copied()
-                .find(|t| *t >= hull.max && *t > 0),
-        )
-    })
-}
-
-/// `held.join(incoming)` for a fact that joins across rounds, an environment slot: each of its steps costs a round that
-/// solves every function reading it again, where a loop's back edge settles its steps within one solve. Its bounds
-/// therefore stop only at the constants the program compares with, and in the late rounds (`LATE_WIDENING`) widen by
-/// doubling alone (`thresholds_past`): a captured counter reaches its width's end in a few rounds rather than one
-/// round per constant of the program.
-pub(super) fn joined_across_rounds(held: &Val, incoming: &Val) -> Val {
-    ACROSS_ROUNDS.with(|cell| cell.set(true));
-    let joined = held.join(incoming);
-    ACROSS_ROUNDS.with(|cell| cell.set(false));
-    joined
-}
-
 /// How a join meets two ranges: widened (`widened`) or their hull (`IntRange::join`).
 type Widen = fn(IntRange, IntRange) -> IntRange;
 
@@ -363,7 +328,21 @@ fn widened(a: IntRange, b: IntRange) -> IntRange {
     // A bound that grew stops first at the nearest int32 constant of the program past it (widening with
     // thresholds): a join of the constants a program passes (ids, sizes) keeps their hull, which an index into a
     // literal of that size needs, and a chain of joins still ends, the thresholds being finite.
-    let (low, high) = thresholds_past(hull);
+    let (low, high) = THRESHOLDS.with(|thresholds| {
+        let thresholds = thresholds.borrow();
+        let thresholds = &thresholds[WIDENING.with(std::cell::Cell::get) as usize];
+        (
+            thresholds
+                .iter()
+                .rev()
+                .copied()
+                .find(|t| *t <= hull.min && *t >= 0),
+            thresholds
+                .iter()
+                .copied()
+                .find(|t| *t >= hull.max && *t > 0),
+        )
+    });
     // The power of two past the magnitude `bound` at twice its bit length, saturating: a chain of joins doubles the
     // bits a round, so it reaches int32's end within five rounds where the bits a round would take thirty-one.
     let width = |bound: i64| {
@@ -431,7 +410,10 @@ impl Val {
     /// Whether an object kind holds `undefined` apart from `null`, as its own word (`register_emit::UNDEFINED_WORD`):
     /// a maybe-null object or a union that joins `undefined`.
     pub(super) fn holds_undefined(&self) -> bool {
-        matches!(self, Val::Nullish(_) | Val::Union(_, true) | Val::NullishStr)
+        matches!(
+            self,
+            Val::Nullish(_) | Val::Union(_, true) | Val::NullishStr
+        )
     }
 
     /// The numeric kinds, in widening order.
@@ -471,7 +453,12 @@ impl Val {
     /// Whether it is a Number or `undefined` (an `Optional` or a `NumberOptional`, which a growing array's holes join):
     /// what an element of an array may hold, numeric as `rank` reads it.
     pub(super) fn numeric_or_undefined(&self) -> bool {
-        self.rank().is_some() || matches!(self, Self::Optional(..) | Self::NumberOptional(_))
+        self.rank().is_some() || self.may_be_absent()
+    }
+
+    /// Whether a numeric kind may hold `undefined` or `null` (`Optional`, `NumberOptional`).
+    pub(super) fn may_be_absent(&self) -> bool {
+        matches!(self, Self::Optional(..) | Self::NumberOptional(_))
     }
 
     /// The rank of the word a value of this kind is held in: a numeric kind's own, and a Date's time value's (a
@@ -539,7 +526,40 @@ impl Val {
                 | Self::Failure
                 | Self::Str
                 | Self::NullishStr
+                | Self::Dynamic(..)
         )
+    }
+
+    /// Whether it is a method of a host prototype or namespace the build holds whole (`Math.floor`, a Number's
+    /// `toFixed`, a string's `charAt`): a function no program writes.
+    pub(super) fn host_method(&self) -> bool {
+        matches!(
+            self,
+            Self::MathFunction(_)
+                | Self::Builtin(_)
+                | Self::NumberMethod(_)
+                | Self::CharCodeAt
+                | Self::CharAt
+                | Self::Substring(_)
+                | Self::OwnString
+                | Self::FromCharCode
+                | Self::Substr
+        )
+    }
+
+    /// Whether it is a dynamic word that holds no object and no array: a primitive, `null` or `undefined`.
+    pub(super) fn primitive_word(&self) -> bool {
+        matches!(self, Self::Dynamic(classes, sites) if classes.get().is_empty() && sites.get().is_empty())
+    }
+
+    /// Whether it is an array: an array literal's, or one of several sites'.
+    pub(super) fn is_array(&self) -> bool {
+        matches!(self, Self::Array(..) | Self::Arrays(_))
+    }
+
+    /// Whether it is a run-time string value, which may be absent (`NullishStr`): a pointer to its length word.
+    pub(super) fn string_value(&self) -> bool {
+        matches!(self, Self::Str | Self::NullishStr)
     }
 
     /// Whether it is a string or an absent value with no class: a join of the two is a `NullishStr`.
@@ -565,13 +585,8 @@ impl Val {
                 | Self::Process
                 | Self::Math
                 | Self::Constructor(_)
-                | Self::MathFunction(_)
-                | Self::Builtin(_)
-                | Self::NumberMethod(_)
-                | Self::CharCodeAt
-                | Self::CharAt
-                | Self::FromCharCode
-                | Self::Substr
+                | Self::RegExp(_)
+                | Self::Matcher(_)
                 | Self::Console
                 | Self::Log
                 | Self::LogBind
@@ -586,7 +601,7 @@ impl Val {
                 | Self::Lines
                 | Self::LineIterator
                 | Self::LineNext
-        )
+        ) || self.host_method()
     }
 
     /// Its truthiness, where the kind decides it: `undefined` and `null` are falsy; a closure, an object and a host
@@ -606,13 +621,8 @@ impl Val {
             | Self::Process
             | Self::Math
             | Self::Constructor(_)
-            | Self::MathFunction(_)
-            | Self::Builtin(_)
-            | Self::NumberMethod(_)
-            | Self::CharCodeAt
-            | Self::CharAt
-            | Self::FromCharCode
-            | Self::Substr
+            | Self::RegExp(_)
+            | Self::Matcher(_)
             | Self::Date
             | Self::Failure
             | Self::Console
@@ -620,6 +630,7 @@ impl Val {
             | Self::LogBind
             | Self::Argv
             | Self::Closures(_, false) => Some(true),
+            kind if kind.host_method() => Some(true),
             Self::Text(text) => Some(!text.get().is_empty()),
             Self::Int(range) if range.min == 0 && range.max == 0 => Some(false),
             Self::Int(range) if range.min > 0 || range.max < 0 => Some(true),
@@ -713,6 +724,7 @@ impl Val {
         match (self, other) {
             (Self::Unset, value) | (value, Self::Unset) => value.clone(),
             (left, right) if left == right => left.clone(),
+            (left, right) if let Some(joined) = super::dynamic::into_word(left, right) => joined,
             // Two int32 ranges meet no arm before their ranks' (`integers`).
             (Self::Int(_), Self::Int(_)) => integers(self, other, widen),
             (left, right) if let Some(joined) = optional(left, right, widen) => joined,
@@ -771,7 +783,9 @@ impl Val {
                 _ => Self::Str,
             },
             // A string on some paths and `null` or `undefined` on others (two absent values met an arm above).
-            (left, right) if left.string_or_absent() && right.string_or_absent() => Self::NullishStr,
+            (left, right) if left.string_or_absent() && right.string_or_absent() => {
+                Self::NullishStr
+            }
             // Booleans the build knows on different paths, or one it does not: a byte, 0 or 1.
             (Self::Bool(_) | Self::Boolean, Self::Bool(_) | Self::Boolean) => Self::Boolean,
             // Two indices below one array's length stay below it: below a length, which is at most int32's largest.
@@ -795,7 +809,7 @@ impl Val {
                     (Some((a, x)), Some((b, y))) if !a.is_empty() || !b.is_empty() => {
                         super::union::nullable(&a, &b, x || y)
                     }
-                    _ => Self::Top,
+                    _ => super::dynamic::joined(left, right).unwrap_or(Self::Top),
                 },
             },
         }
@@ -879,8 +893,8 @@ fn number_optional(left: &Val, right: &Val) -> Option<Val> {
         .then(|| Val::NumberOptional(a_null || b_null))
 }
 
-/// The most functions a closure set holds: its word's tag has three bits (`closed_code::CLOSURE_TAG_MASK`), 0 for none.
-const MOST_CLOSURES: usize = 7;
+/// The most functions a closure set holds: its word's tag bits' (`closed_code::CLOSURE_TAG_MASK`), 0 for none.
+const MOST_CLOSURES: usize = TAG_LIMIT as usize;
 
 /// The join of two closure kinds of which neither is the other's: the set of both's functions, maybe `null` where
 /// either may be; `Top` past `MOST_CLOSURES`.
@@ -923,7 +937,7 @@ pub(super) struct FunctionKinds {
     /// Why an instruction it reaches has no residual, each naming its pc: nothing runs past a refused instruction, and
     /// the program is refused with every function's refusals at once (`refused`).
     pub(super) refusals: Vec<String>,
-    /// The array unions (`Val::Arrays`) its `states` hold, in their order: what each round's `union::link_arrays`
+    /// The array unions (`union::array_union`) its `states` hold, in their order: what each round's `union::link_arrays`
     /// reads of them, taken once per solve, so a function the round reuses is not walked again.
     pub(super) state_unions: Vec<Rc<[(u32, u32)]>>,
 }
@@ -1103,16 +1117,11 @@ pub(super) fn called(
         | Val::Push(_)
         | Val::Pop(_)
         | Val::Join(_)
-        | Val::MathFunction(_)
-        | Val::Builtin(_)
-        | Val::NumberMethod(_)
-        | Val::CharCodeAt
-        | Val::CharAt
-        | Val::FromCharCode
-        | Val::Substr
+        | Val::Matcher(_)
         | Val::Constructor(_)
         | Val::Export(_)
         | Val::LineNext => Some(Vec::new()),
+        kind if kind.host_method() => Some(Vec::new()),
         // A callee no round has solved yet calls nothing so far, as its call answers nothing (`ops::call`).
         Val::Unset => Some(Vec::new()),
         _ => None,
@@ -1224,15 +1233,12 @@ std::thread_local! {
     /// The most state values one function's solve may hold, a value per slot per pc
     /// (`tier_policy::RESIDUAL_STATE_VALUES_PER_INSTRUCTION`).
     static STATE_LIMIT: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
-    /// The thresholds a widening bound stops at (`widened`), sorted, set by `analyze` for its run: every int32
-    /// constant of the program, and the ones it compares a value with (`compared_constants`), which the late rounds of
-    /// a solve keep (`LATE_WIDENING`).
-    static THRESHOLDS: std::cell::RefCell<[Vec<i64>; 2]> = const { std::cell::RefCell::new([Vec::new(), Vec::new()]) };
-    /// Whether the solve under way has run `tier_policy::RESIDUAL_THRESHOLD_ROUNDS` rounds past the last one that
-    /// reached a new function: its widening stops only at compared constants.
-    static LATE_WIDENING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// Whether the join under way is one across rounds (`joined_across_rounds`).
-    static ACROSS_ROUNDS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The thresholds a widening bound stops at (`widened`), sorted, by `Widening` stage, set by `analyze` for its
+    /// run: every int32 constant of the program, the ones it compares a value with (`compared_constants`), none.
+    static THRESHOLDS: std::cell::RefCell<[Vec<i64>; WIDENING_STAGES]> =
+        const { std::cell::RefCell::new([Vec::new(), Vec::new(), Vec::new()]) };
+    /// The widening stage of the solve under way (`Reach::observe`).
+    static WIDENING: std::cell::Cell<Widening> = const { std::cell::Cell::new(Widening::Every) };
     /// The atoms of the names the program reads that no binding of the engine's realm holds (`super::unbound`), set
     /// by `analyze` for its run: a read of one raises its ReferenceError, and `typeof` of one is `"undefined"`.
     static UNBOUND: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -1269,6 +1275,21 @@ fn compared_constants(program: &ResidualProgram) -> Vec<i64> {
         .collect()
 }
 
+/// Where a widening bound stops (`widened`), by how many rounds the solve under way has run past the last one that
+/// reached a new function (delayed widening with thresholds, then plain widening): at every int32 constant of the
+/// program; past `tier_policy::RESIDUAL_THRESHOLD_ROUNDS`, only at the constants it compares with; past
+/// `tier_policy::RESIDUAL_WIDTH_ROUNDS`, at no constant, a bound doubling its bits a join. The late stages also widen
+/// what a function answers against its last answer (`solve_round`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Widening {
+    Every,
+    Compared,
+    Width,
+}
+
+/// The count of `Widening` stages, each with its thresholds.
+const WIDENING_STAGES: usize = Widening::Width as usize + 1;
+
 /// Sets `THRESHOLDS` for a run over `program`: its int32 constants, and those it compares with.
 fn set_thresholds(program: &ResidualProgram) {
     let all = program
@@ -1278,11 +1299,12 @@ fn set_thresholds(program: &ResidualProgram) {
             Constant::Number(number) if is_int32(*number) => Some(*number as i64),
             _ => None,
         });
-    let thresholds = [all.collect(), compared_constants(program)].map(|mut list: Vec<i64>| {
-        list.sort_unstable();
-        list.dedup();
-        list
-    });
+    let thresholds =
+        [all.collect(), compared_constants(program), Vec::new()].map(|mut list: Vec<i64>| {
+            list.sort_unstable();
+            list.dedup();
+            list
+        });
     THRESHOLDS.with(|cell| *cell.borrow_mut() = thresholds);
 }
 
@@ -1301,17 +1323,19 @@ pub(super) enum Host {
 /// over them with every call of a small leaf closure the first solution names unfolded
 /// (`splice::unfolded`), where that solution holds, for the run `host` makes of its image.
 pub(super) fn analyze(program: &mut ResidualProgram, host: Host) -> Result<Analysis, String> {
+    super::dynamic::admit(false);
+    analyze_copies(program, host)
+}
+
+/// The kinds of `program`, each call site whose arguments clash with the callee's others given a copy of the callee.
+fn analyze_copies(program: &mut ResidualProgram, host: Host) -> Result<Analysis, String> {
     super::stdin_lines::begin(matches!(host, Host::Image { stdin_alone: true }));
     super::heap::begin(matches!(host, Host::Engine));
     set_thresholds(program);
     let instructions: usize = (0..program.function_count())
         .map(|index| program.function(index).instructions().count())
         .sum();
-    WORK_LEFT.with(|left| {
-        left.set(
-            instructions as u64 * quench_runtime::vm::tier_policy::RESIDUAL_WORK_PER_INSTRUCTION,
-        )
-    });
+    fund(instructions);
     STATE_LIMIT.with(|limit| {
         limit.set(
             instructions as u64
@@ -1328,7 +1352,10 @@ pub(super) fn analyze(program: &mut ResidualProgram, host: Host) -> Result<Analy
     let mut overwrites: Vec<super::overwritten::Overwritten> = Vec::new();
     // The enumerations a retry over more copies kept (`enumerate::carried`), and the function count their classes
     // were counted past, until the next bodies renumber them.
-    let (mut carried, mut counted): (Vec<super::enumerate::Enumeration>, Option<usize>) = (Vec::new(), None);
+    let (mut carried, mut counted): (Vec<super::enumerate::Enumeration>, Option<usize>) =
+        (Vec::new(), None);
+    // Why the solve before boxing declined, once it boxes.
+    let mut unboxed: Option<String> = None;
     let first = loop {
         let mut splits = Vec::new();
         let bodies = super::bodies::Bodies::of(program, &clones)
@@ -1344,17 +1371,36 @@ pub(super) fn analyze(program: &mut ResidualProgram, host: Host) -> Result<Analy
         super::enumerate::take();
         super::overwritten::take();
         match analyze_bodies(program, bodies.overwriting(&overwrites), &mut splits) {
-            Ok(analysis) if super::enumerate::unrolled_as_proved(&analysis, &carried) => break analysis,
+            Ok(analysis) if super::enumerate::unrolled_as_proved(&analysis, &carried) => {
+                break analysis
+            }
             // A carried unroll the solve did not hold proven is proved again over these copies.
             Ok(_) => (enumerations.clear(), carried.clear()).1,
-            Err(reason) if exhausted() => return Err(reason),
-            Err(_) if proved(&mut enumerations, &mut overwrites) => {}
+            Err(reason) if exhausted() && super::dynamic::admitted() => return Err(reason),
+            Err(_) if !exhausted() && proved(&mut enumerations, &mut overwrites) => {}
             Err(reason) => {
                 splits.retain(|split| !clones.contains(split));
                 let copies = super::bodies::copies_of(&clones).len()
                     + super::bodies::copies_of(&splits).len();
-                if splits.is_empty() || copies > MOST_COPIES {
-                    return Err(reason);
+                // Where copies cannot make the kinds agree, the program is solved again from no copies with the
+                // disagreements boxed (`dynamic`): its copies split only what boxing cannot join.
+                let spent = exhausted() || splits.is_empty() || copies > MOST_COPIES;
+                if spent && !super::dynamic::admitted() {
+                    super::dynamic::admit(true);
+                    unboxed = Some(reason);
+                    (clones, enumerations, carried, overwrites, counted) =
+                        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), None);
+                    fund_at(
+                        instructions,
+                        quench_runtime::vm::tier_policy::RESIDUAL_BOXED_WORK_PER_INSTRUCTION,
+                    );
+                    continue;
+                }
+                if spent {
+                    return Err(match unboxed.take() {
+                        Some(unboxed) => format!("{unboxed}; boxed: {reason}"),
+                        None => reason,
+                    });
                 }
                 clones.extend(splits);
                 // A copy renumbers the classes an enumeration names: the program's own keep theirs, shifted.
@@ -1380,9 +1426,8 @@ pub(super) fn analyze(program: &mut ResidualProgram, host: Host) -> Result<Analy
         &mut solved.functions,
         &solved.facts,
     );
-    super::unread::fold_unread(program, &mut solved);
     // The joins past the solve (the emitter's) stop at thresholds again.
-    LATE_WIDENING.with(|cell| cell.set(false));
+    WIDENING.with(|cell| cell.set(Widening::Every));
     solved.facts.restarts = super::heap::assumed();
     Ok(solved)
 }
@@ -1476,7 +1521,7 @@ pub(super) fn analyze_bodies(
     let mut reuse = super::reuse::Reuse::default();
     for round in 0..MOST_ROUNDS {
         reach.observe(round, functions.iter().flatten().count());
-        reuse.observe(&facts, LATE_WIDENING.with(std::cell::Cell::get));
+        reuse.observe(&facts, WIDENING.with(std::cell::Cell::get));
         let mut out = Out {
             calls: Vec::new(),
             facts: facts.clone(),
@@ -1503,7 +1548,7 @@ pub(super) fn analyze_bodies(
         )?;
         // Past the exact rounds, a clash that names a copy the bodies lack decides the retry over copies (`analyze`):
         // the rounds left would settle kinds it discards.
-        if round >= EXACT_ARGUMENT_ROUNDS && bodies.lacks_copy(splits) {
+        if round >= EXACT_ARGUMENT_ROUNDS && bodies.lacks_copy(splits) && !super::dynamic::admitted() {
             return Err("calls of a function clash: each site takes a copy".into());
         }
         let mut changed = solved || entered;
@@ -1548,6 +1593,16 @@ fn spend(values: usize) -> Result<(), String> {
     })
 }
 
+/// Sets the work budget of a solve over `instructions` bytecodes (`tier_policy::RESIDUAL_WORK_PER_INSTRUCTION`).
+pub(super) fn fund(instructions: usize) {
+    fund_at(instructions, quench_runtime::vm::tier_policy::RESIDUAL_WORK_PER_INSTRUCTION);
+}
+
+/// Sets the work budget of a solve over `instructions` bytecodes at `per_instruction` units each.
+fn fund_at(instructions: usize, per_instruction: u64) {
+    WORK_LEFT.with(|left| left.set(instructions as u64 * per_instruction));
+}
+
 /// Whether the analysis has spent its work budget (`spend`).
 pub(super) fn exhausted() -> bool {
     WORK_LEFT.with(std::cell::Cell::get) == 0
@@ -1566,8 +1621,8 @@ fn refused(functions: &[Option<FunctionKinds>]) -> Result<(), String> {
     }
 }
 
-/// The functions a solve has reached and the round that last reached a new one: the late rounds
-/// (`LATE_WIDENING`) start `tier_policy::RESIDUAL_THRESHOLD_ROUNDS` past it.
+/// The functions a solve has reached and the round that last reached a new one, which the widening stage counts
+/// from (`Widening`).
 #[derive(Default)]
 struct Reach {
     functions: usize,
@@ -1660,7 +1715,7 @@ fn solve_pass(
         let reads = super::reuse::take_reads();
         // A late round widens what a function answers against its last answer, as it widens its joins: a recursion
         // whose result grows a step a round (`1 + f(tail)`) would otherwise never settle.
-        if LATE_WIDENING.with(std::cell::Cell::get) {
+        if WIDENING.with(std::cell::Cell::get) != Widening::Every {
             solved.returns = current.returns.join(&solved.returns);
             solved.throws = current.throws.join(&solved.throws);
         }
@@ -1720,13 +1775,18 @@ fn reach_callees(
 }
 
 impl Reach {
-    /// Notes that round `round` starts with `functions` reached, and sets whether it is a late one.
+    /// Notes that round `round` starts with `functions` reached, and sets its widening stage.
     fn observe(&mut self, round: usize, functions: usize) {
+        use quench_runtime::vm::tier_policy::{RESIDUAL_THRESHOLD_ROUNDS, RESIDUAL_WIDTH_ROUNDS};
         if functions != self.functions {
             (self.functions, self.since) = (functions, round);
         }
-        let late = round - self.since >= quench_runtime::vm::tier_policy::RESIDUAL_THRESHOLD_ROUNDS;
-        LATE_WIDENING.with(|cell| cell.set(late));
+        let stage = match round - self.since {
+            past if past < RESIDUAL_THRESHOLD_ROUNDS => Widening::Every,
+            past if past < RESIDUAL_WIDTH_ROUNDS => Widening::Compared,
+            _ => Widening::Width,
+        };
+        WIDENING.with(|cell| cell.set(stage));
     }
 }
 
@@ -2224,7 +2284,10 @@ fn solve(
         }
         // A read of an unbound name raises, a field read of `null` or `undefined` faults, and a trap restarts the run as
         // the engine's: nothing runs past any.
-        if raises_unbound(code[pc]) || super::ops::faults(&state, code[pc]) || super::ops::traps(&cx, &state, code[pc]) {
+        if raises_unbound(code[pc])
+            || super::ops::faults(&state, code[pc])
+            || super::ops::traps(&cx, &state, code[pc])
+        {
             continue;
         }
         let mut rels = tables[pc].clone();
@@ -2289,10 +2352,7 @@ fn solve(
     let state_unions = super::union::last_distinct(
         states
             .values()
-            .filter_map(|kind| match kind {
-                Val::Arrays(sites) => Some(sites.get()),
-                _ => None,
-            })
+            .filter_map(super::union::array_union)
             .collect(),
     );
     Ok(FunctionKinds {
@@ -2429,6 +2489,9 @@ pub(super) fn transfer(
     if let Some(()) = local(cx, instruction, state, out)? {
         return Ok(None);
     }
+    for (register, kind) in super::dynamic::assumed(cx, instruction, state).into_iter().flatten() {
+        state[register] = kind;
+    }
     // A read of a field through another reference than `this` may read `this`'s: what the activation stored there is
     // published first (`heap::this_home`).
     if let Some(quench_runtime::bytecode::FieldLookup::Atom { atom, .. }) =
@@ -2460,7 +2523,7 @@ pub(super) fn transfer(
     // A branch on a register's truthiness: a boolean's byte, or a truthiness the kind decides (`Val::truth`).
     if instruction.op().traits().has(Traits::TRUTHINESS_JUMP) {
         return match register(state, instruction.register_a())? {
-            Val::Boolean | Val::Unset => Ok(None),
+            Val::Boolean | Val::StringProbe(_) | Val::Unset => Ok(None),
             kind if kind.truth().is_some() => Ok(None),
             // A word's truthiness is whether it is an address, not `null` (`closed`'s truthiness of a word).
             kind if kind.is_pointer() => Ok(None),
@@ -2522,9 +2585,8 @@ pub(super) fn transfer(
                 operand(cx, state, instruction.operand_b())?,
                 operand(cx, state, instruction.operand_c())?,
             );
-            if super::ops::decided_comparison(operator, &left, &right).is_none()
-                && !super::ops::string_equality(operator, &left, &right)
-                && !super::ops::absence_test(operator, &left, &right)
+            if super::ops::decided(cx.facts, operator, &left, &right).is_none()
+                && !super::ops::tested_by_value(cx.facts, operator, &left, &right)
             {
                 super::ops::comparison(operator, &left, &right)?;
             }
@@ -2683,6 +2745,10 @@ fn raised(
     (instruction, operation): (WideInstruction, Option<&Operation<u64, ()>>),
 ) -> Result<Option<Val>, String> {
     let instruction = instruction.split_return().0;
+    // A trap restarts the run as the engine's: it raises nothing here.
+    if super::ops::traps(cx, state, instruction) {
+        return Ok(None);
+    }
     if quench_runtime::staged::meaning_facts::is_throw_operation(operation) {
         return match register(state, instruction.register_a())? {
             Val::Failure => Ok(Some(Val::Failure)),
@@ -2690,25 +2756,20 @@ fn raised(
             other => Err(format!("a throw of {other:?}")),
         };
     }
-    if raises_unbound(instruction) {
-        return Ok(Some(Val::Failure));
-    }
     // A fault in a function that catches it goes to its handler by an explicit test (`Emitter::own_fault`); any
     // other leaves for its caller's handlers (`unwind::from_fault`).
-    if raising(cx, state, instruction) {
+    if raises_unbound(instruction) || raising(cx, state, instruction) {
         return Ok(Some(Val::Failure));
     }
     match called(cx, state, pc, instruction) {
         None => Ok(Some(Val::Failure)),
         Some(functions) => {
             super::stdin_lines::admitted(cx, state, pc, instruction, &functions)?;
-            let thrown = super::union::thrown_by(cx, &functions);
+            let mut thrown = super::union::thrown_by(cx, &functions);
             // A union's class with no method: the call throws the TypeError of calling `undefined`.
-            let thrown = if super::union::not_callable(cx, state, pc, instruction) {
-                thrown.join(&Val::Failure)
-            } else {
-                thrown
-            };
+            if super::union::not_callable(cx, state, pc, instruction) {
+                thrown = thrown.join(&Val::Failure);
+            }
             Ok((thrown != Val::Unset).then_some(thrown))
         }
     }

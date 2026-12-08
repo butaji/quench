@@ -27,7 +27,7 @@ impl Vm {
         subject: Value,
         result_used: bool,
     ) -> Option<Result<Value, JsError>> {
-        if !matches!(native, Native::RegExpExec | Native::RegExpTest) {
+        if !native.is_regexp_match() {
             return None;
         }
         let exec = native == Native::RegExpExec;

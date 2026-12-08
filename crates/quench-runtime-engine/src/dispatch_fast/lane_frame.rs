@@ -107,6 +107,9 @@ pub(crate) use row_handlers::*;
 #[path = "lane_frame/jumps.rs"]
 mod jumps;
 pub(crate) use jumps::*;
+#[path = "lane_frame/property_misses.rs"]
+mod property_misses;
+pub(crate) use property_misses::{property_miss_of, reads_this};
 #[path = "lane_frame/target_runs.rs"]
 mod target_runs;
 pub(crate) use target_runs::*;
@@ -163,6 +166,8 @@ pub(crate) struct CallForm {
     argc: u16,
     plain: bool,
     returns: bool,
+    /// The callee runs in a VM frame its activation pushes (`frame_call_activation`), with no lane entry.
+    frame: bool,
 }
 
 /// The call record a call row runs (`protocol_row`), erased of its host so the frame names no `H`:
@@ -333,11 +338,16 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     /// The activation entries of the running lane context, for a staged prologue row (`PrologueFrame`);
     /// none elsewhere.
     entry: Option<EntryHost>,
+    /// The loop site a backward jump's `BackEdge` row polls and counts at (`at_loop_edge`); none elsewhere.
+    edge: Option<LoopEdge>,
 }
 
 #[path = "lane_frame/staged_ops.rs"]
 pub(crate) mod staged_ops;
 pub(crate) use staged_ops::*;
+#[path = "lane_frame/loop_edge.rs"]
+pub(crate) mod loop_edge;
+pub(crate) use loop_edge::{EdgeAt, LoopEdge};
 #[path = "lane_frame/suspends.rs"]
 pub(crate) mod suspends;
 pub(crate) use suspends::*;
