@@ -25,21 +25,43 @@ impl Vm {
         i: WideInstruction,
         pc: usize,
     ) -> Result<(), JsError> {
-        match i
+        let step = i
             .op()
             .owned_step()
-            .expect("an owner step is a catalog `owned` row")
-        {
+            .expect("an owner step is a catalog `owned` row");
+        match step {
+            OwnedStep::LoadName => self.load_name_step(p, owner, i, pc),
+            OwnedStep::LoadNameCall => self.load_name_call_step(p, owner, i, pc),
+            OwnedStep::LoadNameTypeof => self.load_name_typeof_step(p, owner, i, pc),
+            OwnedStep::StoreName => self.store_name_step(p, owner, i, pc),
+            slot => self.slot_step(p, owner, i, slot),
+        }
+    }
+
+    /// The step `i` of `owner` that reads or writes a slot the compiler resolved (a local, a capture,
+    /// the callee), not a binding a name lookup finds.
+    fn slot_step(
+        &mut self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        i: WideInstruction,
+        step: OwnedStep,
+    ) -> Result<(), JsError> {
+        match step {
             OwnedStep::LoadLocal => self.load_local_step(p, owner, i),
             OwnedStep::StoreLocal => self.store_local_step(p, owner, i),
             OwnedStep::InitializeTdz => self.initialize_tdz_step(p, owner, i),
             OwnedStep::StoreEnvLocal => self.store_env_local_step(p, owner, i),
             OwnedStep::LoadCapture => self.load_capture_step(p, owner, i),
             OwnedStep::StoreCapture => self.store_capture_step(p, owner, i),
-            OwnedStep::LoadName => self.load_name_step(p, owner, i, pc),
-            OwnedStep::LoadNameCall => self.load_name_call_step(p, owner, i, pc),
-            OwnedStep::LoadNameTypeof => self.load_name_typeof_step(p, owner, i, pc),
-            OwnedStep::StoreName => self.store_name_step(p, owner, i, pc),
+            OwnedStep::LoadCallee => {
+                let callee = self
+                    .owner_callee(owner)
+                    .expect("a callee read names its activation");
+                self.set_owner_register(owner, i.result_register(), callee);
+                Ok(())
+            }
+            by_name => unreachable!("{by_name:?} resolves a name, not a slot"),
         }
     }
 

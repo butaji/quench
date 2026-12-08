@@ -44,17 +44,15 @@ pub(crate) fn window_scope(
     let entries = unsafe { r.0.add(usize::from(body.registers)) };
     let own = r.get(body.registers + WINDOW_ENVIRONMENT);
     let captured = !own.is_deleted();
+    let running = unsafe { (*cx).registers };
     Some(WindowScope {
         function: activation.function(),
         program: unsafe { (*cx).program },
-        this: unsafe { (*cx).registers }.this(),
-        env: if captured {
-            own
-        } else {
-            unsafe { (*cx).registers }.env()
-        },
+        this: running.this(),
+        env: if captured { own } else { running.env() },
         captured,
         record: script.record,
+        callee: script.callee,
         site: at_site.then_some(pc as u32 + 1),
         chain: entered_with_chain(vm, depth),
         registers: r,
@@ -78,6 +76,7 @@ pub(crate) fn plain_scope(cx: *mut LaneContext, r: Registers) -> Option<WindowSc
         env: unsafe { (*cx).registers }.env(),
         captured: false,
         record: script.record,
+        callee: script.callee,
         site: None,
         chain: WithChain::new(),
         registers: r,

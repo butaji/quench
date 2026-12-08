@@ -70,7 +70,8 @@ impl Op {
 
     /// A step that reads and writes only the variables of the activation that runs it (its locals,
     /// captures and names) and the registers it addresses, so a frameless activation makes it over
-    /// its window (`Vm::owner_step`) as a frame does: the local, capture and name loads and stores.
+    /// its window (`Vm::owner_step`) as a frame does: the local, capture and name loads and stores,
+    /// and the callee read.
     pub const fn steps_on_owner(self) -> bool {
         self.owned_step().is_some()
     }

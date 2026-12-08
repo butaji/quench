@@ -85,9 +85,13 @@ impl Vm {
         Some(self.checked_this_binding(program, frame))
     }
 
-    /// The callee of `owner`'s frame (`undefined` for one with none); `None` where `owner` names no frame.
+    /// The callee of `owner`'s activation, a window's or a frame's (`undefined` for a frame with none); `None`
+    /// where `owner` names a record.
     #[inline(always)]
     pub(super) fn owner_callee(&self, owner: VarOwner) -> Option<Value> {
+        if let VarOwner::Window = self.live_owner(owner) {
+            return Some(self.window().callee);
+        }
         let frame = self.owner_frame(owner)?;
         Some(
             self.frames[frame]

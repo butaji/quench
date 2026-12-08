@@ -16,6 +16,8 @@ pub struct WindowScope {
     /// The activation's record, null for an ordinary function's: it holds no dynamic bindings,
     /// which only a frame's direct eval makes.
     pub record: *mut FrameRecord,
+    /// The function the activation runs, which its `LoadCallee` reads.
+    pub callee: Value,
     /// The resume pc of the binding site the access is at (`Frame::binding_site_pc`), if it is
     /// at one.
     pub site: Option<u32>,

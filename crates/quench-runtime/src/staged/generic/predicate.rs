@@ -3,7 +3,8 @@
 
 use super::*;
 use crate::staged::value::{
-    is_direct_array, is_direct_object, is_double, is_heap, is_int, may_be_undetectable,
+    is_direct_array, is_direct_object, is_direct_string, is_double, is_heap, is_int,
+    is_legacy_slot, may_be_undetectable,
 };
 use crate::value::ValueLayout;
 
@@ -72,15 +73,20 @@ fn strict_apart_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2
     )
 }
 
-/// The strict state of a pair that is not two Numbers: two heap values that are not both records
-/// are the VM's; any other pair is apart.
+/// The strict state of a pair that is not two Numbers, as `Value::distinct_heap_pair` decides it by the
+/// handles' families: two heap values of one family that compares by contents (strings, and the legacy
+/// slots that hold BigInts) are the VM's; any other pair (two functions, an object and a string) is apart.
 #[inline(always)]
 fn strict_heap_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Word {
     let (left_heap, right_heap) = (is_heap(stage, left), is_heap(stage, right));
     let heap_pair = stage.both(left_heap, right_heap);
-    let records = record_pair(stage, [left, right]);
-    let open_records = stage.not(records);
-    let open = stage.both(heap_pair, open_records);
+    let left_family = stage.and_imm(left, ValueLayout::HEAP_REFERENCE_BITS);
+    let right_family = stage.and_imm(right, ValueLayout::HEAP_REFERENCE_BITS);
+    let one_family = stage.eq(left_family, right_family);
+    let (slot, string) = (is_legacy_slot(stage, left), is_direct_string(stage, left));
+    let by_contents = stage.either(slot, string);
+    let same_contents_family = stage.both(one_family, by_contents);
+    let open = stage.both(heap_pair, same_contents_family);
     let (open_bit, apart) = (stage.constant(OPEN), stage.constant(NOT_OPEN));
     stage.select(open, open_bit, apart)
 }
