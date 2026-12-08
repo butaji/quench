@@ -12,6 +12,15 @@ pub(super) const LOAD_NAME_CALL: u8 = 1;
 /// `LOAD_NAME` for `LoadNameTypeof`.
 pub(super) const LOAD_NAME_TYPEOF: u8 = 2;
 
+/// The `NameLoad` the by-name load of `kind` runs.
+fn name_load(kind: u8) -> quench_runtime::staged::NameLoad {
+    match kind {
+        LOAD_NAME_CALL => quench_runtime::staged::NameLoad::Call,
+        LOAD_NAME_TYPEOF => quench_runtime::staged::NameLoad::Typeof,
+        _ => quench_runtime::staged::NameLoad::Read,
+    }
+}
+
 /// What a by-name load's first run resolves its name to: the `name_row` instance its
 /// record runs from then on, which holds the binding.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -42,11 +51,7 @@ script_handler! {
     /// path. `KIND` is the load's (`LOAD_NAME`).
     #[inline(never)]
     pub(super) fn load_name_resolve_miss<KIND: u8>(cx, r, ip, i, view) {
-        let load = match KIND {
-            LOAD_NAME_CALL => quench_runtime::staged::NameLoad::Call,
-            LOAD_NAME_TYPEOF => quench_runtime::staged::NameLoad::Typeof,
-            _ => quench_runtime::staged::NameLoad::Read,
-        };
+        let load = name_load(KIND);
         let bound: Handler = match name_resolution(cx, i.imm()) {
             NameResolution::Native => name_row::<FLAG_NAME_NATIVE>(load),
             NameResolution::Undefined => name_row::<FLAG_NAME_UNDEFINED>(load),
@@ -58,7 +63,7 @@ script_handler! {
                 if code.function_get(running_function_in_lane(cx) as usize).is_some_and(|body| body.call_plan(code).holds_window_scope()) {
                     let scoped = name_row::<FLAG_SCOPE>(load);
                     requicken(ip, scoped);
-                    resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+                    sibling!(scoped, r, ip, Carried::script_in(cx, view))
                 }
                 // Any other name's scope is a runtime fact, which the general path's read settles
                 // (`name_probe_miss`).
@@ -66,14 +71,14 @@ script_handler! {
                     // The probe is the row's miss at `FLAG_PROBE` (`name_probe`), which settles the record after.
                     let probing = name_row::<{ lane_frame::FLAG_PROBE }>(load);
                     requicken(ip, probing);
-                    resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+                    sibling!(probing, r, ip, Carried::script_in(cx, view))
                 }
                 requicken(ip, exit_lane);
-                return exit(ip);
+                resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
             }
         };
         requicken(ip, bound);
-        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+        sibling!(bound, r, ip, Carried::script_in(cx, view))
     }
 }
 
@@ -103,7 +108,7 @@ script_handler! {
         if code.function_get(function as usize).is_some_and(|body| body.call_plan(code).holds_window_scope()) {
             let scoped = lane_frame::scoped_store_row();
             requicken(ip, scoped);
-            resume!(cx, general_step(cx, r, ip, Carried::script(cx)))
+            sibling!(scoped, r, ip, Carried::script(cx))
         }
         requicken(ip, exit_lane);
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
@@ -157,7 +162,7 @@ script_handler! {
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         }
         match vm.global_name_read(code, atom, i.c) {
-            quench_runtime::vm::field_cache::GlobalNameRead::Value(_, hint) => {
+            quench_runtime::vm::field_cache::GlobalNameRead::Value(value, hint) => {
                 if let Some(hint) = hint {
                     set_field_hint(ip, hint);
                 } else if !SCOPED
@@ -168,13 +173,13 @@ script_handler! {
                     // A declared name's read names its binding by index (`FLAG_NAME_LEXICAL`'s row),
                     // which the global lexical bindings never move.
                     set_field_hint(ip, quench_runtime::vm::FieldCache::own(atom, index));
-                    let load = match KIND {
-                        LOAD_NAME_CALL => quench_runtime::staged::NameLoad::Call,
-                        LOAD_NAME_TYPEOF => quench_runtime::staged::NameLoad::Typeof,
-                        _ => quench_runtime::staged::NameLoad::Read,
-                    };
-                    requicken(ip, name_row::<FLAG_NAME_LEXICAL>(load));
+                    requicken(ip, name_row::<FLAG_NAME_LEXICAL>(name_load(KIND)));
                 }
+                r.set(i.a, value);
+                if KIND == LOAD_NAME_CALL {
+                    r.set(i.b, Value::UNDEFINED);
+                }
+                next!(cx, r, following(ip), Carried::script_in(cx, view))
             }
             quench_runtime::vm::field_cache::GlobalNameRead::Uninitialized => {}
             quench_runtime::vm::field_cache::GlobalNameRead::Miss => sibling!(global_name_read_miss::<KIND>, r, ip, Carried::script_in(cx, view)),
@@ -215,9 +220,15 @@ script_handler! {
         // where the binding raises. A global object no cache records (a dictionary
         // shape) still answers a present data property through its shape walk. An
         // absent name is `undefined` to `typeof` and raises in the general step.
-        if let Some(Some(_)) = vm.plain_global_lookup(atom) {
-            vm.field_miss_data_value(globals, atom, vm.field_cache_index(i.c));
+        let value = match vm.plain_global_lookup(atom) {
+            Some(Some(value)) => vm.field_miss_data_value(globals, atom, vm.field_cache_index(i.c)).unwrap_or(value),
+            Some(None) if KIND == LOAD_NAME_TYPEOF => Value::UNDEFINED,
+            _ => resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view))),
+        };
+        r.set(i.a, value);
+        if KIND == LOAD_NAME_CALL {
+            r.set(i.b, Value::UNDEFINED);
         }
-        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+        next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
 }

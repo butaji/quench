@@ -7,7 +7,10 @@ macro_rules! store_miss { ($op:ident, $flag:ident, $r:ident, $ip:ident, $view:id
                 requicken($ip, generated_row!($op, ACC_NONE, crate::dispatch_fast::GENERAL_SITE));
             }
             if const { $flag == crate::dispatch_fast::ADD_SITE || $flag == crate::dispatch_fast::GENERAL_SITE || $flag == crate::dispatch_fast::POLY_SITE } {
-                sibling!(general_step_in_lane, $r, $ip, Carried::script_in(script, $view))
+                if $this_store {
+                    sibling!(crate::dispatch_fast::row_set_this_field_miss, $r, $ip, Carried::script_in(script, $view))
+                }
+                sibling!(crate::dispatch_fast::row_set_object_field_miss, $r, $ip, Carried::script_in(script, $view))
             }
             if const { $flag == FLAG_UNREAD } {
                 // A tracked runtime's own hint store is the record's first choice from now on.

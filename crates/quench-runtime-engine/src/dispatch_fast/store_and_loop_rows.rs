@@ -77,6 +77,57 @@ script_handler! {
     }
 }
 
+/// The store of `value` to the private field `i.imm()` of `object` at the record `ip`, made in place
+/// (`LaneFrame::private_slot`): the slot under the record's brand. `false`, before any effect, leaves
+/// the store, a private accessor's or method's included, to the general path.
+#[inline(never)]
+fn private_store_in_lane(
+    cx: *mut LaneContext,
+    ip: Ip,
+    object: Value,
+    i: &LaneInstruction,
+    value: Value,
+) -> bool {
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    let Some(slot) =
+        lane_frame::LaneFrame::<ACC_NONE>::private_slot(cx, ip.addr(), code, object, i.imm())
+    else {
+        return false;
+    };
+    let vm = unsafe { vm(cx) };
+    vm.store_property_slot(object, slot, value);
+    // Adding a property can allocate.
+    note_allocation(vm);
+    true
+}
+
+script_handler! {
+    /// A register's store past its generated row (`GENERAL_SITE`, `POLY_SITE`, `ADD_SITE`): a private
+    /// name's store is made in place (`private_store_in_lane`); any other store takes the general step.
+    #[inline(never)]
+    pub(super) fn row_set_object_field_miss<>(cx, r, ip, i, view) {
+        if unsafe { vm(cx) }.is_private_name(i.imm()) && private_store_in_lane(cx, ip, r.get(i.b), i, r.get(i.a)) {
+            next!(cx, r, following(ip), Carried::script_in(cx, view))
+        }
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+    }
+}
+
+script_handler! {
+    /// `row_set_object_field_miss` for `SetThisField` and `SetThisFieldStrict`, on `this`.
+    #[inline(never)]
+    pub(super) fn row_set_this_field_miss<>(cx, r, ip, i, view) {
+        let Some(this) = (unsafe { this_in_lane(cx, r) }) else {
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+        };
+        if unsafe { vm(cx) }.is_private_name(i.imm()) && private_store_in_lane(cx, ip, this, i, r.get(i.a)) {
+            next!(cx, r, following(ip), Carried::script_in(cx, view))
+        }
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+    }
+}
+
 script_handler! {
     /// A store whose site has proved neither its add nor its shape (`UNREAD`, `TRACKED_SITE`,
     /// `NARROW_SITE`) missed its row and its VM store: the site the record moves to, by what the
@@ -91,7 +142,7 @@ script_handler! {
         // store's logged path only at one shape, so a polymorphic site of one takes the general
         // cached write from now on.
         let cell_receiver = !THIS && r.get(i.b).direct_object_index().is_none() && vm.is_object_like(r.get(i.b));
-        // A private field's store takes the private element path (`row_set_field_miss_path`).
+        // A private field's store takes the private element path (`row_set_object_field_miss`).
         let handler: Option<Handler> = if vm.is_private_name(i.imm()) {
             Some(generated_row!(OP, ACC_NONE, GENERAL_SITE))
         } else if adds && !polymorphic && vm.field_add_atom_eligible(i.imm()) {

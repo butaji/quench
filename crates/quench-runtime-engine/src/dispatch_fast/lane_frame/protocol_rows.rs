@@ -65,6 +65,8 @@ pub(super) const fn later_protocol_miss(miss: u16) -> Handler {
         F::RETURN => super::super::return_miss_of(F::parameters(miss)),
         F::FRAME_CALL => super::super::frame_call_miss_of(F::parameters(miss)),
         F::LEAF_CALL => super::super::leaf_call_miss_of(F::parameters(miss)),
+        F::ELEMENT => super::super::element_miss_of(F::parameters(miss)),
+        F::PRIVATE => super::super::private_miss_of(F::parameters(miss)),
         _ => general_step_in_lane,
     }
 }

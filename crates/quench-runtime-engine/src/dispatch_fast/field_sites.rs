@@ -270,7 +270,7 @@ pub(crate) const fn general_site(site: u8) -> bool {
 }
 
 /// The generated general read of a `GetField` by its base: `GENERAL_THIS` for `this`,
-/// `GENERAL_REGISTER` for a register, and `general_step_in_lane` for a nested or local base.
+/// `GENERAL_REGISTER` for a register, and `row_get_field_general` for a nested or local base.
 pub(super) fn general_handler(base: u16) -> Handler {
     if base == quench_runtime::bytecode::FieldBase::THIS.0 {
         generated_row!(FIELD_LEAF_READ, ACC_NONE, GENERAL_THIS)
@@ -280,7 +280,7 @@ pub(super) fn general_handler(base: u16) -> Handler {
     {
         generated_row!(FIELD_LEAF_READ, ACC_NONE, GENERAL_REGISTER)
     } else {
-        general_step_in_lane
+        row_get_field_general as Handler
     }
 }
 

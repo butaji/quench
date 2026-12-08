@@ -145,6 +145,49 @@ script_handler! {
 }
 
 script_handler! {
+    /// A `Binary` the row leaves (an operator past the Number rows: `instanceof`, `in`, `**`, a
+    /// string comparison): the lane's pure operation (`binary_values`) answers it in place, which
+    /// runs no guest code, before the general step; the step beside activations would make them
+    /// frames, and every return into them would leave the lane again.
+    #[inline(never)]
+    pub(crate) fn binary_miss_in_lane<>(cx, r, ip, i, view) {
+        let (Some(left), Some(right)) = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c)) else {
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+        };
+        // SAFETY: the record is an arithmetic record of the running view.
+        unsafe { note_operands(cx, ip, left, right) };
+        if let Some(value) = unsafe { binary_values(cx, i.imm(), left, right) } {
+            note_allocation(unsafe { vm(cx) });
+            r.set(i.a, value);
+            next!(cx, r, following(ip), Carried { acc: Slot::of(value), ..Carried::script_in(cx, view) })
+        }
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+    }
+}
+
+script_handler! {
+    /// `binary_miss_in_lane` of a record whose operator is `OPERATOR`, a constant of the instance: where
+    /// its operator row's Number form refused an operand pair (a string's `+`, a Boolean among Numbers),
+    /// the pure operation (`binary_values`) folds to that operator's arms, with no generic row decoding
+    /// the record and stepping the Number arms again first. What it leaves takes the general step.
+    #[inline(never)]
+    pub(crate) fn binary_operator_miss<OPERATOR: u8>(cx, r, ip, i, view) {
+        debug_assert_eq!(i.imm(), u32::from(OPERATOR), "an operator row's record names its operator");
+        let (Some(left), Some(right)) = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c)) else {
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+        };
+        // SAFETY: the record is an arithmetic record of the running view.
+        unsafe { note_operands(cx, ip, left, right) };
+        if let Some(value) = unsafe { binary_values(cx, u32::from(OPERATOR), left, right) } {
+            note_allocation(unsafe { vm(cx) });
+            r.set(i.a, value);
+            next!(cx, r, following(ip), Carried { acc: Slot::of(value), ..Carried::script_in(cx, view) })
+        }
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+    }
+}
+
+script_handler! {
     /// the own-field row (`own_formed_handler`) past its record's hint: the site's primary own entry, whose hit
     /// becomes the hint; any other read goes through `row_get_field_miss`.
     #[inline(never)]  // AUDIT(TOD-2539 #66) open work order (do it, then delete this comment; never delete it unfixed): Express this row_get_field_* miss as a staged miss plan generated with generated_row!, not a hand-written handler.
@@ -169,8 +212,10 @@ script_handler! {
             if let Some(index) = vm.probe_own_constant(ip.addr(), i.imm(), object, value, NO_CALL_LINK) {
                 set_record_hint(ip, OWN_CONSTANT_HINT, index);
                 requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, OWN_CONSTANT_REGISTER));
-                resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+                r.set(i.a, value);
+                next!(cx, r, following(ip), Carried::script_in(cx, view))
             }
+            // The site's first probe reads through the general step, once.
             if first {
                 resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
             }
@@ -179,6 +224,7 @@ script_handler! {
         let hint = vm.form_hint(vm.field_cache_entry(i.c), object);
         set_field_hint(ip, hint);
         requicken(ip, own_formed_handler::<THIS>(Some(hint.receiver)));
-        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+        r.set(i.a, value);
+        next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
 }

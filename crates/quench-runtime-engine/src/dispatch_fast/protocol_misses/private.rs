@@ -1,5 +1,9 @@
 //! Protocol misses of private names and defined fields (`protocol_family::PRIVATE`).
 
+use super::super::*;
+#[allow(unused_imports)]
+use crate::ext_traits::*;
+
 /// `DefineField`'s miss (the general step).
 pub(crate) const DEFINE_FIELD: u8 = 0;
 /// `DefinePrivateField`'s miss (the general step).
@@ -16,3 +20,14 @@ pub(crate) const COPY_DATA_PROPERTIES: u8 = 5;
 pub(crate) const PRIVATE_IN: u8 = 6;
 /// `GetField` of a private name's miss (`get_private_field_miss`).
 pub(crate) const GET_PRIVATE_FIELD: u8 = 7;
+
+/// The miss body of a record of this family with static parameters `parameters`
+/// (`protocol_row!(OP, ACC, { protocol_family::PRIVATE | parameters })`).
+pub(crate) const fn private_miss_of(parameters: u8) -> Handler {
+    match parameters {
+        CHECK_PRIVATE => super::super::check_private_miss as Handler,
+        PRIVATE_IN => super::super::private_in_miss as Handler,
+        GET_PRIVATE_FIELD => super::super::get_private_field_miss as Handler,
+        _ => general_step_in_lane,
+    }
+}

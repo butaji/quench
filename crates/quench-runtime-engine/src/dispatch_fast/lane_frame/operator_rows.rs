@@ -251,8 +251,8 @@ script_handler! {
                 } else if const { FORM == OPERANDS_INT32 } {
                     operator_row::<OP, ACC, OPERATOR, OPERANDS_ANY> as Handler
                 } else {
-                    // The Number form's operand pair is no Number pair: the general step's row.
-                    general_step_in_lane as Handler
+                    // The Number form's operand pair is no Number pair: the operator's own pure operation.
+                    crate::dispatch_fast::binary_operator_miss::<OPERATOR> as Handler
                 };
                 requicken(ip, widened);
                 sibling!(widened, r, ip, view)
