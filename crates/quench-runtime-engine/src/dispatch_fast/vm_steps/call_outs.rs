@@ -35,32 +35,24 @@ unsafe fn vm_operation_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
     let code = unsafe { &*(*cx).code };
     let body = code.function(function as usize);
     let instruction = body.widened(body.code[call_pc as usize]);
-    let (operation, result) = decode_call_out(code, instruction);
-    let operands = operation
-        .operands()
-        .read(&code.method_arguments, |operand| {
-            call_operand_in_lane(cx, r, operand)
-        });
-    let Some(value) = in_place_in_lane(cx, ip, |vm, code| {
-        let site = quench_runtime::vm::call_out::CallSite {
-            owner: vm.call_out_owner(operation),
-            function,
-            resume: call_pc as usize + 1,
-        };
-        vm.call_out(code, site, operation, operands)
+    let Some(edge) = in_place_in_lane(cx, ip, |vm, code| {
+        vm.call_out_row(code, (function, call_pc as usize + 1), instruction, LaneRegisters(cx))
     }) else {
         return raised_step_status(cx, r, ip);
     };
+    let holds = edge == Some(quench_runtime::staged::Edge::Following);
     // Guest code the step ran may have made the activations frames, whose registers these are.
     let after = unsafe { (*cx).registers };
-    if let (Some(value), Some(register)) = (value, result) {
-        after.set(register, value);
-    }
     if after.0 != r.0 {
-        let resume = unsafe { call_out_resume((*cx).base, ip, instruction, operation, value) };
-        return left_at(cx, resume, result.and(value).unwrap_or(Value::UNDEFINED));
+        let resume = unsafe { call_out_resume((*cx).base, ip, instruction, edge) };
+        let (_, result) = decode_call_out(code, instruction);
+        return left_at(cx, resume, result.map_or(Value::UNDEFINED, |register| after.get(register)));
     }
-    call_out_status(operation, value)
+    if holds {
+        crate::compiled::LANE_CALL_HOLDS
+    } else {
+        crate::compiled::LANE_CALL_COMPLETED
+    }
 }
 
 /// The call-out `instruction` decodes to, and the register its result is written to.
@@ -79,21 +71,8 @@ fn decode_call_out(
     .expect("a call-out record decodes")
 }
 
-/// The status of a call-out that completed over the body's own registers: `LANE_CALL_HOLDS` where it
-/// decided a comparison that held, else `LANE_CALL_COMPLETED`.
-fn call_out_status(operation: quench_runtime::staged::CallOut, value: Option<Value>) -> u64 {
-    use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_HOLDS};
-    let holds = matches!(operation, quench_runtime::staged::CallOut::Decide { .. })
-        && value == Some(Value::TRUE);
-    if holds {
-        LANE_CALL_HOLDS
-    } else {
-        LANE_CALL_COMPLETED
-    }
-}
-
 /// The instruction a call-out that left the body resumes at: a decision that failed took its jump
-/// (`JumpBinaryFalse`), every other call-out the record after `ip`.
+/// (`JumpBinaryFalse`, the row's `Edge::Target`), every other call-out the record after `ip`.
 ///
 /// # Safety
 /// `base` is the running body's first record, and the jump target is a record of it.
@@ -101,11 +80,10 @@ unsafe fn call_out_resume(
     base: Ip,
     ip: Ip,
     instruction: WideInstruction,
-    operation: quench_runtime::staged::CallOut,
-    value: Option<Value>,
+    edge: Option<quench_runtime::staged::Edge>,
 ) -> Ip {
-    match operation {
-        quench_runtime::staged::CallOut::Decide { .. } if value != Some(Value::TRUE) => unsafe {
+    match edge {
+        Some(quench_runtime::staged::Edge::Target) => unsafe {
             base.add(instruction.jump_target() as usize)
         },
         _ => following(ip),
