@@ -9,7 +9,7 @@ impl<W, P> Operation<W, P> {
     #[cfg(not(stencil_build))]
     pub fn general_call_out(&self) -> Option<(CallOut, Option<Register>)> {
         match *self {
-            Self::Number(operation) => numeric::general_binary(operation),
+            Self::Number(operation) => super::super::numeric::general_binary(operation),
             _ => self.call_out(),
         }
     }
