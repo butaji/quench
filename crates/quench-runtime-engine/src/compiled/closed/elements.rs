@@ -77,7 +77,7 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
                 key,
                 through,
             } => self.offset_read(stage, base, element, key, through),
-            ElementAt::Stepped { step, element } => self.stepped_read(stage, step, element),
+            ElementAt::Stepped { step, element } => self.stepped_read(stage, step, key, element),
             ElementAt::Optional {
                 element,
                 index,
@@ -119,7 +119,7 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             _ => word,
         };
         if let Some(step) = store.step {
-            return self.stepped_store(stage, step, store.place, word);
+            return self.stepped_store(stage, step, key, store.place, word);
         }
         match store.grow {
             Some(grow) => store_past_length(stage, self.homes, grow, store.place, word),
@@ -182,9 +182,10 @@ impl<H: Homes> ClosedFrame<'_, H> {
         &mut self,
         stage: &mut Emit<'_, '_>,
         step: StepAt,
+        key: Operand,
         element: staged::sealed::Place,
     ) -> Option<ir::Value> {
-        let address = self.stepped_address(stage, step)?;
+        let address = self.stepped_address(stage, step, key)?;
         Some(staged::sealed::read_element(stage, address, element))
     }
 }

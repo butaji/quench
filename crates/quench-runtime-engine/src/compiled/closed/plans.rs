@@ -133,11 +133,12 @@ pub struct ElementStore {
 
 /// A covered access the fast copy addresses from its loop counter: `address` is the array's elements advanced by the
 /// key's entry offset (in bytes), and the key is `address` plus the counter register `index`'s int32 scaled by the element
-/// size, so the access needs no key register of its own.
+/// size, so the access needs no key register of its own. With no `index`, the key is the access's own (a key of the
+/// counter itself), and `address` the elements the fast copy alone holds.
 #[derive(Debug, Clone, Copy)]
 pub struct StepAt {
     pub address: ir::Value,
-    pub index: Register,
+    pub index: Option<Register>,
     /// Whether `index` holds a non-negative int32 wherever the access runs (a key a guard covers), so it widens by
     /// zero-extension, which the 32-bit operation that wrote it already did.
     pub non_negative: bool,

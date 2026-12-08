@@ -24,10 +24,10 @@ pub(super) struct Steps {
     pub(super) counter: u16,
     /// Each register a stepped access advances, with `rel`: its entry value less the counter's entry value (int64).
     pub(super) bases: Vec<(u16, ir::Value)>,
-    /// Each stepped access's pc and address: the array's elements at the key's offset from the counter (`elements + 8 *
-    /// (rel + delta - counter delta + counter)`), an int64; and whether the counter there is non-negative
-    /// (`covers_counter`).
-    pub(super) addresses: Vec<(usize, ir::Value, bool)>,
+    /// Each stepped access's pc and step: the array's elements at the key's offset from the counter (`elements + 8 *
+    /// (rel + delta - counter delta + counter)`), an int64, whether the counter there is non-negative (`covers_counter`);
+    /// for a key of the counter itself, the elements at its own key.
+    pub(super) addresses: Vec<(usize, StepAt)>,
 }
 
 /// A register the fast copy reads at its stepped value: the counter's int32, plus `rel`, plus `adjust`.
@@ -39,10 +39,12 @@ pub(super) struct StepRead {
     pub(super) adjust: i64,
 }
 
-/// Whether `access` is one the fast copy steps from `pivot`: its key advances by one per iteration, as the pivot does,
-/// and it is not the pivot's own (a key's address is the pivot's offset, `rel`).
-fn stepped(access: &Access, pivot: u16) -> bool {
-    access.stride == UP && access.base != pivot
+/// Whether `access` is one the fast copy steps from the pivot: its key advances by one per iteration, as the pivot does.
+/// The pivot's own keys are stepped too, at their own key: their elements are then a value of the fast copy alone, not
+/// the array's elements word, which the slow copy redefines past each call that may grow it, so the allocator does not
+/// merge the two copies' values into one range that a call crosses and spill it in both.
+fn stepped(access: &Access) -> bool {
+    access.stride == UP
 }
 
 /// Whether the counter `counter`, at its delta `cd` from its head value, is non-negative over every iteration: a guard of
@@ -83,7 +85,7 @@ impl Emitter<'_, '_> {
         for access in version
             .accesses
             .iter()
-            .filter(|access| stepped(access, counter))
+            .filter(|access| stepped(access))
         {
             let Some(cd) = counter_delta(&version, access.pc, counter) else {
                 continue;
@@ -91,19 +93,45 @@ impl Emitter<'_, '_> {
             if !self.steppable(&version, access.base) {
                 continue;
             }
-            let Some(rel) = self.base_rel(&mut steps, access.base, counter_entry, &entry) else {
-                continue;
+            let step = match access.base == counter {
+                true => self.own_step(&version, access, &entry),
+                false => self.counter_step(&mut steps, (&version, access, cd), counter_entry, &entry),
             };
-            let Some(elements) = self.elements_at_entry(access.array, &entry) else {
-                continue;
-            };
-            let offset = code::offset(self.b, rel, access.delta - cd);
-            let scaled = code::scaled(self.b, offset, FIELD_BYTES as i64);
-            let address = code::sum(self.b, elements, scaled);
-            steps.addresses.push((access.pc, address, covers_counter(&version, counter, cd)));
+            if let Some(step) = step {
+                steps.addresses.push((access.pc, step));
+            }
         }
         self.copies[copy].steps = Some(steps);
         Ok(())
+    }
+
+    /// The step of `access`, a key of the counter itself: the array's elements, at the access's own key.
+    fn own_step(&mut self, version: &Version, access: &Access, entry: &[Val]) -> Option<StepAt> {
+        Some(StepAt {
+            address: self.elements_at_entry(access.array, entry)?,
+            index: None,
+            non_negative: covers_counter(version, access.base, access.delta),
+        })
+    }
+
+    /// The step of `access`, whose key the counter's delta `cd` there offsets: the array's elements at the key's entry
+    /// offset from the counter, which indexes it.
+    fn counter_step(
+        &mut self,
+        steps: &mut Steps,
+        (version, access, cd): (&Version, &Access, i64),
+        counter_entry: ir::Value,
+        entry: &[Val],
+    ) -> Option<StepAt> {
+        let rel = self.base_rel(steps, access.base, counter_entry, entry)?;
+        let elements = self.elements_at_entry(access.array, entry)?;
+        let offset = code::offset(self.b, rel, access.delta - cd);
+        let scaled = code::scaled(self.b, offset, FIELD_BYTES as i64);
+        Some(StepAt {
+            address: code::sum(self.b, elements, scaled),
+            index: Some(steps.counter),
+            non_negative: covers_counter(version, steps.counter, cd),
+        })
     }
 
     /// The register the stepped keys of `version` advance with, one per iteration: its counter where that counts up, else
@@ -312,12 +340,7 @@ impl Emitter<'_, '_> {
     /// The stepped address of the access at `pc` in the fast copy being emitted, if it has one.
     pub(super) fn step_at(&self, pc: usize) -> Option<StepAt> {
         let steps = self.copies[self.active?].steps.as_ref()?;
-        let &(_, address, non_negative) = steps.addresses.iter().find(|(at, ..)| *at == pc)?;
-        Some(StepAt {
-            address,
-            index: steps.counter,
-            non_negative,
-        })
+        steps.addresses.iter().find(|(at, _)| *at == pc).map(|&(_, step)| step)
     }
 
     /// The plan of an element read at `at` of an array literal of `site`, when the fast copy steps it.
