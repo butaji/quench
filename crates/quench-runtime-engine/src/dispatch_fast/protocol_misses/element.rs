@@ -10,5 +10,3 @@ pub(crate) const DELETE: u8 = 2;
 pub(crate) const GET_FIELD_STRING: u8 = 3;
 /// `GetField` of a nested base's miss (`get_field_nested_miss`).
 pub(crate) const GET_FIELD_NESTED: u8 = 4;
-/// `GetField` at a getter site's miss (the general step).
-pub(crate) const GET_FIELD_GETTER: u8 = 5;

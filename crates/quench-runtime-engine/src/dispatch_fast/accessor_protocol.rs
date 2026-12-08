@@ -134,13 +134,7 @@ impl AccessorCall {
         if !slot.is_some_and(|slot| set_getter_hint(vm, ip, i.imm(), base, slot)) {
             requicken(
                 ip,
-                protocol_handler::<
-                    { quench_runtime::bytecode::FIELD_READ as u16 },
-                    ACC_NONE,
-                    {
-                        protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16
-                    },
-                >(),
+                get_field_getter_miss as Handler,
             );
         }
     }

@@ -223,7 +223,7 @@ script_handler! {
                 i.b,
                 generated_row!(FIELD_LEAF_READ, ACC_NONE, GETTER_THIS),
                 generated_row!(FIELD_LEAF_READ, ACC_NONE, GETTER_REGISTER),
-                protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>(),
+                get_field_getter_miss as Handler,
             )),
             FieldSiteTier::Polymorphic if is_single_field_base(i.b) =>
                 Some(generated_row!(FIELD_LEAF_READ, ACC_NONE, POLYMORPHIC_SITE) as Handler),
