@@ -6,6 +6,7 @@ use super::super::*;
 pub(crate) const fn element_miss_of(parameters: u8) -> Handler {
     match parameters {
         GET_INDEX => super::super::indexed_rows::get_index_miss as Handler,
+        GET_FIELD_NESTED => super::super::get_field_nested_in_place as Handler,
         _ => general_step_in_lane,
     }
 }
@@ -18,7 +19,7 @@ pub(crate) const SET_INDEX: u8 = 1;
 pub(crate) const DELETE: u8 = 2;
 /// `GetField` of a string primitive's miss (the general step).
 pub(crate) const GET_FIELD_STRING: u8 = 3;
-/// `GetField` of a nested base's miss (`get_field_nested_miss`).
+/// `GetField` of a nested base's miss (`get_field_nested_in_place`).
 pub(crate) const GET_FIELD_NESTED: u8 = 4;
 /// `GetField` at a getter site's miss (the general step).
 pub(crate) const GET_FIELD_GETTER: u8 = 5;

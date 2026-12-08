@@ -123,14 +123,19 @@ script_handler! {
     #[inline(never)]
     pub(super) fn load_capture_walk_miss<>(cx, r, ip, i, view) {
         let depth = ImmediateLayout::capture_depth(i.imm());
+        // The walk's value is the read's (a binding in its TDZ reads none); a result with flags is the general step's.
+        let Some(value) = read_capture_value::<true>(cx, depth, ImmediateLayout::capture_slot(i.imm()))
+            .filter(|_| i.a <= quench_runtime::bytecode::REGISTER_MASK)
+        else {
+            resume!(cx, general_step(cx, r, ip, view))
+        };
         // A walk that settles on a root binding requickens the record to its root row (`FLAG_ROOT`),
         // which reads the binding through the same reads the walk takes.
-        if read_capture_value::<true>(cx, depth, ImmediateLayout::capture_slot(i.imm())).is_some()
-            && capture_settles_on_root(cx, depth)
-        {
+        if capture_settles_on_root(cx, depth) {
             requicken(ip, generated_row!(quench_runtime::staged::LOAD_CAPTURE_ROW, ACC_NONE, FLAG_ROOT) as Handler);
         }
-        resume!(cx, general_step(cx, r, ip, view))
+        r.set(i.a, value);
+        next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
 }
 
