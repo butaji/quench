@@ -435,6 +435,13 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         None
     }
 
+    /// Whether the frame answers `index_get_host` at all. Only a concrete frame may answer `false`:
+    /// the read then leaves with no code made for its miss.
+    #[inline(always)]
+    fn reads_index_host(&self) -> bool {
+        true
+    }
+
     /// `base[key]` where no dense or typed element read answers it: a hole read through the
     /// prototype chain, an index past a typed array, a string's character, a keyed own read.
     #[inline(always)]

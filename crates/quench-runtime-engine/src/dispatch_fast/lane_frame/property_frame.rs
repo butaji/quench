@@ -83,6 +83,12 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         ))
     }
 
+    /// A read row's frame takes no element steps (`element_frame`): its host read is its miss sibling.
+    #[inline(always)]
+    fn reads_index_host(&self) -> bool {
+        self.elements.is_some()
+    }
+
     /// `base[key]` past the dense and any-backing reads: the VM's element read at the row's site
     /// (`row_index_read`), which serves a hole, a symbol or string key, a typed or string element.
     #[inline(always)]
