@@ -138,22 +138,39 @@ pub(super) fn copy_view_bytes(
     }
     let elements = get(c, view, "length")?;
     let elements = number_of(c, elements).unwrap_or_default() as usize;
-    let bytes = c.view_bytes_rooted(view).unwrap_or_default();
-    let width = bytes.len().checked_div(elements).unwrap_or(1).max(1);
+    let Some((start, count)) = element_range(c, (offset, length), elements)? else {
+        return zeroed(c, 0);
+    };
+    let copied = c
+        .with_view_bytes_rooted(view, |bytes| {
+            let width = bytes.len().checked_div(elements).unwrap_or(1).max(1);
+            bytes[start * width..(start + count) * width].to_vec()
+        })
+        .unwrap_or_default();
+    from_bytes(c, copied)
+}
+
+/// The `(start, count)` of the elements `copyBytesFrom`'s `offset` and `length` select from a view of
+/// `elements`; `None` when the offset is past them.
+fn element_range(
+    c: &mut Context<'_>,
+    (offset, length): (RootId, RootId),
+    elements: usize,
+) -> Result<Option<(usize, usize)>, RootedError> {
     let start = if is_undefined(c, offset) {
         0
     } else {
         validate_offset(c, offset, "offset", MAX_LENGTH)?
     };
     if start >= elements {
-        return zeroed(c, 0);
+        return Ok(None);
     }
     let count = if is_undefined(c, length) {
         elements - start
     } else {
         validate_offset(c, length, "length", MAX_LENGTH)?.min(elements - start)
     };
-    from_bytes(c, bytes[start * width..(start + count) * width].to_vec())
+    Ok(Some((start, count)))
 }
 
 /// `buf.slice([start[, end]])`: a view of the same memory.
