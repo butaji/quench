@@ -75,7 +75,7 @@ fn decode_call_out(
         instruction,
         quench_runtime::staged::DecodeContext::of(code),
     )
-    .and_then(|row| row.call_out())
+    .and_then(|row| row.general_call_out())
     .unwrap_or_else(|| panic!("a call-out record decodes: {:?}", instruction.op()))
 }
 

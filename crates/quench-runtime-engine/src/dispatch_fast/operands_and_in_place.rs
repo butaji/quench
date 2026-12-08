@@ -307,7 +307,7 @@ fn beside_call_out(
         instruction,
         quench_runtime::staged::DecodeContext::of(code),
     )
-    .and_then(|row| row.call_out())
+    .and_then(|row| row.general_call_out())
     .expect("a result step is a call-out row");
     // A step of the activation's own names has its owner only beside a native's deferred call
     // (`Vm::running_owner`'s window); beside any other frameless activation, such as a resumed

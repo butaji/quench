@@ -4,6 +4,16 @@
 use super::*;
 
 impl<W, P> Operation<W, P> {
+    /// The call-out a row makes on its general path: its own (`call_out`), or, for a Number row
+    /// whose operands left the numbers, the `Binary` it is (`numeric::general_binary`).
+    #[cfg(not(stencil_build))]
+    pub fn general_call_out(&self) -> Option<(CallOut, Option<Register>)> {
+        match *self {
+            Self::Number(operation) => numeric::general_binary(operation),
+            _ => self.call_out(),
+        }
+    }
+
     /// The VM operation of a row that calls out, and the register it defines, if any; `None`
     /// for a row that never does.
     pub fn call_out(&self) -> Option<(CallOut, Option<Register>)> {

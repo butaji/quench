@@ -258,7 +258,7 @@ fn unary_step<const KIND: u8, S: NumericStage, F: NumericFrame<S>>(
 #[cfg(not(stencil_build))]
 #[cold]
 #[inline(never)]
-fn general_binary(operation: NumberOperation) -> Option<(super::CallOut, Option<Register>)> {
+pub(super) fn general_binary(operation: NumberOperation) -> Option<(super::CallOut, Option<Register>)> {
     let (destination, left, right, operator) = binary_parts(operation)?;
     Some((
         super::CallOut::Binary {
