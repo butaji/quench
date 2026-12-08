@@ -169,7 +169,7 @@ mod tests {
         });
         let transport = Transport::new();
         let started = Instant::now();
-        super::wait_ready(&transport, &[], Duration::from_secs(5));
+        super::wait_ready(&transport, &[], Some(Duration::from_secs(5)));
         let elapsed = started.elapsed();
         notifier.join().expect("notifier thread");
         assert!(
