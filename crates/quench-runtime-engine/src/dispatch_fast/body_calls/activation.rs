@@ -83,7 +83,7 @@ fn warm_callee_in_lane(cx: *mut LaneContext, target: &ScriptCallTarget, construc
         return;
     };
     let respecializes = own.respecializes();
-    if respecializes || (own.body_view_in_lane().is_none() && (constructs || own.warming())) {
+    if respecializes || (own.body_view_in_lane().is_none() && constructs) {
         specialize_in_lane(cx, own, target.function, respecializes || !constructs, &[], None);
     }
 }
