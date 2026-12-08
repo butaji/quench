@@ -148,6 +148,7 @@ pub trait NumericFrame<S: Stage>:
     /// The decoded Number operation `decoded` as the operands' Static facts specialize it (the domain,
     /// overflow and `-0` handling they decide, rule 1); `decoded` itself where the frame holds no such facts.
     #[cfg(not(stencil_build))]
+    #[inline(always)]
     fn number_by_facts(&self, decoded: NumberOperation) -> NumberOperation {
         decoded
     }
