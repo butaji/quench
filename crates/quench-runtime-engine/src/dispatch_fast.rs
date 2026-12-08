@@ -414,6 +414,7 @@ mod script_call_target_tables;
 mod site_ids;
 mod stack_access;
 mod store_and_loop_rows;
+mod private_steps;
 pub use {
     activations::*, call_target_resolution::*, callback_runs::*, deferred_callbacks::*,
     frame_pushes::*, handler_table::*, keeping_calls::*, lane_entry::*, lane_plan_report::*,

@@ -347,7 +347,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
 /// capture from: the lane's frame, or a frameless activation's function and environment, whose frame would
 /// hold that environment as its closure's.
 #[inline]
-fn private_miss_value(
+pub(crate) fn private_miss_value(
     vm: &mut Vm,
     code: &ResidualProgram,
     environment: Value,

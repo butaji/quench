@@ -186,8 +186,8 @@ pub(super) struct FieldStores {
     /// the own entry it hit, which the record's hint takes.
     pub(super) polymorphic:
         fn(*mut (), Value, u32, u16, Value) -> Option<quench_runtime::vm::FieldCache>,
-    /// The VM's general cached write (`cached_field_write_hit`) of a public name, noting its
-    /// allocation; a private name leaves to its own path.
+    /// The VM's general cached write (`cached_field_write_hit`), noting its allocation; a private
+    /// name's store of a field the running function's brand holds (`private_store_in_lane`).
     pub(super) general: fn(*mut (), Value, u32, u16, Value) -> bool,
     /// The VM's own-field store a sinking read makes to `this` (`primary_own_field_store_hit`
     /// without widening); a refusal is the general path's.
@@ -355,7 +355,8 @@ fn field_polymorphic_store(
     )
 }
 
-/// The VM's general cached write of a public name (`FieldStores::general`), noting its allocation.
+/// The VM's general cached write (`FieldStores::general`), noting its allocation; a private name's
+/// store of a field the running function's brand holds (`private_store_in_lane`).
 #[inline]
 fn field_general_store(
     context: *mut (),
@@ -366,17 +367,32 @@ fn field_general_store(
 ) -> bool {
     let cx = context.cast::<LaneContext>();
     let vm = unsafe { vm(cx) };
-    if vm.is_private_name(atom) {
-        return false;
-    }
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
+    if vm.is_private_name(atom) {
+        return private_store_in_lane(cx, code, object, atom, value);
+    }
     let stored = vm.cached_field_write_hit(code, object, atom, value, site);
     if stored {
         // Adding a property can allocate.
         note_allocation(vm);
     }
     stored
+}
+
+/// The store of the private field `atom` of `object` under the running function's brand
+/// (`private_site_in_lane`), as `private_miss_value` reads it: `false`, nothing written, for an
+/// object without the field or a method or accessor of the name, which the general store decides.
+#[inline(never)]
+fn private_store_in_lane(cx: *mut LaneContext, code: &ResidualProgram, object: Value, atom: u32, value: Value) -> bool {
+    let Some((environment, function, frame)) = crate::dispatch_fast::private_site_in_lane(cx) else {
+        return false;
+    };
+    let vm = unsafe { vm(cx) };
+    if frame {
+        return vm.set_private_field_value(code, object, atom, value);
+    }
+    vm.memoized_private_field_store(code, environment, function, (object, atom), value)
 }
 
 /// The VM's own-field store a sinking read makes to `this` (`FieldStores::sink`).

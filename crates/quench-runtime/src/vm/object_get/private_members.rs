@@ -122,10 +122,23 @@ impl Vm {
         self.private_field(target, brand)
     }
 
+    /// `set_private_field_value` through `memoized_private_brand`.
+    pub fn memoized_private_field_store(
+        &mut self,
+        p: &ResidualProgram,
+        environment: Value,
+        function: u32,
+        (target, atom): (Value, Atom),
+        value: Value,
+    ) -> bool {
+        self.memoized_private_brand(p, environment, function, atom)
+            .is_some_and(|brand| self.set_private_field(target, brand, value))
+    }
+
     /// The store of private field `atom` of `target` under the running frame's home for the
     /// name: `false` for a target without the field, or whose element is a method or
     /// accessor, which the general path throws for or calls.
-    pub(in crate::vm) fn set_private_field_value(
+    pub fn set_private_field_value(
         &mut self,
         p: &ResidualProgram,
         target: Value,
@@ -144,6 +157,14 @@ impl Vm {
         object.is_extensible() || !self.host.nonextensible_applies_to_private()
     }
 
+    /// `initialize_private_field` where it defines the field: an object that may gain a private element
+    /// and lacks this one. `false`, nothing written, where `initialize_private_field` raises.
+    pub fn defined_private_field(&mut self, target: Value, home: Value, atom: Atom, value: Value) -> bool {
+        self.object_data(target)
+            .is_some_and(|object| self.private_element_addable(object))
+            && self.add_private_field(target, PrivateBrand { home, name: atom }, value)
+    }
+
     pub fn initialize_private_field(
         &mut self,
         p: &ResidualProgram,
@@ -152,6 +173,9 @@ impl Vm {
         atom: Atom,
         value: Value,
     ) -> Result<(), JsError> {
+        if self.defined_private_field(target, home, atom, value) {
+            return Ok(());
+        }
         let Some(addable) = self
             .object_data(target)
             .map(|object| self.private_element_addable(object))
@@ -163,9 +187,6 @@ impl Vm {
                 p,
                 "Cannot add private field to a non-extensible object".into(),
             ));
-        }
-        if self.add_private_field(target, PrivateBrand { home, name: atom }, value) {
-            return Ok(());
         }
         let name = crate::bytecode::private_identity_label(self.atom_name(atom))
             .unwrap_or_else(|| self.atom_name(atom))
@@ -179,6 +200,20 @@ impl Vm {
     /// `MarkPrivateName`: brands `object` with private method name `atom` of the class home
     /// `home` (PrivateMethodOrAccessorAdd), which raises for a non-extensible object or one
     /// already branded; the class itself, as its own home, takes its static methods' brand.
+    /// `mark_private_name` where it brands: the class itself, or an object that may gain a private element
+    /// and is not branded yet. `false`, nothing written, where `mark_private_name` raises.
+    pub fn marked_private_name(&mut self, object: Value, home: Value, atom: Atom) -> bool {
+        let brand = PrivateBrand { home, name: atom };
+        let markable = object == home
+            || self.object_data(object).is_some_and(|data| {
+                self.private_element_addable(data) && !self.has_private_name(object, brand)
+            });
+        if markable {
+            self.add_private_name(object, brand);
+        }
+        markable
+    }
+
     pub fn mark_private_name(
         &mut self,
         p: &ResidualProgram,
@@ -186,34 +221,19 @@ impl Vm {
         home: Value,
         atom: Atom,
     ) -> Result<(), JsError> {
-        let brand = PrivateBrand { home, name: atom };
-        if object != home {
-            let Some((addable, branded)) = self.object_data(object).map(|data| {
-                (
-                    self.private_element_addable(data),
-                    self.has_private_name(object, brand),
-                )
-            }) else {
-                return Err(self.type_error(
-                    p,
-                    "Cannot add private method to a non-extensible object".into(),
-                ));
-            };
-            if !addable {
-                return Err(self.type_error(
-                    p,
-                    "Cannot add private method to a non-extensible object".into(),
-                ));
-            }
-            if branded {
-                return Err(self.type_error(
-                    p,
-                    "Cannot add private method to an object that already has it".into(),
-                ));
-            }
+        if self.marked_private_name(object, home, atom) {
+            return Ok(());
         }
-        self.add_private_name(object, brand);
-        Ok(())
+        // Refused: an object that may gain a private element is branded already.
+        let addable = self
+            .object_data(object)
+            .is_some_and(|data| self.private_element_addable(data));
+        let message = if addable {
+            "Cannot add private method to an object that already has it"
+        } else {
+            "Cannot add private method to a non-extensible object"
+        };
+        Err(self.type_error(p, message.into()))
     }
 
     pub(in crate::vm) fn check_private_brand(

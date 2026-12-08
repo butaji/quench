@@ -68,6 +68,7 @@ pub(super) const fn later_protocol_miss(miss: u16) -> Handler {
         // Every iteration form's `Call` is the one step; its `done` and `value` reads are their own records.
         F::ITERATION => super::super::iteration_steps::iteration_miss_of(F::parameters(miss)),
         F::ELEMENT => super::super::protocol_misses::element::element_miss_of(F::parameters(miss)),
+        F::PRIVATE => super::super::protocol_misses::private::private_miss_of(F::parameters(miss)),
         _ => general_step_in_lane,
     }
 }
