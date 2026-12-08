@@ -2,6 +2,7 @@
 
 use super::*;
 use quench_runtime::staged::numeric::RelationValueOperation;
+use quench_runtime::bytecode::OperandKind;
 
 script_handler! {
     /// The lane handler of a returning `Binary` of arithmetic operator `OPERATOR` (a `BinaryOperator`'s
@@ -138,15 +139,17 @@ script_handler! {
         if const { ACC != ACC_NONE || !(FORM == OPERANDS_REGISTER_INT32 || FORM == OPERANDS_PROVEN || FORM == OPERANDS_PROVEN_INT32 || FORM == OPERANDS_GUARDED) } {
             sibling!(full, r, ip, view)
         }
-        // SAFETY: every steady form's left operand is a register (`specialize_plain_operators`), and
-        // the register pairs' right one too.
-        let left = unsafe { Operand(i.b).register_index().unwrap_unchecked() };
-        // SAFETY: the int32 forms' right operand is the int32 constant the record's `mode` holds.
-        if const { FORM == OPERANDS_REGISTER_INT32 || FORM == OPERANDS_PROVEN_INT32 } {
-            unsafe { std::hint::assert_unchecked(Operand(i.c).kind() == Some(quench_runtime::bytecode::OperandKind::Constant)) }
-        }
+        // Every steady form's left operand is a register (`specialize_plain_operators`), and the register pairs' right
+        // one too; the int32 forms' right operand is the int32 constant the record's `mode` holds. The operands are
+        // rebuilt with those kinds as constants, so the step's reads fold their kind dispatch: an assumption on the
+        // record's own kind bits did not survive every inlining, and the row re-dispatched on them per execution.
+        let right_kind = if const { FORM == OPERANDS_REGISTER_INT32 || FORM == OPERANDS_PROVEN_INT32 } {
+            OperandKind::Constant
+        } else {
+            OperandKind::Register
+        };
+        let (left, right) = (Operand(i.b).payload(), Operand(i.c).payload());
         if const { FORM == OPERANDS_GUARDED } {
-            let right = unsafe { Operand(i.c).register_index().unwrap_unchecked() };
             if r.int(left).is_some() && r.int(right).is_some() {
                 sibling!(operator_row::<OP, ACC, OPERATOR, OPERANDS_PROVEN> as Handler, r, ip, view)
             }
@@ -155,10 +158,11 @@ script_handler! {
         if const { FORM == OPERANDS_REGISTER_INT32 } && r.int(left).is_none() {
             sibling!(full, r, ip, view)
         }
+        let (left, right) = (Operand::new(OperandKind::Register, left), Operand::new(right_kind, right));
         let number = if const { FORM == OPERANDS_PROVEN } {
-            quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, i.a, Operand(i.b), Operand(i.c))
+            quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, i.a, left, right)
         } else {
-            quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, i.a, Operand(i.b), Operand(i.c))
+            quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, i.a, left, right)
         };
         let Some(number) = number else { sibling!(full, r, ip, view) };
         let mut stage = Concrete::new(std::ptr::null());
