@@ -14,7 +14,7 @@ fn hidden_data_attributes() -> PropertyAttributes {
     }
 }
 
-/// Keeps every argument of a frame whose calls forward `arguments` or whose rest parameter is a view, for the
+/// Keeps every argument of a frame whose calls forward `arguments` (`CallPlan::keeps_arguments`) or whose rest parameter is a view, for the
 /// object it may still materialize. Legacy reflection reads the same values, since such a frame reflects no
 /// parameter.
 #[cold]
@@ -63,10 +63,32 @@ impl Vm {
         context: CallContext,
         args: &[Value],
     ) -> Result<(), JsError> {
+        self.bind_parameter_locals(frame, function, context, args);
+        let plan = function.call_plan(p);
+        if let Some(slot) = function.arguments_slot {
+            self.bind_arguments_slot(frame, slot, function, context, args, plan.forwards_arguments)?;
+        }
+        self.initialize_frame_invocation(p, frame, function, context, args);
+        // A body keeping its values to a last read (`KeptArguments::Passes`) forwards too: its frameless
+        // activation, materialized past a forwarding read, holds the marker that names these values.
+        if plan.keeps_arguments || function.rest && function.rest_view() {
+            keep_original_arguments(frame, args);
+        }
+        Ok(())
+    }
+
+    /// Binds an activation's parameter locals: its fixed parameters, its rest array and its own name.
+    /// Promoted parameters live in registers; `place_parameters` clears their local slots once the frame
+    /// is set up, so every fixed parameter is copied here. Every other local starts undefined.
+    #[inline(always)]
+    fn bind_parameter_locals(
+        &mut self,
+        frame: &mut Frame,
+        function: &crate::bytecode::Function,
+        context: CallContext,
+        args: &[Value],
+    ) {
         let fixed = usize::from(function.params) - usize::from(function.rest);
-        // Promoted parameters live in registers; `place_parameters` clears their
-        // local slots once the frame is set up, so every fixed parameter is copied here. Every
-        // other local starts undefined.
         let passed = fixed.min(args.len());
         frame.locals.clear();
         frame.locals.extend_from_slice(&args[..passed]);
@@ -79,15 +101,6 @@ impl Vm {
         if let Some(slot) = function.self_binding_slot {
             frame.locals[usize::from(slot)] = context.callee().unwrap_or(Value::UNDEFINED);
         }
-        let forwards_arguments = function.call_plan(p).forwards_arguments;
-        if let Some(slot) = function.arguments_slot {
-            self.bind_arguments_slot(frame, slot, function, context, args, forwards_arguments)?;
-        }
-        self.initialize_frame_invocation(p, frame, function, context, args);
-        if forwards_arguments || function.rest && function.rest_view() {
-            keep_original_arguments(frame, args);
-        }
-        Ok(())
     }
 
     /// Binds the rest parameter's local of an activation: its array of the values past the `fixed`
