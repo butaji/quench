@@ -126,7 +126,6 @@ impl Emitter<'_, '_> {
         match self.edges[index] {
             Some(callee) => callee,
             None => {
-
                 let name = self
                     .b
                     .func
