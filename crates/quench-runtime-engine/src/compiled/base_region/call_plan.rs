@@ -272,7 +272,7 @@ fn pinned_argument(plan: &CallPlan, k: usize) -> Option<(Place, Register)> {
 /// The place each leading argument is passed from (`CallRecord::argument_places`): its pinned register, else the window slot.
 fn argument_places(plan: &CallPlan) -> [u8; PLACED_ARGUMENTS] {
     std::array::from_fn(|k| {
-        pinned_argument(plan, k).map_or(Place::Mem.code(), |(place, _)| place.code())
+        { let _ = pinned_argument(plan, k); Place::Mem.code() }
     })
 }
 
