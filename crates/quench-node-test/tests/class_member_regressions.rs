@@ -3,17 +3,7 @@
 
 mod support;
 
-use quench_node_test::case_process::RunResult;
-use support::{observe_node_source, observe_source};
-
-/// Prints what Node prints for `source`.
-fn matches_node(source: &str) {
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
-    assert_eq!(quench.stdout, node.stdout, "Node and Quench output differ");
-}
+use support::matches_node;
 
 /// Getters whose bodies compute, call `super`, throw, or are redefined keep their results at
 /// sites read past the first.

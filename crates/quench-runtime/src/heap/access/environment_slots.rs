@@ -65,13 +65,41 @@ impl Heap {
         slot: usize,
         value: Value,
     ) -> bool {
+        self.write_environment_slot(environment, slot, value, |current| {
+            !current.is_internal_marker()
+        })
+    }
+
+    /// Defines `slot` of `environment` as `value`, as `store_environment_slot_ordinary` stores, over the
+    /// binding's dead zone too (`staged::environment::environment_slot_define`): a declaration's first
+    /// value, or the hole `InitializeTdz` opens.
+    pub fn define_environment_slot_ordinary(
+        &mut self,
+        environment: Value,
+        slot: usize,
+        value: Value,
+    ) -> bool {
+        self.write_environment_slot(environment, slot, value, |current| {
+            !current.is_internal_marker() || current.is_deleted()
+        })
+    }
+
+    /// The write of `value` to `slot` of `environment`'s owner where its current value is `admitted`, past
+    /// the owner's barrier: whether it wrote.
+    fn write_environment_slot(
+        &mut self,
+        environment: Value,
+        slot: usize,
+        value: Value,
+        admitted: impl FnOnce(Value) -> bool,
+    ) -> bool {
         let Some(owner) = self.environment_slot_owner(environment, slot) else {
             return false;
         };
-        if self
+        if !self
             .environment(owner)
             .and_then(|owned| owned.slots.owned(slot))
-            .is_none_or(|current| current.is_internal_marker())
+            .is_some_and(admitted)
         {
             return false;
         }

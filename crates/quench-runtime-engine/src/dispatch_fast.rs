@@ -157,7 +157,7 @@ use lane_frame::{
     FLAG_LOOP, FLAG_NAME_GLOBAL, FLAG_NAME_GLOBAL_SCOPED, FLAG_NAME_INTRINSIC, FLAG_NAME_LEXICAL,
     FLAG_NAME_NATIVE, FLAG_NAME_UNDEFINED, FLAG_ROOT, FLAG_SCOPE, FLAG_SET, FLAG_UNREAD,
     FLAG_WINDOW, admits_row, is_row, jump_row, jumps_by_row, name_row, operator_row, plain_row,
-    protocol_family, protocol_handler, returning_operator_miss, returning_operator_row, row_miss,
+    protocol_family, protocol_handler, returning_operator_miss, returning_operator_row,
     row_near, row_produces,
 };
 use loop_body::LoopBody;
@@ -415,6 +415,7 @@ mod site_ids;
 mod stack_access;
 mod store_and_loop_rows;
 mod private_steps;
+mod environment_steps;
 pub use {
     activations::*, call_target_resolution::*, callback_runs::*, deferred_callbacks::*,
     frame_pushes::*, handler_table::*, keeping_calls::*, lane_entry::*, lane_plan_report::*,

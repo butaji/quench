@@ -88,6 +88,7 @@ mod env_frames;
 #[path = "lane_frame/frame_trait.rs"]
 mod frame_trait;
 use env_frames::*;
+pub(crate) use env_frames::open_environment_slot;
 #[path = "lane_frame/fields.rs"]
 mod fields;
 #[path = "lane_frame/numeric_frame.rs"]
