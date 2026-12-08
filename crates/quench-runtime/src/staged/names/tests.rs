@@ -22,6 +22,7 @@ struct Probe {
     calls: Vec<(CallOut, Option<Register>)>,
     /// The registers whose property key the frame was asked for (`Frame::property_key`).
     property_keys: Vec<Register>,
+    protocols: Vec<(Protocol, [Option<Register>; 2])>,
     global_writes: Vec<(u32, u16, u64, bool)>,
     /// The immutable global a read of this frame resolves, if any.
     constant: Option<Value>,
@@ -78,19 +79,9 @@ impl Frame<Concrete> for Probe {
     fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, ()) {
         (Value::boolean(condition).to_bits(), ())
     }
-    fn for_in_next(&mut self, _stage: &mut Concrete, _state: Register) -> Option<(u64, ())> {
-        if !self.answers() {
-            return None;
-        }
-        Some((self.keys.pop().unwrap_or(Value::DELETED.to_bits()), ()))
-    }
-    fn property_key(&mut self, _stage: &mut Concrete, source: Register) -> Option<(u64, ())> {
-        if !self.answers() {
-            return None;
-        }
-        self.property_keys.push(source);
-        Some((Value::number(9.0).to_bits(), ()))
-    }
+}
+
+impl crate::staged::HostStepFrame<Concrete> for Probe {
     fn vm_step(
         &mut self,
         _stage: &mut Concrete,
@@ -106,7 +97,33 @@ impl Frame<Concrete> for Probe {
             _ => (0, ()),
         })
     }
+    fn protocol(
+        &mut self,
+        _stage: &mut Concrete,
+        step: Protocol,
+        operands: [Option<Register>; 2],
+    ) -> Option<(u64, ())> {
+        if !self.answers() {
+            return None;
+        }
+        self.protocols.push((step, operands));
+        Some((Value::number(9.0).to_bits(), ()))
+    }
+    fn for_in_next(&mut self, _stage: &mut Concrete, _state: Register) -> Option<(u64, ())> {
+        if !self.answers() {
+            return None;
+        }
+        Some((self.keys.pop().unwrap_or(Value::DELETED.to_bits()), ()))
+    }
+    fn property_key(&mut self, _stage: &mut Concrete, source: Register) -> Option<(u64, ())> {
+        if !self.answers() {
+            return None;
+        }
+        self.property_keys.push(source);
+        Some((Value::number(9.0).to_bits(), ()))
+    }
 }
+
 
 impl EnvironmentFrame<Concrete> for Probe {
     fn environment(&mut self, _stage: &mut Concrete) -> Option<(u64, ())> {

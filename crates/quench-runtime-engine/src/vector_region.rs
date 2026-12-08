@@ -201,6 +201,7 @@ impl staged::WasmFrame<staged::Concrete> for RegionFrame<'_> {
 }
 
 impl staged::EnvironmentFrame<staged::Concrete> for RegionFrame<'_> {}
+impl staged::HostStepFrame<staged::Concrete> for RegionFrame<'_> {}
 
 impl staged::GlobalFrame<staged::Concrete> for RegionFrame<'_> {}
 

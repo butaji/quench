@@ -328,7 +328,7 @@ pub use stage::{
 mod register_frame;
 #[allow(unused_imports)]
 pub use register_frame::{
-    Constant, EnvironmentFrame, Frame, Step, WasmFrame, WasmRep, jump_if, load_this, logical_not,
+    Constant, EnvironmentFrame, Frame, HostStepFrame, Step, WasmFrame, WasmRep, jump_if, load_this, logical_not,
     read_arguments_binding, read_initialized_local, read_local, write_initialized_local,
     write_local,
 };

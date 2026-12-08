@@ -5,10 +5,12 @@
 
 use crate::bytecode::{FieldLookup, Operand, Register, ResidualProgram, WideInstruction};
 use crate::staged::CallFrame as _;
+use crate::staged::Frame as _;
 use crate::staged::invoke::CallForm;
 use crate::staged::protocol_literals::LiteralStep;
+use crate::staged::protocol_values::ValueStep;
 use crate::staged::value::TypeofKind;
-use crate::staged::{Allocation, CallOut, Concrete, Constant, Edge, Operation, Step};
+use crate::staged::{Allocation, CallOut, Concrete, Constant, Edge, Operation, Protocol, Step};
 use crate::vm::call_out::{CallSite, Loaded};
 use crate::vm::var_owner::VarOwner;
 use crate::vm::{ProgramId, StepResult, Suspended, Vm};
@@ -244,41 +246,9 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         true
     }
 
-    /// The VM's next for-in key of the state in register `state`. A raise is stashed for the runner.
-    #[inline(always)]
-    fn for_in_next(&mut self, stage: &mut Concrete, state: Register) -> Option<(u64, InterpreterFact)> {
-        let state = Value::from_bits(self.read(stage, state));
-        let program = self.program;
-        let key = self.vm().for_in_next(program, state);
-        crate::vm::call_out::stash_raise(&mut self.raised, key)
-            .map(|key| (key.unwrap_or(Value::DELETED).to_bits(), InterpreterFact::Value))
-    }
 
-    /// The VM's ToPropertyKey of the register `source` at the frame's site. A raise is stashed for the runner.
-    #[inline(always)]
-    fn property_key(&mut self, stage: &mut Concrete, source: Register) -> Option<(u64, InterpreterFact)> {
-        let value = Value::from_bits(self.read(stage, source));
-        let program = self.program;
-        let key = self.vm().to_property_key(program, value);
-        crate::vm::call_out::stash_raise(&mut self.raised, key)
-            .map(|key| (key.to_bits(), InterpreterFact::Value))
-    }
 
-    /// The VM's operation for a name read, a global `typeof` or a store, a for-in step, an async
-    /// iterator and a template object (`CallOut`), at the frame's site. A raise is stashed for the runner.
-    #[inline(always)]
-    fn vm_step(
-        &mut self,
-        _stage: &mut Concrete,
-        operation: CallOut,
-        result: Option<Register>,
-    ) -> Option<(u64, InterpreterFact)> {
-        match operation {
-            CallOut::LoadField { lookup } => self.load_field_row(lookup, result),
-            CallOut::LoadElement { base, key } => self.load_element_row(base, key, result),
-            operation => self.call_out_row(operation),
-        }
-    }
+
 
     /// Read the capture `slot`, `depth` scopes out, by the VM's binding rules. A raise (a binding in
     /// its temporal dead zone) is stashed for the runner.
@@ -471,3 +441,50 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         }
     }
 }
+
+impl crate::staged::HostStepFrame<Concrete> for InterpreterFrame<'_> {
+    /// The VM's operation for a name read, a global `typeof` or a store, a for-in step, an async
+    /// iterator and a template object (`CallOut`), at the frame's site. A raise is stashed for the runner.
+    #[inline(always)]
+    fn vm_step(
+        &mut self,
+        _stage: &mut Concrete,
+        operation: CallOut,
+        result: Option<Register>,
+    ) -> Option<(u64, InterpreterFact)> {
+        match operation {
+            CallOut::LoadField { lookup } => self.load_field_row(lookup, result),
+            CallOut::LoadElement { base, key } => self.load_element_row(base, key, result),
+            operation => self.call_out_row(operation),
+        }
+    }
+    /// The async iterator and template object steps the frame answers at its site (`protocol_row`).
+    #[inline(always)]
+    fn protocol(
+        &mut self,
+        stage: &mut Concrete,
+        step: Protocol,
+        operands: [Option<Register>; 2],
+    ) -> Option<(u64, InterpreterFact)> {
+        self.protocol_row(stage, step, operands)
+    }
+    /// The VM's next for-in key of the state in register `state`. A raise is stashed for the runner.
+    #[inline(always)]
+    fn for_in_next(&mut self, stage: &mut Concrete, state: Register) -> Option<(u64, InterpreterFact)> {
+        let state = Value::from_bits(self.read(stage, state));
+        let program = self.program;
+        let key = self.vm().for_in_next(program, state);
+        crate::vm::call_out::stash_raise(&mut self.raised, key)
+            .map(|key| (key.unwrap_or(Value::DELETED).to_bits(), InterpreterFact::Value))
+    }
+    /// The VM's ToPropertyKey of the register `source` at the frame's site. A raise is stashed for the runner.
+    #[inline(always)]
+    fn property_key(&mut self, stage: &mut Concrete, source: Register) -> Option<(u64, InterpreterFact)> {
+        let value = Value::from_bits(self.read(stage, source));
+        let program = self.program;
+        let key = self.vm().to_property_key(program, value);
+        crate::vm::call_out::stash_raise(&mut self.raised, key)
+            .map(|key| (key.to_bits(), InterpreterFact::Value))
+    }
+}
+

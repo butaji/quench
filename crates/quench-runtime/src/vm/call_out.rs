@@ -119,7 +119,7 @@ impl Vm {
             CallOut::StoreField { .. } | CallOut::StoreElement { .. } => {
                 self.store_step(p, site, operation, first, operand, list)
             }
-            CallOut::Protocol { .. } | CallOut::Spread { .. } | CallOut::SuperCall { .. } => {
+            CallOut::Spread { .. } | CallOut::SuperCall { .. } => {
                 self.call_step(p, site, operation, (first, second), list)
             }
             _ => self.operand_step(p, site, operation, first, operand),
@@ -147,7 +147,7 @@ impl Vm {
         }
     }
 
-    /// The protocol, rest view, spread and super call steps of `call_out`.
+    /// The spread and super call steps of `call_out`.
     fn call_step(
         &mut self,
         p: &ResidualProgram,
@@ -157,19 +157,6 @@ impl Vm {
         list: &[Value],
     ) -> Result<Option<Value>, JsError> {
         match operation {
-            CallOut::Protocol {
-                step: Protocol::RestView { get, fixed, rest },
-                ..
-            } => self
-                .rest_view_step(
-                    p,
-                    site,
-                    (get, fixed, rest),
-                    first,
-                    second.unwrap_or(Value::UNDEFINED),
-                )
-                .map(Some),
-            CallOut::Protocol { step, .. } => self.protocol_step(p, site, step, first, second),
             CallOut::Spread { passing, .. } => self
                 .spread_call(p, site, passing, [first, second], list)
                 .map(Some),
@@ -301,7 +288,7 @@ impl Vm {
 
     /// An iteration or spread `step` of its operand values, or a receiver's constant fields
     /// test: the value it defines, if any (`AppendArray` defines none).
-    fn protocol_step(
+    pub fn protocol_step(
         &mut self,
         p: &ResidualProgram,
         site: CallSite,
@@ -315,9 +302,9 @@ impl Vm {
             | Protocol::ForInStart
             | Protocol::IteratorClose
             | Protocol::ConstantFieldsHeld { .. } => self.source_protocol_step(p, step, source),
-            Protocol::RestView { .. } => {
-                unreachable!("a rest view's step reads its activation (`rest_view_step`)")
-            }
+            Protocol::RestView { get, fixed, rest } => self
+                .rest_view_step(p, site, (get, fixed, rest), array, source)
+                .map(Some),
             Protocol::Literal(step) => self.literal_step(p, site, step, array, operand),
             Protocol::Class(step) => self.class_step(p, site, step, array, operand),
             Protocol::Value(step) => self.value_step(p, site, step, array, operand),
@@ -381,8 +368,8 @@ impl Vm {
     /// The owner a call-out of `operation` made by a lane's helper runs for: the running
     /// activation where the step reads its names or locals (`CallOut::names_activation`), else
     /// the innermost frame.
-    pub fn call_out_owner(&mut self, operation: CallOut) -> VarOwner {
-        if operation.names_activation() {
+    pub fn call_out_owner(&mut self, names_activation: bool) -> VarOwner {
+        if names_activation {
             self.running_owner()
         } else {
             VarOwner::Frame(self.frames.len().saturating_sub(1))

@@ -115,11 +115,6 @@ impl Frame<Concrete> for Places {
         self.heap_array_append(stage, array, value)
     }
 
-    /// ForInNext's fast arm (`places_names`).
-    #[inline(always)]
-    fn for_in_next(&mut self, stage: &mut Concrete, state: Register) -> Option<(u64, Representation)> {
-        self.listed_next_key(stage, state)
-    }
 
     /// The typeof string table at hole 2 (`places_names`).
     #[inline(always)]
@@ -219,3 +214,12 @@ impl Frame<Concrete> for Places {
         true
     }
 }
+
+impl crate::staged::HostStepFrame<Concrete> for Places {
+    /// ForInNext's fast arm (`places_names`).
+    #[inline(always)]
+    fn for_in_next(&mut self, stage: &mut Concrete, state: Register) -> Option<(u64, Representation)> {
+        self.listed_next_key(stage, state)
+    }
+}
+

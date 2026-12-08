@@ -244,30 +244,8 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         result
     }
 
-    /// The next key of a listed for-in snapshot (`listed_for_in_next`).
-    #[inline(always)]
-    fn for_in_next(&mut self, stage: &mut Concrete, state: Register) -> Option<(u64, Boxing)> {
-        let state = Value::from_bits(self.read(stage, state));
-        // SAFETY: the running lane's context, live for the row's step.
-        unsafe { names_step::listed_for_in_next(self.names?.0, state) }.map(|key| (key.to_bits(), Boxing::Value))
-    }
-    /// ToPropertyKey of a primitive (`primitive_property_key`); an object's conversion is the general step's.
-    #[inline(always)]
-    fn property_key(&mut self, stage: &mut Concrete, source: Register) -> Option<(u64, Boxing)> {
-        let value = Value::from_bits(self.read(stage, source));
-        // SAFETY: the running lane's context, live for the row's step.
-        unsafe { names_step::primitive_property_key(self.names?.0, value) }.map(|key| (key.to_bits(), Boxing::Value))
-    }
 
-    #[inline(always)]
-    fn vm_step(
-        &mut self,
-        stage: &mut Concrete,
-        operation: CallOut,
-        result: Option<Register>,
-    ) -> Option<(u64, Boxing)> {
-        self.out_of_line(|frame| frame.out_of_line_vm_step(stage, operation, result))
-    }
+
 
     /// `value instanceof constructor` by the VM's proof of the constructor's chain, else the ordinary walk
     /// (`Decisions::instance`), which runs no guest code; `None` where only the full algorithm decides.
@@ -329,6 +307,43 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         self.frame_ret(_stage, register)
     }
 }
+
+impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete> for LaneFrame<ACC> {
+    #[inline(always)]
+    fn vm_step(
+        &mut self,
+        stage: &mut Concrete,
+        operation: CallOut,
+        result: Option<Register>,
+    ) -> Option<(u64, Boxing)> {
+        self.out_of_line(|frame| frame.out_of_line_vm_step(stage, operation, result))
+    }
+    /// A protocol step by the lane's fast arms (`frame_protocol`), out of line as every host step is.
+    #[inline(always)]
+    fn protocol(
+        &mut self,
+        stage: &mut Concrete,
+        step: Protocol,
+        operands: [Option<Register>; 2],
+    ) -> Option<(u64, Boxing)> {
+        self.out_of_line(|frame| frame.out_of_line_protocol(stage, step, operands))
+    }
+    /// The next key of a listed for-in snapshot (`listed_for_in_next`).
+    #[inline(always)]
+    fn for_in_next(&mut self, stage: &mut Concrete, state: Register) -> Option<(u64, Boxing)> {
+        let state = Value::from_bits(self.read(stage, state));
+        // SAFETY: the running lane's context, live for the row's step.
+        unsafe { names_step::listed_for_in_next(self.names?.0, state) }.map(|key| (key.to_bits(), Boxing::Value))
+    }
+    /// ToPropertyKey of a primitive (`primitive_property_key`); an object's conversion is the general step's.
+    #[inline(always)]
+    fn property_key(&mut self, stage: &mut Concrete, source: Register) -> Option<(u64, Boxing)> {
+        let value = Value::from_bits(self.read(stage, source));
+        // SAFETY: the running lane's context, live for the row's step.
+        unsafe { names_step::primitive_property_key(self.names?.0, value) }.map(|key| (key.to_bits(), Boxing::Value))
+    }
+}
+
 
 impl<const ACC: u8> EnvironmentFrame<Concrete> for LaneFrame<ACC> {
     #[inline(always)]

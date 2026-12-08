@@ -1,6 +1,7 @@
 //! Staged name tests: name reads.
 
 use super::*;
+use crate::staged::HostStep;
 
 #[test]
 fn a_global_store_passes_its_value_to_the_host_and_declines_with_it() {
@@ -75,16 +76,7 @@ fn a_protocol_step_names_its_operands_defines_its_result_and_declines_with_the_h
         operands: [None, Some(1)],
     };
     assert!(matches!(run(&mut frame, iterator), Step::Value(_)));
-    assert_eq!(
-        frame.calls,
-        [(
-            CallOut::Protocol {
-                step: Protocol::GetIterator,
-                operands: [None, Some(1)]
-            },
-            Some(2)
-        )]
-    );
+    assert_eq!(frame.protocols, [(Protocol::GetIterator, [None, Some(1)])]);
     assert_eq!(Value::from_bits(frame.registers[2]), Value::number(9.0));
     frame.registers[2] = 0;
     let append = Row::Protocol {
@@ -102,21 +94,21 @@ fn a_protocol_step_names_its_operands_defines_its_result_and_declines_with_the_h
 }
 
 #[test]
-fn a_row_that_calls_out_names_the_call_its_frame_receives() {
-    let mut frame = Probe::new(3);
-    let rows = [
-        Row::Protocol {
-            step: Protocol::IteratorClose,
+fn a_protocol_row_steps_in_place_on_its_host() {
+    let close = Row::<u64, ()>::Protocol {
+        step: Protocol::IteratorClose,
+        destination: Some(2),
+        operands: [None, Some(1)],
+    };
+    assert_eq!(
+        close.host_step(),
+        Some(HostStep {
             destination: Some(2),
-            operands: [None, Some(1)],
-        },
-    ];
-    for row in rows {
-        run(&mut frame, row);
-        let (call, result) = row.call_out().expect("a calling row");
-        assert_eq!(frame.calls.last(), Some(&(call, result)));
-    }
-    assert!(Row::<u64, ()>::Jump.call_out().is_none());
+            names_activation: false
+        })
+    );
+    assert!(close.call_out().is_none());
+    assert!(Row::<u64, ()>::Jump.host_step().is_none());
 }
 
 /// The row the catalog decodes for `op` with immediate `imm` and operands 1, 1, 1.

@@ -10,9 +10,9 @@ pub trait HostRegisters {
     fn write(&mut self, vm: &mut Vm, owner: VarOwner, register: Register, value: Value);
     /// A call-out operand: a register, a program constant, or a local the runner resolves.
     fn operand(&mut self, vm: &mut Vm, owner: VarOwner, operand: Operand) -> Value;
-    /// The owner the VM makes `operation` for: the site's, unless the runner's registers belong
-    /// to no VM frame (a lane run's activations), whose call-outs name the VM's (`Vm::call_out_owner`).
-    fn call_owner(&mut self, _vm: &mut Vm, owner: VarOwner, _operation: CallOut) -> VarOwner {
+    /// The owner the VM makes a step for, which names the running activation where `names_activation`: the
+    /// site's, unless the runner's registers belong to no VM frame (a lane run's activations), whose call-outs name the VM's (`Vm::call_out_owner`).
+    fn call_owner(&mut self, _vm: &mut Vm, owner: VarOwner, _names_activation: bool) -> VarOwner {
         owner
     }
 }
@@ -154,20 +154,12 @@ impl<R: HostRegisters> Frame<Concrete> for HostFrame<'_, R> {
         stash_raise(&mut self.raised, result)
     }
 
-    /// The VM's next for-in key of the state in register `state`. A raise is stashed for the runner.
-    fn for_in_next(&mut self, stage: &mut Concrete, state: Register) -> Option<(u64, ())> {
-        let state = Value::from_bits(self.read(stage, state));
-        let key = self.vm.for_in_next(self.program, state);
-        stash_raise(&mut self.raised, key).map(|key| (key.unwrap_or(Value::DELETED).to_bits(), ()))
-    }
 
-    /// The VM's ToPropertyKey of the register `source`. A raise is stashed for the runner.
-    fn property_key(&mut self, stage: &mut Concrete, source: Register) -> Option<(u64, ())> {
-        let value = Value::from_bits(self.read(stage, source));
-        let key = self.vm.to_property_key(self.program, value);
-        stash_raise(&mut self.raised, key).map(|key| (key.to_bits(), ()))
-    }
 
+
+}
+
+impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, R> {
     fn vm_step(
         &mut self,
         _stage: &mut Concrete,
@@ -180,7 +172,7 @@ impl<R: HostRegisters> Frame<Concrete> for HostFrame<'_, R> {
             .read(&self.program.method_arguments, |operand| {
                 registers.operand(vm, owner, operand)
             });
-        let owner = self.registers.call_owner(self.vm, owner, operation);
+        let owner = self.registers.call_owner(self.vm, owner, operation.names_activation());
         let site = CallSite { owner, ..self.site };
         match self.vm.call_out(self.program, site, operation, operands)
         {
@@ -191,7 +183,35 @@ impl<R: HostRegisters> Frame<Concrete> for HostFrame<'_, R> {
             }
         }
     }
+    /// The VM's protocol step `step` over its operand registers, made for the owner the step names. A raise
+    /// is stashed for the runner.
+    fn protocol(
+        &mut self,
+        stage: &mut Concrete,
+        step: Protocol,
+        [first, second]: [Option<Register>; 2],
+    ) -> Option<(u64, ())> {
+        let first = first.map(|register| Value::from_bits(self.read(stage, register)));
+        let second = second.map(|register| Value::from_bits(self.read(stage, register)));
+        let owner = self.registers.call_owner(self.vm, self.site.owner, step.names_activation());
+        let site = CallSite { owner, ..self.site };
+        let value = self.vm.protocol_step(self.program, site, step, first, second);
+        stash_raise(&mut self.raised, value).map(|value| (value.map_or(0, Value::to_bits), ()))
+    }
+    /// The VM's next for-in key of the state in register `state`. A raise is stashed for the runner.
+    fn for_in_next(&mut self, stage: &mut Concrete, state: Register) -> Option<(u64, ())> {
+        let state = Value::from_bits(self.read(stage, state));
+        let key = self.vm.for_in_next(self.program, state);
+        stash_raise(&mut self.raised, key).map(|key| (key.unwrap_or(Value::DELETED).to_bits(), ()))
+    }
+    /// The VM's ToPropertyKey of the register `source`. A raise is stashed for the runner.
+    fn property_key(&mut self, stage: &mut Concrete, source: Register) -> Option<(u64, ())> {
+        let value = Value::from_bits(self.read(stage, source));
+        let key = self.vm.to_property_key(self.program, value);
+        stash_raise(&mut self.raised, key).map(|key| (key.to_bits(), ()))
+    }
 }
+
 
 impl<R: HostRegisters> GlobalFrame<Concrete> for HostFrame<'_, R> {}
 

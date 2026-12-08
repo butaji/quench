@@ -133,31 +133,6 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         }
         Some(())
     }
-    /// The key the caller stepped at the program's edge (`ClosedPlans::host`).
-    fn for_in_next(&mut self, _stage: &mut Emit<'_, '_>, _state: Register) -> Option<(ir::Value, Rep)> {
-        self.plans.host
-    }
-    /// The key the caller converted at the program's edge (`ClosedPlans::host`).
-    fn property_key(&mut self, _stage: &mut Emit<'_, '_>, _source: Register) -> Option<(ir::Value, Rep)> {
-        self.plans.host
-    }
-    /// There is no VM: an environment local's load is the caller's frame slot (`ClosedPlans::environment`).
-    fn vm_step(
-        &mut self,
-        stage: &mut Emit<'_, '_>,
-        call: staged::CallOut,
-        _result: Option<Register>,
-    ) -> Option<(ir::Value, Rep)> {
-        match call {
-            staged::CallOut::LoadEnvLocal { .. } if self.plans.slot.is_some() => {
-                self.slot_read(stage)
-            }
-            staged::CallOut::LoadEnvLocal { slot } if self.plans.environment => {
-                self.homes.local_load(stage.builder, slot)
-            }
-            _ => self.plans.host,
-        }
-    }
     /// A capture is its environment slot (`ClosedPlans::slot`); a root binding is no closed function's.
     fn capture_slot(
         &mut self,
@@ -219,6 +194,44 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         self.homes.local_store(stage.builder, slot, source)
     }
 }
+
+impl<H: Homes> quench_runtime::staged::HostStepFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+    /// There is no VM: an environment local's load is the caller's frame slot (`ClosedPlans::environment`).
+    fn vm_step(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        call: staged::CallOut,
+        _result: Option<Register>,
+    ) -> Option<(ir::Value, Rep)> {
+        match call {
+            staged::CallOut::LoadEnvLocal { .. } if self.plans.slot.is_some() => {
+                self.slot_read(stage)
+            }
+            staged::CallOut::LoadEnvLocal { slot } if self.plans.environment => {
+                self.homes.local_load(stage.builder, slot)
+            }
+            _ => self.plans.host,
+        }
+    }
+    /// The step the caller made at the program's edge (`ClosedPlans::host`).
+    fn protocol(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        _step: staged::Protocol,
+        _operands: [Option<Register>; 2],
+    ) -> Option<(ir::Value, Rep)> {
+        self.plans.host
+    }
+    /// The key the caller stepped at the program's edge (`ClosedPlans::host`).
+    fn for_in_next(&mut self, _stage: &mut Emit<'_, '_>, _state: Register) -> Option<(ir::Value, Rep)> {
+        self.plans.host
+    }
+    /// The key the caller converted at the program's edge (`ClosedPlans::host`).
+    fn property_key(&mut self, _stage: &mut Emit<'_, '_>, _source: Register) -> Option<(ir::Value, Rep)> {
+        self.plans.host
+    }
+}
+
 
 impl<H: Homes> staged::EnvironmentFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     fn environment_copy(

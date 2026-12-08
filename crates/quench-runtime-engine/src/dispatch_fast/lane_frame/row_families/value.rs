@@ -135,7 +135,7 @@ pub(super) fn generic_frame<const OP: u16, const ACC: u8>(
         return None;
     }
     let binary: unsafe fn(*mut (), u32, Value, Value) -> Option<Value> = generic_binary_values;
-    let names: NamesStep = fast_names_step;
+    let names: NamesStep = fast_protocol_step;
     let unary: unsafe fn(*mut (), u32, Value) -> Option<Value> = |context, operator, operand| unsafe {
         crate::dispatch_fast::unary_values(context.cast(), operator, operand)
     };

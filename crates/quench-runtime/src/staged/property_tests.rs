@@ -100,6 +100,7 @@ impl Frame<Concrete> for Host<'_> {
 impl GlobalFrame<Concrete> for Host<'_> {}
 
 impl EnvironmentFrame<Concrete> for Host<'_> {}
+impl crate::staged::HostStepFrame<Concrete> for Host<'_> {}
 
 impl crate::staged::CallFrame<Concrete> for Host<'_> {}
 

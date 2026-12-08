@@ -19,22 +19,6 @@ impl InterpreterFrame<'_> {
             self.raised = Some(error);
             return None;
         }
-        // A template object is the cache entry of the frame the row runs in, so it is keyed by that frame
-        // rather than the VM's innermost one (`call_out` makes the step over its own frame).
-        if let CallOut::Protocol {
-            step:
-                crate::staged::Protocol::Literal(
-                    step @ (LiteralStep::CacheTemplate { .. } | LiteralStep::LoadTemplate { .. }),
-                ),
-            ..
-        } = operation
-        {
-            let VarOwner::Frame(frame) = site.owner else {
-                return None;
-            };
-            let value = template_object_value(vm, frame, step, operands.fixed[0]);
-            return Some((value.to_bits(), InterpreterFact::Value));
-        }
         match vm.call_out(program, site, operation, operands) {
             Ok(value) => Some((value.map_or(0, Value::to_bits), InterpreterFact::Value)),
             Err(error) => {
@@ -42,6 +26,38 @@ impl InterpreterFrame<'_> {
                 None
             }
         }
+    }
+
+    /// The protocol steps the frame answers at its site: the async iterator, by the VM's step, and the
+    /// template objects. Any other step is left to the VM's own call path.
+    #[inline]
+    pub(super) fn protocol_row(
+        &mut self,
+        stage: &mut Concrete,
+        step: Protocol,
+        [first, second]: [Option<Register>; 2],
+    ) -> Option<(u64, InterpreterFact)> {
+        let (program, site) = (self.program, self.site);
+        let first = first.map(|register| Value::from_bits(self.read(stage, register)));
+        let value = match step {
+            // A template object is the cache entry of the frame the row runs in, so it is keyed by that frame
+            // rather than the VM's innermost one.
+            Protocol::Literal(
+                step @ (LiteralStep::CacheTemplate { .. } | LiteralStep::LoadTemplate { .. }),
+            ) => {
+                let VarOwner::Frame(frame) = site.owner else {
+                    return None;
+                };
+                Ok(Some(template_object_value(self.vm(), frame, step, first)))
+            }
+            Protocol::Value(ValueStep::GetAsyncIterator) => {
+                let second = second.map(|register| Value::from_bits(self.read(stage, register)));
+                self.vm().protocol_step(program, site, step, first, second)
+            }
+            _ => return None,
+        };
+        crate::vm::call_out::stash_raise(&mut self.raised, value)
+            .map(|value| (value.map_or(0, Value::to_bits), InterpreterFact::Value))
     }
 
     /// The index of the case `value` selects among the `count` program constants from `start` of the
