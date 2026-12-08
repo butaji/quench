@@ -187,34 +187,37 @@ impl States {
     }
 
     /// Joins `state` into the kinds before `pc`, each slot by `combine` (`Val::join` widens a back edge, `Val::hull`
-    /// keeps a forward one); an unreached `pc` takes `state`. Whether the kinds before `pc` changed.
+    /// keeps a forward one); an unreached `pc` takes `state`. Whether the kinds before `pc` changed, and whether they
+    /// are now `state` itself (`false` where a point kept as its changes does not tell), which spares a solve the
+    /// reload of the state it holds (`kinds::solve`).
     pub(super) fn join(
         &mut self,
         pc: usize,
         state: &[Val],
         combine: fn(&Val, &Val) -> Val,
-    ) -> bool {
+    ) -> (bool, bool) {
         match &self.points[pc] {
-            Point::Unreached => (self.set(pc, state), true).1,
+            Point::Unreached => (self.set(pc, state), (true, true)).1,
             Point::Whole(_) => self.join_whole(pc, state, combine),
-            Point::Changed(_) => self.join_changed(pc, state, combine),
+            Point::Changed(_) => (self.join_changed(pc, state, combine), false),
         }
     }
 
     /// `join` of a point kept whole, in place: a checkpoint with pcs past it re-states their changes by the slots that
     /// moved.
-    fn join_whole(&mut self, pc: usize, state: &[Val], combine: fn(&Val, &Val) -> Val) -> bool {
+    fn join_whole(&mut self, pc: usize, state: &[Val], combine: fn(&Val, &Val) -> Val) -> (bool, bool) {
         let checkpoint = self.spacing > 1 && self.checkpoint(pc) == pc;
         let Point::Whole(kept) = &mut self.points[pc] else {
             unreachable!("a whole point joins whole");
         };
-        let (mut moved, mut changed) = (Vec::new(), false);
+        let (mut moved, mut changed, mut exact) = (Vec::new(), false, true);
         for (slot, (kept, incoming)) in kept.iter_mut().zip(state).enumerate() {
             // Both joins are idempotent: a slot that arrives as it is kept stays.
             if same(kept, incoming) {
                 continue;
             }
             let joined = combine(kept, incoming);
+            exact &= same(&joined, incoming);
             if !same(&joined, kept) {
                 if checkpoint {
                     moved.push((slot as u32, *kept));
@@ -223,7 +226,7 @@ impl States {
             }
         }
         self.rebase(pc, &moved);
-        changed
+        (changed, exact)
     }
 
     /// `join` of a point kept as its changes, in one walk of its checkpoint's state beside them.

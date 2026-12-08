@@ -2223,8 +2223,10 @@ fn solve(
     states.set(0, &entry);
     // The point's state the instruction steps, and the one it started from: buffers each step refills.
     let (mut state, mut before) = (Vec::new(), Vec::new());
+    // The successor the last step left `state` as the kinds of (`propagate`): popped next, it needs no reload.
+    let mut held = None;
     while let Some(pc) = work.pop() {
-        if !states.load(pc, &mut state) {
+        if held.take() != Some(pc) && !states.load(pc, &mut state) {
             return Err("an unreached instruction was queued".into());
         }
         spend(state.len())?;
@@ -2268,7 +2270,7 @@ fn solve(
                     if target >= states.len() {
                         return Err("a handler past the function".into());
                     }
-                    let changed = states.join(target, &caught, Val::join);
+                    let (changed, _) = states.join(target, &caught, Val::join);
                     // A handler is entered from any point its range raises at, so it holds no relation.
                     if changed || !tables[target].is_empty() {
                         tables[target] = LeTable::default();
@@ -2321,7 +2323,7 @@ fn solve(
                 // rather than one retry each.
                 if code[pc].written_registers().next().is_none() && !code[pc].split_return().1 {
                     states.load(pc, &mut state);
-                    propagate(
+                    held = propagate(
                         &cx,
                         (&mut work, &mut states, &mut tables, &mut heads),
                         (pc, code[pc]),
@@ -2338,12 +2340,14 @@ fn solve(
         }
         match returned {
             Some(value) => returns = returns.join(&value),
-            None => propagate(
-                &cx,
-                (&mut work, &mut states, &mut tables, &mut heads),
-                (pc, code[pc]),
-                (&state, &rels),
-            )?,
+            None => {
+                held = propagate(
+                    &cx,
+                    (&mut work, &mut states, &mut tables, &mut heads),
+                    (pc, code[pc]),
+                    (&state, &rels),
+                )?;
+            }
         }
     }
     if resumable {
@@ -2373,13 +2377,15 @@ fn solve(
 }
 
 /// Joins `state`, the kinds after the instruction at `pc`, into each successor's kinds, queueing
-/// every successor whose kinds changed.
+/// every successor whose kinds changed. The last successor queued whose kinds are now `state` itself, unnarrowed, which
+/// `state` already holds when it is popped next.
 fn propagate(
     cx: &Context<'_>,
     (work, states, tables, heads): Points<'_>,
     (pc, instruction): (usize, WideInstruction),
     (state, rels): (&[Val], &LeTable),
-) -> Result<(), String> {
+) -> Result<Option<usize>, String> {
+    let (after, mut held) = (state, None);
     let mut targets = smallvec::SmallVec::<[usize; 2]>::new();
     quench_runtime::bytecode::for_each_instruction_successor(pc, instruction, |next| {
         targets.push(next)
@@ -2405,14 +2411,16 @@ fn propagate(
             (pc, next),
             states.reached(next).then(|| &tables[next]),
         );
-        if states.join(next, state, combine) | table.is_some() {
+        let (changed, exact) = states.join(next, state, combine);
+        if changed | table.is_some() {
             work.push(next);
+            held = (exact && std::ptr::eq(state, after)).then_some(next);
         }
         if let Some(table) = table {
             tables[next] = table;
         }
     }
-    Ok(())
+    Ok(held)
 }
 
 /// What a solve keeps per point: the worklist, each pc's register values and relations, and the loop heads.
