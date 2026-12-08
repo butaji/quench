@@ -220,7 +220,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         slot: u16,
         _miss: Option<()>,
     ) -> Option<(u64, InterpreterFact)> {
-        if usize::from(slot) >= self.locals_len {
+        if !self.holds_local(slot) {
             return None;
         }
         // SAFETY: `slot` is inside the frame's local slots.
@@ -236,7 +236,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         value: u64,
         _miss: Option<()>,
     ) -> bool {
-        if usize::from(slot) >= self.locals_len {
+        if !self.holds_local(slot) {
             return false;
         }
         // SAFETY: `slot` is inside the frame's local slots.

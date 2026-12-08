@@ -12,7 +12,8 @@ impl<'a> InterpreterFrame<'a> {
         allow_inline_calls: bool,
         instruction: WideInstruction,
     ) -> Self {
-        let (registers, locals, locals_len, function) = Self::activation(vm, frame);
+        let (registers, locals, locals_len, function, captured) = Self::activation(vm, frame);
+        let environment_function = captured.then(|| program.function(function as usize));
         let site = CallSite {
             owner: VarOwner::Frame(frame),
             function,
@@ -25,6 +26,7 @@ impl<'a> InterpreterFrame<'a> {
             registers,
             locals,
             locals_len,
+            environment_function,
             raised: None,
             stashed: Value::UNDEFINED,
             resume: None,
@@ -34,9 +36,10 @@ impl<'a> InterpreterFrame<'a> {
         }
     }
 
-    /// The register file, local slots and function of the running activation `frame`.
+    /// The register file, local slots and function of the running activation `frame`, and whether it
+    /// made its environment.
     #[inline(always)]
-    fn activation(vm: *mut Vm, frame: usize) -> (*mut Value, *mut Value, usize, u32) {
+    fn activation(vm: *mut Vm, frame: usize) -> (*mut Value, *mut Value, usize, u32, bool) {
         // SAFETY: `vm` is the running VM, live for the row. The register and local pointers are the
         // running activation's, which stay allocated for the activation's run.
         unsafe {
@@ -46,7 +49,18 @@ impl<'a> InterpreterFrame<'a> {
                 running.locals.as_mut_ptr(),
                 running.locals.len(),
                 running.function,
+                running.captured,
             )
         }
+    }
+
+    /// Whether local `slot` is the frame's own: inside its locals, and not one its captured
+    /// activation's environment keeps (`environment_function`).
+    #[inline(always)]
+    pub(super) fn holds_local(&self, slot: u16) -> bool {
+        usize::from(slot) < self.locals_len
+            && self
+                .environment_function
+                .is_none_or(|function| !function.local_slot_uses_environment(usize::from(slot)))
     }
 }

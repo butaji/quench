@@ -41,6 +41,11 @@ pub(in crate::vm) struct InterpreterFrame<'a> {
     pub(super) registers: *mut Value,
     pub(super) locals: *mut Value,
     pub(super) locals_len: usize,
+    /// The function of a captured activation, whose environment holds the slots it keeps there
+    /// (`Function::local_slot_uses_environment`): the frame's locals of those slots are stale since
+    /// the capture (`Vm::promote_frame_environment`), so a local row leaves them to the owner step.
+    /// `None` while the activation keeps every slot in its locals.
+    pub(super) environment_function: Option<&'a crate::bytecode::Function>,
     /// The error a VM call raised. The row answers `None` after raising, and the runner throws
     /// this rather than running the operation again on its miss path.
     pub(super) raised: Option<JsError>,

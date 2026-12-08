@@ -19,3 +19,10 @@ fn uncaptured_environment_slots_keep_binding_semantics() {
 fn opened_environment_slots_keep_binding_semantics() {
     matches_node(include_str!("../../../tests/lanes/env-defines.js"));
 }
+
+/// A strict activation's captured block binding reopens its dead zone in the environment each
+/// iteration, after the capture moved it out of the frame's locals.
+#[test]
+fn strict_iteration_bindings_reopen_their_dead_zone() {
+    matches_node(include_str!("../../../tests/lanes/strict-iteration-tdz.js"));
+}
