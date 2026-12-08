@@ -25,7 +25,7 @@ fn leaf_callee(code: &quench_runtime::ResidualProgram, function: u32) -> bool {
 /// `original` (N7a): its unit (`lane_unit::unit`) splicing in the leaf callees its call sites link,
 /// derived as the function's second record array, its call markers made `inlined_call_marker`
 /// records. The view and its unit's register count; `None`, registering nothing, where it inlines
-/// no call or the function is one N7a leaves (handlers, generators, async, dynamic scopes).
+/// no call or the function keeps its own view (`keeps_own_view`).
 /// An execution-only build (no `jit` feature) derives no lane views at run time, so it inlines nothing.
 #[cfg(not(feature = "jit"))]
 pub(crate) fn make_inlined_view(
@@ -45,19 +45,8 @@ pub(crate) fn make_inlined_view(
     // SAFETY: the running lane's context; its program outlives the run.
     let (vm, code, program) = unsafe { (super::vm(cx), &*(*cx).code, (*cx).program) };
     let body = code.function_get(function as usize)?;
-    if !body.handlers.is_empty()
-        || body.is_generator
-        || body.is_async
-        || body.has_dynamic_scope_access()
-    {
-        return None;
-    }
-    // An activation window keeps its locals after its registers, and readers address them past the
-    // function's own register count (`window_bodies::activation_window`, `operands_and_in_place`).
-    // The unit's registers grow that count, so its activations would hold the locals where the
-    // readers do not look: a function with a window keeps its own view.
     // SAFETY: `original` is a live view of the running program.
-    if unsafe { &*original }.environment_window.is_some() {
+    if keeps_own_view(body, unsafe { &*original }) {
         return None;
     }
     let unit = inlined_unit(cx, code, function, body)?;
@@ -65,6 +54,24 @@ pub(crate) fn make_inlined_view(
     let registers = unit.registers;
     register_inlined_view(view, unit, original);
     Some((view, registers))
+}
+
+/// Whether the activations of `body` run only its own view `original`: N7a leaves handlers,
+/// generators, async bodies and dynamic scopes. An activation window keeps its locals after its
+/// registers, and a keeping activation the values it was passed, and readers address them past the
+/// function's own register count (`window_bodies::activation_window`, `operands_and_in_place`;
+/// `keeping_activation_arguments_object`, `call_rest_miss`). The unit's registers grow that count,
+/// so its activations would hold them where the readers do not look: a function with a window, or
+/// whose body reads kept values (its `arguments`, its rest view), keeps its own view.
+#[cfg(feature = "jit")]
+fn keeps_own_view(body: &quench_runtime::bytecode::Function, original: &LaneView) -> bool {
+    !body.handlers.is_empty()
+        || body.is_generator
+        || body.is_async
+        || body.has_dynamic_scope_access()
+        || original.environment_window.is_some()
+        || body.arguments_slot.is_some()
+        || body.rest_view()
 }
 
 /// The unit of `function` splicing in the leaf callees its call sites link (`lane_unit::unit`), with

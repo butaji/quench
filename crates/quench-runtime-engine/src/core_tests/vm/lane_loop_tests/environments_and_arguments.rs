@@ -123,6 +123,37 @@ fn replace_length_source() -> &'static str {
     source
 }
 
+/// The program source of `an_applied_keeping_activation_reads_its_kept_arguments`: lodash's
+/// `overRest` shape, reduced.
+const APPLIED_KEEPING_ACTIVATION_SOURCE: &str = r#"
+      function call(value, func) { return func.apply(null, [value]); }
+      function reader(leaf) {
+        return function () { var args = arguments, length = args.length; leaf(); return typeof args[0]; };
+      }
+      var read = reader(function () {});
+      var lost = 0;
+      for (var n = 0; n < 30; n++) if (call({}, read) !== "object") lost++;
+      print(lost);
+    "#;
+
+/// A body that reads its `arguments`, applied to more values than its parameters, keeps them after
+/// its registers, where its reads address them; proving its captured leaf call leaves it its own view
+/// (`inlined_views::keeps_own_view`), whose unit's registers would cover them. Every call reads the
+/// value it was passed, under the interpreter (`--no-jit`) and the compiled modes alike.
+#[test]
+fn an_applied_keeping_activation_reads_its_kept_arguments() {
+    let source = APPLIED_KEEPING_ACTIVATION_SOURCE;
+    let name = "applied-keeping.js";
+    let interpreted = printed(
+        source,
+        name,
+        quench_runtime::ExecutionMode::Interpreted,
+        false,
+    );
+    assert_eq!(interpreted, ["0"]);
+    assert_modes_agree(source, name);
+}
+
 /// `String.prototype.replace(...).length` whose string nothing else reads takes the replacement's
 /// length in the lane (`regexp_calls`): the interpreter's values over ASCII and non-ASCII
 /// subjects, a literal and a `$` template, a match and none.
