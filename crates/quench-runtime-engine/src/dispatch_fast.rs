@@ -200,7 +200,6 @@ pub mod scoped_names;
 pub(crate) mod window_owner;
 pub(crate) mod with_scopes;
 use lane_roots::LaneRoot;
-#[cfg(feature = "jit")]
 use lane_roots::LaneStart;
 pub(crate) mod async_requests;
 pub(crate) mod generator_windows;
@@ -243,6 +242,8 @@ pub(crate) mod update_fusion_tests;
 use on_demand_metadata::{completes_return_in_lane, record_late_call};
 #[cfg(all(test, feature = "profile-field-primitives"))]
 pub(crate) mod field_pair_census_tests;
+#[cfg(test)]
+pub(crate) mod getter_site_tests;
 #[cfg(test)]
 pub(crate) mod leaf_call_tests;
 #[cfg(test)]

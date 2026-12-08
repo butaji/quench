@@ -283,6 +283,17 @@ fn decimal_digits(text: &str) -> (smallvec::SmallVec<[u8; 24]>, i32) {
     (digits, point)
 }
 
+/// The shortest digits of the finite nonzero `value`'s magnitude, their count and the point's position, as
+/// `number_shortest::shortest` gives them (`image_digits_match_ryu`), by Ryu: a residual image run in this process
+/// formats its Numbers with them, as the VM does, where a strict image links no crate and runs the exact algorithm.
+pub fn shortest_digits(value: f64) -> ([u8; crate::number_shortest::DIGITS], usize, i32) {
+    let mut buffer = ryu::Buffer::new();
+    let (digits, point) = decimal_digits(buffer.format_finite(value.abs()));
+    let mut shortest = [0; crate::number_shortest::DIGITS];
+    shortest[..digits.len()].copy_from_slice(&digits);
+    (shortest, digits.len(), point)
+}
+
 /// Steps 6-10 of Number::toString for digits `s` and point position `n` (`number_shortest::lay_out`).
 fn lay_out(digits: &[u8], point: i32, out: &mut impl Output) {
     crate::number_shortest::lay_out(digits, point, &mut |piece: &[u8]| {

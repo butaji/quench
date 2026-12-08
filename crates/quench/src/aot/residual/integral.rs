@@ -38,15 +38,10 @@ pub(super) fn arithmetic(
         NumberArithmetic::Multiply => |x, y| x * y,
         _ => return None,
     };
-    let ((a0, a1), (b0, b1)) = (bounds(a), bounds(b));
-    let zero = IntRange::singleton(0);
-    let infinite = |(low, high): (f64, f64)| low.is_infinite() || high.is_infinite();
-    let multiply = matches!(operation, NumberArithmetic::Multiply);
-    if multiply
-        && (a.contains(zero) && infinite((b0, b1)) || b.contains(zero) && infinite((a0, a1)))
-    {
+    if matches!(operation, NumberArithmetic::Multiply) && zero_times_infinity(a, b) {
         return None;
     }
+    let ((a0, a1), (b0, b1)) = (bounds(a), bounds(b));
     let corners = [apply(a0, b0), apply(a0, b1), apply(a1, b0), apply(a1, b1)];
     if corners.iter().any(|corner| corner.is_nan()) {
         return None;
@@ -57,6 +52,14 @@ pub(super) fn arithmetic(
         min: low as i64,
         max: high as i64,
     })
+}
+
+/// Whether a product of the boxes `a` and `b` may be `0 × ∞` (NaN): a factor may be 0 and the other factor's
+/// bounds infinite.
+fn zero_times_infinity(a: IntRange, b: IntRange) -> bool {
+    let zero = IntRange::singleton(0);
+    let infinite = |(low, high): (f64, f64)| low.is_infinite() || high.is_infinite();
+    a.contains(zero) && infinite(bounds(b)) || b.contains(zero) && infinite(bounds(a))
 }
 
 /// A widened join of `Integer` ranges `a` and `b`: each bound of `widened` that holds the join's, else saturated.

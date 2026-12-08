@@ -2,7 +2,7 @@
 //! their keys lead to, and the cache of layouts and strings later parses reuse.
 
 pub(super) mod parse_cache;
-use parse_cache::{JsonParseCache, JsonParseState};
+use parse_cache::{JsonParseCache, JsonParseState, JSON_CACHE_STRING_BYTES};
 
 mod revival;
 pub(super) use revival::JsonRevivalBuilder;
@@ -265,6 +265,9 @@ impl<'v> JsonHeapBuilder<'v> {
             return *value;
         }
         let value = self.vm.heap.alloc_ascii_run(bytes);
+        if cache.string_bytes.len() + bytes.len() > JSON_CACHE_STRING_BYTES {
+            return value;
+        }
         let start = cache.string_bytes.len() as u32;
         cache.string_bytes.extend_from_slice(bytes);
         let range = start..cache.string_bytes.len() as u32;

@@ -69,7 +69,6 @@ pub(super) fn load_field(
         .iter()
         .filter(|class| facts.field(**class, atom).is_some())
         .count();
-    let builtin = name.is_some_and(object_prototype_has);
     match (methods, fields) {
         (0, _) => Ok(own_fields(facts, classes, atom)),
         (all, 0) if all == classes.len() => Ok(Val::Method(atom)),
@@ -77,7 +76,10 @@ pub(super) fn load_field(
         (_, 0) if !facts.settled() => Ok(Val::Unset),
         // Each class either lacks the field on its own chain, which then holds the method, or holds an own field of one
         // closure that shadows it: the call runs that closure (`member`), as it runs another class's method.
-        _ if facts.settled() && !builtin && classes.iter().all(|class| dispatches(facts, *class, atom)) => {
+        _ if facts.settled()
+            && !name.is_some_and(object_prototype_has)
+            && classes.iter().all(|class| dispatches(facts, *class, atom)) =>
+        {
             Ok(Val::Method(atom))
         }
         _ => Err(format!(

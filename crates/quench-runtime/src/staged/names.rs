@@ -3,9 +3,9 @@
 //! spread steps. Each is one definition every tier runs; what runs guest code or the host's
 //! binding rules (the generic iterator protocol, a store's TDZ and constant checks) is a
 //! `Frame` callout the frame answers or declines (`Frame::vm_step`).
-use super::callout::calling;
+use super::callout::defining;
 use super::op_kind;
-use super::{CallOut, NumericFrame, NumericStage, Operation, Register, Step};
+use super::{NumericFrame, NumericStage, Operation, Register, Step};
 
 #[cfg(not(stencil_build))]
 #[path = "names/decoders.rs"]
@@ -19,6 +19,8 @@ mod locals;
 pub(super) use decoders::decode;
 #[cfg(not(stencil_build))]
 pub use decoders::{GlobalLexicalAccess, global_lexical_access};
+pub use globals::GlobalName;
+pub use locals::LocalStep;
 use globals::{
     global_lexical_load, global_lexical_store, global_typeof, global_write, load_name,
     set_function_name,
@@ -73,6 +75,29 @@ pub enum Protocol {
     #[cfg(not(stencil_build))]
     /// A Wasm GC, reference, table, memory-init, atomic or exception step (`protocol_wasm`).
     Wasm(super::protocol_wasm::WasmHostStep),
+}
+
+impl Protocol {
+    /// Whether the step is an activation variable's (`Owned`: a local, a `var` binding or a TDZ of the running
+    /// activation), resolves or deletes a name through its scope (`ResolveName`, `DeleteName`: a `with` object or
+    /// a direct eval's binding of a resumed generator's window), or makes a closure over its environment at its
+    /// binding site: the owner of the running activation makes it (`CallOut::names_activation`).
+    #[cfg(not(stencil_build))]
+    pub const fn names_activation(self) -> bool {
+        use super::protocol_literals::LiteralStep;
+        use super::protocol_values::ValueStep;
+        matches!(
+            self,
+            Self::Owned(_)
+                | Self::Value(ValueStep::ResolveName { .. } | ValueStep::DeleteName { .. })
+                | Self::Literal(LiteralStep::Closure { .. })
+        )
+    }
+
+    #[cfg(stencil_build)]
+    pub const fn names_activation(self) -> bool {
+        false
+    }
 }
 
 #[cfg(not(stencil_build))]
@@ -250,15 +275,11 @@ fn protocol_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             destination,
             operands,
         } => admitted::<KIND, { op_kind::PROTOCOL }, _, _>(|| {
-            calling(
-                stage,
-                frame,
-                CallOut::Protocol { step, operands },
-                destination,
-            )
+            let answer = frame.protocol(stage, step, operands);
+            defining(stage, frame, answer, destination)
         }),
         Operation::CloneEnv { plan } => admitted::<KIND, { op_kind::CLONE_ENV }, _, _>(|| {
-            calling(stage, frame, CallOut::CloneEnv { plan }, None)
+            locals::by_host(stage, frame, LocalStep::Clone { plan }, (None, None))
         }),
         _ => iteration_step::<KIND, S, F>(stage, frame, operation),
     }

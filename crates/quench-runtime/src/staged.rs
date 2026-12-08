@@ -69,9 +69,6 @@ pub static QUENCH_NARROW_UPPER_WORDS: [u64; value_encoding::NARROW_LOOKUP_CODES]
 pub(crate) use quench_bjit::shared_words;
 #[cfg_attr(not(feature = "jit"), allow(dead_code))] // a specializer's composition
 pub mod barrier;
-#[cfg_attr(not(test), allow(dead_code))]
-// the division is data the specializers will ask; today only its tests do
-pub mod division;
 pub mod flow;
 mod global;
 mod heap;
@@ -124,7 +121,7 @@ pub mod meaning_fast;
 mod meaning_instructions;
 mod meaning_parts;
 pub mod meaning_residual;
-pub use callout::{CallOut, OperandValues};
+pub use callout::{CallOut, HostStep, NumericUpdate, OperandValues};
 #[allow(unused_imports)]
 pub use compare::{Comparison, nullish_of};
 pub use concrete::Concrete;
@@ -132,12 +129,12 @@ pub use decode::{DecodeContext, Fields};
 pub use generic::{decide as equality_decided, number_strict_equal};
 #[allow(unused_imports)]
 pub use global::{GlobalBinding, GlobalFrame, lexical_read};
-pub use names::Protocol;
+pub use names::{GlobalName, LocalStep, Protocol};
 #[cfg(not(stencil_build))]
 pub use names::{GlobalLexicalAccess, global_lexical_access};
 #[allow(unused_imports)]
 pub use numeric::{Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage, Overflow};
-pub use spread::Passing;
+pub use spread::{GatheredCall, Passing};
 pub mod add;
 pub mod add_plan;
 pub mod builtins;
@@ -329,7 +326,7 @@ pub use stage::{
 mod register_frame;
 #[allow(unused_imports)]
 pub use register_frame::{
-    Constant, EnvironmentFrame, Frame, Step, WasmFrame, WasmRep, jump_if, load_this, logical_not,
+    Constant, EnvironmentFrame, Frame, HostStepFrame, Step, WasmFrame, WasmRep, jump_if, load_this, logical_not,
     read_arguments_binding, read_initialized_local, read_local, write_initialized_local,
     write_local,
 };

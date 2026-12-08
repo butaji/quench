@@ -33,24 +33,11 @@ script_handler! {
 }
 
 script_handler! {
-    /// A nested `GetField` no generated row reads (`nested_row_site`: its second step is a `length`)
-    /// whose steps hit their entries without guest code (`nested_hit_in_lane`), read in place; any
-    /// other read takes the general row (`general_step_in_lane`).
-    pub(crate) fn get_field_nested_in_place<>(cx, r, ip, i, view) {
-        let Some(value) = (unsafe { nested_hit_in_lane(cx, r, ip, i) }) else {
-            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-        };
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
     /// A nested `GetField` whose steps hit their entries without guest code
     /// (`nested_hit_in_lane`); any other read takes the general row (`general_step_in_lane`). A miss
     /// retires a formed instance to `NESTED_SITE`, and a hit re-chooses the instance from the hops read
     /// (`requicken_nested`).
-    pub(super) fn get_field_nested_miss<>(cx, r, ip, i, view) {
+    pub(crate) fn get_field_nested_miss<>(cx, r, ip, i, view) {
         requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, NESTED_SITE));
         let Some(value) = (unsafe { nested_hit_in_lane(cx, r, ip, i) }) else {
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
@@ -69,7 +56,7 @@ script_handler! {
     /// the running function's registers read again (the rollup npm scenario's
     /// `childNodeKeys[this.type]` was written to the emptied lane stack, not its frame).
     #[inline(never)]
-    pub(super) fn get_field_getter_miss<>(cx, r, ip, i, view) {
+    pub(crate) fn get_field_getter_miss<>(cx, r, ip, i, view) {
         // One walk of the site's accessor entries: a trivial getter's forward, or the getter
         // to call with no second lookup (`getters::lane_getter_step`).
         let read = match getters::lane_getter_step(cx, r, ip, i) {
@@ -132,7 +119,9 @@ pub(super) enum PrivateRead {
 /// plain chain holds (`Vm::plain_named_get`); `None` leaves it to the general read.
 fn plain_field_in_lane(vm: &Vm, object: Value, atom: u32) -> Option<Value> {
     if atom == vm.atom.length {
-        return vm.array_length_value(object).or_else(|| vm.string_length_value(object));
+        return vm
+            .array_length_value(object)
+            .or_else(|| vm.string_length_value(object));
     }
     vm.plain_named_get(object, atom)
 }

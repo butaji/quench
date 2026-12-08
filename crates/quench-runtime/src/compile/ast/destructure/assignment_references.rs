@@ -10,19 +10,7 @@ impl FunctionCompiler<'_, '_> {
         match reference {
             AssignmentReference::Abrupt(result) => result,
             AssignmentReference::Name { atom, environment } => {
-                if let Some(environment) = environment {
-                    let value = self.reg();
-                    self.emit(
-                        Op::LoadResolvedName,
-                        value,
-                        environment,
-                        u16::from(self.strict),
-                        atom,
-                    );
-                    value
-                } else {
-                    self.load_atom(atom)
-                }
+                self.load_name_reference(atom, environment)
             }
             AssignmentReference::ThisField(atom) => self.load_field(self.this_field_base(), atom),
             AssignmentReference::Field { object, atom, .. } => {
@@ -36,17 +24,37 @@ impl FunctionCompiler<'_, '_> {
             AssignmentReference::PrivateField { object, atom } => {
                 self.load_field(FieldBase::register(object), atom)
             }
-            AssignmentReference::Index { object, key } => {
-                let value = self.reg();
-                self.emit(Op::GetIndex, value, object, key, 0);
-                value
-            }
+            AssignmentReference::Index { object, key } => self.load_index(object, key),
             AssignmentReference::SuperIndex {
                 base,
                 key,
                 receiver,
             } => self.super_get(base, key, receiver),
         }
+    }
+
+    /// Reads the binding `atom` into a fresh register: through the resolved `environment` when the name
+    /// resolves at run time, otherwise as an ordinary name.
+    fn load_name_reference(&mut self, atom: Atom, environment: Option<Register>) -> Register {
+        let Some(environment) = environment else {
+            return self.load_atom(atom);
+        };
+        let value = self.reg();
+        self.emit(
+            Op::LoadResolvedName,
+            value,
+            environment,
+            u16::from(self.strict),
+            atom,
+        );
+        value
+    }
+
+    /// Reads the element `key` of the object `object` into a fresh register.
+    fn load_index(&mut self, object: Register, key: Register) -> Register {
+        let value = self.reg();
+        self.emit(Op::GetIndex, value, object, key, 0);
+        value
     }
 
     /// Reads the field `atom` of the object `base` names into a fresh register.

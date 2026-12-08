@@ -102,28 +102,38 @@ impl<W, P> Operation<W, P> {
         }
         let destination = instruction.result_register();
         let (left, right) = (instruction.operand_b(), instruction.operand_c());
-        // An equality is any pair's (`equality`), its Number relation only one case of it: decoded as
-        // a Number relation, every pair with a non-Number (`x !== undefined`) would leave the row.
-        if let Some((strict, negated)) = equality_operator(operator) {
-            return Some(Self::Equality {
+        if let Some(number) = super::numeric::binary_operation(operator, destination, left, right) {
+            return Some(Self::Number(number));
+        }
+        Some(
+            Self::equality_of(instruction, operator).unwrap_or(Self::Binary {
                 destination,
                 left,
                 right,
-                strict,
-                negated,
-            });
-        }
-        Some(
-            match super::numeric::binary_operation(operator, destination, left, right) {
-                Some(number) => Self::Number(number),
-                None => Self::Binary {
-                    destination,
-                    left,
-                    right,
-                    operator,
-                },
-            },
+                operator,
+            }),
         )
+    }
+
+    /// The Equality reading of an equality `Binary` (`==`, `!=`, `===`, `!==`): the row a tier steps where
+    /// the Number relation `decode_binary` gives it leaves the operand pair (a test against `null`,
+    /// `undefined`, a Boolean or an object). `None` for any other operator.
+    #[inline(always)]
+    pub fn decode_equality(instruction: WideInstruction) -> Option<Self> {
+        Self::equality_of(instruction, instruction.binary_operator())
+    }
+
+    /// The Equality operation of `instruction` under equality `operator`; `None` for any other operator.
+    #[inline(always)]
+    fn equality_of(instruction: WideInstruction, operator: u32) -> Option<Self> {
+        let (strict, negated) = equality_operator(operator)?;
+        Some(Self::Equality {
+            destination: instruction.result_register(),
+            left: instruction.operand_b(),
+            right: instruction.operand_c(),
+            strict,
+            negated,
+        })
     }
 }
 
@@ -227,7 +237,7 @@ fn binary_row<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     })
 }
 
-/// The VM's `Unary` callout, as the `UNARY` row admits it.
+/// The VM's unary operator (`Frame::general_unary`), as the `UNARY` row admits it.
 #[inline(always)]
 fn unary_row<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -236,12 +246,9 @@ fn unary_row<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     source: Register,
     operator: u32,
 ) -> Step<S::Word, F::Control> {
-    let call = CallOut::Unary {
-        operator,
-        value: source,
-    };
     admitted_row!(KIND, super::op_kind::UNARY, {
-        super::callout::calling(stage, frame, call, Some(destination))
+        let answer = frame.general_unary(stage, operator, source);
+        super::callout::defining(stage, frame, answer, Some(destination))
     })
 }
 
@@ -294,11 +301,8 @@ fn unary_add_string<S: NumericStage, F: NumericFrame<S>>(
     if !frame.general_operators() {
         return Step::Unresolved;
     }
-    let call = CallOut::Unary {
-        operator,
-        value: source,
-    };
-    super::callout::calling(stage, frame, call, Some(destination))
+    let answer = frame.general_unary(stage, operator, source);
+    super::callout::defining(stage, frame, answer, Some(destination))
 }
 
 /// The runtime test of a string chain's operand: a string, or a primitive other than a heap value,
@@ -361,8 +365,7 @@ fn property_key<S: NumericStage, F: NumericFrame<S>>(
         |_| Some(bits),
         #[inline(always)]
         |stage| {
-            let (key, fact) =
-                frame.vm_step(stage, CallOut::PropertyKey { source }, Some(destination))?;
+            let (key, fact) = frame.property_key(stage, source)?;
             converted = Some(fact);
             Some(key)
         },
@@ -396,11 +399,6 @@ fn equality<S: NumericStage, F: NumericFrame<S>>(
     [left, right]: [Operand; 2],
     (strict, negated): (bool, bool),
 ) -> Step<S::Word, F::Control> {
-    // Two operands the frame's Static facts type as Numbers compare in their domain (rule 1: no tag is read).
-    #[cfg(not(stencil_build))]
-    if let Some(super::compare::PairFact::Number(domain)) = frame.static_operands(stage, [left, right]) {
-        return number_equality(stage, frame, destination, [left, right], (negated, domain));
-    }
     let call = CallOut::Equality {
         left,
         right,
@@ -419,31 +417,6 @@ fn equality<S: NumericStage, F: NumericFrame<S>>(
     let Some(value) = decided_equality(stage, frame, destination, (decided, decision), call) else {
         return Step::Unresolved;
     };
-    frame.write(stage, destination, value, fact);
-    Step::Value(value)
-}
-
-/// The Boolean of an equality of two operands typed as Numbers of `domain`, negated for `!=` and `!==`:
-/// their Number relation (`numeric::relation_holds`), which `==` and `===` share for Numbers.
-#[cfg(not(stencil_build))]
-#[inline(always)]
-fn number_equality<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    destination: Register,
-    [left, right]: [Operand; 2],
-    (negated, domain): (bool, super::numeric::Domain),
-) -> Step<S::Word, F::Control> {
-    let relation = if negated {
-        crate::vm::operations::NumberRelation::NotEqual
-    } else {
-        crate::vm::operations::NumberRelation::Equal
-    };
-    let Some(holds) = super::numeric::relation_holds(stage, frame, left, right, relation, domain)
-    else {
-        return Step::Unresolved;
-    };
-    let (value, fact) = frame.boolean(stage, holds);
     frame.write(stage, destination, value, fact);
     Step::Value(value)
 }

@@ -2,6 +2,7 @@
 
 use super::*;
 use quench_runtime::staged::numeric::RelationValueOperation;
+use quench_runtime::bytecode::OperandKind;
 
 script_handler! {
     /// The lane handler of a returning `Binary` of arithmetic operator `OPERATOR` (a `BinaryOperator`'s
@@ -26,8 +27,8 @@ script_handler! {
         let number = if INT32 {
             // A relation to an int32 constant compares int32s: any other left operand leaves at the miss.
             match quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, destination, left, right) {
-                Some(NumberOperation::RelationValue(RelationValueOperation { destination, left, right, relation, .. })) => Some(NumberOperation::RelationValue(RelationValueOperation {
-                    destination, left, right, relation, domain: quench_runtime::staged::Domain::Int32 })),
+                Some(NumberOperation::RelationValue(relation)) => Some(NumberOperation::RelationValue(RelationValueOperation {
+                    domain: quench_runtime::staged::Domain::Int32, ..relation })),
                 other => other,
             }
         } else {
@@ -93,6 +94,24 @@ script_handler! {
     }
 }
 
+script_handler! {
+    /// An equality `Binary` (`==`, `!=`, `===`, `!==`, `equality_row_of`): the staged Equality row
+    /// (`generic::decide` over the words, else the VM's equality), so a test against `null`, `undefined`,
+    /// a Boolean or an object stays in the lane as a Number pair does.
+    #[inline(never)]
+    pub(crate) fn equality_row<OP: u16, ACC: u8>(cx, r, ip, i, view) {
+        let Some(operation) = Operation::decode_equality(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i))) else {
+            sibling!(general_step_in_lane, r, ip, view)
+        };
+        let mut stage = Concrete::new(std::ptr::null());
+        let mut frame = row_frame::<OP, ACC, FLAG_UNREAD>(cx, r, ip, i, view);
+        match quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::EQUALITY }, _, _>(&mut stage, &mut frame, operation) {
+            Step::Value(value) => next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view }),
+            Step::Control(_) | Step::Unresolved => sibling!(general_step_in_lane, r, ip, view),
+        }
+    }
+}
+
 /// `operator_row`'s operand forms: any operands (`binary_operation`); two registers; a register and a
 /// constant on the right; a register and an int32 constant on the right; an int32 constant with any
 /// other operand (`int32_binary_operation` for the two int32 forms).
@@ -120,15 +139,17 @@ script_handler! {
         if const { ACC != ACC_NONE || !(FORM == OPERANDS_REGISTER_INT32 || FORM == OPERANDS_PROVEN || FORM == OPERANDS_PROVEN_INT32 || FORM == OPERANDS_GUARDED) } {
             sibling!(full, r, ip, view)
         }
-        // SAFETY: every steady form's left operand is a register (`specialize_plain_operators`), and
-        // the register pairs' right one too.
-        let left = unsafe { Operand(i.b).register_index().unwrap_unchecked() };
-        // SAFETY: the int32 forms' right operand is the int32 constant the record's `mode` holds.
-        if const { FORM == OPERANDS_REGISTER_INT32 || FORM == OPERANDS_PROVEN_INT32 } {
-            unsafe { std::hint::assert_unchecked(Operand(i.c).kind() == Some(quench_runtime::bytecode::OperandKind::Constant)) }
-        }
+        // Every steady form's left operand is a register (`specialize_plain_operators`), and the register pairs' right
+        // one too; the int32 forms' right operand is the int32 constant the record's `mode` holds. The operands are
+        // rebuilt with those kinds as constants, so the step's reads fold their kind dispatch: an assumption on the
+        // record's own kind bits did not survive every inlining, and the row re-dispatched on them per execution.
+        let right_kind = if const { FORM == OPERANDS_REGISTER_INT32 || FORM == OPERANDS_PROVEN_INT32 } {
+            OperandKind::Constant
+        } else {
+            OperandKind::Register
+        };
+        let (left, right) = (Operand(i.b).payload(), Operand(i.c).payload());
         if const { FORM == OPERANDS_GUARDED } {
-            let right = unsafe { Operand(i.c).register_index().unwrap_unchecked() };
             if r.int(left).is_some() && r.int(right).is_some() {
                 sibling!(operator_row::<OP, ACC, OPERATOR, OPERANDS_PROVEN> as Handler, r, ip, view)
             }
@@ -137,10 +158,11 @@ script_handler! {
         if const { FORM == OPERANDS_REGISTER_INT32 } && r.int(left).is_none() {
             sibling!(full, r, ip, view)
         }
+        let (left, right) = (Operand::new(OperandKind::Register, left), Operand::new(right_kind, right));
         let number = if const { FORM == OPERANDS_PROVEN } {
-            quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, i.a, Operand(i.b), Operand(i.c))
+            quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, i.a, left, right)
         } else {
-            quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, i.a, Operand(i.b), Operand(i.c))
+            quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, i.a, left, right)
         };
         let Some(number) = number else { sibling!(full, r, ip, view) };
         let mut stage = Concrete::new(std::ptr::null());
@@ -182,15 +204,6 @@ script_handler! {
             if const { FORM == OPERANDS_REGISTER_CONSTANT || FORM == OPERANDS_REGISTER_INT32 || FORM == OPERANDS_PROVEN_INT32 } {
                 std::hint::assert_unchecked(Operand(i.c).kind() == Some(quench_runtime::bytecode::OperandKind::Constant));
             }
-        }
-        // The general form of `+` over a string: the VM's concatenation, before the Number step and the
-        // operand notes, which decide nothing for it.
-        if const { FORM == OPERANDS_ANY && OPERATOR as u32 == quench_runtime::vm::operations::binary_operator::Addition }
-            // SAFETY: the running lane's context and registers.
-            && let Some(value) = unsafe { crate::dispatch_fast::binary_operands::concatenation_in_lane(cx, r, i) }
-        {
-            r.set(i.a, value);
-            next!(cx, r, following(ip), Carried { acc: Slot::of(value), ..view })
         }
         // The guarded form: each register's int32 tag is tested here, once per execution; an int32 pair runs the
         // proven instance over the same record, and any other pair requickens the record to its general form for
@@ -258,13 +271,13 @@ script_handler! {
                     operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTER_CONSTANT> as Handler
                 } else if const { FORM == OPERANDS_REGISTER_INT32 } {
                     operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTER_CONSTANT> as Handler
-                } else if const { FORM == OPERANDS_ANY } {
-                    // A pair the VM's pure operator refuses too (a conversion that runs guest code).
-                    general_step_in_lane as Handler
-                } else {
-                    // The Number form's operand pair is no Number pair (a concatenation, a BigInt): the `ANY`
-                    // form, whose binary call-out answers any pair that runs no guest code.
+                } else if const { FORM != OPERANDS_ANY } {
+                    // An int32 constant's or a Number form's pair is no Number pair (a concatenation, a BigInt, a
+                    // mixed relation): the any form, whose step asks the lane's pure binary (`binary_values`).
                     operator_row::<OP, ACC, OPERATOR, OPERANDS_ANY> as Handler
+                } else {
+                    // A pair the pure binary leaves too runs guest code: this execution takes the general step.
+                    resume!(cx, general_step(cx, r, ip, view))
                 };
                 requicken(ip, widened);
                 sibling!(widened, r, ip, view)

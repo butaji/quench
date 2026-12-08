@@ -34,7 +34,6 @@ macro_rules! events {
         method "emitterProtoRemoveAllListeners" (1) => proto_remove_all_listeners,
         method "emitterProtoEmit" (1) => proto_emit,
         method "emitterRemoveListener" (3, beside) => remove_listener,
-        method "emitterEmitListeners" (4, beside) => emit_listeners,
         method "emitterAddListener" (4, beside) => add_listener,
         method "emitterOnce" (4, beside) => once,
         method "emitterOnceInvoke" (0) => once_invoke,

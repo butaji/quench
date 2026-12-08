@@ -163,6 +163,11 @@ pub fn return_instruction(register: Register) -> WideInstruction {
     WideInstruction::new(Op::Return, register, 0, 0, 0)
 }
 
+/// The record of a copy of `source` into `destination` (`Move`).
+pub fn move_instruction(destination: Register, source: Register) -> WideInstruction {
+    WideInstruction::new(Op::Move, destination, source, 0, 0)
+}
+
 /// A record a stitched inline admits: a register move, a conversion to a number, a constant load,
 /// a binary or unary operation, an increment or decrement, a jump, a return or a capture read.
 pub fn stitchable(instruction: WideInstruction) -> bool {

@@ -2,7 +2,7 @@
 //! arguments, as each parameter of the callee holds them, and its value, as its return holds it.
 use super::emit::{Emitter, Held};
 use super::kinds::{self, Val};
-use super::lower::{Edge, EDGES};
+use super::lower::Edge;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::RegisterWindow;
@@ -110,11 +110,10 @@ impl Emitter<'_, '_> {
     pub(super) fn edge_call(&mut self, edge: Edge, arguments: &[ir::Value]) -> Vec<ir::Value> {
         self.note_call();
         let callee = self.edge_callee(edge);
-        let results = match edge.collects() {
-            true => code::call(self.b, callee, arguments),
-            false => code::quiet_call(self.b, callee, arguments),
-        };
-        self.reload_headers();
+        let results = code::call(self.b, callee, arguments);
+        if edge.returns() {
+            self.reload_headers();
+        }
         results
     }
 
@@ -124,7 +123,6 @@ impl Emitter<'_, '_> {
         match self.edges[index] {
             Some(callee) => callee,
             None => {
-                let (_, params, returns) = EDGES[index];
                 let name = self
                     .b
                     .func
@@ -134,7 +132,7 @@ impl Emitter<'_, '_> {
                     ));
                 let signature = self
                     .b
-                    .import_signature(self.module.signature(params, returns));
+                    .import_signature(self.module.edge_import(index).1);
                 let callee = self.b.import_function(ir::ExtFuncData {
                     name: ir::ExternalName::user(name),
                     signature,
@@ -188,26 +186,14 @@ impl Emitter<'_, '_> {
         // A call whose callee raises nothing (`kinds::FunctionKinds::throws`) needs no handler record.
         let throws = self.callee(function)?.throws != Val::Unset;
         let handler = self.handler(self.at).filter(|_| throws);
-        // A callee that never collects (`collects`) makes the call no safepoint: nothing is spilled around it.
-        let collects = self.collects(function);
         let result = match handler {
             Some(handler) => self.protected_call(callee_ref, &arguments, handler)?,
-            None if collects => code::call(self.b, callee_ref, &arguments),
-            None => code::quiet_call(self.b, callee_ref, &arguments),
+            None => code::call(self.b, callee_ref, &arguments),
         };
         self.reload_headers();
         self.call_held(function, &result)
     }
 
-    /// Whether a call of `function` may collect (`collects`): it is then a safepoint.
-    pub(super) fn collects(&self, function: u32) -> bool {
-        self.module
-            .collects
-            .borrow()
-            .get(function as usize)
-            .copied()
-            .unwrap_or(true)
-    }
 
     /// `function`'s index among the module's functions and its signature.
     pub(super) fn declaration_of(&self, function: u32) -> Result<(u32, ir::Signature), String> {

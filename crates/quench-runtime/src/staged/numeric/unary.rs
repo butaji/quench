@@ -1,7 +1,7 @@
 //! The unary and update rows: `+x`, `-x`, `++`/`--` and ToNumeric of a Number, each leaving to the VM's operator
 //! where its words do not decide it.
 
-use super::super::{CallOut, Float64, Int32, callout};
+use super::super::{Float64, Int32, NumericUpdate, callout};
 use super::*;
 
 /// The int32 operation that leaves at an overflow and at a negative zero.
@@ -117,7 +117,7 @@ fn float_or_general_unary<S: NumericStage, F: NumericFrame<S>>(
     }
 }
 
-/// The oxc unary operator `operation` names, which the VM's `unary` takes (`CallOut::Unary`).
+/// The oxc unary operator `operation` names, which the VM's `unary` takes (`Frame::general_unary`).
 #[cfg(not(stencil_build))]
 fn unary_operator(operation: NumberUnary) -> u32 {
     match operation {
@@ -143,12 +143,10 @@ pub(super) fn general_unary<S: NumericStage, F: NumericFrame<S>>(
     (destination, source): (Register, Operand),
 ) -> Step<S::Word, F::Control> {
     match source.register_index() {
-        Some(value) if frame.general_operators() => callout::calling(
-            stage,
-            frame,
-            CallOut::Unary { operator, value },
-            Some(destination),
-        ),
+        Some(value) if frame.general_operators() => {
+            let answer = frame.general_unary(stage, operator, value);
+            callout::defining(stage, frame, answer, Some(destination))
+        }
         _ => Step::Unresolved,
     }
 }
@@ -168,7 +166,7 @@ pub(super) fn to_numeric<S: NumericStage, F: NumericFrame<S>>(
     let miss = frame.miss();
     match frame.prove_number(stage, source, miss) {
         Some(()) => Step::Value(frame.move_register(stage, destination, source)),
-        None => general_update(stage, frame, CallOut::ToNumeric { source }, destination),
+        None => general_update(stage, frame, (NumericUpdate::ToNumeric, source), destination),
     }
 }
 
@@ -185,10 +183,7 @@ pub(super) fn increment<S: NumericStage, F: NumericFrame<S>>(
     } else {
         NumberArithmetic::Add
     };
-    let update = CallOut::IncDec {
-        source: op.source,
-        decrement: op.decrement,
-    };
+    let update = (NumericUpdate::Step { decrement: op.decrement }, op.source);
     let Some(value) = frame
         .int_operand(stage, Operand::register(op.source), miss)
         .map(Int32::word)
@@ -212,7 +207,7 @@ fn int32_increment<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     op: IncDecOperation,
     (value, operation): (S::Word, NumberArithmetic),
-    update: CallOut,
+    update: (NumericUpdate, Register),
     miss: S::Miss,
 ) -> Step<S::Word, F::Control> {
     let one = stage.i32_constant(1);
@@ -239,7 +234,7 @@ fn float_increment<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     destination: Register,
     (source, operation): (Register, NumberArithmetic),
-    update: CallOut,
+    update: (NumericUpdate, Register),
     miss: S::Miss,
 ) -> Step<S::Word, F::Control> {
     let Some(number) = frame
@@ -253,18 +248,19 @@ fn float_increment<S: NumericStage, F: NumericFrame<S>>(
     define_number(stage, frame, destination, result)
 }
 
-/// The VM's general operation `call` (ToNumeric or an update) defining `destination`, where the frame takes
-/// the general operator in place (`NumericFrame::general_operators`); otherwise the row stays unresolved.
+/// The VM's numeric update `update` of its source register (`Frame::general_update`) defining `destination`,
+/// where the frame takes the general operator in place (`NumericFrame::general_operators`); otherwise the
+/// row stays unresolved.
 #[inline(always)]
 pub(super) fn general_update<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    call: CallOut,
+    (update, source): (NumericUpdate, Register),
     destination: Register,
 ) -> Step<S::Word, F::Control> {
-    if frame.general_operators() {
-        callout::calling(stage, frame, call, Some(destination))
-    } else {
-        Step::Unresolved
+    if !frame.general_operators() {
+        return Step::Unresolved;
     }
+    let answer = frame.general_update(stage, update, source);
+    callout::defining(stage, frame, answer, Some(destination))
 }

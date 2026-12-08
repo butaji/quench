@@ -24,7 +24,7 @@ pub(crate) use crate::typed_ir::Type;
 pub(crate) use object::Form;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) use register_frame::{
-    Constant, EnvironmentFrame, Frame, Step, jump_if, load_this, logical_not,
+    Constant, EnvironmentFrame, Frame, HostStepFrame, Step, jump_if, load_this, logical_not,
     read_arguments_binding, read_initialized_local, read_local, write_initialized_local,
     write_local,
 };
@@ -192,7 +192,7 @@ pub(crate) use steps::{
 #[path = "../../quench-runtime/src/staged/names.rs"]
 mod names;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-pub(crate) use names::Protocol;
+pub(crate) use names::{GlobalName, LocalStep, Protocol};
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/callout.rs"]
 mod callout;
@@ -206,12 +206,12 @@ mod control;
 #[path = "../../quench-runtime/src/staged/generic.rs"]
 mod generic;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-pub(crate) use callout::{CallOut, OperandValues};
+pub(crate) use callout::{CallOut, NumericUpdate, OperandValues};
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/spread.rs"]
 mod spread;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-pub(crate) use spread::Passing;
+pub(crate) use spread::{GatheredCall, Passing};
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/compare.rs"]
 pub(crate) mod compare;

@@ -61,6 +61,17 @@ pub(crate) const fn static_operation(name: &str) -> HostFunctionId {
     panic!("unregistered Node operation")
 }
 
+/// Every operation's identity in name order, catalog order among equal names: the index that
+/// resolves a name found as the code runs (`commonjs::named_operation`) by binary search.
+pub(in crate::host::shared_vm) fn name_order() -> &'static [u32] {
+    static ORDER: std::sync::OnceLock<Box<[u32]>> = std::sync::OnceLock::new();
+    ORDER.get_or_init(|| {
+        let mut order: Vec<u32> = (0..OPERATION_DESCRIPTORS.len() as u32).collect();
+        order.sort_by_key(|&index| OPERATION_DESCRIPTORS[index as usize].name);
+        order.into_boxed_slice()
+    })
+}
+
 /// The rows an operation declares in the binding table (`[row KIND(...)]`, `host_row!`), one
 /// constructor per `HostRow` kind, naming operations by their literal names.
 pub(super) mod host_rows {

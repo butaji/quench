@@ -11,26 +11,11 @@ use oxc_span::{SourceType, Span};
 /// `Array.<T>` and `function(…)` rewritten; everything else is TypeScript already.
 pub(super) fn typescript_spelling(ty: &str) -> String {
     let ty = ty.trim();
-    if ty.is_empty() || ty == "*" || ty == "?" {
+    if matches!(ty, "" | "*" | "?") {
         return "any".into();
     }
-    if let Some(rest) = ty.strip_prefix("...") {
-        return format!("({})[]", typescript_spelling(rest));
-    }
-    if let Some(rest) = ty.strip_prefix('?') {
-        return format!("({}) | null", typescript_spelling(rest));
-    }
-    if let Some(rest) = ty.strip_prefix('!') {
-        return typescript_spelling(rest);
-    }
-    if let Some(rest) = ty.strip_suffix('?') {
-        return format!("({}) | null", typescript_spelling(rest));
-    }
-    if let Some(rest) = ty.strip_suffix('!') {
-        return typescript_spelling(rest);
-    }
-    if let Some(rest) = ty.strip_suffix('=') {
-        return format!("({}) | undefined", typescript_spelling(rest));
+    if let Some((rest, (open, close))) = CLOSURE_AFFIXES.iter().find_map(|affix| affix.strip(ty)) {
+        return format!("{open}{}{close}", typescript_spelling(rest));
     }
     if ty.starts_with("function(") {
         return "(...args: any[]) => any".into();
@@ -38,9 +23,71 @@ pub(super) fn typescript_spelling(ty: &str) -> String {
     ty.replace(".<", "<")
 }
 
+/// Which end of a type a Closure affix sits at.
+#[derive(Clone, Copy)]
+enum Side {
+    Prefix,
+    Suffix,
+}
+
+/// A Closure affix and the TypeScript text it wraps the rest of the type in.
+struct ClosureAffix {
+    side: Side,
+    affix: &'static str,
+    wrap: (&'static str, &'static str),
+}
+
+impl ClosureAffix {
+    /// The type without the affix and its wrap, where the type carries it.
+    fn strip<'a>(&self, ty: &'a str) -> Option<(&'a str, (&'static str, &'static str))> {
+        match self.side {
+            Side::Prefix => ty.strip_prefix(self.affix),
+            Side::Suffix => ty.strip_suffix(self.affix),
+        }
+        .map(|rest| (rest, self.wrap))
+    }
+}
+
+/// Closure's affixes, in the order they are tried: `...T`, `?T`, `!T`, `T?`, `T!`, `T=`.
+const CLOSURE_AFFIXES: [ClosureAffix; 6] = [
+    ClosureAffix {
+        side: Side::Prefix,
+        affix: "...",
+        wrap: ("(", ")[]"),
+    },
+    ClosureAffix {
+        side: Side::Prefix,
+        affix: "?",
+        wrap: ("(", ") | null"),
+    },
+    ClosureAffix {
+        side: Side::Prefix,
+        affix: "!",
+        wrap: ("", ""),
+    },
+    ClosureAffix {
+        side: Side::Suffix,
+        affix: "?",
+        wrap: ("(", ") | null"),
+    },
+    ClosureAffix {
+        side: Side::Suffix,
+        affix: "!",
+        wrap: ("", ""),
+    },
+    ClosureAffix {
+        side: Side::Suffix,
+        affix: "=",
+        wrap: ("(", ") | undefined"),
+    },
+];
+
 /// Parses `snippet`, TypeScript, into the arena: its first statement, where it parsed without error
 /// and holds no JSDoc-only type, which the parser accepts and TypeScript's checks reject.
-pub(super) fn parse_statement<'a>(allocator: &'a Allocator, snippet: String) -> Option<Statement<'a>> {
+pub(super) fn parse_statement<'a>(
+    allocator: &'a Allocator,
+    snippet: String,
+) -> Option<Statement<'a>> {
     let text = allocator.alloc_str(&snippet);
     let mut parsed =
         oxc_parser::Parser::new(allocator, text, SourceType::mjs().with_typescript(true)).parse();
@@ -100,7 +147,6 @@ pub(super) fn type_alias<'a>(
     Some(statement)
 }
 
-
 /// Whether `program` holds a type only JSDoc spells (`T?`, `!T`, a bare `?`).
 fn holds_jsdoc_type(program: &Program<'_>) -> bool {
     let mut finder = JsdocTypeFinder(false);
@@ -114,7 +160,9 @@ impl<'a> Visit<'a> for JsdocTypeFinder {
     fn visit_ts_type(&mut self, ty: &TSType<'a>) {
         self.0 |= matches!(
             ty,
-            TSType::JSDocNullableType(_) | TSType::JSDocNonNullableType(_) | TSType::JSDocUnknownType(_)
+            TSType::JSDocNullableType(_)
+                | TSType::JSDocNonNullableType(_)
+                | TSType::JSDocUnknownType(_)
         );
         walk::walk_ts_type(self, ty);
     }

@@ -14,6 +14,7 @@ pub(crate) mod dir;
 pub(crate) mod failure;
 pub(crate) mod file_handle;
 pub(crate) mod glob;
+pub(crate) mod offload;
 pub(crate) mod ops;
 pub(crate) mod stats;
 pub(crate) mod streams;

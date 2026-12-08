@@ -2,6 +2,7 @@
 //! callback API calls back with it, and the promise API settles with it. Each public
 //! function is one host function whose data names its operation and face.
 
+use super::offload::{submit, Delivery, Started};
 use super::ops::Op;
 use crate::modules::js::{arg, Context, Outcome};
 use crate::modules::stream_shared_vm::attempt;
@@ -22,6 +23,11 @@ pub(crate) enum Flavor {
 
 impl Flavor {
     const ALL: [Self; 4] = [Self::Sync, Self::Callback, Self::Promise, Self::Handle];
+
+    /// Whether the reply settles after the call returns: the callback and promise APIs.
+    pub(crate) fn is_deferred(self) -> bool {
+        matches!(self, Self::Callback | Self::Promise)
+    }
 }
 
 /// The data a read or write moves, and the names its promise result gives it.
@@ -125,32 +131,56 @@ pub(crate) fn run(c: &mut Context<'_>, op: Op, flavor: Flavor, args: &[RootId]) 
         }
         Flavor::Callback => {
             let (args, callback) = split_callback(c, op, args)?;
-            let outcome = op.call(c, args, flavor)?;
-            let (values, signal) = match attempt(outcome)? {
-                Ok(reply) => callback_values(c, reply),
-                Err(error) => (vec![error], None),
-            };
-            if let Some(callback) = callback {
-                let callback = guarded(c, callback, signal, false)?;
-                super::streams::complete(c, callback, &values)?;
+            match op.start(c, args, flavor)? {
+                Started::Now(outcome) => deliver_callback(c, callback, outcome)?,
+                Started::Later(offload) => {
+                    let callback = callback.ok_or_else(|| RootedError::host("callback missing"))?;
+                    submit(c, offload, Delivery::Callback, callback)?;
+                }
             }
             Ok(c.undefined())
         }
         Flavor::Promise | Flavor::Handle => {
             let promise = c.pending_promise_rooted()?;
-            let outcome = match op.call(c, args, flavor) {
-                Ok(outcome) => outcome,
-                Err(error) => Err(error),
-            };
-            let (settled, signal) = match attempt(outcome)? {
-                Ok(Reply::Abortable { value, signal }) => (Ok(value), Some(signal)),
-                Ok(reply) => (attempt(project_promise(c, reply))?, None),
-                Err(error) => (Err(error), None),
-            };
-            settle_guarded(c, promise, settled, signal)?;
+            match op.start(c, args, flavor) {
+                Ok(Started::Now(outcome)) => deliver_promise(c, promise, outcome)?,
+                Ok(Started::Later(offload)) => submit(c, offload, Delivery::Promise, promise)?,
+                Err(error) => deliver_promise(c, promise, Err(error))?,
+            }
             Ok(promise)
         }
     }
+}
+
+/// Delivers `outcome` to `callback` (when given): `callback(error)` or `callback(null, ...values)`.
+pub(crate) fn deliver_callback(
+    c: &mut Context<'_>,
+    callback: Option<RootId>,
+    outcome: Result<Reply, RootedError>,
+) -> Result<(), RootedError> {
+    let (values, signal) = match attempt(outcome)? {
+        Ok(reply) => callback_values(c, reply),
+        Err(error) => (vec![error], None),
+    };
+    if let Some(callback) = callback {
+        let callback = guarded(c, callback, signal, false)?;
+        super::streams::complete(c, callback, &values)?;
+    }
+    Ok(())
+}
+
+/// Settles `promise` with `outcome`: its value, or its error as the rejection.
+pub(crate) fn deliver_promise(
+    c: &mut Context<'_>,
+    promise: RootId,
+    outcome: Result<Reply, RootedError>,
+) -> Result<(), RootedError> {
+    let (settled, signal) = match attempt(outcome)? {
+        Ok(Reply::Abortable { value, signal }) => (Ok(value), Some(signal)),
+        Ok(reply) => (attempt(project_promise(c, reply))?, None),
+        Err(error) => (Err(error), None),
+    };
+    settle_guarded(c, promise, settled, signal)
 }
 
 /// Settle `promise` from the immediate queue, as a completion arriving after this turn.

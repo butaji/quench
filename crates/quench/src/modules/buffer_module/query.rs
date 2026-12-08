@@ -146,14 +146,16 @@ pub(crate) fn concat(
     let mut bytes = Vec::with_capacity(total);
     for part in parts {
         let room = total - bytes.len();
-        bytes.extend_from_slice(&part[..part.len().min(room)]);
+        c.with_view_bytes_rooted(part, |part| {
+            bytes.extend_from_slice(&part[..part.len().min(room)]);
+        });
     }
     bytes.resize(total, 0);
     from_bytes(c, bytes)
 }
 
-/// The bytes of each buffer in a `Buffer.concat` list.
-fn concat_parts(c: &mut Context<'_>, list: RootId) -> Result<Vec<Vec<u8>>, RootedError> {
+/// The Uint8Array of each buffer in a `Buffer.concat` list, read in place later.
+fn concat_parts(c: &mut Context<'_>, list: RootId) -> Result<Vec<RootId>, RootedError> {
     if !c.is_array_rooted(list)? {
         return Err(
             crate::modules::util_shared_vm::argument_type_error_with_expected(
@@ -170,22 +172,36 @@ fn concat_parts(c: &mut Context<'_>, list: RootId) -> Result<Vec<Vec<u8>>, Roote
         if !is_uint8_array(c, *item)? {
             return Err(not_a_buffer(c, *item, &format!("list[{index}]"))?);
         }
-        parts.push(c.view_bytes_rooted(*item).unwrap_or_default());
+        parts.push(*item);
     }
     Ok(parts)
 }
 
 /// The length `Buffer.concat` makes: `totalLength` when given, else the parts' total.
-fn concat_total(
-    c: &mut Context<'_>,
-    total: RootId,
-    parts: &[Vec<u8>],
-) -> Result<usize, RootedError> {
+fn concat_total(c: &mut Context<'_>, total: RootId, parts: &[RootId]) -> Result<usize, RootedError> {
     if is_undefined(c, total) {
-        Ok(parts.iter().map(Vec::len).sum())
+        Ok(parts.iter().map(|part| view_len(c, *part)).sum())
     } else {
         validate_offset(c, total, "length", MAX_LENGTH)
     }
+}
+
+/// The byte length of a view validated as a Uint8Array.
+fn view_len(c: &Context<'_>, view: RootId) -> usize {
+    c.with_view_bytes_rooted(view, <[u8]>::len)
+        .unwrap_or_default()
+}
+
+/// Whether two views hold the same bytes, compared in place; an absent view reads as empty.
+fn view_bytes_equal(c: &Context<'_>, left: RootId, right: RootId) -> bool {
+    c.with_view_bytes_rooted(left, |left| {
+        c.with_view_bytes_rooted(right, |right| left == right)
+            .unwrap_or(left.is_empty())
+    })
+    .unwrap_or_else(|| {
+        c.with_view_bytes_rooted(right, <[u8]>::is_empty)
+            .unwrap_or(true)
+    })
 }
 
 /// `buf.equals(otherBuffer)`.
@@ -198,6 +214,6 @@ pub(crate) fn equals(
     if !is_uint8_array(c, other)? {
         return Err(not_a_buffer(c, other, "otherBuffer")?);
     }
-    let same = c.view_bytes_rooted(this) == c.view_bytes_rooted(other);
+    let same = view_bytes_equal(c, this, other);
     Ok(c.boolean(same))
 }

@@ -29,6 +29,9 @@ mod system;
 
 #[path = "replay_support/arena.rs"]
 mod arena;
+#[cfg(target_arch = "x86_64")]
+#[path = "replay_support/preserving.rs"]
+mod preserving;
 #[path = "replay_support/collector.rs"]
 mod collector;
 #[path = "../modules/readline_rules.rs"]
@@ -87,8 +90,6 @@ const TIMESPEC_WORDS: usize = 2;
 const MILLISECONDS_PER_SECOND: f64 = 1000.0;
 /// Nanoseconds in a millisecond, as the `timespec` counts them.
 const NANOSECONDS_PER_MILLISECOND: i64 = 1_000_000;
-/// Nanoseconds in a second: the monotonic clock's unit (`system::monotonic_nanos`).
-const NANOSECONDS_PER_SECOND: i64 = NANOSECONDS_PER_MILLISECOND * MILLISECONDS_PER_SECOND as i64;
 /// The disposition that ignores a signal (`SIG_IGN`).
 const SIG_IGN: usize = 1;
 /// Standard input's descriptor.

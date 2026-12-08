@@ -3,6 +3,11 @@
 use super::*;
 
 impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
+    #[inline(always)]
+    fn general_unary(&mut self, _stage: &mut Concrete, operator: u32, source: Register) -> Option<(u64, Boxing)> {
+        self.out_of_line(|frame| frame.frame_general_unary(operator, source))
+    }
+
     const STEP_SHARD: u8 = ACC;
     #[inline(always)]
     fn note_beyond_int32(&mut self, stage: &mut Concrete, left: Operand, right: Operand) {

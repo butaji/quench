@@ -138,6 +138,9 @@ pub struct ElementStore {
 pub struct StepAt {
     pub address: ir::Value,
     pub index: Register,
+    /// Whether `index` holds a non-negative int32 wherever the access runs (a key a guard covers), so it widens by
+    /// zero-extension, which the 32-bit operation that wrote it already did.
+    pub non_negative: bool,
 }
 
 /// The plans of the running instruction, which the caller reads off its layout facts: at most one
@@ -159,7 +162,7 @@ pub struct ClosedPlans {
     /// Every binary64 operand of the bitwise operator is within int32's range (a truncation is its ToInt32, NaN as 0): its
     /// ToInt32 is the truncation alone (`staged::int32::truncated_int32`), with no range or exactness test.
     pub truncated: bool,
-    /// The row's environment steps (`CallOut::LoadEnvLocal`, `StoreEnvLocal`) and frame-local rows are the
+    /// The row's environment steps (`LocalStep::Load`, `Store`) and frame-local rows are the
     /// caller's frame slots (`Homes::local_load`, `local_store`): a closed function's environment is
     /// scalar-replaced into its frame, as its own locals are.
     pub environment: bool,
@@ -183,7 +186,7 @@ pub struct ClosedPlans {
     pub element_write: Option<ElementWrite>,
     /// The element an indexed store writes (`ElementFrame::planned_element_store`).
     pub element_store: Option<ElementStore>,
-    /// The value of the VM step a row leaves to its frame (`CallOut::Unary`, `Binary`, `LoadElement`), which
+    /// The value of the VM step a row leaves to its frame (`Frame::general_unary`, `CallOut::Binary`, `LoadElement`), which
     /// the caller computed at the program's edge (a host string's Number, a concatenation it holds as Static
     /// pieces): the row's general arm takes it in place of a VM (`NumericFrame::general_operators`).
     pub host: Option<(ir::Value, Rep)>,

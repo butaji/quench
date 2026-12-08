@@ -97,23 +97,25 @@ pub fn emit_native_module(
 /// Mach-O, COFF); the baseline picks the instructions.
 pub fn emit_native_module_for(
     module_name: &str,
-    functions: Vec<NativeFunction>,
+    mut functions: Vec<NativeFunction>,
     data: Vec<NativeData>,
     target: &quench_runtime::vm::jit_backend::NativeTarget,
 ) -> Result<Vec<u8>, String> {
-    emit_native_module_with_sites(module_name, functions, data, target, None)
+    let isa = quench_runtime::vm::jit_backend::relocatable_isa(target)?;
+    leaves::inline_leaves(&mut functions, &*isa)?;
+    emit_native_module_with_sites(module_name, functions, data, isa, None)
 }
 
-/// `emit_native_module_for`, with data record `sites` (where given) filled with the defined functions' site table
+/// The object of `functions`, whose leaves are spliced in (`inline_leaves`, or `LeafSplicer` as each was defined),
+/// compiled for `isa`, with data record `sites` (where given) filled with the defined functions' site table
 /// (`jit_backend::code_sites`), which an image's unwinder reads.
 pub fn emit_native_module_with_sites(
     module_name: &str,
     mut functions: Vec<NativeFunction>,
     mut data: Vec<NativeData>,
-    target: &quench_runtime::vm::jit_backend::NativeTarget,
+    isa: cranelift_codegen::isa::OwnedTargetIsa,
     sites: Option<usize>,
 ) -> Result<Vec<u8>, String> {
-    let isa = quench_runtime::vm::jit_backend::relocatable_isa(target)?;
     let builder = ObjectBuilder::new(
         isa.clone(),
         module_name,
@@ -121,7 +123,6 @@ pub fn emit_native_module_with_sites(
     )
     .map_err(|error| error.to_string())?;
     let mut module = ObjectModule::new(builder);
-    leaves::inline_leaves(&mut functions, &*isa)?;
     let representatives = fold::fold(&mut functions);
     let symbols = declare_native_functions(&mut module, &functions, &representatives)?;
     let data_symbols = declare_native_data(&mut module, &data)?;
@@ -395,7 +396,12 @@ fn define_native_data(
     let pointer_bytes = usize::from(isa.pointer_bytes());
     check_native_data(&item, symbols.len(), data_ids.len(), pointer_bytes)?;
     let mut description = DataDescription::new();
-    description.define(item.bytes.into_boxed_slice());
+    // Writable zeros take no bytes of the object: zero-initialized storage (`.bss`), which the loader clears.
+    let zeros = item.writable && item.bytes.iter().all(|byte| *byte == 0);
+    match zeros {
+        true => description.define_zeroinit(item.bytes.len()),
+        false => description.define(item.bytes.into_boxed_slice()),
+    }
     description.set_align(item.alignment);
     for address in item.function_addresses {
         let function =

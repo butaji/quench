@@ -46,10 +46,10 @@ pub(super) const LAYOUT: u32 = 0;
 /// What the solve under way read of the facts that change part by part (`Solved`), noted by their readers.
 #[derive(Default)]
 pub(super) struct Reads {
-    classes: Vec<ClassPart>,
-    arrays: Vec<(u32, u32)>,
-    parents: Vec<u32>,
-    boxed: Vec<u32>,
+    classes: Log<ClassPart>,
+    arrays: Log<(u32, u32)>,
+    parents: Log<u32>,
+    boxed: Log<u32>,
     pub(super) settled: bool,
     pub(super) widened: bool,
 }
@@ -72,12 +72,13 @@ impl Reads {
     }
 }
 
-/// Logs a read of `key`: a solve rereads one key in a run (a loop's field reads, round after round), so only a repeat of
-/// the last is dropped here, and `stamped` sorts the log once per solve.
-fn noted<K: PartialEq>(log: &mut Vec<K>, key: K) {
-    if log.last() != Some(&key) {
-        log.push(key);
-    }
+/// The keys a solve read, each once: a solve rereads one key at every visit of its pc (a loop's field reads, round
+/// after round), so a log of every read grew with the steps where this grows with the keys.
+type Log<K> = rustc_hash::FxHashSet<K>;
+
+/// Logs a read of `key`.
+fn noted<K: Eq + std::hash::Hash>(log: &mut Log<K>, key: K) {
+    log.insert(key);
 }
 
 std::thread_local! {
@@ -289,8 +290,9 @@ impl Reuse {
     }
 }
 
-/// Each of `keys`, once, with its epoch now.
-fn stamped<K: Copy + Ord>(mut keys: Vec<K>, epoch: impl Fn(K) -> u64) -> Vec<(K, u64)> {
+/// Each of `keys`, once, in order, with its epoch now.
+fn stamped<K: Copy + Ord>(keys: impl IntoIterator<Item = K>, epoch: impl Fn(K) -> u64) -> Vec<(K, u64)> {
+    let mut keys: Vec<K> = keys.into_iter().collect();
     keys.sort_unstable();
     keys.dedup();
     keys.into_iter().map(|key| (key, epoch(key))).collect()

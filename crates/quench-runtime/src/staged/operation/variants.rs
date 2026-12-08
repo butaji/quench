@@ -197,7 +197,7 @@ pub enum Operation<W, P> {
     /// The element store's host helper for `base[key] = value`, under `proof`; the frame's miss edge takes a failed store.
     IndexSetHelper { base: W, key: W, value: W, proof: P },
     /// The name read of `atom` through cache `site` into `destination`, and `undefined` into `receiver` where it is a
-    /// call's: the frame's global facts (`GlobalFrame::global_binding`) decide it, else the VM's read (`CallOut::LoadName`).
+    /// call's: the frame's global facts (`GlobalFrame::global_binding`) decide it, else the VM's read (`GlobalName::Load`).
     /// A call's receiver is the VM's where a `with` scope may bind the name, so an unresolved read leaves.
     LoadName {
         destination: Register,
@@ -251,14 +251,14 @@ pub enum Operation<W, P> {
     /// Define `destination` with the length of the arguments binding in local `slot`.
     ArgumentsLength { destination: Register, slot: u16 },
     /// Define `destination` with element `index` of the arguments binding in local `slot`: a keeping
-    /// activation's kept value, else the frame's or the VM's read (`CallOut::ArgumentGet`).
+    /// activation's kept value, else the frame's or the VM's read (`LocalStep::Argument`).
     ArgumentGet {
         destination: Register,
         index: Register,
         slot: u16,
     },
     /// Clone the running activation's environment by environment clone plan `plan`: a frame's own
-    /// environment, or an environment window's (`CallOut::CloneEnv`). Defines no register.
+    /// environment, or an environment window's (`LocalStep::Clone`). Defines no register.
     CloneEnv { plan: u32 },
     /// Define `destination` with the `typeof` name of the global `atom` through cache `site`
     /// (the lane's own read); an unresolvable name is `undefined`, not an error.
@@ -384,7 +384,7 @@ pub enum Operation<W, P> {
         value: W,
     },
     /// `delete base[key]` into `destination`, throwing on a refusal where `strict`
-    /// (`PropertyFrame::delete_property`, else `CallOut::Delete`).
+    /// (`PropertyFrame::delete_property`, else `HostStepFrame::delete_reference`).
     Delete {
         destination: Register,
         base: Register,

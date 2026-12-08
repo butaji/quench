@@ -17,7 +17,7 @@ pub(super) const WAIT_WORKER_OPTION: &str = "--wait-worker";
 #[cfg(unix)]
 const PRIVATE_BUILD_DIRECTORY_MODE: u32 = 0o700;
 
-const USAGE: &str = "quench compile ENTRY -o BINARY [--report FILE] [--engine-fallback] [--profile experiment|release|iteration|aot-compact] [--sdk-report FILE] [--dynamic-source|--static-source] [--target-cpu x86-64-v2|x86-64-v3|armv8|armv8.2|native] [--target TRIPLE]";
+const USAGE: &str = "quench compile ENTRY -o BINARY [--report FILE] [--profile experiment|release|iteration|aot-compact] [--sdk-report FILE] [--dynamic-source|--static-source] [--target-cpu x86-64-v2|x86-64-v3|armv8|armv8.2|native] [--target TRIPLE]";
 const RETAINED_SUPPORT: &[&str] = &[
     "unpruned Wasm frontend dependencies",
     "unpruned Node host support",
@@ -36,7 +36,6 @@ struct Options {
     report: Option<PathBuf>,
     sdk_report: Option<PathBuf>,
     profile: String,
-    engine_fallback: bool,
     support: SourceSupport,
     target: NativeTarget,
 }
@@ -57,7 +56,6 @@ impl Options {
         let mut report = None;
         let mut sdk_report = None;
         let mut profile = None;
-        let mut engine_fallback = false;
         let mut support = None;
         let mut target_cpu = None;
         let mut target_triple = None;
@@ -77,7 +75,6 @@ impl Options {
                         (&mut profile, &mut target_cpu, &mut target_triple),
                     )?;
                 }
-                "--engine-fallback" => engine_fallback = true,
                 "--dynamic-source" | "--static-source" => {
                     set_once(
                         &mut support,
@@ -102,7 +99,6 @@ impl Options {
             report,
             sdk_report,
             profile,
-            engine_fallback,
             support: support.unwrap_or(SourceSupport::Automatic),
             target: NativeTarget::from_names(target_cpu.as_deref(), target_triple.as_deref())?,
         })
@@ -308,9 +304,9 @@ fn build_bootstrap(program: &Path, output: &Path, builtins: Vec<String>) -> Resu
     fs::write(output, bytes).map_err(|error| error.to_string())
 }
 
-/// Compiles the entry to `options.output`. The Typed-Jones gate (`aot::jones`) decides whether
-/// the program is pure: a pure program writes its replay or residual image. Any other program is
-/// refused, and writes nothing, unless `--engine-fallback` asks for the engine image.
+/// Compiles the entry to `options.output`, as `quench` runs it. The Typed-Jones gate (`aot::jones`)
+/// decides whether the program is pure: a pure program writes its replay or residual image. Any other
+/// program writes the engine image, which runs the residual `quench` would run first (`engine_image`).
 fn compile(options: Options) -> Result<(), String> {
     // A compile is a throughput run: its analysis clones and frees small values by the million.
     quench_alloc::QuenchAlloc::enable();
@@ -348,7 +344,7 @@ fn compile(options: Options) -> Result<(), String> {
     let mut report = compile_report(&entry, &output, &options, variant, support, &graph);
     let work = BuildDirectory::new(output.parent().ok_or("output has no parent")?)?;
     let staged = work.0.join("image");
-    match jones::decide(&entry, &staged, &work.0, &graph, &mut report)? {
+    match jones::decide(&entry, &staged, &work.0, &graph, &options.target, &mut report)? {
         jones::Verdict::Replay | jones::Verdict::Residual => publish_pure(
             &entry,
             &staged,
@@ -356,8 +352,8 @@ fn compile(options: Options) -> Result<(), String> {
             report_path.as_deref(),
             &mut report,
         ),
-        jones::Verdict::Refused(reason) if options.engine_fallback => {
-            report["engine_fallback"] = json!({"requested": true, "declined": reason});
+        jones::Verdict::Refused(reason) => {
+            report["engine_fallback"] = json!({"declined": reason});
             let images = EngineImage {
                 entry: &entry,
                 output: &output,
@@ -368,9 +364,6 @@ fn compile(options: Options) -> Result<(), String> {
                 work: &work,
             };
             engine_image(&images, manifest, &mut report)
-        }
-        jones::Verdict::Refused(reason) => {
-            refuse(&entry, report_path.as_deref(), &mut report, &reason)
         }
     }
 }
@@ -388,22 +381,6 @@ fn publish_pure(
     write_report(report_path, report)?;
     eprintln!("compiled {} -> {}", entry.display(), output.display());
     Ok(())
-}
-
-/// Writes the refusal to the report and fails the compile, naming the reason.
-fn refuse(
-    entry: &Path,
-    report_path: Option<&Path>,
-    report: &mut Value,
-    reason: &str,
-) -> Result<(), String> {
-    report["status"] = json!("refused");
-    report["reason"] = json!(reason);
-    write_report(report_path, report)?;
-    Err(format!(
-        "quench compile refused {}: not Typed-Jones-pure: {reason}\n(--engine-fallback builds the engine image instead)",
-        entry.display()
-    ))
 }
 
 mod engine;

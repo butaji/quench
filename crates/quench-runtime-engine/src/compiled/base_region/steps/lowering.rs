@@ -218,18 +218,8 @@ fn packed_words(
 /// declaration index whose binding no row reads, a call-out the VM makes in place (`LaneHelper::VmStep`)
 /// that writes at most one register.
 fn calls_out(instruction: WideInstruction) -> bool {
-    let call = crate::compiled::decoded(instruction).and_then(|row| row.call_out());
     instruction.result_flags() == 0
-        && matches!(
-            call,
-            Some((
-                quench_runtime::staged::CallOut::GlobalWrite { .. }
-                    | quench_runtime::staged::CallOut::GlobalTypeof { .. }
-                    | quench_runtime::staged::CallOut::GlobalLexicalLoad { .. }
-                    | quench_runtime::staged::CallOut::GlobalLexicalStore { .. },
-                _
-            ))
-        )
+        && crate::compiled::decoded(instruction).is_some_and(|row| row.host_global_name().is_some())
 }
 
 /// Whether `instruction` makes a fixed-shape object by the lane's allocator (`Step::Allocate`): an empty object or an

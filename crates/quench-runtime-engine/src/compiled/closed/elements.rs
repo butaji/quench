@@ -184,10 +184,7 @@ impl<H: Homes> ClosedFrame<'_, H> {
         step: StepAt,
         element: staged::sealed::Place,
     ) -> Option<ir::Value> {
-        let (index, Rep::Int32) = self.operand(stage, Operand::register(step.index))? else {
-            return None;
-        };
-        let address = staged::sealed::element_signed(stage, step.address, index);
+        let address = self.stepped_address(stage, step)?;
         Some(staged::sealed::read_element(stage, address, element))
     }
 }

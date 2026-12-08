@@ -77,31 +77,6 @@ unsafe fn binary_values_declined(
     Some(value)
 }
 
-/// `+` of a string left operand and a string or Number right one, by the VM's concatenation
-/// (`Vm::primitive_concatenation`), whose value may be allocated: the step of a concatenation
-/// site, for which the Number path and its operand notes decide nothing. `None` for any other
-/// pair, which the row's general form decides.
-///
-/// # Safety
-/// `cx` is the running lane's context and `r` its registers.
-#[inline(always)]
-pub(super) unsafe fn concatenation_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    i: &LaneInstruction,
-) -> Option<Value> {
-    let left = operand_value_in_lane(cx, r, i.b)?;
-    let vm = unsafe { vm(cx) };
-    if !vm.is_string(left) {
-        return None;
-    }
-    let right = operand_value_in_lane(cx, r, i.c)?;
-    // SAFETY: the context's program outlives the lane run.
-    let value = vm.primitive_concatenation(unsafe { &*(*cx).code }, left, right)?;
-    note_allocation(vm);
-    Some(value)
-}
-
 /// The value of a returning `Binary`, which keeps its operands encoded: each operand is read
 /// once (`operand_value_in_lane`, so a register, a folded constant or a plain local), after two
 /// integer registers are tried as they stand. Two int32 operands decide it in place (`integer_binary`), as the operator-specialized records decide

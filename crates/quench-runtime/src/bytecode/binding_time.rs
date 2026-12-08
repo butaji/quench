@@ -38,6 +38,12 @@ impl FieldLayout {
 }
 
 impl ImmediateRole {
+    /// An index into a side table whose entry names the registers its op reads (a method site, a
+    /// superinstruction), so the instruction alone fixes none of them.
+    pub const fn indexes_reads(self) -> bool {
+        matches!(self, Self::MethodSiteIndex | Self::SuperinstructionIndex)
+    }
+
     /// A layout-encoded immediate packs register windows or capture slots
     /// unless it is a plain scalar.
     pub(crate) const fn binding_time(self, layout: ImmediateLayout) -> BindingTime {

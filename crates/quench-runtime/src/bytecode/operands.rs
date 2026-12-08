@@ -40,10 +40,16 @@ impl Operand {
         }
     }
 
+    /// The operand of `kind` at `payload`. Built from a kind the caller knows statically, its kind reads fold.
+    #[inline(always)]
+    pub const fn new(kind: OperandKind, payload: u16) -> Self {
+        debug_assert!(payload <= Self::PAYLOAD_MASK);
+        Self(((kind as u16) << Self::TAG_SHIFT) | payload)
+    }
+
     #[inline]
     pub fn register(value: Register) -> Self {
-        debug_assert!(value <= Self::PAYLOAD_MASK);
-        Self(((OperandKind::Register as u16) << Self::TAG_SHIFT) | value)
+        Self::new(OperandKind::Register, value)
     }
 
     /// A constant-pool operand, when the pool index fits the operand payload;
@@ -53,13 +59,12 @@ impl Operand {
         u16::try_from(index)
             .ok()
             .filter(|index| *index <= Self::PAYLOAD_MASK)
-            .map(|index| Self(((OperandKind::Constant as u16) << Self::TAG_SHIFT) | index))
+            .map(|index| Self::new(OperandKind::Constant, index))
     }
 
     #[inline]
     pub fn local(slot: u16) -> Self {
-        debug_assert!(slot <= Self::PAYLOAD_MASK);
-        Self(((OperandKind::Local as u16) << Self::TAG_SHIFT) | slot)
+        Self::new(OperandKind::Local, slot)
     }
 
     #[inline]

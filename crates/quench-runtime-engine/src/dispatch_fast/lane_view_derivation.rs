@@ -36,3 +36,22 @@ pub(crate) fn derive_lane_view<'live>(
     lane.run_entries();
     lane.into_view(heap, sites, tiers)
 }
+
+/// A host without the base JIT runs no lane (`Execution::runs_lane`), so it derives no lane view.
+#[cfg(not(feature = "jit"))]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn derive_lane_view<'live>(
+    _: u32,
+    _: &Function,
+    _: &[Value],
+    _: quench_runtime::vm::tier_queries::HeapReads<'_>,
+    _: quench_runtime::bytecode::ProgramKind,
+    _: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+    _: &[quench_runtime::bytecode::FieldSite],
+    _: crate::compiled::admission::RecordPlan,
+    _: bool,
+    _: bool,
+    _: &'static Tiers,
+) -> LaneView {
+    unreachable!("a host without the base JIT runs no lane")
+}

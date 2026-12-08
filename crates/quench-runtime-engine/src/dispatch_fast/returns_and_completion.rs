@@ -217,7 +217,7 @@ fn chain_outer_frame(stack: &LaneStack) -> Option<(ActivationView, u16, usize)> 
 pub(super) fn complete_activation_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
-    mut value: Value,
+    value: Value,
 ) -> Option<Resumed> {
     if let Some(resumed) = quench_runtime::staged::call_return::step_returning_chain_of(
         &mut completions::LaneChain { cx },
@@ -228,11 +228,25 @@ pub(super) fn complete_activation_in_lane(
     let vm = unsafe { vm(cx) };
     let top = vm.lane_stack.top_frame()?;
     let completion = top.completion();
-    let mut then = match innermost_then(cx, vm, ip, &top, completion, value) {
+    let then = match innermost_then(cx, vm, ip, &top, completion, value) {
         Ok(then) => then,
         Err(resumed) => return Some(resumed),
     };
-    let mut frame = vm.lane_stack.pop_activation()?;
+    let frame = vm.lane_stack.pop_activation()?;
+    complete_caller_chain(cx, vm, frame, then, value)
+}
+
+/// Resumes the caller of each popped activation with `value` until one returns to a caller that continues after its
+/// call, or a returning call hands its completion to the frame in the general loop.
+#[cold]
+#[inline(never)]
+fn complete_caller_chain(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    mut frame: ActivationView,
+    mut then: Value,
+    mut value: Value,
+) -> Option<Resumed> {
     loop {
         let (caller_memory, this) = restore_caller_in_lane(cx, &frame);
         value = match frame_result(cx, vm, &frame, this, caller_memory, value, then) {

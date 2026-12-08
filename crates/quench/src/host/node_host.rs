@@ -177,6 +177,9 @@ pub(crate) struct SharedNodeState {
     pub(crate) emitter_keys: Option<crate::modules::event_constructor_shared_vm::EmitterKeys>,
     /// The internal invocation every receiverless next tick shares (`queue_next_tick`).
     pub(crate) tick_invocation: Option<quench_runtime::RootId>,
+    /// The collection epoch the collected-resource tables were last pruned at (`None` before the
+    /// first prune and after the VM heap is replaced, whose epochs restart).
+    pub(crate) collected_pruned_epoch: Option<u64>,
     /// The string `"error"`, which every EventEmitter `emit` compares its event with.
     pub(crate) error_event_name: Option<quench_runtime::RootId>,
     /// The high water marks `stream.getDefaultHighWaterMark` returns.
@@ -211,6 +214,8 @@ pub(crate) struct Native {
     pub(crate) stream: crate::modules::stream_binding::State,
     pub(crate) tcp_listeners: std::collections::HashMap<u64, quench_runtime::RootId>,
     pub(crate) zlib: crate::modules::zlib_native_shared_vm::State,
+    /// `fs` reads and stats running on native workers, by poll slot.
+    pub(crate) fs_offload: crate::modules::fs_shared_vm::offload::Table,
 }
 
 /// The bootstrap's intrinsics of `node:util` and `node:stream`.
@@ -290,6 +295,15 @@ impl Default for Net {
 }
 
 impl SharedNodeState {
+    /// Records `epoch` as pruned; `false` when the tables were already pruned at it.
+    pub(crate) fn mark_collected_pruned(&mut self, epoch: u64) -> bool {
+        if self.collected_pruned_epoch == Some(epoch) {
+            return false;
+        }
+        self.collected_pruned_epoch = Some(epoch);
+        true
+    }
+
     fn new(
         fs: crate::modules::fs_state::FsState,
         cwd: crate::modules::process_state::ProcessCwd,
@@ -348,6 +362,7 @@ impl SharedNodeState {
             path_module: None,
             timer_handle_api: None,
             tick_invocation: None,
+            collected_pruned_epoch: None,
             error_event_name: None,
             stream_high_water_marks: Default::default(),
             emitter_keys: None,

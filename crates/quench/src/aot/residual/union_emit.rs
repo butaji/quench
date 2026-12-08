@@ -42,8 +42,9 @@ fn undefined_word(kind: &Val) -> i64 {
 
 impl Emitter<'_, '_> {
     /// The words `tag` writes of a new object of `class`: its class word where the class is tagged.
-    pub(super) fn tagged_words(&self, class: u32) -> usize {
-        usize::from(self.module.analysis.is_tagged(class))
+    pub(super) fn tagged(&self, class: u32) -> impl Fn(usize) -> bool + use<> {
+        let tagged = self.module.analysis.is_tagged(class);
+        move |word| tagged && word == 0
     }
 
     /// Stores `class` in the class word of `object` where the class is tagged.
@@ -130,7 +131,7 @@ impl Emitter<'_, '_> {
             self.throw_arms(pc, word, &throws)?;
             match direct {
                 true => self.call_function(state, first, None, Some(object), window)?,
-                false => self.table_call(state, table, (word, targets), (object, window))?,
+                false => self.table_call(state, table, word, (object, window))?,
             }
         };
         self.conform(held, &self.returns_of(first), returns)
@@ -142,7 +143,7 @@ impl Emitter<'_, '_> {
         &mut self,
         state: &[Val],
         (first, entries, lowest): (u32, Vec<u32>, i64),
-        (word, targets): (ir::Value, &[Target]),
+        word: ir::Value,
         (object, window): (ir::Value, RegisterWindow),
     ) -> Result<Held, String> {
         self.note_call();
@@ -150,12 +151,11 @@ impl Emitter<'_, '_> {
         let arguments = self.call_arguments(state, first, None, Some(object), window)?;
         let table = self.data.table(self.b, entries, self.module.pointer);
         let signature = self.b.import_signature(signature);
-        let collects = self.targets_collect(targets);
         let result = code::table_call(
             self.b,
             (table, lowest),
             word,
-            (signature, collects),
+            signature,
             &arguments,
         );
         self.reload_headers();
@@ -180,13 +180,6 @@ impl Emitter<'_, '_> {
         }
         self.b.switch_to_block(rest);
         Ok(())
-    }
-
-    /// Whether a call of any of `targets` may collect (`collects`).
-    fn targets_collect(&self, targets: &[Target]) -> bool {
-        targets
-            .iter()
-            .any(|target| matches!(target, Target::Call(_, function) if self.collects(*function)))
     }
 
     /// The first method, the table's module function indices (one per class from the lowest class on) and the lowest

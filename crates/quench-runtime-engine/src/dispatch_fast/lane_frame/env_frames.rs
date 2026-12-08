@@ -89,17 +89,7 @@ pub(super) unsafe fn environment_slot_read(cx: *mut (), slot: u16) -> Option<Val
     let cx = cx.cast::<LaneContext>();
     if !unsafe { (*cx).registers }.env().is_deleted() {
         let (storage, _, function) = unsafe { window_storage(cx) }?;
-        if !function.local_slot_uses_environment(usize::from(slot)) || aliases_arguments(function) {
-            return None;
-        }
-        let mut stage = Concrete::new(std::ptr::null());
-        return quench_runtime::staged::environment::environment_slot(
-            &mut stage,
-            storage as u64,
-            slot,
-            (),
-        )
-        .map(Value::from_bits);
+        return staged_slot(storage, function, slot)?.map(Value::from_bits);
     }
     if let Some(read) = unsafe { uncaptured_read(cx, slot) } {
         return read;
@@ -108,18 +98,32 @@ pub(super) unsafe fn environment_slot_read(cx: *mut (), slot: u16) -> Option<Val
     let vm = unsafe { vm(cx) };
     let frame = &vm.frames[unsafe { (*cx).frame() }];
     let function = unsafe { &*(*cx).code }.function(frame.function as usize);
-    if !function.local_slot_uses_environment(usize::from(slot)) || aliases_arguments(function) {
-        return None;
-    }
-    let mut stage = Concrete::new(std::ptr::null());
-    if let Some(value) =
-        quench_runtime::staged::environment::environment_slot(&mut stage, storage as u64, slot, ())
-    {
+    if let Some(value) = staged_slot(storage, function, slot)? {
         return Some(Value::from_bits(value));
     }
     // A per-iteration copy shares every slot it does not renew with the slot's owner, which holds it
     // (`EnvironmentSlots::iteration_copy`): one hop, not the general path's binding search.
     vm.environment_slot_ordinary(frame.env, usize::from(slot))
+}
+
+/// The staged read of `function`'s local `slot` in `storage`: `None` where the slot is no
+/// environment's or `arguments` aliases the parameters, else the read, absent where the
+/// storage does not hold the slot densely.
+fn staged_slot(
+    storage: *mut quench_runtime::tier_surface::EnvironmentSlots,
+    function: &quench_runtime::bytecode::Function,
+    slot: u16,
+) -> Option<Option<u64>> {
+    if !function.local_slot_uses_environment(usize::from(slot)) || aliases_arguments(function) {
+        return None;
+    }
+    let mut stage = Concrete::new(std::ptr::null());
+    Some(quench_runtime::staged::environment::environment_slot(
+        &mut stage,
+        storage as u64,
+        slot,
+        (),
+    ))
 }
 
 /// The local `slot` of the running frame where it holds the binding itself, and its function: a frame of a
@@ -133,7 +137,10 @@ pub(super) unsafe fn environment_slot_read(cx: *mut (), slot: u16) -> Option<Val
 unsafe fn uncaptured_local(
     cx: *mut LaneContext,
     slot: u16,
-) -> Option<(&'static mut Value, &'static quench_runtime::bytecode::Function)> {
+) -> Option<(
+    &'static mut Value,
+    &'static quench_runtime::bytecode::Function,
+)> {
     let vm = unsafe { vm(cx) };
     let frame = &mut vm.frames[unsafe { (*cx).frame() }];
     if frame.captured || frame.function == quench_runtime::vm::ROOT_FUNCTION_ID {
@@ -162,7 +169,12 @@ unsafe fn uncaptured_read(cx: *mut LaneContext, slot: u16) -> Option<Option<Valu
 ///
 /// # Safety
 /// As `uncaptured_local`.
-unsafe fn uncaptured_store(cx: *mut LaneContext, slot: u16, value: Value, define: bool) -> Option<bool> {
+unsafe fn uncaptured_store(
+    cx: *mut LaneContext,
+    slot: u16,
+    value: Value,
+    define: bool,
+) -> Option<bool> {
     let (local, function) = unsafe { uncaptured_local(cx, slot) }?;
     if (local.is_deleted() && !define) || function.is_self_binding_slot(usize::from(slot)) {
         return Some(false);
@@ -180,7 +192,12 @@ unsafe fn uncaptured_store(cx: *mut LaneContext, slot: u16, value: Value, define
 /// # Safety
 /// `cx` is the running lane's context.
 #[inline(never)]
-pub(super) unsafe fn environment_slot_write(cx: *mut (), slot: u16, value: Value, define: bool) -> bool {
+pub(super) unsafe fn environment_slot_write(
+    cx: *mut (),
+    slot: u16,
+    value: Value,
+    define: bool,
+) -> bool {
     let cx = cx.cast::<LaneContext>();
     let vm = unsafe { vm(cx) };
     if vm.scope.with_entered {
@@ -200,7 +217,13 @@ pub(super) unsafe fn environment_slot_write(cx: *mut (), slot: u16, value: Value
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-unsafe fn owned_slot_write(vm: &mut Vm, cx: *mut LaneContext, slot: u16, value: Value, define: bool) -> bool {
+unsafe fn owned_slot_write(
+    vm: &mut Vm,
+    cx: *mut LaneContext,
+    slot: u16,
+    value: Value,
+    define: bool,
+) -> bool {
     let frame = &vm.frames[unsafe { (*cx).frame() }];
     // Only an activation that owns its environment keeps its slots there: an uncaptured frame's
     // `env` is its closure's, whose slot of the same index is another function's binding.
@@ -235,7 +258,13 @@ pub(crate) unsafe fn open_environment_slot(cx: *mut LaneContext, slot: u16) -> b
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-unsafe fn window_slot_write(vm: &mut Vm, cx: *mut LaneContext, slot: u16, value: Value, define: bool) -> bool {
+unsafe fn window_slot_write(
+    vm: &mut Vm,
+    cx: *mut LaneContext,
+    slot: u16,
+    value: Value,
+    define: bool,
+) -> bool {
     let Some((storage, environment, function)) = (unsafe { window_storage(cx) }) else {
         return false;
     };
@@ -249,7 +278,11 @@ unsafe fn window_slot_write(vm: &mut Vm, cx: *mut LaneContext, slot: u16, value:
         vm.write_barrier(environment);
     }
     if define {
-        return unsafe { quench_runtime::staged::environment::concrete_environment_slot_define(storage, slot, value) };
+        return unsafe {
+            quench_runtime::staged::environment::concrete_environment_slot_define(
+                storage, slot, value,
+            )
+        };
     }
     unsafe {
         quench_runtime::staged::environment::concrete_environment_slot_store(storage, slot, value)

@@ -159,8 +159,11 @@ pub(super) fn as_array(kind: &Val) -> Option<Val> {
 /// (`Emitter::assume`), the run restarting as the engine's where it holds another kind, and the register holds that
 /// kind from there on: the check proves it for every later use.
 pub(super) fn assumed(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> [Option<(usize, Val)>; 2] {
-    let uses = used_as(cx, instruction, state);
     // A check needs the run's exact fallback, which withholds the image's output until it ends (`heap::assume`).
+    if !super::heap::fallback() {
+        return [None, None];
+    }
+    let uses = used_as(cx, instruction, state);
     match uses.iter().any(Option::is_some) && super::heap::assume() {
         true => uses,
         false => [None, None],

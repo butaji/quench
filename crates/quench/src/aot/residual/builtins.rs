@@ -26,6 +26,8 @@ const RADIX_ABSENT: i32 = 0;
 
 /// The most arguments a `Math.min` or `Math.max` row takes (`MathCall::Extreme`); a missing one is the identity.
 const MAX_EXTREME_ARGUMENTS: usize = 2;
+/// The operands of `Math.imul`, which takes two.
+const IMUL_ARGUMENTS: usize = 2;
 
 /// The radix of the decimal digits, in which an integer's ToString reads back as itself.
 const DECIMAL_RADIX: i64 = 10;
@@ -85,7 +87,7 @@ fn math(call: MathCall, arguments: &[Val]) -> Result<Val, String> {
     let count = match call {
         MathCall::Unary(_) => 1..=1,
         // Two operands: a missing one is `undefined`, whose ToInt32 is 0, which the residual does not emit.
-        MathCall::Imul => 2..=2,
+        MathCall::Imul => IMUL_ARGUMENTS..=IMUL_ARGUMENTS,
         _ => 1..=MAX_EXTREME_ARGUMENTS,
     };
     if !count.contains(&arguments.len()) {
@@ -160,15 +162,7 @@ fn rounding(operation: FloatUnary, argument: &Val) -> Option<Val> {
         }
         _ => return None,
     };
-    // `ceil` and `trunc` answer `-0` for a member in `(-1, -0]`: an interval of `[+0, ..)` or `(.., -1]` has none,
-    // and `floor` answers `-0` only for a member `-0` itself.
-    let from_positive_zero = low.total_cmp(&0.0) != Ordering::Less && !negative_zero;
-    let at_most_minus_one = high.total_cmp(&-1.0) != Ordering::Greater;
-    let no_negative_zero = match operation {
-        FloatUnary::Floor => !negative_zero,
-        _ => from_positive_zero || at_most_minus_one,
-    };
-    if !no_negative_zero {
+    if !rounds_without_negative_zero(operation, low, high, negative_zero) {
         return None;
     }
     let round = match operation {
@@ -182,6 +176,23 @@ fn rounding(operation: FloatUnary, argument: &Val) -> Option<Val> {
         true => Val::Int(range),
         false => Val::Integer(range),
     })
+}
+
+/// Whether rounding the interval `low..=high` by `operation` never answers `-0`, which only `ceil` and `trunc` answer for
+/// a member in `(-1, -0]`: an interval of `[+0, ..)` or `(.., -1]` has none, and `floor` answers `-0` only for a member
+/// `-0` itself (`negative_zero` says the interval holds it).
+fn rounds_without_negative_zero(
+    operation: FloatUnary,
+    low: f64,
+    high: f64,
+    negative_zero: bool,
+) -> bool {
+    let from_positive_zero = low.total_cmp(&0.0) != Ordering::Less && !negative_zero;
+    let at_most_minus_one = high.total_cmp(&-1.0) != Ordering::Greater;
+    match operation {
+        FloatUnary::Floor => !negative_zero,
+        _ => from_positive_zero || at_most_minus_one,
+    }
 }
 
 /// The bounds and `-0` flag of an interval with no NaN member and finite ends: a NaN rounds to NaN, and an infinite end
