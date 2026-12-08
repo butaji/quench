@@ -78,7 +78,6 @@ impl Options {
             .arg(binary)
             .arg("--report")
             .arg(report)
-            .arg("--engine-fallback")
             .arg("--profile")
             .arg(&self.profile);
         if let Some(sdk) = &self.sdk_report {

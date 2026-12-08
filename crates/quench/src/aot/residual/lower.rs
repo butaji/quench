@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 43] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 44] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -73,6 +73,7 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 43] = [
     ("quench_text_substring", &[T::P, T::I32, T::I32], &[T::I8]),
     ("quench_string_units", &[T::P], &[T::I32]),
     ("quench_string_unit", &[T::P, T::I32], &[T::I32]),
+    ("quench_arena_allocate_preserving", &[T::P], &[T::P]),
     ("quench_input_read", &[T::P, T::I64], &[T::I64]),
     (
         "quench_input_line_end",
@@ -84,6 +85,18 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 43] = [
 /// The import index of the bump record (`host::BUMP_SYMBOL`), the one support symbol past the edge rows the residual
 /// takes the address of rather than calls; the reached functions are declared after it.
 pub(super) const BUMP_IMPORT: u32 = EDGES.len() as u32;
+/// The entry's symbol in a program its engine's process runs first, where a failed check restarts the run as the
+/// engine's (`kinds::Host::Engine`): beside the engine's own `main` (`memory::run`, `run_linked`).
+pub(crate) const ENGINE_ENTRY: &str = "quench_residual_main";
+
+/// The entry's symbol: the process's `main` in an image of its own, else `ENGINE_ENTRY`.
+fn entry_symbol() -> &'static str {
+    match super::heap::fallback() {
+        true => ENGINE_ENTRY,
+        false => "main",
+    }
+}
+
 const DEFINED_FROM: usize = BUMP_IMPORT as usize + 1;
 
 /// An edge row by its index in `EDGES`.
@@ -151,6 +164,8 @@ pub(super) enum Edge {
     StringUnits,
     /// The UTF-16 unit of a string past ASCII at an index, or `NO_UNIT` (`string_slice_edges::quench_string_unit`).
     StringUnit,
+    /// `ArenaAllocate` keeping every register but its result (`preserving::PRESERVING`), where a float outlives it.
+    ArenaAllocatePreserving,
 }
 
 impl Edge {
@@ -159,31 +174,7 @@ impl Edge {
     pub(super) const fn returns(self) -> bool {
         !matches!(self, Edge::Restart)
     }
-
-    /// Whether the edge row may collect (`replay_support::collector`): it makes a new object, so a call of it is a
-    /// safepoint. A row that only grows a buffer (an array's values, a message's text) allocates without collecting:
-    /// what growth leaves behind is at most what the buffer holds, and the next new object collects it.
-    pub(super) const fn collects(self) -> bool {
-        matches!(
-            self,
-            Edge::ArenaAllocate
-                | Edge::NumberFixed
-                | Edge::NumberPrecision
-                | Edge::NumberRadix
-                | Edge::TextString
-        )
-    }
 }
-
-/// The rows a residual function calls only on a rare path (an array's growth past its length), through a trampoline
-/// each (`replay_support::preserving`) that keeps every register and takes the row's integer arguments as a frame
-/// record behind one pointer (`closed_code::call`): the call clobbers nothing and fixes one register, so the values a
-/// hot loop keeps live across the rare path stay in registers on every iteration. x86-64 alone has the trampolines.
-const PRESERVING: [Edge; 1] = [Edge::ArrayReserve];
-/// The suffix of a preserving row's trampoline symbol: the row's own symbol, then this.
-const PRESERVING_SUFFIX: &str = "_preserving";
-/// The Cranelift ISA (`TargetIsa::name`) whose images link the trampolines: x86-64's.
-const PRESERVING_ISA: &str = "x64";
 
 /// The ABI type of numeric rank `rank` (`Val::rank`).
 pub(super) fn rank_type(rank: u8) -> ir::Type {
@@ -199,13 +190,11 @@ pub(super) struct Module<'a> {
     /// a function the program does not reach.
     pub(super) declared: Vec<Option<(u32, ir::Signature)>>,
     pub(super) call_conv: ir::CallConv,
-    /// Whether the target has the preserving rows' trampolines (`PRESERVING_ISA`).
+    /// Whether the target has the preserving rows' trampolines (`preserving::RECORDED_ISA`).
     pub(super) preserving: bool,
     pub(super) pointer: ir::Type,
     pub(super) entry_path: Vec<u8>,
     pub(super) frontend: ir::TargetFrontendConfig,
-    /// Per function, whether it may collect (`collects`): true until it is emitted and found not to.
-    pub(super) collects: std::cell::RefCell<Vec<bool>>,
 }
 
 impl Module<'_> {
@@ -239,16 +228,11 @@ impl Module<'_> {
     }
 
     /// The symbol and signature the image imports the edge row at `index` of `EDGES` by: a preserving row's trampoline
-    /// with every register kept (`PRESERVING`), where the target has them.
+    /// with every register kept (`preserving`).
     pub(super) fn edge_import(&self, index: usize) -> (String, ir::Signature) {
         let (name, params, returns) = EDGES[index];
-        let mut signature = self.signature(params, returns);
-        if !(self.preserving && PRESERVING.iter().any(|edge| *edge as usize == index)) {
-            return (name.to_owned(), signature);
-        }
-        signature.call_conv = ir::CallConv::PreserveAll;
-        signature.params = vec![ir::AbiParam::new(self.pointer)];
-        (format!("{name}{PRESERVING_SUFFIX}"), signature)
+        let signature = self.signature(params, returns);
+        super::preserving::import(self, index, name, signature)
     }
 
     /// The declaration index and signature of the reached function `index`.
@@ -319,12 +303,17 @@ pub(super) fn object(
     // A call that may throw names its callee from the source (`throw_not_function`): the source's call sites are
     // parsed once here, not each function's text once per such call.
     program.freeze_native_diagnostics();
-    let definition = |_, name, function| Ok(NativeFunction::Definition { name, function });
+    // Leaves are spliced as each definition is emitted, callees first (`callees_first`), as the in-process build does.
+    let mut splicer = quench_layers::engine::LeafSplicer::new(&*isa);
+    let definition = |index, name, function| {
+        let function = splicer.splice(index, function)?;
+        Ok(NativeFunction::Definition { name, function })
+    };
     let (mut functions, defined, records, sites, provenance) =
         functions(program, analysis, entry_path, &*isa, definition)?;
     functions.extend(defined);
     Ok((
-        emit_native_module_with_sites("quench_residual_image", functions, records, target, sites)?,
+        emit_native_module_with_sites("quench_residual_image", functions, records, isa, sites)?,
         provenance,
     ))
 }
@@ -348,11 +337,10 @@ pub(super) fn functions<T>(
         analysis,
         declared: vec![None; analysis.functions.len()],
         call_conv: isa.default_call_conv(),
-        preserving: isa.name() == PRESERVING_ISA,
+        preserving: isa.name() == super::preserving::RECORDED_ISA,
         pointer: isa.pointer_type(),
         entry_path: entry_path.as_bytes().to_vec(),
         frontend: isa.frontend_config(),
-        collects: std::cell::RefCell::new(vec![true; analysis.functions.len()]),
     };
     let reached: Vec<(u32, &FunctionKinds)> = analysis
         .functions
@@ -381,7 +369,7 @@ pub(super) fn functions<T>(
     Ok((functions, defined, data.records, sites, provenance))
 }
 
-/// What `define` made of each definition of `reached`, in its order, emitted callees first (`collects::order`), and
+/// What `define` made of each definition of `reached`, in its order, emitted callees first (`callees_first`), and
 /// where their instructions came from. Past the first refusal nothing more is defined: the program declines.
 fn define_functions<T>(
     module: &Module<'_>,
@@ -394,7 +382,7 @@ fn define_functions<T>(
     let mut defined: Vec<Option<T>> = (0..reached.len()).map(|_| None).collect();
     // Every function's refusal, not the first one's: one compile names each blocker (R-cb).
     let mut refusals = Vec::new();
-    for at in super::collects::order(module.program, module.analysis, reached) {
+    for at in super::callees_first::order(module.program, module.analysis, reached) {
         let (index, kinds) = reached[at];
         let (function, emitted) = match emit_function(module, data, &mut context, index, kinds) {
             Ok(emitted) => emitted,
@@ -405,7 +393,7 @@ fn define_functions<T>(
         };
         provenance += emitted;
         let name = match index == module.analysis.entry {
-            true => "main".to_owned(),
+            true => entry_symbol().to_owned(),
             false => super::symbol_name(module, index),
         };
         if quench_runtime::trace::Channel::AotIr.on() {
@@ -605,10 +593,7 @@ fn emit_with(
         emitter.fields = super::field_cache::FieldCache::off(emitter.code.len());
     }
     let provenance = emitter.run()?;
-    quench_layers::engine::closed_code::declare_roots(&mut builder, module.pointer);
-    if let Some(collects) = module.collects.borrow_mut().get_mut(index as usize) {
-        *collects = builder.has_safepoint();
-    }
     builder.finalize(module.frontend);
+    super::preserving::preserving(&mut function);
     Ok((function, provenance))
 }

@@ -139,6 +139,11 @@ impl NativeTarget {
         }
     }
 
+    /// Whether the target's triple is the host's: the one an object of this build (the AOT support object) links on.
+    pub fn on_host_triple(&self) -> bool {
+        self.triple == Triple::host()
+    }
+
     /// Whether this target's base bodies take their stencils from the x86-64-v3 library
     /// (`quench_bjit::rustc::with_library`): an x86-64-v3 baseline, or the host's CPU where it
     /// runs that level; every other baseline takes the baseline library.
@@ -176,7 +181,7 @@ impl NativeTarget {
                 self.triple
             ));
         }
-        if self.baseline == IsaBaseline::Native && self.triple != Triple::host() {
+        if self.baseline == IsaBaseline::Native && !self.on_host_triple() {
             return Err(format!(
                 "CPU baseline native is the host's CPU; {} is not the host",
                 self.triple

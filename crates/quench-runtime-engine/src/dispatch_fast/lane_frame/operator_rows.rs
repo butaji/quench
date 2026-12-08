@@ -27,8 +27,8 @@ script_handler! {
         let number = if INT32 {
             // A relation to an int32 constant compares int32s: any other left operand leaves at the miss.
             match quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, destination, left, right) {
-                Some(NumberOperation::RelationValue(RelationValueOperation { destination, left, right, relation, .. })) => Some(NumberOperation::RelationValue(RelationValueOperation {
-                    destination, left, right, relation, domain: quench_runtime::staged::Domain::Int32 })),
+                Some(NumberOperation::RelationValue(relation)) => Some(NumberOperation::RelationValue(RelationValueOperation {
+                    domain: quench_runtime::staged::Domain::Int32, ..relation })),
                 other => other,
             }
         } else {
@@ -271,11 +271,13 @@ script_handler! {
                     operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTER_CONSTANT> as Handler
                 } else if const { FORM == OPERANDS_REGISTER_INT32 } {
                     operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTER_CONSTANT> as Handler
-                } else if const { FORM == OPERANDS_INT32 } {
+                } else if const { FORM != OPERANDS_ANY } {
+                    // An int32 constant's or a Number form's pair is no Number pair (a concatenation, a BigInt, a
+                    // mixed relation): the any form, whose step asks the lane's pure binary (`binary_values`).
                     operator_row::<OP, ACC, OPERATOR, OPERANDS_ANY> as Handler
                 } else {
-                    // The Number form's operand pair is no Number pair: the general step's row.
-                    general_step_in_lane as Handler
+                    // A pair the pure binary leaves too runs guest code: this execution takes the general step.
+                    resume!(cx, general_step(cx, r, ip, view))
                 };
                 requicken(ip, widened);
                 sibling!(widened, r, ip, view)

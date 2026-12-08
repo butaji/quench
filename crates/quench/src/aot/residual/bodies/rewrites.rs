@@ -123,8 +123,12 @@ impl Bodies {
         }
     }
 
-    /// Gives `function` the code `spliced` unfolds (`splice::unfolded_into`).
+    /// Gives `function` the code `spliced` unfolds (`splice::unfolded_into`); each call of it that runs a copy names the
+    /// pc its instruction moved to.
     pub(in crate::aot::residual) fn set_spliced(&mut self, function: usize, spliced: super::super::splice::Spliced) {
+        for clone in self.clones.iter_mut().filter(|clone| clone.caller as usize == function) {
+            clone.pc = spliced.starts[clone.pc as usize];
+        }
         self.truncated[function] = truncated(&spliced.code);
         self.index[function] = Index::of(&spliced.code);
         self.code[function] = spliced.code;

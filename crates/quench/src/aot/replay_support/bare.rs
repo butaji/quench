@@ -3,7 +3,7 @@
 
 use core::arch::{asm, naked_asm};
 
-use crate::{MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND, NANOSECONDS_PER_SECOND, TIMESPEC_WORDS};
+use crate::{MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND, TIMESPEC_WORDS};
 
 /// The kernel's call numbers and the registers it takes them in.
 #[cfg(target_arch = "x86_64")]
@@ -152,20 +152,13 @@ pub(super) fn executable_path(buffer: &mut [u8]) -> usize {
 pub(super) const CONTIGUOUS: bool = true;
 
 /// Ends the process with `status`.
-/// The wall clock (`CLOCK_REALTIME`) and the monotonic one.
+/// The wall clock's id.
 const CLOCK_REALTIME: usize = 0;
-const CLOCK_MONOTONIC: usize = 1;
 
 /// The time now, in whole milliseconds since the epoch, as `Date.now()` reads it.
 pub(super) fn time_value() -> f64 {
     let time = clock(CLOCK_REALTIME);
     time[0] as f64 * MILLISECONDS_PER_SECOND + (time[1] / NANOSECONDS_PER_MILLISECOND) as f64
-}
-
-/// The monotonic clock, in nanoseconds: what the collector times its work and the run's between collections by.
-pub(super) fn monotonic_nanos() -> u64 {
-    let time = clock(CLOCK_MONOTONIC);
-    (time[0] * NANOSECONDS_PER_SECOND + time[1]) as u64
 }
 
 /// The `timespec` of clock `id`.
@@ -459,11 +452,26 @@ unsafe extern "C" fn memmove(to: *mut u8, from: *const u8, length: usize) -> *mu
     to
 }
 
+/// Fills `length` bytes with `byte`: a word a step, the last word written over the step's end; byte by byte below a word.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn memset(to: *mut u8, byte: i32, length: usize) -> *mut u8 {
-    for at in 0..length {
-        // SAFETY: the caller's contract.
-        unsafe { *to.add(at) = byte as u8 };
+    const WORD: usize = core::mem::size_of::<u64>();
+    let fill = u64::from_ne_bytes([byte as u8; WORD]);
+    let Some(end) = length.checked_sub(WORD) else {
+        for at in 0..length {
+            // SAFETY: the caller's contract.
+            unsafe { *to.add(at) = byte as u8 };
+        }
+        return to;
+    };
+    // SAFETY: the caller's contract; a word written below `end` lies below `length`.
+    unsafe {
+        let mut at = 0;
+        while at < end {
+            to.add(at).cast::<u64>().write_unaligned(fill);
+            at += WORD;
+        }
+        to.add(end).cast::<u64>().write_unaligned(fill);
     }
     to
 }

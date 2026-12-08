@@ -23,20 +23,42 @@ pub(super) const OUT_OF_MEMORY: i32 = 134;
 static mut BASE: usize = 0;
 static mut TOP: usize = 0;
 static mut END: usize = 0;
-/// The regions open (`collector::Bump::open`, where a site reads it in line): how many marks no release has closed. A
+/// The regions open: how many marks no release has closed (`set_open`, which a site reads in line as
+/// `collector::Bump::open`). A
 /// throw past a region's return leaves one open until a release back to the arena's start, which no open region can
 /// have taken a mark above; meanwhile what is allocated stays in the region arena, which the collector reads as roots,
 /// and an outer release frees it only where it was allocated within that region.
 ///
 /// # Safety
 /// The run's one thread owns the arena.
-unsafe fn open() -> &'static mut usize {
-    unsafe { &mut (*core::ptr::addr_of_mut!(super::collector::quench_bump)).open }
+static mut OPEN: usize = 0;
+
+/// The regions open (`OPEN`).
+///
+/// # Safety
+/// The run's one thread owns the arena.
+unsafe fn open() -> usize {
+    unsafe { OPEN }
+}
+
+/// Sets the regions open to `count`, and the bump record's mask to match (`collector::Bump::open`).
+///
+/// # Safety
+/// The run's one thread owns the arena.
+unsafe fn set_open(count: usize) {
+    unsafe {
+        OPEN = count;
+        (*core::ptr::addr_of_mut!(super::collector::quench_bump)).open = match count {
+            0 => 0,
+            _ => usize::MAX,
+        };
+    }
 }
 
 /// `bytes` of memory for a new object, aligned: the region arena's inside an open region (where the break moves
 /// contiguously), else the collected heap's, which may collect first; the process ends where the system gives no
 /// more.
+#[unsafe(export_name = "quench_arena_allocate")]
 pub(super) extern "C" fn arena_allocate(bytes: usize) -> *mut u8 {
     allocate_in(bytes, true, true)
 }
@@ -61,7 +83,7 @@ pub(super) fn grow_unzeroed(bytes: usize, scanned: bool) -> (*mut u8, usize) {
     let size = (bytes + ALIGNMENT - 1) & !(ALIGNMENT - 1);
     // SAFETY: the run's one thread owns the arena.
     unsafe {
-        if !super::system::CONTIGUOUS || *open() == 0 {
+        if !super::system::CONTIGUOUS || open() == 0 {
             return super::collector::allocate_unzeroed(size, false, scanned);
         }
         if TOP + size > END {
@@ -79,7 +101,7 @@ fn allocate_in(bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
     let size = (bytes + ALIGNMENT - 1) & !(ALIGNMENT - 1);
     // SAFETY: the run's one thread owns the arena.
     unsafe {
-        if !super::system::CONTIGUOUS || *open() == 0 {
+        if !super::system::CONTIGUOUS || open() == 0 {
             // Bytes the marking never reads are read only up to the length their caller writes: no zeroing.
             return match scanned {
                 true => super::collector::allocate(size, collects, scanned),
@@ -272,7 +294,7 @@ pub extern "C" fn quench_arena_mark() -> usize {
     // SAFETY: the run's one thread owns the arena.
     unsafe {
         start();
-        *open() += 1;
+        set_open(open() + 1);
         TOP
     }
 }
@@ -283,9 +305,9 @@ pub extern "C" fn quench_arena_release(mark: usize) {
     // SAFETY: the run's one thread owns the arena; memory past a mark in one region stays mapped.
     unsafe {
         TOP = mark;
-        *open() = match mark == BASE {
+        set_open(match mark == BASE {
             true => 0,
             false => open().saturating_sub(1),
-        };
+        });
     }
 }

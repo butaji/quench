@@ -927,6 +927,39 @@ macro_rules! isle_common_prelude_methods {
             }
         }
 
+        /// Quench: whether `lhs cc rhs` holds: `cc` as the set of the four
+        /// outcomes of an IEEE comparison (unordered, less, equal, greater) it
+        /// accepts, tested against the one the constants have.
+        fn f64_compare(&mut self, cc: &FloatCC, lhs: Ieee64, rhs: Ieee64) -> u64 {
+            const UN: u8 = 1;
+            const LT: u8 = 2;
+            const EQ: u8 = 4;
+            const GT: u8 = 8;
+            let accepts = match *cc {
+                FloatCC::Ordered => LT | EQ | GT,
+                FloatCC::Unordered => UN,
+                FloatCC::Equal => EQ,
+                FloatCC::NotEqual => UN | LT | GT,
+                FloatCC::OrderedNotEqual => LT | GT,
+                FloatCC::UnorderedOrEqual => UN | EQ,
+                FloatCC::LessThan => LT,
+                FloatCC::LessThanOrEqual => LT | EQ,
+                FloatCC::GreaterThan => GT,
+                FloatCC::GreaterThanOrEqual => GT | EQ,
+                FloatCC::UnorderedOrLessThan => UN | LT,
+                FloatCC::UnorderedOrLessThanOrEqual => UN | LT | EQ,
+                FloatCC::UnorderedOrGreaterThan => UN | GT,
+                FloatCC::UnorderedOrGreaterThanOrEqual => UN | GT | EQ,
+            };
+            let outcome = match lhs.partial_cmp(&rhs) {
+                None => UN,
+                Some(core::cmp::Ordering::Less) => LT,
+                Some(core::cmp::Ordering::Equal) => EQ,
+                Some(core::cmp::Ordering::Greater) => GT,
+            };
+            u64::from(accepts & outcome != 0)
+        }
+
         #[inline]
         fn unpack_value_array_2(&mut self, arr: &ValueArray2) -> (Value, Value) {
             let [a, b] = *arr;

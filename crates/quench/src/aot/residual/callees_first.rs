@@ -1,7 +1,6 @@
-//! Which residual functions may collect (`replay_support::collector`): one that calls a collecting edge row
-//! (`lower::Edge::collects`) or a function that may collect. A call of a function that never collects is no
-//! safepoint, so no live word is spilled around it (`closed_code::quiet_call`). Functions are emitted callees first
-//! (`order`), so each call sees whether its callee collects; a callee on a cycle with its caller is taken to collect.
+//! The order residual functions are emitted in: callees first, so the in-process build's leaf splicer
+//! (`LeafSplicer`, which splices only the leaves defined before a caller) sees each leaf its caller calls. A callee on
+//! a cycle with its caller comes after it.
 use super::kinds::{Analysis, FunctionKinds};
 use quench_runtime::ResidualProgram;
 

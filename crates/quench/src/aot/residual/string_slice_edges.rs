@@ -27,6 +27,7 @@ unsafe fn text<'a>(string: *const u8) -> (u64, &'a str) {
 ///
 /// # Safety
 /// As `text`.
+#[unsafe(no_mangle)]
 pub(super) unsafe extern "C" fn quench_string_units(string: *const u8) -> i32 {
     // SAFETY: the caller's contract.
     let (_, text) = unsafe { text(string) };
@@ -37,6 +38,7 @@ pub(super) unsafe extern "C" fn quench_string_units(string: *const u8) -> i32 {
 ///
 /// # Safety
 /// As `text`.
+#[unsafe(no_mangle)]
 pub(super) unsafe extern "C" fn quench_string_unit(string: *const u8, index: i32) -> i32 {
     // SAFETY: the caller's contract.
     let (_, text) = unsafe { text(string) };
@@ -50,6 +52,7 @@ pub(super) unsafe extern "C" fn quench_string_unit(string: *const u8, index: i32
 ///
 /// # Safety
 /// As `text`.
+#[unsafe(no_mangle)]
 pub(super) unsafe extern "C" fn quench_text_substring(string: *const u8, start: i32, end: i32) -> bool {
     // SAFETY: the caller's contract.
     let (word, text) = unsafe { text(string) };

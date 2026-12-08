@@ -1,7 +1,44 @@
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/alias_analysis.rs b/src/alias_analysis.rs
 --- cranelift-codegen-0.137.1/src/alias_analysis.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/alias_analysis.rs	2026-11-11 10:32:36.535964529 +0000
-@@ -302,6 +302,12 @@
++++ b/src/alias_analysis.rs	2026-12-08 13:55:11.859310717 +0000
+@@ -240,7 +240,13 @@
+     /// flowing into this program point disagreed.
+     ///
+     /// This is the semi-lattice's bottom.
+-    Unknown,
++    ///
++    /// Quench: it names the join where the paths disagreed. Memory there is one version, the one
++    /// it held when control last entered that join: every path from that entry to a point that
++    /// still reads `Unknown(join)` stores nothing to the region (a store would name itself), and
++    /// the join dominates each such point. So two loads that read the same `Unknown(join)`, one
++    /// dominating the other, read the same word, whichever blocks join between them.
++    Unknown(Block),
+ }
+ 
+ impl From<Inst> for LastStore {
+@@ -251,9 +257,9 @@
+ }
+ 
+ impl LastStore {
+-    /// Meet two last-store values.
+-    fn meet(a: Self, b: Self) -> Self {
+-        if a == b { a } else { LastStore::Unknown }
++    /// Meet two last-store values at the join `at`.
++    fn meet(a: Self, b: Self, at: Block) -> Self {
++        if a == b { a } else { LastStore::Unknown(at) }
+     }
+ 
+     /// The last instruction to write to this slot's associated region, if
+@@ -261,7 +267,7 @@
+     fn inst(self) -> Option<Inst> {
+         match self {
+             LastStore::Inst(i) => Some(i),
+-            LastStore::NoStore | LastStore::Unknown => None,
++            LastStore::NoStore | LastStore::Unknown(_) => None,
+         }
+     }
+ }
+@@ -302,6 +308,12 @@
      /// This is also the last store for memory accesses that have no alias
      /// region: such a store may alias any region, and so is treated as a fence.
      last_fence: LastStore,
@@ -14,7 +51,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
  }
  
  /// What effect does an instruction have on the last-store state?
-@@ -381,6 +387,7 @@
+@@ -381,6 +393,7 @@
                  // NB: unlike every region slot, `self.last_fence` is *not*
                  // observed by a fence; see `observe_inst`.
                  self.last_fence = inst.into();
@@ -22,7 +59,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
              }
  
              // Trapping instructions and pure observers leave every slot alone.
-@@ -391,6 +398,7 @@
+@@ -391,6 +404,7 @@
                  can_trap: _,
              } => {
                  self.regions[region] = inst.into();
@@ -30,7 +67,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
              }
          }
      }
-@@ -574,7 +582,7 @@
+@@ -574,7 +588,7 @@
      fn get_last_store(&self, func: &Function, inst: Inst) -> LastStore {
          if let Some(memflags) = func.dfg.insts[inst].memflags() {
              return match func.dfg.mem_flags[memflags].alias_region() {
@@ -39,7 +76,14 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
                  Some(region) => self.last_store_for_region(region),
              };
          }
-@@ -596,6 +604,7 @@
+@@ -590,18 +604,19 @@
+     /// Meet `self` with `rhs`, placing the result in `self`.
+     ///
+     /// Returns `true` if `self` changed, `false` otherwise.
+-    fn meet_from(&mut self, rhs: &LastStores) -> bool {
++    fn meet_from(&mut self, rhs: &LastStores, at: Block) -> bool {
+         // NB: Destructure to make sure we don't accidentally forget a
+         // field.
          let LastStores {
              regions,
              last_fence,
@@ -47,7 +91,14 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
          } = self;
  
          let mut changed = false;
-@@ -613,6 +622,7 @@
+ 
+         let mut meet = |a: &mut LastStore, b: LastStore| {
+-            let new = LastStore::meet(*a, b);
++            let new = LastStore::meet(*a, b, at);
+             changed |= new != *a;
+             *a = new;
+         };
+@@ -613,9 +628,39 @@
          }
  
          meet(last_fence, rhs.last_fence);
@@ -55,9 +106,207 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
  
          changed
      }
++
++    /// Keeps `Unknown(at)` in each slot `previous` held it in: a disagreement at the join `at`
++    /// stays one.
++    fn stick_from(&mut self, previous: &LastStores, at: Block) {
++        let stick = |slot: &mut LastStore, old: LastStore| {
++            if old == LastStore::Unknown(at) {
++                *slot = old;
++            }
++        };
++        let max_len = core::cmp::max(self.regions.keys().len(), previous.regions.keys().len());
++        for i in 0..max_len {
++            let region = AliasRegion::new(i);
++            stick(&mut self.regions[region], previous.regions[region]);
++        }
++        stick(&mut self.last_fence, previous.last_fence);
++        stick(&mut self.other, previous.other);
++    }
++
++    /// Whether this input (of the join `at`) is `expected`, where each slot that differs is
++    /// `Unknown(at)`: a sticky disagreement (`stick_from`).
++    fn admits(&self, expected: &LastStores, at: Block) -> bool {
++        let fits = |actual: LastStore, wanted: LastStore| actual == wanted || actual == LastStore::Unknown(at);
++        let max_len = core::cmp::max(self.regions.keys().len(), expected.regions.keys().len());
++        (0..max_len).all(|i| {
++            let region = AliasRegion::new(i);
++            fits(self.regions[region], expected.regions[region])
++        }) && fits(self.last_fence, expected.last_fence)
++            && fits(self.other, expected.other)
++    }
+ }
+ 
+ /// The alias-analysis state as a walk over a single block advances it.
+@@ -643,14 +688,8 @@
+         match last_store {
+             // Each of these already names a version of memory all on its own,
+             // function wide, and so doesn't need an additional extent token.
+-            LastStore::NoStore | LastStore::Inst(_) => NULL_EXTENT,
++            LastStore::NoStore | LastStore::Inst(_) | LastStore::Unknown(_) => NULL_EXTENT,
+ 
+-            // This one, on the other hand, only names a version of memory
+-            // relative to the control-flow join that lost track of it.
+-            LastStore::Unknown => {
+-                debug_assert_ne!(self.extent, NULL_EXTENT);
+-                self.extent
+-            }
+         }
+     }
+ }
+@@ -884,52 +923,77 @@
+     }
+ 
+     fn compute_block_input_states(&mut self, func: &Function) {
++        // Quench: a block's input is recomputed from its predecessors' current outputs on every
++        // visit, not met with what it held before: a value a predecessor held only on an early
++        // visit (before a loop's back edge reached it) is not a disagreement, and meeting with it
++        // would name this block for a version its predecessors all agree on. A slot that the
++        // predecessors' outputs disagreed on once stays `Unknown` of this block (sticky), so each
++        // slot of a join changes a bounded number of times and the walk terminates.
+         let entry = func.layout.entry_block().unwrap();
+         self.block_input.insert(entry, LastStores::default());
+-
+-        // Seed the worklist in reverse post-order (well, post order, but
+-        // visited in reverse due to popping). This visits a block's
+-        // predecessors before the block itself, which minimizes the number of
+-        // times we need to reprocess a block to reach the fixed point (ignoring
+-        // backedges).
+-        let mut queue = self.domtree.cfg_postorder().to_vec();
+-        let mut queue_set: FxHashSet<Block> = queue.iter().copied().collect();
+-
+-        while let Some(block) = queue.pop() {
+-            queue_set.remove(&block);
+-
+-            let Some(mut state) = self.block_input.get(&block).cloned() else {
+-                // Nothing has propagated into this block yet, so there is
+-                // nothing to propagate out of it. If/when some predecessor gets
+-                // state to propagate to this block, it will be re-enqueued.
+-                continue;
+-            };
+-
+-            trace!("analyzing {block:?}");
+-            trace!("    initial block state = {state:?}");
+-
++        let mut preds: FxHashMap<Block, SmallVec<[Block; 4]>> = FxHashMap::default();
++        for &block in self.domtree.cfg_postorder() {
++            visit_block_succs(func, block, |_inst, succ, _from_table| {
++                let list = preds.entry(succ).or_default();
++                if !list.contains(&block) {
++                    list.push(block);
++                }
++            });
++        }
++        let mut outputs: FxHashMap<Block, LastStores> = FxHashMap::default();
++        // Visit in reverse postorder, always the earliest queued block first, so that a join sees
++        // every forward predecessor's newest output together rather than one path ahead of another.
++        let rpo: alloc::vec::Vec<Block> = self.domtree.cfg_rpo().copied().collect();
++        let mut order: FxHashMap<Block, usize> = FxHashMap::default();
++        for (index, block) in rpo.iter().enumerate() {
++            order.insert(*block, index);
++        }
++        let mut queue: alloc::collections::BTreeSet<usize> = (0..rpo.len()).collect();
++
++        while let Some(index) = queue.pop_first() {
++            let block = rpo[index];
++            if block != entry {
++                let Some(input) = Self::joined_input(&preds, &outputs, block, self.block_input.get(&block)) else {
++                    continue;
++                };
++                self.block_input.insert(block, input);
++            }
++            let mut state = self.block_input[&block].clone();
+             for inst in func.layout.block_insts(block) {
+-                trace!("    analyzing {inst:?}: {}", func.dfg.display_inst(inst));
+                 state.update(func, inst);
+-                trace!("    updated state = {state:?}");
+             }
+-
++            if outputs.get(&block) == Some(&state) {
++                continue;
++            }
++            outputs.insert(block, state);
+             visit_block_succs(func, block, |_inst, succ, _from_table| {
+-                let updated = match self.block_input.get_mut(&succ) {
+-                    Some(succ_state) => succ_state.meet_from(&state),
+-                    None => {
+-                        self.block_input.insert(succ, state.clone());
+-                        true
+-                    }
+-                };
+-
+-                if updated && queue_set.insert(succ) {
+-                    queue.push(succ);
++                if let Some(index) = order.get(&succ) {
++                    queue.insert(*index);
+                 }
+             });
+         }
+     }
+ 
++    /// The input of `block`: its reachable predecessors' outputs met at `block`, keeping each slot
++    /// that `previous` (its input before) held `Unknown` of `block`. `None` while no predecessor
++    /// has an output.
++    fn joined_input(
++        preds: &FxHashMap<Block, SmallVec<[Block; 4]>>,
++        outputs: &FxHashMap<Block, LastStores>,
++        block: Block,
++        previous: Option<&LastStores>,
++    ) -> Option<LastStores> {
++        let mut known = preds.get(&block)?.iter().filter_map(|pred| outputs.get(pred));
++        let mut input = known.next()?.clone();
++        for output in known {
++            input.meet_from(output, block);
++        }
++        if let Some(previous) = previous {
++            input.stick_from(previous, block);
++        }
++        Some(input)
++    }
++
+     /// Assert that `self.block_input` really is a fixed point.
+     ///
+     /// This should help catch regressions that don't result in miscompiles,
+@@ -961,7 +1025,7 @@
+             visit_block_succs(func, block, |_inst, succ, _from_table| {
+                 match expected.get_mut(&succ) {
+                     Some(succ_state) => {
+-                        succ_state.meet_from(&state);
++                        succ_state.meet_from(&state, succ);
+                     }
+                     None => {
+                         expected.insert(succ, state.clone());
+@@ -972,9 +1036,9 @@
+ 
+         // Our expected results should match our actual results.
+         for (&block, input) in &self.block_input {
+-            assert_eq!(
+-                expected.get(&block),
+-                Some(input),
++            let wanted = expected.get(&block);
++            assert!(
++                wanted.is_some_and(|wanted| input.admits(wanted, block)),
+                 "last-store analysis did not reach a fixpoint at {block}",
+             );
+         }
+@@ -1040,12 +1104,12 @@
+                     core::cmp::max(state.regions.keys().len(), succ_input.regions.keys().len());
+                 for i in 0..max_len {
+                     let region = AliasRegion::new(i);
+-                    if succ_input.regions[region] == LastStore::Unknown {
++                    if matches!(succ_input.regions[region], LastStore::Unknown(_)) {
+                         observe(func, &mut observed_stores, state.regions[region], observer);
+                     }
+                 }
+ 
+-                if succ_input.last_fence == LastStore::Unknown {
++                if matches!(succ_input.last_fence, LastStore::Unknown(_)) {
+                     observe(func, &mut observed_stores, state.last_fence, observer);
+                 }
+             });
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/conditional_xor.rs b/src/conditional_xor.rs
 --- cranelift-codegen-0.137.1/src/conditional_xor.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/conditional_xor.rs	2026-11-11 10:32:36.542053111 +0000
++++ b/src/conditional_xor.rs	2026-12-08 13:55:11.859504455 +0000
 @@ -0,0 +1,76 @@
 +//! Lower conditional integer updates through a mask derived from one tested bit.
 +
@@ -137,37 +386,129 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
 +}
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/context.rs b/src/context.rs
 --- cranelift-codegen-0.137.1/src/context.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/context.rs	2026-11-11 10:32:36.536062706 +0000
-@@ -386,11 +386,49 @@
++++ b/src/context.rs	2026-12-08 13:55:11.875529022 +0000
+@@ -57,6 +57,15 @@
+ 
+     /// Reused register allocator context.
+     pub(crate) regalloc_ctx: regalloc2::Ctx,
++
++    /// Drop the function's instructions and its flow analyses once lowered
++    /// (`TargetIsa::compile_function`): a caller that reads nothing of `func` after the compile
++    /// but its parameters keeps neither through register allocation.
++    pub release_ir: bool,
++
++    /// Quench: a pass the embedder runs once known branches are folded (after the egraph), returning whether it
++    /// changed the graph. Quench merges short-circuit tests and predicates the diamonds they leave there.
++    pub after_branches: Option<fn(&mut Function) -> bool>,
+ }
+ 
+ impl Context {
+@@ -81,6 +90,8 @@
+             compiled_code: None,
+             want_disasm: false,
+             regalloc_ctx: regalloc2::Ctx::default(),
++            release_ir: false,
++            after_branches: None,
+         }
+     }
+ 
+@@ -140,10 +151,16 @@
+ 
+             self.verify_if(isa)?;
+             self.optimize(isa, ctrl_plane)?;
++            if self.release_ir {
++                // Lowering reads the dominator tree only.
++                self.cfg = ControlFlowGraph::new();
++                self.loop_analysis = LoopAnalysis::new();
++            }
+             result = isa.compile_function(
+-                &self.func,
++                &mut self.func,
+                 &self.domtree,
+                 &mut self.regalloc_ctx,
++                self.release_ir,
+                 self.want_disasm,
+                 ctrl_plane,
+             );
+@@ -191,7 +208,12 @@
+ 
+         self.func.dfg.resolve_all_aliases();
+ 
+-        if opt_level != OptLevel::None {
++        // QUENCH: Cranelift 0.137's AArch64 egraph elaboration leaves effectful instructions
++        // in the graph (`egraph/elaborate.rs`'s assert) and miscompiles them, so AArch64 skips
++        // the pass until the upstream fix is picked up. Measured with it enabled (2026-11-25,
++        // M1A): V8-v7 richards 3855 -> 432, crypto 12263 -> 10342, an AOT image run.
++        let egraphs = !matches!(isa.triple().architecture, target_lexicon::Architecture::Aarch64(_));
++        if opt_level != OptLevel::None && egraphs {
+             self.egraph_pass(isa, ctrl_plane)?;
+         }
+ 
+@@ -374,6 +396,9 @@
+         );
+         let fisa = fisa.into();
+         self.compute_loop_analysis();
++        // QUENCH: invariant header loads leave their loops before the egraph, so its LICM hoists
++        // their pure users and its alias analysis sees one load per entry (`loop_loads`).
++        crate::loop_loads::run(&mut self.func, &self.cfg, &self.loop_analysis);
+         let mut alias_analysis = AliasAnalysis::new(&self.func, &self.domtree);
+         let mut pass = EgraphPass::new(
+             &mut self.func,
+@@ -386,11 +411,77 @@
          pass.run();
          log::debug!("egraph stats: {:?}", pass.stats);
          trace!("After egraph optimization:\n{}", self.func.display());
+-
+-        // Branch optimizations can invalidate these; recompute them.
 +        crate::conditional_xor::run(&mut self.func);
-+
+         self.compute_cfg();
+         self.compute_domtree();
++        let threaded = crate::known_branch::thread(&mut self.func, &self.cfg, &self.domtree);
++        if threaded {
++            self.compute_cfg();
++            self.compute_domtree();
++        }
++        if crate::known_branch::run(&mut self.func, &self.cfg, &self.domtree) || threaded {
++            self.compute_cfg();
++            self.compute_domtree();
++            self.eliminate_unreachable_code(fisa)?;
++            self.remove_constant_phis(fisa)?;
++            self.func.dfg.resolve_all_aliases();
++        }
++        if self.after_branches.is_some_and(|pass| pass(&mut self.func)) {
++            self.compute_cfg();
++            self.compute_domtree();
++            self.eliminate_unreachable_code(fisa)?;
++            self.remove_constant_phis(fisa)?;
++            self.func.dfg.resolve_all_aliases();
++        }
+ 
++        // Branch optimizations can invalidate the CFG and dominator tree; recompute them once.
++        // A rotation recomputes them itself before repairing phis, which change no edge, so
++        // they stand after it.
 +        if crate::loop_rotate::run(&mut self.func) {
 +            self.compute_cfg();
 +            self.compute_domtree();
 +            self.remove_constant_phis(fisa)?;
 +            self.func.dfg.resolve_all_aliases();
++        } else {
++            self.compute_cfg();
++            self.compute_domtree();
 +        }
- 
-         // Branch optimizations can invalidate these; recompute them.
-         self.compute_cfg();
-         self.compute_domtree();
 +        self.compute_loop_analysis();
 +        if crate::countdown::run(&mut self.func, &self.cfg, &self.domtree, &self.loop_analysis) {
 +            self.compute_cfg();
 +            self.compute_domtree();
 +            self.compute_loop_analysis();
 +        }
-+        if crate::poll_unswitch::run(&mut self.func) {
++        if crate::poll_unswitch::run(&mut self.func, (&self.cfg, &self.domtree, &self.loop_analysis)) {
 +            self.compute_cfg();
 +            self.compute_domtree();
++            // Eliminating unreachable blocks keeps the CFG (`recompute_block` per removed block) and
++            // leaves the dominator tree of the reachable ones; phi repair changes no edge.
 +            self.eliminate_unreachable_code(fisa)?;
 +            self.remove_constant_phis(fisa)?;
 +            self.func.dfg.resolve_all_aliases();
-+            self.compute_cfg();
-+            self.compute_domtree();
 +            self.compute_loop_analysis();
 +            // Splitting and phi repair expose additional induction proofs.
 +            // Retain the pre-split conversion above: coupled-loop bounds can
@@ -178,19 +519,24 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
 +                self.compute_loop_analysis();
 +            }
 +        }
- 
-+        if crate::poll_unswitch::sink_stores(&mut self.func) {
++
++        if crate::poll_unswitch::sink_stores(&mut self.func, (&self.cfg, &self.domtree, &self.loop_analysis)) {
 +            self.compute_cfg();
 +            self.compute_domtree();
 +            self.compute_loop_analysis();
 +        }
 +        crate::loop_constants::run(&mut self.func, &self.domtree, &self.loop_analysis);
++        crate::loop_entry_split::run(&mut self.func, &self.cfg, &self.loop_analysis);
++        if crate::sibling_call::run(&mut self.func) {
++            self.compute_cfg();
++        }
++        crate::operand_reuse::run(&mut self.func);
          self.verify_if(fisa)?;
  
          Ok(())
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/countdown.rs b/src/countdown.rs
 --- cranelift-codegen-0.137.1/src/countdown.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/countdown.rs	2026-11-11 10:32:36.542065406 +0000
++++ b/src/countdown.rs	2026-12-08 13:55:11.859528104 +0000
 @@ -0,0 +1,466 @@
 +//! Unit-stride integer induction, derived from verified SSA edge conditions.
 +//! The source counter remains `bound ± remaining` modulo its word width, so
@@ -660,7 +1006,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
 +}
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/egraph/elaborate.rs b/src/egraph/elaborate.rs
 --- cranelift-codegen-0.137.1/src/egraph/elaborate.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/egraph/elaborate.rs	2026-11-11 10:32:36.536256137 +0000
++++ b/src/egraph/elaborate.rs	2026-12-08 13:55:11.859855629 +0000
 @@ -14,7 +14,7 @@
  use crate::{FxHashMap, FxHashSet};
  use alloc::vec::Vec;
@@ -1081,7 +1427,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
      }
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/inline.rs b/src/inline.rs
 --- cranelift-codegen-0.137.1/src/inline.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/inline.rs	2026-11-11 10:32:36.536354373 +0000
++++ b/src/inline.rs	2026-12-08 13:55:11.860059672 +0000
 @@ -380,6 +380,8 @@
      // cannot have tags).
      let call_debug_tags = func.debug_tags.get(call_inst).to_vec();
@@ -1191,9 +1537,30 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
              signature: entity_map.inlined_sig_ref(*signature),
              colocated: *colocated,
              patchable: *patchable,
+diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/inst_predicates.rs b/src/inst_predicates.rs
+--- cranelift-codegen-0.137.1/src/inst_predicates.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/inst_predicates.rs	2026-12-08 13:55:11.875567352 +0000
+@@ -35,7 +35,7 @@
+ /// Does the given instruction have any side-effect that would preclude it from being removed when
+ /// its value is unused?
+ #[inline(always)]
+-fn has_side_effect(func: &Function, inst: Inst) -> bool {
++pub(crate) fn has_side_effect(func: &Function, inst: Inst) -> bool {
+     let data = &func.dfg.insts[inst];
+     let opcode = data.opcode();
+     trivially_has_side_effects(opcode) || is_load_with_defined_trapping(opcode, data, &func.dfg)
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/ir/function.rs b/src/ir/function.rs
 --- cranelift-codegen-0.137.1/src/ir/function.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/ir/function.rs	2026-11-11 10:32:36.536604629 +0000
++++ b/src/ir/function.rs	2026-12-08 13:55:11.860367805 +0000
+@@ -3,7 +3,7 @@
+ //! The `Function` struct defined in this module owns all of its basic blocks and
+ //! instructions.
+ 
+-use crate::HashMap;
++use crate::FxHashMap as HashMap;
+ use crate::entity::{PrimaryMap, SecondaryMap};
+ use crate::ir::DebugTags;
+ use crate::ir::{
 @@ -145,6 +145,29 @@
      }
  }
@@ -1257,9 +1624,39 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
              },
              params: FunctionParameters::new(),
          }
+diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/ir/memflags.rs b/src/ir/memflags.rs
+--- cranelift-codegen-0.137.1/src/ir/memflags.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/ir/memflags.rs	2026-12-08 13:55:11.860546614 +0000
+@@ -1,7 +1,7 @@
+ //! Memory operation flags.
+ 
+ use super::TrapCode;
+-use crate::HashMap;
++use crate::FxHashMap as HashMap;
+ use crate::entity::{self, PrimaryMap};
+ pub use crate::machinst::MachMemFlags;
+ use alloc::borrow::Cow;
+@@ -435,7 +435,7 @@
+     pub fn new() -> Self {
+         Self {
+             mem_flags: PrimaryMap::new(),
+-            dedupe_map: HashMap::new(),
++            dedupe_map: HashMap::default(),
+         }
+     }
+ 
+@@ -512,7 +512,7 @@
+     pub fn new() -> Self {
+         Self {
+             alias_regions: PrimaryMap::new(),
+-            dedupe_map: HashMap::new(),
++            dedupe_map: HashMap::default(),
+         }
+     }
+ 
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/isa/aarch64/inst/emit.rs b/src/isa/aarch64/inst/emit.rs
 --- cranelift-codegen-0.137.1/src/isa/aarch64/inst/emit.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/isa/aarch64/inst/emit.rs	2026-11-11 10:32:36.536990859 +0000
++++ b/src/isa/aarch64/inst/emit.rs	2026-12-08 13:55:11.861289557 +0000
 @@ -378,10 +378,11 @@
      enc_adr_inst(opcode, off, rd)
  }
@@ -1300,7 +1697,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
                  size,
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/isa/aarch64/inst/emit_tests.rs b/src/isa/aarch64/inst/emit_tests.rs
 --- cranelift-codegen-0.137.1/src/isa/aarch64/inst/emit_tests.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/isa/aarch64/inst/emit_tests.rs	2026-11-11 10:32:36.537050358 +0000
++++ b/src/isa/aarch64/inst/emit_tests.rs	2026-12-08 13:55:11.861488558 +0000
 @@ -2389,6 +2389,28 @@
          "csel x10, x12, x14, hs",
      ));
@@ -1332,7 +1729,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
              rn: xreg(12),
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/isa/aarch64/inst/mod.rs b/src/isa/aarch64/inst/mod.rs
 --- cranelift-codegen-0.137.1/src/isa/aarch64/inst/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/isa/aarch64/inst/mod.rs	2026-11-11 10:32:36.537140837 +0000
++++ b/src/isa/aarch64/inst/mod.rs	2026-12-08 13:55:11.861659956 +0000
 @@ -450,7 +450,7 @@
          Inst::MovWide { rd, .. } => {
              collector.reg_def(rd);
@@ -1358,7 +1755,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
                  let rn = pretty_print_ireg(rn, OperandSize::Size64);
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/isa/aarch64/inst.isle b/src/isa/aarch64/inst.isle
 --- cranelift-codegen-0.137.1/src/isa/aarch64/inst.isle	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/isa/aarch64/inst.isle	2026-11-11 10:34:20.422868492 +0000
++++ b/src/isa/aarch64/inst.isle	2026-12-08 13:55:11.861054851 +0000
 @@ -237,6 +237,14 @@
          (rn Reg)
          (rm Reg))
@@ -1470,7 +1867,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
  (rule 4 (lower_select_cond $F128 flags cond rn rm)
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/isa/aarch64/lower/isle.rs b/src/isa/aarch64/lower/isle.rs
 --- cranelift-codegen-0.137.1/src/isa/aarch64/lower/isle.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/isa/aarch64/lower/isle.rs	2026-11-11 10:32:36.537449035 +0000
++++ b/src/isa/aarch64/lower/isle.rs	2026-12-08 13:55:11.862167972 +0000
 @@ -244,6 +244,28 @@
          ImmLogic::maybe_from_u64(n, ty)
      }
@@ -1515,7 +1912,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
      }
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/isa/aarch64/lower.isle b/src/isa/aarch64/lower.isle
 --- cranelift-codegen-0.137.1/src/isa/aarch64/lower.isle	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/isa/aarch64/lower.isle	2026-11-11 10:32:36.537476660 +0000
++++ b/src/isa/aarch64/lower.isle	2026-12-08 13:55:11.862027371 +0000
 @@ -1755,6 +1755,18 @@
  
  ;;;; Rules for `sshr` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1535,10 +1932,212 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
  ;; Shift for i8/i16/i32.
  (rule sshr_fits_in_32 -4 (lower (sshr (fits_in_32 ty) x y))
        (do_shift (ALUOp.Asr) ty (put_in_reg_sext32 x) y))
+diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/isa/aarch64/mod.rs b/src/isa/aarch64/mod.rs
+--- cranelift-codegen-0.137.1/src/isa/aarch64/mod.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/isa/aarch64/mod.rs	2026-12-08 13:55:11.862308549 +0000
+@@ -52,7 +52,8 @@
+     /// finalizes branches. The result is ready for binary emission.
+     fn compile_vcode(
+         &self,
+-        func: &Function,
++        func: &mut Function,
++        release_ir: bool,
+         domtree: &DominatorTree,
+         regalloc_ctx: &mut regalloc2::Ctx,
+         ctrl_plane: &mut ControlPlane,
+@@ -62,6 +63,7 @@
+         let abi = abi::AArch64Callee::new(func, self, &self.isa_flags, &sigs)?;
+         compile::compile::<AArch64Backend>(
+             func,
++            release_ir,
+             domtree,
+             regalloc_ctx,
+             self,
+@@ -76,13 +78,14 @@
+ impl TargetIsa for AArch64Backend {
+     fn compile_function(
+         &self,
+-        func: &Function,
++        func: &mut Function,
+         domtree: &DominatorTree,
+         regalloc_ctx: &mut regalloc2::Ctx,
++        release_ir: bool,
+         want_disasm: bool,
+         ctrl_plane: &mut ControlPlane,
+     ) -> CodegenResult<CompiledCodeStencil> {
+-        let vcode = self.compile_vcode(func, domtree, regalloc_ctx, ctrl_plane)?;
++        let vcode = self.compile_vcode(func, release_ir, domtree, regalloc_ctx, ctrl_plane)?;
+ 
+         let emit_result = vcode.emit(&regalloc_ctx.output, want_disasm, &self.flags, ctrl_plane)?;
+         let value_labels_ranges = emit_result.value_labels_ranges;
+diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/isa/mod.rs b/src/isa/mod.rs
+--- cranelift-codegen-0.137.1/src/isa/mod.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/isa/mod.rs	2026-12-08 13:55:11.865090667 +0000
+@@ -305,12 +305,14 @@
+     /// Get the ISA-dependent maximum vector register size, in bytes.
+     fn dynamic_vector_bytes(&self, dynamic_ty: ir::Type) -> u32;
+ 
+-    /// Compile the given function.
++    /// Compile the given function. With `release_ir`, the function's instructions are dropped once
++    /// they are lowered, before register allocation: only its parameters (relocation names) remain.
+     fn compile_function(
+         &self,
+-        func: &Function,
++        func: &mut Function,
+         domtree: &DominatorTree,
+         regalloc_ctx: &mut regalloc2::Ctx,
++        release_ir: bool,
+         want_disasm: bool,
+         ctrl_plane: &mut ControlPlane,
+     ) -> CodegenResult<CompiledCodeStencil>;
+diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/isa/pulley_shared/mod.rs b/src/isa/pulley_shared/mod.rs
+--- cranelift-codegen-0.137.1/src/isa/pulley_shared/mod.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/isa/pulley_shared/mod.rs	2026-12-08 13:55:11.866207744 +0000
+@@ -120,7 +120,8 @@
+     /// finalizes branches. The result is ready for binary emission.
+     fn compile_vcode(
+         &self,
+-        func: &ir::Function,
++        func: &mut ir::Function,
++        release_ir: bool,
+         domtree: &DominatorTree,
+         regalloc_ctx: &mut regalloc2::Ctx,
+         ctrl_plane: &mut ControlPlane,
+@@ -134,6 +135,7 @@
+         let abi = abi::PulleyCallee::new(func, self, &self.isa_flags, &sigs)?;
+         machinst::compile::<Self>(
+             func,
++            release_ir,
+             domtree,
+             regalloc_ctx,
+             self,
+@@ -180,13 +182,14 @@
+ 
+     fn compile_function(
+         &self,
+-        func: &ir::Function,
++        func: &mut ir::Function,
+         domtree: &DominatorTree,
+         regalloc_ctx: &mut regalloc2::Ctx,
++        release_ir: bool,
+         want_disasm: bool,
+         ctrl_plane: &mut cranelift_control::ControlPlane,
+     ) -> CodegenResult<CompiledCodeStencil> {
+-        let vcode = self.compile_vcode(func, domtree, regalloc_ctx, ctrl_plane)?;
++        let vcode = self.compile_vcode(func, release_ir, domtree, regalloc_ctx, ctrl_plane)?;
+ 
+         let want_disasm =
+             want_disasm || (cfg!(feature = "trace-log") && log::log_enabled!(log::Level::Debug));
+diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/isa/riscv64/mod.rs b/src/isa/riscv64/mod.rs
+--- cranelift-codegen-0.137.1/src/isa/riscv64/mod.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/isa/riscv64/mod.rs	2026-12-08 13:55:11.868461276 +0000
+@@ -66,7 +66,8 @@
+     /// finalizes branches. The result is ready for binary emission.
+     fn compile_vcode(
+         &self,
+-        func: &Function,
++        func: &mut Function,
++        release_ir: bool,
+         domtree: &DominatorTree,
+         regalloc_ctx: &mut regalloc2::Ctx,
+         ctrl_plane: &mut ControlPlane,
+@@ -76,6 +77,7 @@
+         let abi = abi::Riscv64Callee::new(func, self, &self.isa_flags, &sigs)?;
+         compile::compile::<Riscv64Backend>(
+             func,
++            release_ir,
+             domtree,
+             regalloc_ctx,
+             self,
+@@ -90,13 +92,14 @@
+ impl TargetIsa for Riscv64Backend {
+     fn compile_function(
+         &self,
+-        func: &Function,
++        func: &mut Function,
+         domtree: &DominatorTree,
+         regalloc_ctx: &mut regalloc2::Ctx,
++        release_ir: bool,
+         want_disasm: bool,
+         ctrl_plane: &mut ControlPlane,
+     ) -> CodegenResult<CompiledCodeStencil> {
+-        let vcode = self.compile_vcode(func, domtree, regalloc_ctx, ctrl_plane)?;
++        let vcode = self.compile_vcode(func, release_ir, domtree, regalloc_ctx, ctrl_plane)?;
+ 
+         let want_disasm = want_disasm || log::log_enabled!(log::Level::Debug);
+         let emit_result = vcode.emit(&regalloc_ctx.output, want_disasm, &self.flags, ctrl_plane)?;
+diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/isa/s390x/mod.rs b/src/isa/s390x/mod.rs
+--- cranelift-codegen-0.137.1/src/isa/s390x/mod.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/isa/s390x/mod.rs	2026-12-08 13:55:11.870761075 +0000
+@@ -51,7 +51,8 @@
+     /// finalizes branches. The result is ready for binary emission.
+     fn compile_vcode(
+         &self,
+-        func: &Function,
++        func: &mut Function,
++        release_ir: bool,
+         domtree: &DominatorTree,
+         regalloc_ctx: &mut regalloc2::Ctx,
+         ctrl_plane: &mut ControlPlane,
+@@ -61,6 +62,7 @@
+         let abi = abi::S390xCallee::new(func, self, &self.isa_flags, &sigs)?;
+         compile::compile::<S390xBackend>(
+             func,
++            release_ir,
+             domtree,
+             regalloc_ctx,
+             self,
+@@ -75,14 +77,15 @@
+ impl TargetIsa for S390xBackend {
+     fn compile_function(
+         &self,
+-        func: &Function,
++        func: &mut Function,
+         domtree: &DominatorTree,
+         regalloc_ctx: &mut regalloc2::Ctx,
++        release_ir: bool,
+         want_disasm: bool,
+         ctrl_plane: &mut ControlPlane,
+     ) -> CodegenResult<CompiledCodeStencil> {
+         let flags = self.flags();
+-        let vcode = self.compile_vcode(func, domtree, regalloc_ctx, ctrl_plane)?;
++        let vcode = self.compile_vcode(func, release_ir, domtree, regalloc_ctx, ctrl_plane)?;
+ 
+         let emit_result = vcode.emit(&regalloc_ctx.output, want_disasm, flags, ctrl_plane)?;
+         let value_labels_ranges = emit_result.value_labels_ranges;
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/isa/x64/abi.rs b/src/isa/x64/abi.rs
 --- cranelift-codegen-0.137.1/src/isa/x64/abi.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/isa/x64/abi.rs	2026-11-11 10:32:36.540198383 +0000
-@@ -797,8 +797,10 @@
++++ b/src/isa/x64/abi.rs	2026-12-08 13:55:11.870982811 +0000
+@@ -545,6 +545,10 @@
+         let r_rbp = Gpr::RBP;
+         let w_rbp = Writable::from_reg(r_rbp);
+         let mut insts = SmallVec::new();
++        // A frameless leaf (`compute_frame_layout`) sets up nothing.
++        if frame_layout.setup_area_size == 0 {
++            return insts;
++        }
+         // `push %rbp`
+         // RSP before the call will be 0 % 16.  So here, it is 8 % 16.
+         insts.push(Inst::External {
+@@ -572,12 +576,16 @@
+         _call_conv: isa::CallConv,
+         _flags: &settings::Flags,
+         _isa_flags: &x64_settings::Flags,
+-        _frame_layout: &FrameLayout,
++        frame_layout: &FrameLayout,
+     ) -> SmallInstVec<Self::I> {
+         let rbp = Gpr::RBP;
+         let rsp = Gpr::RSP;
+ 
+         let mut insts = SmallVec::new();
++        // A frameless leaf (`compute_frame_layout`) restores nothing.
++        if frame_layout.setup_area_size == 0 {
++            return insts;
++        }
+         // `mov %rbp, %rsp`
+         insts.push(Inst::External {
+             inst: asm::inst::movq_mr::new(Writable::from_reg(rsp), rbp).into(),
+@@ -797,8 +805,10 @@
              + frame_layout.clobber_size
              + frame_layout.outgoing_args_size;
  
@@ -1551,9 +2150,58 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
              let rsp = Writable::from_reg(regs::rsp());
              let stack_size = i32::try_from(stack_size)
                  .expect("`stack_size` is too large to fit in a 32-bit immediate");
+@@ -929,6 +939,9 @@
+             // The `winch` calling convention doesn't have any callee-save
+             // registers.
+             CallConv::Winch => vec![],
++            // Quench V6: b-jit stencils (`unwind_info=false` with the tail convention) save
++            // nothing: the entry thunk preserves the callee-saved registers once for the chain.
++            CallConv::Tail if !flags.unwind_info() => vec![],
+             CallConv::Fast | CallConv::SystemV | CallConv::Tail => regs
+                 .iter()
+                 .cloned()
+@@ -951,8 +964,19 @@
+         // Compute clobber size.
+         let clobber_size = compute_clobber_size(&regs);
+ 
+-        // Compute setup area size.
+-        let setup_area_size = 16; // RBP, return address
++        // Compute setup area size. Quench: a leaf that keeps nothing on the stack (no calls but
++        // tail calls, no saved registers, no spills or slots, no stack arguments) runs on its
++        // caller's frame, with no `push %rbp; mov %rsp, %rbp` and no restore: its return address
++        // is all it adds, as in a C leaf, and a tail call jumps on with that address in place.
++        let frameless = !flags.preserve_frame_pointers()
++            && function_calls != FunctionCalls::Regular
++            && clobber_size == 0
++            && fixed_frame_storage_size == 0
++            && stackslots_size == 0
++            && outgoing_args_size == 0
++            && incoming_args_size == 0
++            && tail_args_size == 0;
++        let setup_area_size = if frameless { 0 } else { 16 }; // RBP, return address
+ 
+         // Return FrameLayout structure.
+         FrameLayout {
+diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/isa/x64/inst/emit.rs b/src/isa/x64/inst/emit.rs
+--- cranelift-codegen-0.137.1/src/isa/x64/inst/emit.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/isa/x64/inst/emit.rs	2026-12-08 13:55:11.871385069 +0000
+@@ -1883,11 +1883,8 @@
+     state: &mut EmitState,
+     call_info: &ReturnCallInfo<T>,
+ ) {
+-    assert!(
+-        info.flags.preserve_frame_pointers(),
+-        "frame pointers aren't fundamentally required for tail calls, \
+-                 but the current implementation relies on them being present"
+-    );
++    // Quench: every frame keeps %rbp (`gen_prologue_frame_setup`) but a frameless one, which restores nothing, so the
++    // sequence below holds without `preserve_frame_pointers`.
+ 
+     let tmp = call_info.tmp.to_writable_reg();
+ 
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/isa/x64/inst/mod.rs b/src/isa/x64/inst/mod.rs
 --- cranelift-codegen-0.137.1/src/isa/x64/inst/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/isa/x64/inst/mod.rs	2026-11-11 10:32:36.540368079 +0000
++++ b/src/isa/x64/inst/mod.rs	2026-12-08 13:55:11.871548071 +0000
 @@ -1474,6 +1474,12 @@
          }
      }
@@ -1569,7 +2217,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
              minimum: 1,
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/isa/x64/inst.isle b/src/isa/x64/inst.isle
 --- cranelift-codegen-0.137.1/src/isa/x64/inst.isle	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/isa/x64/inst.isle	2026-11-11 10:32:36.540487343 +0000
++++ b/src/isa/x64/inst.isle	2026-12-08 13:55:11.871155258 +0000
 @@ -493,6 +493,15 @@
  ;; A helper to both check that the `Imm64` and `Offset32` values sum to less
  ;; than 32-bits AND return this summed `u32` value. Also, the `Imm64` will be
@@ -1586,7 +2234,18 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
  (decl pure partial sum_extend_fits_in_32_bits (Type Imm64 Offset32) u32)
  (extern constructor sum_extend_fits_in_32_bits sum_extend_fits_in_32_bits)
  
-@@ -1640,6 +1649,11 @@
+@@ -1282,6 +1291,10 @@
+ 
+ ;;;; Helpers for Querying Enabled ISA Extensions ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+ 
++;; Quench: whether `value` is an instruction result used only here, so its register dies at this use.
++(decl pure lone_value (Value) bool)
++(extern constructor lone_value lone_value)
++
+ (decl pure has_avx512vl () bool)
+ (extern constructor has_avx512vl has_avx512vl)
+ 
+@@ -1640,6 +1653,11 @@
  (rule (value32_zeros_upper32 (ishl _ _ _)) true)
  (rule (value32_zeros_upper32 (ushr _ _ _)) true)
  (rule (value32_zeros_upper32 (uload32 _ _ _ _)) true)
@@ -1598,10 +2257,36 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
  (rule -1 (value32_zeros_upper32 _) false)
  
  ;;;; Helpers for Working SSE tidbits ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+@@ -2266,7 +2284,9 @@
+ (rule 1 (imm $I64 imm) (x64_movabsq_oi imm))
+ (rule 1 (imm $F16 (u64_extract_non_zero bits)) (bitcast_gpr_to_xmm 16 (imm $I16 bits)))
+ (rule 1 (imm $F32 (u64_extract_non_zero bits)) (x64_movd_to_xmm (imm $I32 bits)))
+-(rule 1 (imm $F64 (u64_extract_non_zero bits)) (x64_movq_to_xmm (imm $I64 bits)))
++;; Quench: a non-zero double comes from the constant pool in one load (8 bytes), as C compilers emit it, instead
++;; of a `movabs` and a `movq` through an integer register (15 bytes, two instructions).
++(rule 1 (imm $F64 (u64_extract_non_zero bits)) (x64_xmm_load_const $F64 (emit_u64_le_const bits)))
+ 
+ ;; Special case: a 64-bit immediate which sign extends from a 32-bit immediate.
+ (rule 2 (imm $I64 imm)
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/isa/x64/lower/isle.rs b/src/isa/x64/lower/isle.rs
 --- cranelift-codegen-0.137.1/src/isa/x64/lower/isle.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/isa/x64/lower/isle.rs	2026-11-11 10:32:36.540643305 +0000
-@@ -1375,6 +1375,28 @@
++++ b/src/isa/x64/lower/isle.rs	2026-12-08 13:55:11.872003899 +0000
+@@ -468,6 +468,14 @@
+     }
+ 
+     #[inline]
++    fn lone_value(&mut self, value: Value) -> bool {
++        matches!(
++            self.lower_ctx.get_value_as_source_or_const(value).inst,
++            crate::machinst::InputSourceInst::UniqueUse(..)
++        )
++    }
++
++    #[inline]
+     fn has_avx512vl(&mut self) -> bool {
+         self.backend.x64_flags.has_avx512vl()
+     }
+@@ -1375,6 +1383,28 @@
          }
      }
  
@@ -1632,7 +2317,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
          &mut self,
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/isa/x64/lower.isle b/src/isa/x64/lower.isle
 --- cranelift-codegen-0.137.1/src/isa/x64/lower.isle	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/isa/x64/lower.isle	2026-11-11 10:33:52.105120790 +0000
++++ b/src/isa/x64/lower.isle	2026-12-08 13:55:11.871786435 +0000
 @@ -153,6 +153,17 @@
  
  ;;;; Helpers for `*_overflow` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1753,7 +2438,35 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
  
  ;;;; Rules for `iabs` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
  
-@@ -3641,6 +3700,16 @@
+@@ -2717,6 +2776,14 @@
+ (rule 1 (lower (fadd $F64X2 (sinkable_load_128 x) y))
+       (x64_addpd y x))
+ 
++;; Quench: SSE writes its first operand, so a commutative operation whose first operand stays live and whose
++;; second dies here takes them swapped, writing the dying one in place instead of copying the live one first.
++(rule 2 (lower (fadd $F32 x y)) (if-let false (lone_value x)) (if-let true (lone_value y)) (x64_addss y x))
++(rule 2 (lower (fadd $F64 x y)) (if-let false (lone_value x)) (if-let true (lone_value y)) (x64_addsd y x))
++;; ...unless the dying operand is a load the operation reads from memory in place.
++(rule 3 (lower (fadd $F32 x (sinkable_load_32 y))) (x64_addss x y))
++(rule 3 (lower (fadd $F64 x (sinkable_load_64 y))) (x64_addsd x y))
++
+ ;; Rules for `fsub` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+ 
+ (rule (lower (fsub $F32 x y))
+@@ -2750,6 +2817,12 @@
+ (rule 1 (lower (fmul $F64X2 (sinkable_load_128 x) y))
+       (x64_mulpd y x))
+ 
++;; Quench: as for `fadd`, the dying operand is the one written.
++(rule 2 (lower (fmul $F32 x y)) (if-let false (lone_value x)) (if-let true (lone_value y)) (x64_mulss y x))
++(rule 2 (lower (fmul $F64 x y)) (if-let false (lone_value x)) (if-let true (lone_value y)) (x64_mulsd y x))
++(rule 3 (lower (fmul $F32 x (sinkable_load_32 y))) (x64_mulss x y))
++(rule 3 (lower (fmul $F64 x (sinkable_load_64 y))) (x64_mulsd x y))
++
+ ;; Rules for `fdiv` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+ 
+ (rule (lower (fdiv $F32 x y))
+@@ -3641,6 +3714,16 @@
  (rule (lower_branch (brif val _ _) (two_targets then else))
        (emit_side_effect (jmp_cond_result (is_nonzero_cmp val) then else)))
  
@@ -1770,16 +2483,468 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
  ;; Rules for `br_table` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
  
  (rule (lower_branch (br_table idx @ (value_type ty) _) (jump_table_targets default_target jt_targets))
+diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/isa/x64/mod.rs b/src/isa/x64/mod.rs
+--- cranelift-codegen-0.137.1/src/isa/x64/mod.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/isa/x64/mod.rs	2026-12-08 13:55:11.872081428 +0000
+@@ -59,7 +59,8 @@
+ 
+     fn compile_vcode(
+         &self,
+-        func: &Function,
++        func: &mut Function,
++        release_ir: bool,
+         domtree: &DominatorTree,
+         regalloc_ctx: &mut regalloc2::Ctx,
+         ctrl_plane: &mut ControlPlane,
+@@ -71,6 +72,7 @@
+         let abi = abi::X64Callee::new(func, self, &self.x64_flags, &sigs)?;
+         compile::compile::<Self>(
+             func,
++            release_ir,
+             domtree,
+             regalloc_ctx,
+             self,
+@@ -85,13 +87,14 @@
+ impl TargetIsa for X64Backend {
+     fn compile_function(
+         &self,
+-        func: &Function,
++        func: &mut Function,
+         domtree: &DominatorTree,
+         regalloc_ctx: &mut regalloc2::Ctx,
++        release_ir: bool,
+         want_disasm: bool,
+         ctrl_plane: &mut ControlPlane,
+     ) -> CodegenResult<CompiledCodeStencil> {
+-        let vcode = self.compile_vcode(func, domtree, regalloc_ctx, ctrl_plane)?;
++        let vcode = self.compile_vcode(func, release_ir, domtree, regalloc_ctx, ctrl_plane)?;
+ 
+         let emit_result = vcode.emit(&regalloc_ctx.output, want_disasm, &self.flags, ctrl_plane)?;
+         let value_labels_ranges = emit_result.value_labels_ranges;
+diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/isle_prelude.rs b/src/isle_prelude.rs
+--- cranelift-codegen-0.137.1/src/isle_prelude.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/isle_prelude.rs	2026-12-08 13:55:11.875506116 +0000
+@@ -927,6 +927,39 @@
+             }
+         }
+ 
++        /// Quench: whether `lhs cc rhs` holds: `cc` as the set of the four
++        /// outcomes of an IEEE comparison (unordered, less, equal, greater) it
++        /// accepts, tested against the one the constants have.
++        fn f64_compare(&mut self, cc: &FloatCC, lhs: Ieee64, rhs: Ieee64) -> u64 {
++            const UN: u8 = 1;
++            const LT: u8 = 2;
++            const EQ: u8 = 4;
++            const GT: u8 = 8;
++            let accepts = match *cc {
++                FloatCC::Ordered => LT | EQ | GT,
++                FloatCC::Unordered => UN,
++                FloatCC::Equal => EQ,
++                FloatCC::NotEqual => UN | LT | GT,
++                FloatCC::OrderedNotEqual => LT | GT,
++                FloatCC::UnorderedOrEqual => UN | EQ,
++                FloatCC::LessThan => LT,
++                FloatCC::LessThanOrEqual => LT | EQ,
++                FloatCC::GreaterThan => GT,
++                FloatCC::GreaterThanOrEqual => GT | EQ,
++                FloatCC::UnorderedOrLessThan => UN | LT,
++                FloatCC::UnorderedOrLessThanOrEqual => UN | LT | EQ,
++                FloatCC::UnorderedOrGreaterThan => UN | GT,
++                FloatCC::UnorderedOrGreaterThanOrEqual => UN | GT | EQ,
++            };
++            let outcome = match lhs.partial_cmp(&rhs) {
++                None => UN,
++                Some(core::cmp::Ordering::Less) => LT,
++                Some(core::cmp::Ordering::Equal) => EQ,
++                Some(core::cmp::Ordering::Greater) => GT,
++            };
++            u64::from(accepts & outcome != 0)
++        }
++
+         #[inline]
+         fn unpack_value_array_2(&mut self, arr: &ValueArray2) -> (Value, Value) {
+             let [a, b] = *arr;
+diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/known_branch.rs b/src/known_branch.rs
+--- cranelift-codegen-0.137.1/src/known_branch.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/src/known_branch.rs	2026-12-08 13:55:11.872110357 +0000
+@@ -0,0 +1,244 @@
++//! Quench: a branch whose condition a dominating branch already decided becomes a jump.
++//!
++//! Where block `B` is reached only through one arm of a dominating `brif` on the same condition
++//! (the same value, or the same pure instruction of the same operands), the condition is known in
++//! `B`: the arm's target dominates `B` and that branch is its only predecessor, so every path to `B`
++//! took that arm. `B`'s own `brif` then always takes the same arm, and becomes a jump to it. The arm
++//! it never takes is left to unreachable-code elimination.
++//!
++//! A block that only branches on one of its own parameters (a boolean two paths joined) is threaded:
++//! a predecessor that jumps to it branches on the value it passes instead, and one that passes a
++//! constant goes straight to the arm the constant takes. The boolean is never materialized: the
++//! comparison that made it feeds the branch.
++//!
++//! A block that only branches on a value from outside it is threaded where a predecessor already
++//! decided that value: the predecessor goes straight to the arm it takes, so a test repeated after
++//! the join of the first test's arms runs once.
++use crate::dominator_tree::DominatorTree;
++use crate::flowgraph::ControlFlowGraph;
++use crate::ir::{Block, BlockArg, BlockCall, Function, Inst, InstructionData, Opcode, Value, ValueDef};
++use alloc::vec::Vec;
++use cranelift_entity::EntitySet;
++
++/// Folds every decided branch; returns whether any changed.
++pub(crate) fn run(func: &mut Function, cfg: &ControlFlowGraph, domtree: &DominatorTree) -> bool {
++    let mut folds: Vec<(Inst, bool)> = Vec::new();
++    for block in func.layout.blocks() {
++        let Some(inst) = func.layout.last_inst(block) else { continue };
++        let InstructionData::Brif { arg, .. } = func.dfg.insts[inst] else { continue };
++        if let Some(taken) = decided(func, cfg, domtree, block, arg) {
++            folds.push((inst, taken));
++        }
++    }
++    for &(inst, taken) in &folds {
++        let InstructionData::Brif { blocks, .. } = func.dfg.insts[inst] else { continue };
++        let target = blocks[usize::from(!taken)];
++        func.dfg.insts[inst] = InstructionData::Jump {
++            opcode: crate::ir::Opcode::Jump,
++            destination: target,
++        };
++    }
++    !folds.is_empty()
++}
++
++/// Threads every block that only branches (see the module comment); returns whether any edge moved.
++pub(crate) fn thread(func: &mut Function, cfg: &ControlFlowGraph, domtree: &DominatorTree) -> bool {
++    let mut outside = params_used_outside(func);
++    let mut changed = false;
++    let blocks: Vec<Block> = func.layout.blocks().collect();
++    for join in blocks {
++        let Some((inst, index)) = lone_branch(func, join) else { continue };
++        let params = func.dfg.block_params(join).to_vec();
++        if params.iter().any(|param| outside.contains(*param)) {
++            // Reads past the join are repaired (`known_branch_repair`) where a predecessor decides its branch.
++            let some_decided = index.is_none()
++                && cfg.pred_iter(join).any(|pred| {
++                    let InstructionData::Brif { arg, .. } = func.dfg.insts[inst] else { return false };
++                    decided(func, cfg, domtree, pred.block, arg).is_some()
++                });
++            if !some_decided || !crate::known_branch_repair::repair(func, (cfg, domtree), (join, inst, &params)) {
++                continue;
++            }
++            outside = params_used_outside(func);
++        }
++        let InstructionData::Brif { arg, blocks: arms, .. } = func.dfg.insts[inst] else { continue };
++        if arms.iter().any(|arm| arm.block(&func.dfg.value_lists) == join) {
++            continue;
++        }
++        let preds: Vec<(Block, Inst)> = cfg.pred_iter(join).map(|pred| (pred.block, pred.inst)).collect();
++        for (block, pred) in preds {
++            changed |= match index {
++                Some(index) => thread_edge(func, pred, join, (&params, index), arms),
++                None => match decided(func, cfg, domtree, block, arg) {
++                    Some(taken) => retarget(func, pred, join, &params, arms[usize::from(!taken)]),
++                    None => false,
++                },
++            };
++        }
++    }
++    changed
++}
++
++/// The block's one instruction, where it is a `brif`, and the index of the block's own parameter it branches on, or
++/// `None` where it branches on a value from outside.
++fn lone_branch(func: &Function, block: Block) -> Option<(Inst, Option<usize>)> {
++    let inst = func.layout.first_inst(block)?;
++    let InstructionData::Brif { arg, .. } = func.dfg.insts[inst] else { return None };
++    let arg = func.dfg.resolve_aliases(arg);
++    let index = func.dfg.block_params(block).iter().position(|param| *param == arg);
++    Some((inst, index))
++}
++
++/// Points each of `pred`'s edges into `join` at `arm`, the join's parameters replaced by what the edge passes.
++fn retarget(func: &mut Function, pred: Inst, join: Block, params: &[Value], arm: BlockCall) -> bool {
++    let dests: Vec<BlockCall> =
++        func.dfg.insts[pred].branch_destination(&func.dfg.jump_tables, &func.dfg.exception_tables).to_vec();
++    let mut changed = false;
++    for (at, dest) in dests.iter().enumerate() {
++        if dest.block(&func.dfg.value_lists) != join {
++            continue;
++        }
++        let actuals: Vec<BlockArg> = dest.args(&func.dfg.value_lists).collect();
++        let Some(target) = substituted(func, arm, params, &actuals) else { return changed };
++        let dfg = &mut func.dfg;
++        dfg.insts[pred].branch_destination_mut(&mut dfg.jump_tables, &mut dfg.exception_tables)[at] = target;
++        changed = true;
++    }
++    changed
++}
++
++/// Block parameters some instruction reads outside a lone branch on its own block's parameter: those a threaded
++/// block's arms or later blocks use directly, which threading would leave undefined.
++fn params_used_outside(func: &Function) -> EntitySet<Value> {
++    let mut outside = EntitySet::new();
++    for block in func.layout.blocks() {
++        let lone = lone_branch(func, block).map(|(inst, _)| inst);
++        for inst in func.layout.block_insts(block) {
++            for value in func.dfg.inst_values(inst) {
++                let value = func.dfg.resolve_aliases(value);
++                let ValueDef::Param(owner, _) = func.dfg.value_def(value) else { continue };
++                if Some(inst) != lone || owner != block {
++                    outside.insert(value);
++                }
++            }
++        }
++    }
++    outside
++}
++
++/// Rewrites `pred`'s edge into `join`: a jump becomes the join's branch on the value it passes, and a branch arm
++/// passing a constant goes to the arm the constant takes. The join's parameters are replaced by what `pred` passes.
++fn thread_edge(
++    func: &mut Function,
++    pred: Inst,
++    join: Block,
++    (params, index): (&[Value], usize),
++    arms: [BlockCall; 2],
++) -> bool {
++    let opcode = func.dfg.insts[pred].opcode();
++    let dests: Vec<BlockCall> = func.dfg.insts[pred]
++        .branch_destination(&func.dfg.jump_tables, &func.dfg.exception_tables)
++        .to_vec();
++    let mut changed = false;
++    for (at, dest) in dests.iter().enumerate() {
++        if dest.block(&func.dfg.value_lists) != join {
++            continue;
++        }
++        let actuals: Vec<BlockArg> = dest.args(&func.dfg.value_lists).collect();
++        let Some(BlockArg::Value(condition)) = actuals.get(index).copied() else { return changed };
++        let [then, otherwise] = arms.map(|arm| substituted(func, arm, params, &actuals));
++        let Some([then, otherwise]) = then.zip(otherwise).map(|(a, b)| [a, b]) else { return changed };
++        match (opcode, constant(func, condition)) {
++            (Opcode::Jump, None) => {
++                func.dfg.insts[pred] = InstructionData::Brif { opcode: Opcode::Brif, arg: condition, blocks: [then, otherwise] };
++                return true;
++            }
++            (Opcode::Jump | Opcode::Brif, Some(taken)) => {
++                let target = if taken { then } else { otherwise };
++                let dfg = &mut func.dfg;
++                let slots = dfg.insts[pred].branch_destination_mut(&mut dfg.jump_tables, &mut dfg.exception_tables);
++                slots[at] = target;
++                changed = true;
++            }
++            _ => {}
++        }
++    }
++    changed
++}
++
++/// `arm` with each of the join's parameters in its arguments replaced by the value `actuals` passes for it; `None`
++/// where an argument is no plain value.
++fn substituted(func: &mut Function, arm: BlockCall, params: &[Value], actuals: &[BlockArg]) -> Option<BlockCall> {
++    let block = arm.block(&func.dfg.value_lists);
++    let mut args = Vec::new();
++    for arg in arm.args(&func.dfg.value_lists) {
++        let BlockArg::Value(value) = arg else { return None };
++        let value = func.dfg.resolve_aliases(value);
++        args.push(match params.iter().position(|param| *param == value) {
++            Some(at) => *actuals.get(at)?,
++            None => arg,
++        });
++    }
++    Some(BlockCall::new(block, args, &mut func.dfg.value_lists))
++}
++
++/// The truth of `value` where it is an integer constant.
++fn constant(func: &Function, value: Value) -> Option<bool> {
++    let ValueDef::Result(inst, 0) = func.dfg.value_def(func.dfg.resolve_aliases(value)) else { return None };
++    match func.dfg.insts[inst] {
++        InstructionData::UnaryImm { opcode: Opcode::Iconst, imm } => Some(imm.bits() != 0),
++        _ => None,
++    }
++}
++
++/// Whether the branch on `condition` ending `block` is decided by a dominating branch: `true` where
++/// every path to `block` took a dominator's true arm on the same condition, `false` its false arm.
++fn decided(
++    func: &Function,
++    cfg: &ControlFlowGraph,
++    domtree: &DominatorTree,
++    block: Block,
++    condition: Value,
++) -> Option<bool> {
++    let mut at = block;
++    while let Some(dominator) = domtree.idom(at) {
++        at = dominator;
++        let Some(inst) = func.layout.last_inst(dominator) else { continue };
++        let InstructionData::Brif { arg, blocks, .. } = func.dfg.insts[inst] else { continue };
++        if !same_condition(func, arg, condition) {
++            continue;
++        }
++        let [then, otherwise] = blocks.map(|call| call.block(&func.dfg.value_lists));
++        if then == otherwise {
++            return None;
++        }
++        for (arm, taken) in [(then, true), (otherwise, false)] {
++            let only = cfg.pred_iter(arm).all(|pred| pred.inst == inst);
++            if only && domtree.block_dominates(arm, block) {
++                return Some(taken);
++            }
++        }
++        return None;
++    }
++    None
++}
++
++/// Whether `a` and `b` are one condition: the same value, or results of the same pure instruction
++/// with the same operands.
++fn same_condition(func: &Function, a: Value, b: Value) -> bool {
++    let (a, b) = (func.dfg.resolve_aliases(a), func.dfg.resolve_aliases(b));
++    if a == b {
++        return true;
++    }
++    let (ValueDef::Result(left, 0), ValueDef::Result(right, 0)) = (func.dfg.value_def(a), func.dfg.value_def(b))
++    else {
++        return false;
++    };
++    let pure = |inst: Inst| {
++        let opcode = func.dfg.insts[inst].opcode();
++        !opcode.can_load() && !opcode.can_store() && !opcode.can_trap() && !opcode.other_side_effects() && !opcode.is_call()
++    };
++    pure(left)
++        && func.dfg.value_type(a) == func.dfg.value_type(b)
++        && func.dfg.insts[left].eq(&func.dfg.insts[right], &func.dfg.value_lists)
++}
+diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/known_branch_repair.rs b/src/known_branch_repair.rs
+--- cranelift-codegen-0.137.1/src/known_branch_repair.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/src/known_branch_repair.rs	2026-12-08 13:55:11.875490687 +0000
+@@ -0,0 +1,119 @@
++//! Quench: SSA repair for threading a join whose parameters are read past it (`known_branch::thread`).
++//!
++//! A join `J(p)` that only branches on a value its predecessors decide is threaded by sending each predecessor
++//! straight to the arm it takes. Where `p` is read past `J`, threading would leave those reads undefined. The repair
++//! makes `p` flow along the edges instead: each arm takes `p` as a new parameter (which `J`, and each threaded edge in
++//! its place, passes), each read dominated by an arm reads that arm's parameter, and the one block where the arms'
++//! paths merge takes a parameter its predecessors pass from their arm. Reads anywhere else decline the repair.
++//! `out = c ? a : b; in = c ? b : a; in.v = out.v` then tests `c` once.
++use crate::dominator_tree::DominatorTree;
++use crate::flowgraph::ControlFlowGraph;
++use crate::ir::{Block, BlockCall, Function, Inst, InstructionData, Value};
++use alloc::vec::Vec;
++
++/// Where a read of a join parameter lies: past arm 0 or arm 1, or past the block where their paths merge.
++#[derive(Clone, Copy, PartialEq)]
++enum Side {
++    Arm(usize),
++    Merge,
++}
++
++/// The arm whose block dominates `block`, if one does.
++fn arm_of(domtree: &DominatorTree, arms: [Block; 2], block: Block) -> Option<usize> {
++    arms.iter().position(|arm| domtree.block_dominates(*arm, block))
++}
++
++/// The block where the arms' paths merge that dominates `block`: its predecessors each lie past one arm.
++fn merge_of(cfg: &ControlFlowGraph, domtree: &DominatorTree, arms: [Block; 2], block: Block) -> Option<Block> {
++    let mut at = Some(block);
++    while let Some(candidate) = at {
++        let preds = || cfg.pred_iter(candidate);
++        if preds().next().is_some() && preds().all(|pred| arm_of(domtree, arms, pred.block).is_some()) {
++            return Some(candidate);
++        }
++        at = domtree.idom(candidate);
++    }
++    None
++}
++
++/// Each read of one of `params` outside the join's branch `branch`: its instruction and side, and the merge block.
++fn reads(
++    func: &Function,
++    (cfg, domtree): (&ControlFlowGraph, &DominatorTree),
++    (params, branch, arms): (&[Value], Inst, [Block; 2]),
++) -> Option<(Vec<(Inst, Side)>, Option<Block>)> {
++    let (mut found, mut merge) = (Vec::new(), None);
++    for block in func.layout.blocks() {
++        for inst in func.layout.block_insts(block).filter(|inst| *inst != branch) {
++            let reads_param = func.dfg.inst_values(inst).any(|value| params.contains(&func.dfg.resolve_aliases(value)));
++            if !reads_param {
++                continue;
++            }
++            let side = match arm_of(domtree, arms, block) {
++                Some(arm) => Side::Arm(arm),
++                None => {
++                    let at = merge_of(cfg, domtree, arms, block)?;
++                    (*merge.get_or_insert(at) == at).then_some(Side::Merge)?
++                }
++            };
++            found.push((inst, side));
++        }
++    }
++    Some((found, merge))
++}
++
++/// Appends `values` to each edge of `pred` into `block`.
++fn pass(func: &mut Function, pred: Inst, block: Block, values: &[Value]) {
++    let dfg = &mut func.dfg;
++    for dest in dfg.insts[pred].branch_destination_mut(&mut dfg.jump_tables, &mut dfg.exception_tables) {
++        if dest.block(&dfg.value_lists) == block {
++            for value in values {
++                dest.append_argument(*value, &mut dfg.value_lists);
++            }
++        }
++    }
++}
++
++/// New parameters of `block`, one per value of `params`, of its type.
++fn params_of(func: &mut Function, block: Block, params: &[Value]) -> Vec<Value> {
++    params.iter().map(|param| { let ty = func.dfg.value_type(*param); func.dfg.append_block_param(block, ty) }).collect()
++}
++
++/// Repairs the join `join`, whose lone branch `branch` goes to `arms` and whose `params` are read past it, so that
++/// threading its predecessors leaves every read defined; false (and nothing changed) where its reads lie elsewhere.
++pub(crate) fn repair(
++    func: &mut Function,
++    (cfg, domtree): (&ControlFlowGraph, &DominatorTree),
++    (join, branch, params): (Block, Inst, &[Value]),
++) -> bool {
++    let InstructionData::Brif { blocks: calls, .. } = func.dfg.insts[branch] else { return false };
++    let arms: [Block; 2] = calls.map(|call: BlockCall| call.block(&func.dfg.value_lists));
++    let entered_once = |arm: Block| arm != join && cfg.pred_iter(arm).all(|pred| pred.inst == branch);
++    if arms[0] == arms[1] || !arms.iter().all(|arm| entered_once(*arm)) {
++        return false;
++    }
++    let Some((found, merge)) = reads(func, (cfg, domtree), (params, branch, arms)) else { return false };
++    // Every operand names its value, not an alias of it, so the renaming below sees each read of a parameter.
++    func.dfg.resolve_all_aliases();
++    let arm_params = arms.map(|arm| params_of(func, arm, params));
++    for arm in arms {
++        pass(func, branch, arm, params);
++    }
++    let merge_params = merge.map(|block| {
++        let new = params_of(func, block, params);
++        for pred in cfg.pred_iter(block).collect::<Vec<_>>() {
++            let arm = arm_of(domtree, arms, pred.block).unwrap_or_default();
++            pass(func, pred.inst, block, &arm_params[arm]);
++        }
++        new
++    });
++    for (inst, side) in found {
++        let renamed = match side {
++            Side::Arm(arm) => &arm_params[arm],
++            Side::Merge => merge_params.as_ref().expect("a read past the merge names its block"),
++        };
++        let renamed = renamed.clone();
++        func.dfg.map_inst_values(inst, |value| params.iter().position(|param| *param == value).map_or(value, |at| renamed[at]));
++    }
++    true
++}
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/lib.rs b/src/lib.rs
 --- cranelift-codegen-0.137.1/src/lib.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/lib.rs	2026-11-11 10:32:36.540824756 +0000
++++ b/src/lib.rs	2026-12-08 13:55:11.860117906 +0000
 @@ -1,4 +1,5 @@
  //! Cranelift code generation library.
 +#![allow(warnings)]
  #![deny(missing_docs)]
  // Display feature requirements in the documentation when building on docs.rs
  #![cfg_attr(docsrs, feature(doc_cfg))]
-@@ -83,7 +84,12 @@
+@@ -83,7 +84,18 @@
  mod alias_analysis;
  mod branch_to_trap;
  mod constant_hash;
@@ -1787,14 +2952,20 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
  mod context;
 +mod countdown;
 +mod loop_constants;
++mod loop_loads;
++mod loop_entry_split;
++mod known_branch;
++mod known_branch_repair;
++mod sibling_call;
 +mod loop_rotate;
++mod operand_reuse;
 +mod poll_unswitch;
  mod ctxhash;
  mod egraph;
  mod inst_predicates;
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/loop_constants.rs b/src/loop_constants.rs
 --- cranelift-codegen-0.137.1/src/loop_constants.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/loop_constants.rs	2026-11-11 10:32:36.542036456 +0000
++++ b/src/loop_constants.rs	2026-12-08 13:55:11.872153857 +0000
 @@ -0,0 +1,358 @@
 +use crate::dominator_tree::DominatorTree;
 +use crate::ir::{Block, Function, Value, ValueLabelAssignments, types};
@@ -2154,9 +3325,283 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
 +    }
 +
 +}
+diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/loop_entry_split.rs b/src/loop_entry_split.rs
+--- cranelift-codegen-0.137.1/src/loop_entry_split.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/src/loop_entry_split.rs	2026-12-08 13:55:11.872169752 +0000
+@@ -0,0 +1,135 @@
++//! Quench: a float defined outside a call-free loop and read inside it enters the loop as a header parameter.
++//!
++//! No float register survives a call in the System V and AAPCS64 conventions, so a float that is live across a
++//! call before the loop lives on the stack, and the allocator reloads it at every read inside the loop. As a
++//! header parameter its value is copied once on the entry edge (one reload) and the loop's own range, with no
++//! call to clobber it, stays in a register. Constants are left alone: they rematerialize, or fold into the
++//! instruction as a memory operand, which a register would only displace.
++use crate::flowgraph::ControlFlowGraph;
++use crate::ir::{Block, Function, Opcode, Value, ValueDef};
++use crate::loop_analysis::{Loop, LoopAnalysis};
++use alloc::vec::Vec;
++use cranelift_entity::{EntitySet, SecondaryMap};
++
++/// The most floats one loop takes as parameters, below the 16 float registers the loop's own values share.
++const MOST_ENTRY_FLOATS: usize = 6;
++
++pub(crate) fn run(func: &mut Function, cfg: &ControlFlowGraph, loops: &LoopAnalysis) {
++    if loops.loops().next().is_none() {
++        return;
++    }
++    let calling = calling_loops(func, loops);
++    let chosen: Vec<Loop> = loops
++        .loops()
++        .filter(|lp| !calling.contains(*lp))
++        .filter(|lp| loops.loop_parent(*lp).is_none_or(|parent| calling.contains(parent)))
++        .collect();
++    for lp in chosen {
++        split(func, cfg, loops, lp);
++    }
++}
++
++/// The loops holding a call, with every loop around them.
++fn calling_loops(func: &Function, loops: &LoopAnalysis) -> EntitySet<Loop> {
++    let mut calling = EntitySet::new();
++    for block in func.layout.blocks() {
++        if !func.layout.block_insts(block).any(|inst| func.dfg.insts[inst].opcode().is_call()) {
++            continue;
++        }
++        let mut containing = loops.innermost_loop(block);
++        while let Some(lp) = containing {
++            if !calling.insert(lp) {
++                break;
++            }
++            containing = loops.loop_parent(lp);
++        }
++    }
++    calling
++}
++
++/// The block that defines `value`.
++fn defining_block(func: &Function, value: Value) -> Option<Block> {
++    match func.dfg.value_def(value) {
++        ValueDef::Result(inst, _) => func.layout.inst_block(inst),
++        ValueDef::Param(block, _) => Some(block),
++        _ => None,
++    }
++}
++
++/// Whether `value` is a float constant, which rematerializes on its own.
++fn constant(func: &Function, value: Value) -> bool {
++    match func.dfg.value_def(value) {
++        ValueDef::Result(inst, _) => matches!(
++            func.dfg.insts[inst].opcode(),
++            Opcode::F32const | Opcode::F64const | Opcode::Vconst
++        ),
++        _ => false,
++    }
++}
++
++/// The floats defined outside `lp` that its blocks read, in first-read order.
++fn entry_floats(func: &Function, loops: &LoopAnalysis, blocks: &[Block], lp: Loop) -> Vec<Value> {
++    let mut seen = EntitySet::<Value>::new();
++    let mut floats = Vec::new();
++    for &block in blocks {
++        for inst in func.layout.block_insts(block) {
++            for value in func.dfg.inst_values(inst) {
++                let value = func.dfg.resolve_aliases(value);
++                let ty = func.dfg.value_type(value);
++                if !ty.is_float() || constant(func, value) || !seen.insert(value) {
++                    continue;
++                }
++                if defining_block(func, value).is_some_and(|def| !loops.is_in_loop(def, lp)) {
++                    floats.push(value);
++                }
++            }
++        }
++    }
++    floats.truncate(MOST_ENTRY_FLOATS);
++    floats
++}
++
++/// Gives `lp`'s header a parameter for each float it reads from outside: the outside value on each entry edge,
++/// the parameter itself on each back edge, and the parameter in place of the value at each read in the loop.
++fn split(func: &mut Function, cfg: &ControlFlowGraph, loops: &LoopAnalysis, lp: Loop) {
++    let header = loops.loop_header(lp);
++    let preds: Vec<_> = cfg.pred_iter(header).collect();
++    let plain = preds.iter().all(|pred| {
++        matches!(func.dfg.insts[pred.inst].opcode(), Opcode::Jump | Opcode::Brif | Opcode::BrTable)
++    });
++    if !plain {
++        return;
++    }
++    let blocks: Vec<Block> = func.layout.blocks().filter(|block| loops.is_in_loop(*block, lp)).collect();
++    let floats = entry_floats(func, loops, &blocks, lp);
++    if floats.is_empty() {
++        return;
++    }
++    let mut param = SecondaryMap::<Value, Option<Value>>::new();
++    for &value in &floats {
++        let ty = func.dfg.value_type(value);
++        param[value] = Some(func.dfg.append_block_param(header, ty));
++    }
++    for &block in &blocks {
++        let insts: Vec<_> = func.layout.block_insts(block).collect();
++        for inst in insts {
++            func.dfg.map_inst_values(inst, |value| param[value].unwrap_or(value));
++        }
++    }
++    for pred in preds {
++        let back = loops.is_in_loop(pred.block, lp);
++        let args: Vec<Value> = floats
++            .iter()
++            .map(|value| if back { param[*value].unwrap() } else { *value })
++            .collect();
++        let dfg = &mut func.dfg;
++        for call in dfg.insts[pred.inst].branch_destination_mut(&mut dfg.jump_tables, &mut dfg.exception_tables) {
++            if call.block(&dfg.value_lists) != header {
++                continue;
++            }
++            for &arg in &args {
++                call.append_argument(arg, &mut dfg.value_lists);
++            }
++        }
++    }
++}
+diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/loop_loads.rs b/src/loop_loads.rs
+--- cranelift-codegen-0.137.1/src/loop_loads.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/src/loop_loads.rs	2026-12-08 13:55:11.875551053 +0000
+@@ -0,0 +1,131 @@
++//! Quench: loop-invariant loads move to the loop's preheader.
++//!
++//! Cranelift's egraph hoists pure values only; a load stays in its block, so a loop re-reads a field
++//! or an array header every iteration although no instruction of the loop writes it. A load of the
++//! loop header moves to the preheader when its address is defined outside the loop and no
++//! instruction of the loop writes its alias region (no store to the region, no call and no fence).
++//! The header runs whenever the loop is entered and the preheader enters it unconditionally, so the
++//! load runs exactly as before on entry: a load that would trap traps at the same point, with only
++//! pure instructions between. The scan of a header stops at its first effect that stays.
++use crate::flowgraph::ControlFlowGraph;
++use crate::inst_predicates::has_side_effect;
++use crate::ir::{AliasRegion, Block, Function, Inst, InstructionData, Opcode, Value, ValueDef};
++use crate::loop_analysis::{Loop, LoopAnalysis};
++use alloc::vec::Vec;
++use cranelift_entity::EntitySet;
++
++/// The memory a loop's instructions may write: every region, or the listed ones.
++enum Writes {
++    All,
++    Regions(Vec<AliasRegion>),
++}
++
++impl Writes {
++    fn of(func: &Function, blocks: &[Block]) -> Self {
++        let mut regions = Vec::new();
++        for &block in blocks {
++            for inst in func.layout.block_insts(block) {
++                let data = &func.dfg.insts[inst];
++                let opcode = data.opcode();
++                if opcode.is_call() || fences(opcode) {
++                    return Self::All;
++                }
++                if opcode.can_store() {
++                    // An untagged store may alias every region (`alias_analysis::classify`).
++                    let Some(region) = data.alias_region(&func.dfg) else {
++                        return Self::All;
++                    };
++                    if !regions.contains(&region) {
++                        regions.push(region);
++                    }
++                }
++            }
++        }
++        Self::Regions(regions)
++    }
++
++    /// Whether a load of `region` may read a value the loop wrote: an untagged load reads every region.
++    fn writes(&self, region: Option<AliasRegion>) -> bool {
++        match (self, region) {
++            (Self::Regions(regions), Some(region)) => regions.contains(&region),
++            _ => true,
++        }
++    }
++}
++
++fn fences(opcode: Opcode) -> bool {
++    matches!(
++        opcode,
++        Opcode::AtomicRmw
++            | Opcode::AtomicCas
++            | Opcode::AtomicLoad
++            | Opcode::AtomicStore
++            | Opcode::Fence
++            | Opcode::Debugtrap
++            | Opcode::SequencePoint
++    )
++}
++
++/// Moves each loop's invariant header loads to its preheader. Only instructions move: the blocks,
++/// and so the control-flow graph, the dominator tree and the loops, stay as they were.
++pub(crate) fn run(func: &mut Function, cfg: &ControlFlowGraph, loops: &LoopAnalysis) {
++    for lp in loops.loops() {
++        hoist(func, cfg, loops, lp);
++    }
++}
++
++fn hoist(func: &mut Function, cfg: &ControlFlowGraph, loops: &LoopAnalysis, lp: Loop) {
++    let header = loops.loop_header(lp);
++    let Some(jump) = preheader_jump(func, cfg, loops, lp) else {
++        return;
++    };
++    let blocks: Vec<Block> = func.layout.blocks().filter(|&block| loops.is_in_loop(block, lp)).collect();
++    let writes = Writes::of(func, &blocks);
++    if matches!(writes, Writes::All) {
++        return;
++    }
++    // The loads this loop moves out, which a later load of the header may address through.
++    let mut moved = EntitySet::<Inst>::new();
++    let mut invariant = Vec::new();
++    for inst in func.layout.block_insts(header) {
++        let load = match func.dfg.insts[inst] {
++            InstructionData::Load { opcode, arg, .. } if !fences(opcode) => {
++                !writes.writes(func.dfg.insts[inst].alias_region(&func.dfg))
++                    && outside(func, loops, lp, arg, &moved)
++            }
++            _ => false,
++        };
++        if load {
++            invariant.push(inst);
++            moved.insert(inst);
++        } else if has_side_effect(func, inst) || func.dfg.insts[inst].opcode().can_load() {
++            break;
++        }
++    }
++    for inst in invariant {
++        func.layout.remove_inst(inst);
++        func.layout.insert_inst(inst, jump);
++    }
++}
++
++/// The entry jump of `lp`'s preheader: the header's one predecessor outside the loop, where that
++/// predecessor ends in an unconditional jump to the header.
++fn preheader_jump(func: &Function, cfg: &ControlFlowGraph, loops: &LoopAnalysis, lp: Loop) -> Option<Inst> {
++    let header = loops.loop_header(lp);
++    let mut outside = cfg.pred_iter(header).filter(|edge| !loops.is_in_loop(edge.block, lp));
++    let edge = outside.next()?;
++    let single = outside.next().is_none();
++    (single && func.dfg.insts[edge.inst].opcode() == Opcode::Jump).then_some(edge.inst)
++}
++
++/// Whether `value` holds the same value on every iteration of `lp`: defined outside it, or by a
++/// load of its header this pass moves out of it (`moved`).
++fn outside(func: &Function, loops: &LoopAnalysis, lp: Loop, value: Value, moved: &EntitySet<Inst>) -> bool {
++    match func.dfg.value_def(func.dfg.resolve_aliases(value)) {
++        ValueDef::Result(inst, _) => {
++            moved.contains(inst) || func.layout.inst_block(inst).is_some_and(|block| !loops.is_in_loop(block, lp))
++        }
++        ValueDef::Param(block, _) => !loops.is_in_loop(block, lp),
++        ValueDef::Union(..) => false,
++    }
++}
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/loop_rotate.rs b/src/loop_rotate.rs
 --- cranelift-codegen-0.137.1/src/loop_rotate.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/loop_rotate.rs	2026-11-11 10:32:36.542088995 +0000
++++ b/src/loop_rotate.rs	2026-12-08 13:55:11.872182646 +0000
 @@ -0,0 +1,141 @@
 +//! Rotate a comparison-only loop header, retaining its original entry guard.
 +//! Header values join separately at the body and exit; effects are never copied.
@@ -2299,9 +3744,90 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
 +    }
 +    changed
 +}
+diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/machinst/abi.rs b/src/machinst/abi.rs
+--- cranelift-codegen-0.137.1/src/machinst/abi.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/machinst/abi.rs	2026-12-08 13:55:11.872308957 +0000
+@@ -1575,23 +1575,37 @@
+ 
+     /// Generate an instruction which copies an argument to a destination
+     /// register.
++    ///
++    /// QUENCH: with `through_copy` (the function makes calls), a register argument is defined in a temporary
++    /// fixed to its argument register and moved into `into_regs`. The value then has no fixed register of its
++    /// own: where it lives across a call it takes one callee-saved register for its whole range (one move at
++    /// entry), instead of a range split between the clobbered argument register and a callee-saved one with
++    /// moves on every loop pass. Where it doesn't, the allocator gives both the same register and the move
++    /// is dropped at emission.
+     pub fn gen_copy_arg_to_regs(
+         &mut self,
+         sigs: &SigSet,
+-        idx: usize,
++        (idx, through_copy): (usize, bool),
+         into_regs: ValueRegs<Writable<Reg>>,
+         vregs: &mut VRegAllocator<M::I>,
+     ) -> SmallInstVec<M::I> {
+         let mut insts = smallvec![];
+         let mut copy_arg_slot_to_reg = |slot: &ABIArgSlot, into_reg: &Writable<Reg>| {
+             match slot {
+-                &ABIArgSlot::Reg { reg, .. } => {
++                &ABIArgSlot::Reg { reg, ty, .. } => {
+                     // Add a preg -> def pair to the eventual `args`
+                     // instruction.  Extension mode doesn't matter
+                     // (we're copying out, not in; we ignore high bits
+                     // by convention).
++                    let vreg = if through_copy {
++                        let temporary = vregs.alloc_with_deferred_error(ty).only_reg().unwrap();
++                        insts.push(M::gen_move(*into_reg, temporary, ty));
++                        Writable::from_reg(temporary)
++                    } else {
++                        *into_reg
++                    };
+                     let arg = ArgPair {
+-                        vreg: *into_reg,
++                        vreg,
+                         preg: reg.into(),
+                     };
+                     self.reg_args.push(arg);
+@@ -1708,9 +1722,16 @@
+                                     dst.to_reg()
+                                 }
+                                 _ => {
+-                                    // No move needed, regalloc2 will emit it using the constraint
+-                                    // added by the RetPair.
+-                                    from_reg
++                                    // QUENCH: a copy, so the return register's constraint binds
++                                    // only the copy and not the value's whole live range (a
++                                    // loop's carried sum, which the allocator would otherwise
++                                    // split inside the loop); a copy that lands in the return
++                                    // register already emits nothing (`VCode::emit`).
++                                    let dst = writable_value_regs(vregs.alloc_with_deferred_error(ty))
++                                        .only_reg()
++                                        .unwrap();
++                                    ret.push(M::gen_move(dst, from_reg, ty));
++                                    dst.to_reg()
+                                 }
+                             };
+                             reg_pairs.push(RetPair {
+@@ -1791,7 +1812,7 @@
+         if let Some(i) = sigs[self.sig].stack_ret_arg {
+             let ret_area_ptr = Writable::from_reg(self.ret_area_ptr.unwrap());
+             let insts =
+-                self.gen_copy_arg_to_regs(sigs, i.into(), ValueRegs::one(ret_area_ptr), vregs);
++                self.gen_copy_arg_to_regs(sigs, (i.into(), false), ValueRegs::one(ret_area_ptr), vregs);
+             insts.into_iter().next().map(|inst| {
+                 trace!(
+                     "gen_retval_area_setup: inst {:?}; ptr reg is {:?}",
+@@ -2488,6 +2509,7 @@
+         MachBufferFrameLayout {
+             frame_to_fp_offset,
+             stackslots,
++            framed: self.frame_layout().setup_area_size > 0,
+         }
+     }
+ }
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/machinst/blockorder.rs b/src/machinst/blockorder.rs
 --- cranelift-codegen-0.137.1/src/machinst/blockorder.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/machinst/blockorder.rs	2026-11-11 10:32:36.540919895 +0000
++++ b/src/machinst/blockorder.rs	2026-12-08 13:55:11.872361375 +0000
 @@ -61,12 +61,18 @@
  //! the other redundancies that this scheme produces.
  
@@ -2331,7 +3857,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
  }
  
  #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-@@ -297,19 +305,111 @@
+@@ -297,19 +305,157 @@
                  (opt_inst, start..end)
              }));
  
@@ -2405,11 +3931,23 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
 +                tops[lp] = None;
 +            }
 +        }
++        let headed = self.headed_loops(f, &membership, &tops);
 +        let mut emitted = CompoundBitSet::<usize>::with_capacity(self.lowered_order.len());
 +        let mut order = SmallVec::new();
 +        for (index, lp) in membership.iter().copied().enumerate() {
 +            let block = BlockIndex::new(index);
 +            if self.is_cold(block) || emitted.contains(index) { continue; }
++            if let Some(lp) = lp && let Some((latch, exit)) = headed[lp]
++                && index + 1 <= latch.index() && !emitted.contains(exit.index()) {
++                let body = (index + 1..=latch.index())
++                    .filter(|at| membership[*at] == Some(lp) && !self.is_cold(BlockIndex::new(*at)) && !emitted.contains(*at))
++                    .collect::<SmallVec<[usize; INLINE_EMISSION_BLOCKS]>>();
++                for at in body.into_iter().chain([index, exit.index()]) {
++                    order.push(BlockIndex::new(at));
++                    emitted.insert(at);
++                }
++                continue;
++            }
 +            if let Some(lp) = lp && let Some(top) = tops[lp] {
 +                let exit = exits[lp].expect("conditional cycle exit");
 +                if !emitted.contains(exit.index()) {
@@ -2436,6 +3974,40 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
 +        order
 +    }
 +
++    /// Quench: the branching loops that close at their header, by loop: its latch and exit. A loop qualifies when the
++    /// simple-cycle rotation (`plan_emission`) does not take it, its header is its first block in the lowering RPO
++    /// and ends in a `brif` with one edge out to a hot block, and no block from the header to its last hot block (the
++    /// latch, a predecessor of the header) belongs to another loop. Its own hot blocks are emitted together; the code
++    /// outside it that the RPO interleaves (its exits' paths) follows it.
++    /// Emitting the header after the latch (Muchnick's loop inversion done by placement) lets the latch fall into
++    /// the test and the test fall out to the exit, so each iteration takes one branch rather than a jump and a branch.
++    fn headed_loops(&self, f: &Function, membership: &[Option<Loop>], tops: &SecondaryMap<Loop, Option<BlockIndex>>)
++        -> SecondaryMap<Loop, Option<(BlockIndex, BlockIndex)>>
++    {
++        let mut headed = SecondaryMap::<Loop, Option<(BlockIndex, BlockIndex)>>::new();
++        let mut first = SecondaryMap::<Loop, Option<usize>>::new();
++        let mut last = SecondaryMap::<Loop, usize>::new();
++        for (index, lp) in membership.iter().enumerate() {
++            let Some(lp) = *lp else { continue; };
++            first[lp].get_or_insert(index);
++            if !self.is_cold(BlockIndex::new(index)) { last[lp] = index; }
++        }
++        for (lp, header) in first.iter() {
++            let Some(header) = *header else { continue; };
++            let (latch, block) = (BlockIndex::new(last[lp]), BlockIndex::new(header));
++            let (terminator, successors) = self.succ_indices(block);
++            let brif = terminator.is_some_and(|inst| f.dfg.insts[inst].opcode() == Opcode::Brif);
++            let out: SmallVec<[BlockIndex; 2]> = successors.iter().copied()
++                .filter(|succ| membership[succ.index()] != Some(lp)).collect();
++            let own = (header..=latch.index()).all(|at| membership[at].is_none_or(|other| other == lp));
++            let closes = self.succ_indices(latch).1.contains(&block);
++            if header != 0 && tops[lp].is_none() && brif && own && closes && out.len() == 1 && !self.is_cold(out[0]) {
++                headed[lp] = Some((latch, out[0]));
++            }
++        }
++        headed
++    }
++
 +    /// Final machine-code placement, independent of the lowering RPO.
 +    pub fn emission_order(&self) -> &[BlockIndex] {
 +        &self.emission_order
@@ -2444,7 +4016,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
      /// Get the lowered order of blocks.
      pub fn lowered_order(&self) -> &[LoweredBlock] {
          &self.lowered_order[..]
-@@ -395,7 +495,30 @@
+@@ -395,7 +541,30 @@
          cfg.compute(&func);
          let dom_tree = DominatorTree::with_function(&func, &cfg);
  
@@ -2476,10 +4048,46 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
      }
  
      #[test]
+diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/machinst/buffer.rs b/src/machinst/buffer.rs
+--- cranelift-codegen-0.137.1/src/machinst/buffer.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/machinst/buffer.rs	2026-12-08 13:55:11.872385810 +0000
+@@ -2378,6 +2378,9 @@
+     pub frame_to_fp_offset: u32,
+     /// Offset from bottom of frame for each StackSlot,
+     pub stackslots: SecondaryMap<ir::StackSlot, MachBufferStackSlot>,
++    /// Quench: whether the function keeps a frame record (saved FP and return address); a frameless leaf runs on
++    /// its caller's, so an unwinder reads its return address where the call left it.
++    pub framed: bool,
+ }
+ 
+ /// Descriptor for a single stack slot in the compiled function.
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/machinst/compile.rs b/src/machinst/compile.rs
 --- cranelift-codegen-0.137.1/src/machinst/compile.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/machinst/compile.rs	2026-11-11 10:32:36.540999307 +0000
-@@ -77,8 +77,15 @@
++++ b/src/machinst/compile.rs	2026-12-08 13:55:11.872441097 +0000
+@@ -13,7 +13,8 @@
+ /// Compile the given function down to VCode with allocated registers, ready
+ /// for binary emission.
+ pub fn compile<B: LowerBackend + TargetIsa>(
+-    f: &Function,
++    f: &mut Function,
++    release_ir: bool,
+     domtree: &DominatorTree,
+     regalloc_ctx: &mut regalloc2::Ctx,
+     b: &B,
+@@ -40,6 +41,12 @@
+         let _tt = timing::vcode_lower();
+         lower.lower(b, ctrl_plane)?
+     };
++    // The lowered code holds everything emission needs: the instructions are dropped before
++    // register allocation, the compile's largest phase, so the two never hold memory together.
++    if release_ir {
++        f.dfg = crate::ir::DataFlowGraph::new();
++        f.layout = crate::ir::Layout::new();
++    }
+ 
+     log::debug!(
+         "Number of lowered vcode instructions: {}",
+@@ -77,8 +84,15 @@
              .expect("register allocation");
      }
  
@@ -2498,8 +4106,93 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
          checker.prepare(&regalloc_ctx.output);
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/machinst/lower.rs b/src/machinst/lower.rs
 --- cranelift-codegen-0.137.1/src/machinst/lower.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/machinst/lower.rs	2026-11-11 10:32:36.541058404 +0000
-@@ -1709,6 +1709,11 @@
++++ b/src/machinst/lower.rs	2026-12-08 13:55:11.872599130 +0000
+@@ -186,6 +186,11 @@
+     /// sentinel.
+     side_effect_inst_entry_colors: SecondaryMap<Inst, InstColor>,
+ 
++    /// Quench: the side-effecting instructions whose exit color is their entry color: loads defined not to trap,
++    /// which commute with one another, so one may sink into its user past others (`addsd (mem)`), while stores,
++    /// calls and trapping instructions still bump the color and fence them.
++    quiet_loads: crate::entity::EntitySet<Inst>,
++
+     /// Current color as we scan during lowering. While we are lowering an
+     /// instruction, this is equal to the color *at entry to* the instruction.
+     cur_scan_entry_color: Option<InstColor>,
+@@ -478,13 +483,17 @@
+         let mut cur_color = 0;
+         let mut block_end_colors = SecondaryMap::with_default(InstColor::new(0));
+         let mut side_effect_inst_entry_colors = SecondaryMap::with_default(InstColor::new(0));
++        let mut quiet_loads = crate::entity::EntitySet::new();
+         for bb in f.layout.blocks() {
+             cur_color += 1;
+             for inst in f.layout.block_insts(bb) {
+                 let side_effect = has_lowering_side_effect(f, inst);
+ 
+                 trace!("bb {} inst {} has color {}", bb, inst, cur_color);
+-                if side_effect {
++                if side_effect && !must_lower_even_if_unused(f, inst) {
++                    side_effect_inst_entry_colors[inst] = InstColor::new(cur_color);
++                    quiet_loads.insert(inst);
++                } else if side_effect {
+                     side_effect_inst_entry_colors[inst] = InstColor::new(cur_color);
+                     trace!(" -> side-effecting; incrementing color for next inst");
+                     cur_color += 1;
+@@ -504,6 +513,7 @@
+             sret_reg,
+             block_end_colors,
+             side_effect_inst_entry_colors,
++            quiet_loads,
+             value_ir_uses,
+             value_lowered_uses: SecondaryMap::default(),
+             opportunistic_defs: FxHashMap::default(),
+@@ -534,6 +544,9 @@
+                 self.f.dfg.block_params(entry_bb)
+             );
+ 
++            let calls = self.f.layout.blocks().any(|block| {
++                self.f.layout.block_insts(block).any(|inst| self.f.dfg.insts[inst].opcode().is_call())
++            });
+             for (i, param) in self.f.dfg.block_params(entry_bb).iter().enumerate() {
+                 if self.value_use_state(*param) == ValueUseState::Unused {
+                     continue;
+@@ -543,7 +556,7 @@
+                     .vcode
+                     .vcode
+                     .abi
+-                    .gen_copy_arg_to_regs(&self.vcode.vcode.sigs, i, regs, &mut self.vregs)
++                    .gen_copy_arg_to_regs(&self.vcode.vcode.sigs, (i, calls), regs, &mut self.vregs)
+                     .into_iter()
+                 {
+                     self.emit(insn);
+@@ -1458,6 +1471,17 @@
+     // their uses, and so on, depending on how deep a lowering rule
+     // matches.
+     while let Some(value) = multiple_stack.pop() {
++        // Quench: float arithmetic is never matched through by a consumer's lowering (no backend fuses it into
++        // another instruction, which would change rounding), so however often its result is used, it is lowered
++        // once, into its own register, and its operands keep their own counts (a load used once still sinks).
++        if let ValueDef::Result(inst, _) = f.dfg.value_def(value) {
++            if matches!(
++                f.dfg.insts[inst].opcode(),
++                crate::ir::Opcode::Fadd | crate::ir::Opcode::Fsub | crate::ir::Opcode::Fmul | crate::ir::Opcode::Fdiv
++            ) {
++                continue;
++            }
++        }
+         for u in uses(value).into_iter().flatten() {
+             mark_use(u, &mut multiple_stack);
+         }
+@@ -1682,7 +1706,7 @@
+                     if self.cur_scan_entry_color.is_some()
+                         && self.value_ir_uses[val] == ValueUseState::Once
+                         && self.num_outputs(src_inst) == 1
+-                        && src_entry_color.get() + 1 == self.cur_scan_entry_color.unwrap().get()
++                        && self.exit_color(src_inst) == self.cur_scan_entry_color.unwrap()
+                     {
+                         InputSourceInst::UniqueUse(src_inst, 0)
+                     } else {
+@@ -1709,6 +1733,11 @@
          self.value_lowered_uses[val] += 1
      }
  
@@ -2511,9 +4204,31 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
      /// Put the `idx`th input into register(s) and return the assigned register.
      pub fn put_input_in_regs(&mut self, ir_inst: Inst, idx: usize) -> ValueRegs<Reg> {
          let val = self.f.dfg.inst_args(ir_inst)[idx];
+@@ -1748,6 +1777,12 @@
+         self.ir_insts.push(mach_inst);
+     }
+ 
++    /// The color after the side-effecting `inst`: its entry color, plus one unless it is a quiet load.
++    fn exit_color(&self, inst: Inst) -> InstColor {
++        let entry = self.side_effect_inst_entry_colors[inst].get();
++        InstColor::new(entry + u32::from(!self.quiet_loads.contains(inst)))
++    }
++
+     /// Indicate that the side-effect of an instruction has been sunk to the
+     /// current scan location. This should only be done with the instruction's
+     /// original results are not used (i.e., `put_input_in_regs` is not invoked
+@@ -1762,7 +1797,7 @@
+         }
+ 
+         let sunk_inst_entry_color = self.side_effect_inst_entry_colors[ir_inst];
+-        let sunk_inst_exit_color = InstColor::new(sunk_inst_entry_color.get() + 1);
++        let sunk_inst_exit_color = self.exit_color(ir_inst);
+         assert!(sunk_inst_exit_color == self.cur_scan_entry_color.unwrap());
+         self.cur_scan_entry_color = Some(sunk_inst_entry_color);
+         self.inst_sunk.insert(ir_inst);
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/machinst/mod.rs b/src/machinst/mod.rs
 --- cranelift-codegen-0.137.1/src/machinst/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/machinst/mod.rs	2026-11-11 10:32:36.541090385 +0000
++++ b/src/machinst/mod.rs	2026-12-08 13:55:11.872633880 +0000
 @@ -254,6 +254,7 @@
  pub mod vcode;
  pub use vcode::*;
@@ -2537,7 +4252,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
      fn align_basic_block(offset: CodeOffset) -> CodeOffset {
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/machinst/spill_copies.rs b/src/machinst/spill_copies.rs
 --- cranelift-codegen-0.137.1/src/machinst/spill_copies.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/machinst/spill_copies.rs	2026-11-11 10:32:36.541202455 +0000
++++ b/src/machinst/spill_copies.rs	2026-12-08 13:55:11.872669462 +0000
 @@ -0,0 +1,251 @@
 +//! Remove already-satisfied private spill stores across forward CFG joins.
 +//! Facts concern physical copies, not virtual-register names. Unvisited
@@ -2792,20 +4507,23 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
 +}
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/machinst/vcode.rs b/src/machinst/vcode.rs
 --- cranelift-codegen-0.137.1/src/machinst/vcode.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/machinst/vcode.rs	2026-11-11 10:32:36.541141121 +0000
-@@ -76,6 +76,11 @@
++++ b/src/machinst/vcode.rs	2026-12-08 13:55:11.872214578 +0000
+@@ -76,6 +76,14 @@
  pub trait VCodeInst: MachInst + MachInstEmit {}
  impl<I: MachInst + MachInstEmit> VCodeInst for I {}
  
 +/// Quench: the most instructions a loop body may hold for its header to be
-+/// aligned (see `VCode::small_loop_headers`): about one 64-byte fetch window
-+/// of typical x64 encodings.
-+const SMALL_LOOP_INSTS: usize = 16;
++/// aligned (see `VCode::small_loop_headers`): about four 64-byte fetch windows
++/// of typical x64 encodings. A body that size still decodes from the fewest
++/// windows once its header is aligned: V8-v7 crypto's `am3` loop (45
++/// instructions) placed anywhere swung its score 49.6K-56.5K, aligned
++/// 55.5K-58.0K.
++const SMALL_LOOP_INSTS: usize = 64;
 +
  /// A function in "VCode" (virtualized-register code) form, after
  /// lowering.  This is essentially a standard CFG of basic blocks,
  /// where each basic block consists of lowered instructions produced
-@@ -656,6 +661,55 @@
+@@ -656,6 +664,55 @@
  
      /// Get the number of blocks. Block indices will be in the range `0 ..
      /// (self.num_blocks() - 1)`.
@@ -2861,7 +4579,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
      pub fn num_blocks(&self) -> usize {
          self.block_ranges.len()
      }
-@@ -665,6 +719,10 @@
+@@ -665,6 +722,10 @@
          self.insts.len()
      }
  
@@ -2872,7 +4590,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
      fn compute_clobbers_and_function_calls(
          &self,
          regalloc: &regalloc2::Output,
-@@ -746,7 +804,9 @@
+@@ -746,7 +807,9 @@
          let _tt = timing::vcode_emit();
          let mut buffer = MachBuffer::new();
          buffer.set_log2_min_function_alignment(self.log2_min_function_alignment);
@@ -2883,7 +4601,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
  
          // The first M MachLabels are reserved for block indices.
          buffer.reserve_labels_for_blocks(self.num_blocks());
-@@ -756,18 +816,8 @@
+@@ -756,18 +819,13 @@
          // correctly.
          buffer.register_constants(&self.constants);
  
@@ -2897,14 +4615,18 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
 -            } else {
 -                final_order.push(block);
 -            }
--        }
--        final_order.extend(cold_blocks.clone());
 +        let final_order = self.block_order.emission_order();
 +        let aligned_loops = self.small_loop_headers(final_order);
++        // Quench: a header aligned from the function's start is aligned in memory only where the function is, so the
++        // buffer requires that alignment of whoever places it.
++        if aligned_loops.iter().any(|aligned| *aligned) {
++            buffer.set_log2_min_function_alignment(I::small_loop_alignment().trailing_zeros() as u8);
+         }
+-        final_order.extend(cold_blocks.clone());
  
          // Compute/save info we need for the prologue: clobbers and
          // number of spillslots.
-@@ -787,7 +837,6 @@
+@@ -787,7 +845,6 @@
  
          // Emit blocks.
          let mut cur_srcloc = None;
@@ -2912,7 +4634,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
          let mut inst_offsets = vec![];
          let mut state = I::State::new(&self.abi, core::mem::take(ctrl_plane));
  
-@@ -827,7 +876,10 @@
+@@ -827,7 +884,10 @@
              state.on_new_block();
  
              // Emit NOPs to align the block.
@@ -2924,7 +4646,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
              while new_offset > buffer.cur_offset() {
                  // Pad with NOPs up to the aligned block offset.
                  let nop = I::gen_nop((new_offset - buffer.cur_offset()) as usize);
-@@ -875,21 +927,7 @@
+@@ -875,21 +935,7 @@
                  writeln!(&mut disasm, "block{}:", block.index()).unwrap();
              }
  
@@ -2947,7 +4669,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
  
              if let Some(block_start) = I::gen_block_start(
                  self.block_order.is_indirect_branch_target(block),
-@@ -907,16 +945,7 @@
+@@ -907,16 +953,7 @@
                              // so that we can translate value-label
                              // ranges to machine-code offsets.
  
@@ -2965,7 +4687,35 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
                          }
  
                          // Update the srcloc at this point in the buffer.
-@@ -1091,6 +1120,8 @@
+@@ -1028,13 +1065,20 @@
+ 
+                             log::trace!("emitting: {:?}", self.insts[iix.index()]);
+ 
+-                            // Emit the instruction!
+-                            do_emit(
+-                                &self.insts[iix.index()],
+-                                &mut disasm,
+-                                &mut buffer,
+-                                &mut state,
+-                            );
++                            // Emit the instruction! QUENCH: a move whose source and
++                            // destination got one register (a return value's copy,
++                            // `gen_copy_regs_to_retval`) is a no-op, and emits nothing.
++                            let self_move = self.insts[iix.index()]
++                                .is_move()
++                                .is_some_and(|(dst, src)| dst.to_reg() == src);
++                            if !self_move {
++                                do_emit(
++                                    &self.insts[iix.index()],
++                                    &mut disasm,
++                                    &mut buffer,
++                                    &mut state,
++                                );
++                            }
+ 
+                             if debug_tag_pos == MachDebugTagPos::Post {
+                                 place_debug_tags(&self, debug_tag_pos, &mut buffer);
+@@ -1091,6 +1135,8 @@
                  cur_srcloc = None;
              }
  
@@ -2974,7 +4724,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
              // Insert padding, if configured, to stress the `MachBuffer`'s
              // relocation and island calculations.
              //
-@@ -1135,17 +1166,19 @@
+@@ -1135,17 +1181,19 @@
          *ctrl_plane = state.take_ctrl_plane();
  
          let func_body_len = buffer.cur_offset();
@@ -2996,7 +4746,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
  
                  bb_offsets.push(from);
                  // Resolve each `succ` label and add edges.
-@@ -1155,11 +1188,11 @@
+@@ -1155,11 +1203,11 @@
                      bb_edges.push((from, to));
                  }
              }
@@ -3010,7 +4760,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
  
          // Store metadata about frame layout in the MachBuffer.
          buffer.set_frame_layout(self.abi.frame_slot_metadata());
-@@ -1173,41 +1206,32 @@
+@@ -1173,41 +1221,32 @@
          })
      }
  
@@ -3075,7 +4825,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
          }
      }
  
-@@ -1215,92 +1239,72 @@
+@@ -1215,92 +1254,72 @@
          &self,
          regalloc: &regalloc2::Output,
          inst_offsets: &[CodeOffset],
@@ -3207,10 +4957,244 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
          value_labels_ranges
      }
  
+@@ -1829,28 +1848,37 @@
+ #[derive(Default)]
+ pub struct VCodeConstants {
+     constants: PrimaryMap<VCodeConstant, VCodeConstantData>,
+-    pool_uses: HashMap<Constant, VCodeConstant>,
+-    well_known_uses: HashMap<*const [u8], VCodeConstant>,
+-    u64s: HashMap<[u8; 8], VCodeConstant>,
++    pool_uses: crate::FxHashMap<Constant, VCodeConstant>,
++    well_known_uses: crate::FxHashMap<*const [u8], VCodeConstant>,
++    u64s: crate::FxHashMap<[u8; 8], VCodeConstant>,
++    generated: crate::FxHashMap<ConstantData, VCodeConstant>,
+ }
+ impl VCodeConstants {
+     /// Initialize the structure with the expected number of constants.
+     pub fn with_capacity(expected_num_constants: usize) -> Self {
+         Self {
+             constants: PrimaryMap::with_capacity(expected_num_constants),
+-            pool_uses: HashMap::with_capacity(expected_num_constants),
+-            well_known_uses: HashMap::new(),
+-            u64s: HashMap::new(),
++            pool_uses: crate::FxHashMap::with_capacity_and_hasher(expected_num_constants, Default::default()),
++            well_known_uses: crate::FxHashMap::default(),
++            u64s: crate::FxHashMap::default(),
++            generated: crate::FxHashMap::default(),
+         }
+     }
+ 
+     /// Insert a constant; using this method indicates that a constant value will be used and thus
+-    /// will be emitted to the `MachBuffer`. The current implementation can deduplicate constants
+-    /// that are [VCodeConstantData::Pool] or [VCodeConstantData::WellKnown] but not
+-    /// [VCodeConstantData::Generated].
++    /// will be emitted to the `MachBuffer`. Equal constants share one entry: a [VCodeConstantData::Pool] or
++    /// [VCodeConstantData::WellKnown] one by its identity, a [VCodeConstantData::Generated] or
++    /// [VCodeConstantData::U64] one by its bytes, which alone decide what the entry holds and how it aligns.
+     pub fn insert(&mut self, data: VCodeConstantData) -> VCodeConstant {
+         match data {
+-            VCodeConstantData::Generated(_) => self.constants.push(data),
++            VCodeConstantData::Generated(bytes) => match self.generated.entry(bytes) {
++                Entry::Vacant(v) => {
++                    let vcode_constant = self.constants.push(VCodeConstantData::Generated(v.key().clone()));
++                    v.insert(vcode_constant);
++                    vcode_constant
++                }
++                Entry::Occupied(o) => *o.get(),
++            },
+             VCodeConstantData::Pool(constant, _) => match self.pool_uses.get(&constant) {
+                 None => {
+                     let vcode_constant = self.constants.push(data);
+diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/operand_reuse.rs b/src/operand_reuse.rs
+--- cranelift-codegen-0.137.1/src/operand_reuse.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/src/operand_reuse.rs	2026-12-08 13:55:11.872717612 +0000
+@@ -0,0 +1,168 @@
++//! Order each block so a two-address result can take the register of an operand that dies
++//! there. A pure value moves down to just after the last other use of its operands (never
++//! past its own first use), so the old value of a loop counter dies where its step is
++//! computed; and a commutative operation puts first the operand that dies there, the later
++//! defined one where both do. Neither changes a value or an effect.
++use crate::inst_predicates::is_pure_for_egraph;
++use crate::ir::{Block, Function, Inst, InstructionData, Opcode, Value, ValueDef};
++use alloc::vec::Vec;
++use core::cmp::Ordering;
++use cranelift_entity::SecondaryMap;
++use smallvec::SmallVec;
++
++/// The users of every value: the instructions whose arguments (block arguments included) name it.
++type Users = SecondaryMap<Value, SmallVec<[Inst; 4]>>;
++
++pub(crate) fn run(func: &mut Function) {
++    let mut users = Users::new();
++    for block in func.layout.blocks() {
++        for inst in func.layout.block_insts(block) {
++            for value in func.dfg.inst_values(inst) {
++                users[func.dfg.resolve_aliases(value)].push(inst);
++            }
++        }
++    }
++    let blocks: Vec<Block> = func.layout.blocks().collect();
++    for block in blocks {
++        sink(func, &users, block);
++        order_commutative(func, &users, block);
++    }
++}
++
++/// Whether `inst` narrows its operand to a lower word, which reads the operand's register.
++fn is_narrowing(func: &Function, inst: Inst) -> bool {
++    matches!(func.dfg.insts[inst], InstructionData::Unary { opcode: Opcode::Ireduce, .. })
++}
++
++/// The last user of `value` other than `inst`, where every user is in `block`, a narrowing's
++/// users standing for the narrowing; `None` where the value lives past the block or has no
++/// other user.
++fn last_other_use(func: &Function, users: &Users, block: Block, value: Value, inst: Inst) -> Option<Inst> {
++    let mut last = None;
++    for &user in &users[value] {
++        if func.layout.inst_block(user) != Some(block) {
++            return None;
++        }
++        let reader = match is_narrowing(func, user) {
++            true => last_other_use(func, users, block, func.dfg.first_result(user), inst),
++            false => Some(user),
++        };
++        if let Some(reader) = reader.filter(|reader| *reader != inst)
++            && last.is_none_or(|known| func.layout.pp_cmp(reader, known) == Ordering::Greater) {
++            last = Some(reader);
++        }
++    }
++    last
++}
++
++/// The first user of `value` in `block`, or its terminator where every user is elsewhere.
++fn first_use(func: &Function, users: &Users, block: Block, value: Value) -> Option<Inst> {
++    users[value].iter().copied().filter(|user| func.layout.inst_block(*user) == Some(block))
++        .min_by(|a, b| func.layout.pp_cmp(*a, *b))
++        .or_else(|| func.layout.last_inst(block))
++}
++
++/// Moves each pure value of `block` to just after its operands' last other use, last first so
++/// a value moves after the values it feeds have.
++fn sink(func: &mut Function, users: &Users, block: Block) {
++    let insts: Vec<Inst> = func.layout.block_insts(block).collect();
++    for &inst in insts.iter().rev() {
++        if !is_pure_for_egraph(func, inst) || func.dfg.inst_args(inst).is_empty() {
++            continue;
++        }
++        let result = func.dfg.first_result(inst);
++        // Only a value the block passes on (a loop's next counter) gains: it can then take
++        // the register its old value leaves.
++        if !users[result].iter().any(|user| func.dfg.insts[*user].opcode().is_branch()) {
++            continue;
++        }
++        let args: SmallVec<[Value; 4]> = func.dfg.inst_values(inst).map(|value| func.dfg.resolve_aliases(value)).collect();
++        let Some(last) = args.iter().filter_map(|&arg| last_other_use(func, users, block, arg, inst))
++            .max_by(|a, b| func.layout.pp_cmp(*a, *b)) else { continue };
++        let Some(first) = first_use(func, users, block, result) else { continue };
++        if func.layout.pp_cmp(last, inst) == Ordering::Less || func.layout.pp_cmp(last, first) != Ordering::Less {
++            continue;
++        }
++        let Some(before) = func.layout.next_inst(last) else { continue };
++        func.layout.remove_inst(inst);
++        func.layout.insert_inst(inst, before);
++    }
++}
++
++/// Whether `value`'s register is free after `inst`: every user is in `block` and `inst` is
++/// the last, and a narrowing's operand is free there too.
++fn dies_at(func: &Function, users: &Users, block: Block, value: Value, inst: Inst) -> bool {
++    let narrowed = match func.dfg.value_def(value) {
++        ValueDef::Result(def, _) if is_narrowing(func, def) => Some(func.dfg.resolve_aliases(func.dfg.inst_args(def)[0])),
++        _ => None,
++    };
++    users[value].iter().all(|&user| func.layout.inst_block(user) != Some(block)
++        || func.layout.pp_cmp(user, inst) != Ordering::Greater)
++        && !lives_past(func, users, block, value)
++        && narrowed.is_none_or(|source| last_other_use(func, users, block, source, inst)
++            .is_some_and(|last| func.layout.pp_cmp(last, inst) != Ordering::Greater))
++}
++
++/// Whether `value` is live out of `block`: a block reachable from it reads the value before
++/// any path redefines it (reaches the value's defining block again).
++fn lives_past(func: &Function, users: &Users, block: Block, value: Value) -> bool {
++    let home = match func.dfg.value_def(value) {
++        ValueDef::Result(inst, _) => func.layout.inst_block(inst),
++        ValueDef::Param(param_block, _) => Some(param_block),
++        _ => None,
++    };
++    let mut seen: SecondaryMap<Block, bool> = SecondaryMap::new();
++    let mut stack: Vec<Block> = successors(func, block).collect();
++    while let Some(next) = stack.pop() {
++        if core::mem::replace(&mut seen[next], true) || Some(next) == home {
++            continue;
++        }
++        if users[value].iter().any(|user| func.layout.inst_block(*user) == Some(next)) {
++            return true;
++        }
++        stack.extend(successors(func, next));
++    }
++    false
++}
++
++/// The blocks `block`'s terminator may go to.
++fn successors(func: &Function, block: Block) -> impl Iterator<Item = Block> + '_ {
++    let destinations = func.layout.last_inst(block).map_or(&[][..], |last| func.dfg.insts[last].branch_destination(&func.dfg.jump_tables, &func.dfg.exception_tables));
++    destinations.iter().map(|call| call.block(&func.dfg.value_lists))
++}
++
++/// Where `value` is defined in `block`: its instruction, `None` for a value from before it.
++fn defined_in(func: &Function, block: Block, value: Value) -> Option<Inst> {
++    match func.dfg.value_def(value) {
++        ValueDef::Result(inst, _) if func.layout.inst_block(inst) == Some(block) => Some(inst),
++        _ => None,
++    }
++}
++
++/// Puts first the operand of each commutative operation of `block` that dies there: where
++/// both do, one from before the block (a loop-carried value) or else the later defined.
++fn order_commutative(func: &mut Function, users: &Users, block: Block) {
++    let insts: Vec<Inst> = func.layout.block_insts(block).collect();
++    for inst in insts {
++        let InstructionData::Binary { opcode: Opcode::Iadd | Opcode::Imul | Opcode::Band | Opcode::Bor | Opcode::Bxor, args } = func.dfg.insts[inst] else {
++            continue;
++        };
++        let [left, right] = args.map(|value| func.dfg.resolve_aliases(value));
++        let constant = |value| defined_in(func, block, value).is_some_and(|def| func.dfg.insts[def].opcode() == Opcode::Iconst);
++        if left == right || constant(left) || constant(right) {
++            continue;
++        }
++        let swap = match (dies_at(func, users, block, left, inst), dies_at(func, users, block, right, inst)) {
++            (false, true) => true,
++            (true, true) => match (defined_in(func, block, left), defined_in(func, block, right)) {
++                (Some(_), None) => true,
++                (Some(l), Some(r)) => func.layout.pp_cmp(r, l) == Ordering::Greater,
++                _ => false,
++            },
++            _ => false,
++        };
++        if swap {
++            func.dfg.inst_args_mut(inst).swap(0, 1);
++        }
++    }
++}
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/opts/cprop.isle b/src/opts/cprop.isle
 --- cranelift-codegen-0.137.1/src/opts/cprop.isle	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/opts/cprop.isle	2026-11-11 10:32:36.541312386 +0000
-@@ -371,6 +371,17 @@
++++ b/src/opts/cprop.isle	2026-12-08 13:55:11.873213305 +0000
+@@ -155,6 +155,13 @@
+ (rule (simplify
+        (imul ty k @ (iconst ty _) x))
+       (imul ty x k))
++;; Quench: a commutative float operation takes its constant on the right too, where
++;; x64 reads it from the constant pool in the operation itself (`mulsd c(%rip)`)
++;; instead of materializing it in a register first.
++(rule (simplify (fadd ty k @ (f64const ty _) x)) (fadd ty x k))
++(rule (simplify (fmul ty k @ (f64const ty _) x)) (fmul ty x k))
++(rule (simplify (fadd ty k @ (f32const ty _) x)) (fadd ty x k))
++(rule (simplify (fmul ty k @ (f32const ty _) x)) (fmul ty x k))
+ 
+ (rule (simplify
+        (bor ty k @ (iconst ty _) x))
+@@ -371,6 +378,17 @@
  (decl f64_from_sint (i64) Ieee64)
  (extern constructor f64_from_sint f64_from_sint)
  
@@ -3228,10 +5212,42 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
  ;; Constant fold bswap of a constant.
  (rule (simplify (bswap $I16 (iconst ty (u64_from_imm64 n))))
        (subsume (iconst $I16 (imm64 (u64_bswap16 n)))))
+@@ -394,7 +412,12 @@
+ ;; compile-time evaluation in a cross-compilation scenario
+ ;; risks producing different NaN bit patterns than the target
+ ;; would have at run-time.
+-;; TODO: fcmp, fma, demote, promote, to-int ops
++;; TODO: fma, demote, promote, to-int ops
++;; Quench: a comparison of two binary64 constants is its 0 or 1 (no NaN is
++;; produced), so a select or branch on it folds (a constant argument of a
++;; spliced leaf's `x ? x : 0`, raytrace's Vector).
++(rule (simplify (fcmp ty cc (f64const $F64 lhs) (f64const $F64 rhs)))
++      (subsume (iconst_u ty (f64_compare cc lhs rhs))))
+ (rule (simplify (fadd $F32 (f32const $F32 lhs) (f32const $F32 rhs)))
+       (if-let r (f32_add lhs rhs))
+       (subsume (f32const $F32 r)))
+diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/opts/extends.isle b/src/opts/extends.isle
+--- cranelift-codegen-0.137.1/src/opts/extends.isle	2006-07-24 01:21:28.000000000 +0000
++++ b/src/opts/extends.isle	2026-12-08 13:55:11.872800928 +0000
+@@ -19,6 +19,14 @@
+       (if-let true (let ((narrow_mask u64 (ty_mask narrow))) (u64_eq narrow_mask (u64_and mask narrow_mask))))
+       x)
+ 
++;; Quench: a value masked by a constant whose sign bit is clear is never negative, so sign-extending it is
++;; zero-extending, which a 32-bit operation's result already is on x64 (a digit's `l & 0xfffffff` stored as a
++;; word: crypto's am3).
++(rule (simplify (sextend ty x @ (band narrow _ (iconst_u _ mask))))
++      (if-let true (let ((kept u64 (u64_and mask (ty_mask narrow))))
++                     (u64_eq kept (u64_and kept (ty_smax narrow)))))
++      (uextend ty x))
++
+ ;; Masking out the sign-extended bits of an `sextend` turns it into a `uextend`.
+ (rule (simplify (band wide (sextend _ x @ (value_type narrow)) (iconst_u _ mask)))
+       (if-let true (u64_eq mask (ty_mask narrow)))
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/opts/icmp.isle b/src/opts/icmp.isle
 --- cranelift-codegen-0.137.1/src/opts/icmp.isle	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/opts/icmp.isle	2026-11-11 10:32:36.541404969 +0000
-@@ -58,6 +58,20 @@
++++ b/src/opts/icmp.isle	2026-12-08 13:55:11.873427904 +0000
+@@ -58,6 +58,28 @@
                        (all_zero _)))
        (subsume inner))
  
@@ -3249,12 +5265,53 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
 +                      (iconst_u _ 1)))
 +      (subsume (fcmp ty (floatcc_complement cc) x y)))
 +
++;; Quench: band(fcmp(ne, x, y), fcmp(eq, x, x)) == fcmp(one, x, y): x differs from y and is
++;; not NaN. A Number's ToBoolean (nonzero and not NaN) is then one ucomisd against zero and a
++;; jne, since an unordered compare sets the zero flag as an equal one does.
++(rule (simplify (band ty (fcmp ty (FloatCC.NotEqual) x y) (fcmp ty (FloatCC.Equal) x x)))
++      (subsume (fcmp ty (FloatCC.OrderedNotEqual) x y)))
++(rule (simplify (band ty (fcmp ty (FloatCC.Equal) x x) (fcmp ty (FloatCC.NotEqual) x y)))
++      (subsume (fcmp ty (FloatCC.OrderedNotEqual) x y)))
++
  ;; eq(icmp(ty, cc, x, y), 0) == icmp(ty, cc_complement, x, y)
  ;; e.g. eq(ugt(x, y), 0) == ule(x, y)
  (rule (simplify (eq ty
+diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/opts/remat.isle b/src/opts/remat.isle
+--- cranelift-codegen-0.137.1/src/opts/remat.isle	2006-07-24 01:21:28.000000000 +0000
++++ b/src/opts/remat.isle	2026-12-08 13:55:11.873317219 +0000
+@@ -9,22 +9,17 @@
+       (remat x))
+ (rule (simplify x @ (isub _ _ (iconst _ _)))
+       (remat x))
+-(rule (simplify x @ (band _ (iconst _ _) _))
+-      (remat x))
+-(rule (simplify x @ (band _ _ (iconst _ _)))
+-      (remat x))
+-(rule (simplify x @ (bor _ (iconst _ _) _))
+-      (remat x))
+-(rule (simplify x @ (bor _ _ (iconst _ _)))
+-      (remat x))
+-(rule (simplify x @ (bxor _ (iconst _ _) _))
+-      (remat x))
+-(rule (simplify x @ (bxor _ _ (iconst _ _)))
+-      (remat x))
++;; Quench: a bitwise op with an immediate is not rematerialized. Made again in a loop, a loop-invariant mask
++;; (crypto's `xl = x & 0x3fff` in am3) costs an op per iteration and keeps its source live, spilled, across the loop.
+ (rule (simplify x @ (bnot _ _))
+       (remat x))
+ (rule (simplify x @ (iconst _ _))
+       (remat x))
++;; Quench: a symbol's address (a relocated immediate, such as an ahead image's
++;; resolved shape id or linked method) is as cheap as an iconst to make again, so
++;; it is made in each block that uses it rather than held, or spilled, across loops.
++(rule (simplify x @ (symbol_value _ _))
++      (remat x))
+ (rule (simplify x @ (f32const _ _))
+       (remat x))
+ (rule (simplify x @ (f64const _ _))
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/opts/selects.isle b/src/opts/selects.isle
 --- cranelift-codegen-0.137.1/src/opts/selects.isle	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/opts/selects.isle	2026-11-11 10:32:36.541442438 +0000
++++ b/src/opts/selects.isle	2026-12-08 13:55:11.873538466 +0000
 @@ -109,6 +109,24 @@
  (rule (simplify (select ty d a (select ty d _ y))) (select ty d a y))
  (rule (simplify (select ty d (select ty d x _) a)) (select ty d x a))
@@ -3282,7 +5339,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
  (rule (simplify (sgt (fits_in_64 ty) (smin _ x y) y)) (all_zero ty))
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/opts.rs b/src/opts.rs
 --- cranelift-codegen-0.137.1/src/opts.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/opts.rs	2026-11-11 10:32:36.541547919 +0000
++++ b/src/opts.rs	2026-12-08 13:55:11.872729871 +0000
 @@ -387,6 +387,14 @@
          Ieee64::with_float(n as f64)
      }
@@ -3300,8 +5357,8 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
      }
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/poll_unswitch.rs b/src/poll_unswitch.rs
 --- cranelift-codegen-0.137.1/src/poll_unswitch.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/poll_unswitch.rs	2026-11-18 00:00:00.000000000 +0000
-@@ -0,0 +1,717 @@
++++ b/src/poll_unswitch.rs	2026-12-08 13:55:11.873884719 +0000
+@@ -0,0 +1,727 @@
 +//! Unswitch invariant polling effects and repeated representation choices. Only the loop is copied;
 +//! escaping SSA values join at their existing exits, leaving cold recovery shared.
 +//! Each stage selects one choice per input loop to keep code growth linear.
@@ -3513,18 +5570,30 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
 +    }
 +}
 +
-+pub(crate) fn run(f: &mut Function) -> bool {
++/// Unswitches the function's loops on their polls. `analyses` are the context's CFG, dominator
++/// tree and loops of `f` as it is: the first round reads them, and only a round after a change
++/// computes its own (the context had just computed them, and most functions change nothing).
++pub(crate) fn run(f: &mut Function, analyses: (&ControlFlowGraph, &DominatorTree, &LoopAnalysis)) -> bool {
 +    let mut changed = false;
 +    loop {
-+        let cfg = ControlFlowGraph::with_function(f);
-+        let dom = DominatorTree::with_function(f, &cfg);
-+        let mut loops = LoopAnalysis::new(); loops.compute(f, &cfg, &dom);
++        let owned;
++        let (cfg, dom, loops) = if changed {
++            let cfg = ControlFlowGraph::with_function(f);
++            let dom = DominatorTree::with_function(f, &cfg);
++            let mut loops = LoopAnalysis::new(); loops.compute(f, &cfg, &dom);
++            owned = (cfg, dom, loops);
++            (&owned.0, &owned.1, &owned.2)
++        } else {
++            analyses
++        };
++        // A function without loops has nothing to unswitch: no use set to gather.
++        if loops.loops().next().is_none() { break; }
 +        let mut used = CompoundBitSet::with_capacity(f.dfg.num_values());
 +        for block in f.layout.blocks() { for inst in f.layout.block_insts(block) {
 +            for value in f.dfg.inst_values(inst) { used.insert(f.dfg.resolve_aliases(value).index()); }
 +        }}
-+        let Some(plan) = loops.loops().find_map(|lp| Plan::find(f, &cfg, &dom, &loops, lp, Choice::Poll(&used))) else { break; };
-+        plan.apply(f, &cfg, &dom); changed = true;
++        let Some(plan) = loops.loops().find_map(|lp| Plan::find(f, cfg, dom, loops, lp, Choice::Poll(&used))) else { break; };
++        plan.apply(f, cfg, dom); changed = true;
 +    }
 +    // Every gate takes its proved arm first; then each proof no remaining instruction reads goes,
 +    // the uses gathered once per round rather than once per proof. A removed proof can leave
@@ -3581,11 +5650,9 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
 +/// Commit loop-carried memory mirrors at the sole exit when the loop has no
 +/// observer, trap, or poll. Polling versions deliberately remain write-through:
 +/// their fault landing can bypass generated exit blocks.
-+pub(crate) fn sink_stores(f: &mut Function) -> bool {
++/// Sinks private stores out of loops; `analyses` are the context's, current for `f`.
++pub(crate) fn sink_stores(f: &mut Function, (cfg, dom, loops): (&ControlFlowGraph, &DominatorTree, &LoopAnalysis)) -> bool {
 +    if f.private_stores.is_empty() || f.dfg.values_labels.as_ref().is_some_and(|labels| !labels.is_empty()) { return false; }
-+    let cfg = ControlFlowGraph::with_function(f);
-+    let dom = DominatorTree::with_function(f, &cfg);
-+    let mut loops = LoopAnalysis::new(); loops.compute(f, &cfg, &dom);
 +    let mut changed = false;
 +    let mut private_stores = CompoundBitSet::<usize>::with_capacity(f.dfg.num_insts());
 +    for &inst in &f.private_stores { private_stores.insert(inst.index()); }
@@ -4021,8 +6088,17 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
 +}
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/prelude.isle b/src/prelude.isle
 --- cranelift-codegen-0.137.1/src/prelude.isle	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/prelude.isle	2026-11-11 10:32:36.541585457 +0000
-@@ -383,7 +383,7 @@
++++ b/src/prelude.isle	2026-12-08 13:55:11.874040366 +0000
+@@ -208,6 +208,8 @@
+ (extern constructor f32_abs f32_abs)
+ (decl pure f32_copysign (Ieee32 Ieee32) Ieee32)
+ (extern constructor f32_copysign f32_copysign)
++(decl pure f64_compare (FloatCC Ieee64 Ieee64) u64)
++(extern constructor f64_compare f64_compare)
+ (decl pure partial f64_add (Ieee64 Ieee64) Ieee64)
+ (extern constructor f64_add f64_add)
+ (decl pure partial f64_sub (Ieee64 Ieee64) Ieee64)
+@@ -383,7 +385,7 @@
  (extern constructor intcc_swap_args intcc_swap_args)
  
  ;; Complement an IntCC flag.
@@ -4033,7 +6109,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
  ;; This is a direct import of `IntCC::without_equal`.
 diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/remove_constant_phis.rs b/src/remove_constant_phis.rs
 --- cranelift-codegen-0.137.1/src/remove_constant_phis.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/remove_constant_phis.rs	2026-11-11 10:32:36.541688461 +0000
++++ b/src/remove_constant_phis.rs	2026-12-08 13:55:11.874360317 +0000
 @@ -68,11 +68,10 @@
      /// Two or more values flow to this formal.
      Many,
@@ -4050,7 +6126,83 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
      One(Value /*Group B*/),
  
      /// No value flows to this formal.
-@@ -230,6 +229,7 @@
+@@ -216,6 +215,75 @@
+     }
+ }
+ 
++/// The abstract value an edge passes `actual` as to `formal`: none for the formal itself; the actual
++/// where it is the formal's only edge, or a value that is no formal; else the formal's value, as the
++/// solver holds it now, or, where `opaque` (a finished classic solve) gives it many values, itself.
++fn edge_value(
++    state: &SolverState,
++    opaque: Option<&SolverState>,
++    (formal, actual): (Value, &BlockArg),
++    single: bool,
++) -> AbstractValue {
++    let BlockArg::Value(actual) = actual else {
++        return AbstractValue::Many;
++    };
++    if *actual == formal {
++        return AbstractValue::None;
++    }
++    if single || state.maybe_get(*actual).is_none() {
++        return AbstractValue::One(*actual);
++    }
++    match opaque.map(|classic| classic.get(*actual)) {
++        Some(AbstractValue::Many) => AbstractValue::One(*actual),
++        Some(value) => value,
++        None => state.get(*actual),
++    }
++}
++
++/// Solves the formals' abstract values to a fixpoint, traversing the blocks in reverse postorder;
++/// returns them and the iterations taken.
++fn solve(
++    summaries: &SecondaryMap<Block, BlockSummary>,
++    domtree: &DominatorTree,
++    entry_block: Block,
++    incoming_edges: &SecondaryMap<Block, usize>,
++    func: &Function,
++    opaque: Option<&SolverState>,
++) -> (SolverState, usize) {
++    let mut state = SolverState::new();
++    for b in domtree.cfg_rpo().copied().filter(|b| *b != entry_block) {
++        for formal in func.dfg.block_params(b) {
++            let mb_old_absval = state.absvals.insert(*formal, AbstractValue::None);
++            assert!(mb_old_absval.is_none());
++        }
++    }
++    let mut iter_no = 0;
++    loop {
++        iter_no += 1;
++        let mut changed = false;
++        for src in domtree.cfg_rpo().copied() {
++            for edge in &summaries[src].dests {
++                assert!(edge.block != entry_block);
++                let dst_formals = &summaries[edge.block].formals;
++                assert_eq!(edge.args.len(), dst_formals.len());
++                let single = incoming_edges[edge.block] == 1;
++                for (formal, actual) in dst_formals.iter().zip(edge.args) {
++                    let actual_absval = edge_value(&state, opaque, (*formal, actual), single);
++                    let formal_absval_old = state.get(*formal);
++                    let formal_absval_new = formal_absval_old.join(actual_absval);
++                    if formal_absval_new != formal_absval_old {
++                        changed = true;
++                        state.set(*formal, formal_absval_new);
++                    }
++                }
++            }
++        }
++        if !changed {
++            return (state, iter_no);
++        }
++    }
++}
++
+ /// Detect phis in `func` that will only ever produce one value, using a
+ /// classic forward dataflow analysis.  Then remove them.
+ #[inline(never)]
+@@ -230,6 +298,7 @@
          Bump::with_capacity(domtree.cfg_postorder().len() * 4 * core::mem::size_of::<Value>());
      let mut summaries =
          SecondaryMap::<Block, BlockSummary>::with_capacity(domtree.cfg_postorder().len());
@@ -4058,7 +6210,7 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
  
      for b in domtree.cfg_rpo().copied() {
          let formals = func.dfg.block_params(b);
-@@ -242,6 +242,7 @@
+@@ -242,6 +311,7 @@
                  .enumerate()
              {
                  if let Some(edge) = OutEdge::new(&bump, &func.dfg, inst, ix, *dest) {
@@ -4066,30 +6218,85 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
                      summary.dests.push(edge);
                  }
              }
-@@ -303,8 +304,22 @@
-                     // to be found in the solver state.  If not, then it's a
-                     // real value defining point (not a phi), in which case
-                     // return it itself.
-+                    //
-+                    // Quench: a formal passed back to itself adds no value, and a formal
-+                    // that several values flow to is still one value where it is passed,
-+                    // its own. So a loop header's formal that only its entry value and its
-+                    // own back edge reach is that entry value, a formal or not (the
-+                    // trivial phi of Braun et al.): each edge passing the entry value runs
-+                    // after that value's latest definition, and an edge passing the formal
-+                    // itself keeps what the formal held since.
-                     let actual_absval = match actual {
-+                        BlockArg::Value(actual) if *actual == *formal => AbstractValue::None,
-+                        // A single edge binds this formal to that SSA value,
-+                        // even while the actual's abstract contents widen.
-+                        // Preserve identity rather than transient solver state.
-+                        BlockArg::Value(actual) if incoming_edges[edge.block] == 1 => AbstractValue::One(*actual),
-                         BlockArg::Value(actual) => match state.maybe_get(*actual) {
-+                            Some(AbstractValue::Many) => AbstractValue::One(*actual),
-                             Some(pt) => *pt,
-                             None => AbstractValue::One(*actual),
-                         },
-@@ -418,3 +433,46 @@
+@@ -264,68 +334,15 @@
+         .entry_block()
+         .expect("remove_constant_phis: entry block unknown");
+ 
+-    // Set up initial solver state
+-    let mut state = SolverState::new();
+-
+-    for b in domtree.cfg_rpo().copied() {
+-        // For each block, get the formals
+-        if b == entry_block {
+-            continue;
+-        }
+-        let formals = func.dfg.block_params(b);
+-        for formal in formals {
+-            let mb_old_absval = state.absvals.insert(*formal, AbstractValue::None);
+-            assert!(mb_old_absval.is_none());
+-        }
+-    }
+-
+-    // Solve: repeatedly traverse the blocks in reverse postorder, until there
+-    // are no changes.
+-    let mut iter_no = 0;
+-    loop {
+-        iter_no += 1;
+-        let mut changed = false;
+-
+-        for src in domtree.cfg_rpo().copied() {
+-            let src_summary = &summaries[src];
+-            for edge in &src_summary.dests {
+-                assert!(edge.block != entry_block);
+-                // By contrast, the dst block must have a summary.  Phase 1
+-                // will have only included an entry in `src_summary.dests` if
+-                // that branch/jump carried at least one parameter.  So the
+-                // dst block does take parameters, so it must have a summary.
+-                let dst_summary = &summaries[edge.block];
+-                let dst_formals = &dst_summary.formals;
+-                assert_eq!(edge.args.len(), dst_formals.len());
+-                for (formal, actual) in dst_formals.iter().zip(edge.args) {
+-                    // Find the abstract value for `actual`.  If it is a block
+-                    // formal parameter then the most recent abstract value is
+-                    // to be found in the solver state.  If not, then it's a
+-                    // real value defining point (not a phi), in which case
+-                    // return it itself.
+-                    let actual_absval = match actual {
+-                        BlockArg::Value(actual) => match state.maybe_get(*actual) {
+-                            Some(pt) => *pt,
+-                            None => AbstractValue::One(*actual),
+-                        },
+-                        _ => AbstractValue::Many,
+-                    };
+-
+-                    // And `join` the new value with the old.
+-                    let formal_absval_old = state.get(*formal);
+-                    let formal_absval_new = formal_absval_old.join(actual_absval);
+-                    if formal_absval_new != formal_absval_old {
+-                        changed = true;
+-                        state.set(*formal, formal_absval_new);
+-                    }
+-                }
+-            }
+-        }
+-
+-        if !changed {
+-            break;
+-        }
+-    }
++    // Quench: solve twice. The first solve is the classic one, where a formal passed on is as many
++    // values as it holds. The second treats each formal the first found to hold many values as one
++    // opaque value, its own: a formal that only such a formal reaches (on every edge but its own back
++    // edges) is that formal (the trivial phi of Braun et al.). Each edge passing it runs where it is
++    // defined, since its block dominates every predecessor that passes it. Two solves keep each one
++    // monotone: one solve that read a formal's widening from one value to many as "its own value"
++    // would join that value with the one it first read and lose the identity.
++    let (classic, _) = solve(&summaries, &*domtree, entry_block, &incoming_edges, func, None);
++    let (state, iter_no) = solve(&summaries, &*domtree, entry_block, &incoming_edges, func, Some(&classic));
+ 
+     let mut n_consts = 0;
+     for absval in state.absvals.values() {
+@@ -418,3 +435,46 @@
          n_consts
      );
  }
@@ -4136,304 +6343,96 @@ diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x 
 +        assert_eq!(f.dfg.resolve_aliases(result), counter);
 +    }
 +}
---- cranelift-codegen-0.137.1/src/context.rs
-+++ b/src/context.rs
-@@ -57,6 +57,11 @@ pub struct Context {
- 
-     /// Reused register allocator context.
-     pub(crate) regalloc_ctx: regalloc2::Ctx,
+diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/sibling_call.rs b/src/sibling_call.rs
+--- cranelift-codegen-0.137.1/src/sibling_call.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/src/sibling_call.rs	2026-12-08 13:55:11.874455878 +0000
+@@ -0,0 +1,89 @@
++//! Quench: a call whose results the function returns as they are becomes a tail call.
++//!
++//! Where a block ends in `call f(args)` and then returns exactly the call's results, in order (directly, or by a
++//! jump to a block that only returns its parameters), the caller has nothing left to do after `f`: the call becomes
++//! `return_call f(args)`, which leaves the caller's frame before jumping to `f`, and `f` returns straight to the
++//! caller's caller. A function whose only calls are such tail calls keeps no frame at all where it holds nothing
++//! on the stack, as a leaf does.
++//!
++//! Only where the caller's convention allows tail calls, the callee's is the same, and the caller has no stack
++//! slots: an argument could point into a slot, which the tail call would free.
++use crate::ir::{Block, BlockArg, Function, Inst, InstructionData, Opcode, Value};
++use alloc::vec::Vec;
 +
-+    /// Drop the function's instructions and its flow analyses once lowered
-+    /// (`TargetIsa::compile_function`): a caller that reads nothing of `func` after the compile
-+    /// but its parameters keeps neither through register allocation.
-+    pub release_ir: bool,
- }
- 
- impl Context {
-@@ -81,6 +86,7 @@ impl Context {
-             compiled_code: None,
-             want_disasm: false,
-             regalloc_ctx: regalloc2::Ctx::default(),
-+            release_ir: false,
-         }
-     }
- 
-@@ -140,10 +146,16 @@ impl Context {
- 
-             self.verify_if(isa)?;
-             self.optimize(isa, ctrl_plane)?;
-+            if self.release_ir {
-+                // Lowering reads the dominator tree only.
-+                self.cfg = ControlFlowGraph::new();
-+                self.loop_analysis = LoopAnalysis::new();
-+            }
-             result = isa.compile_function(
--                &self.func,
-+                &mut self.func,
-                 &self.domtree,
-                 &mut self.regalloc_ctx,
-+                self.release_ir,
-                 self.want_disasm,
-                 ctrl_plane,
-             );
---- cranelift-codegen-0.137.1/src/isa/aarch64/mod.rs
-+++ b/src/isa/aarch64/mod.rs
-@@ -52,7 +52,8 @@ impl AArch64Backend {
-     /// finalizes branches. The result is ready for binary emission.
-     fn compile_vcode(
-         &self,
--        func: &Function,
-+        func: &mut Function,
-+        release_ir: bool,
-         domtree: &DominatorTree,
-         regalloc_ctx: &mut regalloc2::Ctx,
-         ctrl_plane: &mut ControlPlane,
-@@ -62,6 +63,7 @@ impl AArch64Backend {
-         let abi = abi::AArch64Callee::new(func, self, &self.isa_flags, &sigs)?;
-         compile::compile::<AArch64Backend>(
-             func,
-+            release_ir,
-             domtree,
-             regalloc_ctx,
-             self,
-@@ -76,13 +78,14 @@ impl AArch64Backend {
- impl TargetIsa for AArch64Backend {
-     fn compile_function(
-         &self,
--        func: &Function,
-+        func: &mut Function,
-         domtree: &DominatorTree,
-         regalloc_ctx: &mut regalloc2::Ctx,
-+        release_ir: bool,
-         want_disasm: bool,
-         ctrl_plane: &mut ControlPlane,
-     ) -> CodegenResult<CompiledCodeStencil> {
--        let vcode = self.compile_vcode(func, domtree, regalloc_ctx, ctrl_plane)?;
-+        let vcode = self.compile_vcode(func, release_ir, domtree, regalloc_ctx, ctrl_plane)?;
- 
-         let emit_result = vcode.emit(&regalloc_ctx.output, want_disasm, &self.flags, ctrl_plane)?;
-         let value_labels_ranges = emit_result.value_labels_ranges;
---- cranelift-codegen-0.137.1/src/isa/mod.rs
-+++ b/src/isa/mod.rs
-@@ -305,12 +305,14 @@ pub trait TargetIsa: fmt::Display + Send + Sync {
-     /// Get the ISA-dependent maximum vector register size, in bytes.
-     fn dynamic_vector_bytes(&self, dynamic_ty: ir::Type) -> u32;
- 
--    /// Compile the given function.
-+    /// Compile the given function. With `release_ir`, the function's instructions are dropped once
-+    /// they are lowered, before register allocation: only its parameters (relocation names) remain.
-     fn compile_function(
-         &self,
--        func: &Function,
-+        func: &mut Function,
-         domtree: &DominatorTree,
-         regalloc_ctx: &mut regalloc2::Ctx,
-+        release_ir: bool,
-         want_disasm: bool,
-         ctrl_plane: &mut ControlPlane,
-     ) -> CodegenResult<CompiledCodeStencil>;
---- cranelift-codegen-0.137.1/src/isa/pulley_shared/mod.rs
-+++ b/src/isa/pulley_shared/mod.rs
-@@ -120,7 +120,8 @@ where
-     /// finalizes branches. The result is ready for binary emission.
-     fn compile_vcode(
-         &self,
--        func: &ir::Function,
-+        func: &mut ir::Function,
-+        release_ir: bool,
-         domtree: &DominatorTree,
-         regalloc_ctx: &mut regalloc2::Ctx,
-         ctrl_plane: &mut ControlPlane,
-@@ -134,6 +135,7 @@ where
-         let abi = abi::PulleyCallee::new(func, self, &self.isa_flags, &sigs)?;
-         machinst::compile::<Self>(
-             func,
-+            release_ir,
-             domtree,
-             regalloc_ctx,
-             self,
-@@ -180,13 +182,14 @@ where
- 
-     fn compile_function(
-         &self,
--        func: &ir::Function,
-+        func: &mut ir::Function,
-         domtree: &DominatorTree,
-         regalloc_ctx: &mut regalloc2::Ctx,
-+        release_ir: bool,
-         want_disasm: bool,
-         ctrl_plane: &mut cranelift_control::ControlPlane,
-     ) -> CodegenResult<CompiledCodeStencil> {
--        let vcode = self.compile_vcode(func, domtree, regalloc_ctx, ctrl_plane)?;
-+        let vcode = self.compile_vcode(func, release_ir, domtree, regalloc_ctx, ctrl_plane)?;
- 
-         let want_disasm =
-             want_disasm || (cfg!(feature = "trace-log") && log::log_enabled!(log::Level::Debug));
---- cranelift-codegen-0.137.1/src/isa/riscv64/mod.rs
-+++ b/src/isa/riscv64/mod.rs
-@@ -66,7 +66,8 @@ impl Riscv64Backend {
-     /// finalizes branches. The result is ready for binary emission.
-     fn compile_vcode(
-         &self,
--        func: &Function,
-+        func: &mut Function,
-+        release_ir: bool,
-         domtree: &DominatorTree,
-         regalloc_ctx: &mut regalloc2::Ctx,
-         ctrl_plane: &mut ControlPlane,
-@@ -76,6 +77,7 @@ impl Riscv64Backend {
-         let abi = abi::Riscv64Callee::new(func, self, &self.isa_flags, &sigs)?;
-         compile::compile::<Riscv64Backend>(
-             func,
-+            release_ir,
-             domtree,
-             regalloc_ctx,
-             self,
-@@ -90,13 +92,14 @@ impl Riscv64Backend {
- impl TargetIsa for Riscv64Backend {
-     fn compile_function(
-         &self,
--        func: &Function,
-+        func: &mut Function,
-         domtree: &DominatorTree,
-         regalloc_ctx: &mut regalloc2::Ctx,
-+        release_ir: bool,
-         want_disasm: bool,
-         ctrl_plane: &mut ControlPlane,
-     ) -> CodegenResult<CompiledCodeStencil> {
--        let vcode = self.compile_vcode(func, domtree, regalloc_ctx, ctrl_plane)?;
-+        let vcode = self.compile_vcode(func, release_ir, domtree, regalloc_ctx, ctrl_plane)?;
- 
-         let want_disasm = want_disasm || log::log_enabled!(log::Level::Debug);
-         let emit_result = vcode.emit(&regalloc_ctx.output, want_disasm, &self.flags, ctrl_plane)?;
---- cranelift-codegen-0.137.1/src/isa/s390x/mod.rs
-+++ b/src/isa/s390x/mod.rs
-@@ -51,7 +51,8 @@ impl S390xBackend {
-     /// finalizes branches. The result is ready for binary emission.
-     fn compile_vcode(
-         &self,
--        func: &Function,
-+        func: &mut Function,
-+        release_ir: bool,
-         domtree: &DominatorTree,
-         regalloc_ctx: &mut regalloc2::Ctx,
-         ctrl_plane: &mut ControlPlane,
-@@ -61,6 +62,7 @@ impl S390xBackend {
-         let abi = abi::S390xCallee::new(func, self, &self.isa_flags, &sigs)?;
-         compile::compile::<S390xBackend>(
-             func,
-+            release_ir,
-             domtree,
-             regalloc_ctx,
-             self,
-@@ -75,14 +77,15 @@ impl S390xBackend {
- impl TargetIsa for S390xBackend {
-     fn compile_function(
-         &self,
--        func: &Function,
-+        func: &mut Function,
-         domtree: &DominatorTree,
-         regalloc_ctx: &mut regalloc2::Ctx,
-+        release_ir: bool,
-         want_disasm: bool,
-         ctrl_plane: &mut ControlPlane,
-     ) -> CodegenResult<CompiledCodeStencil> {
-         let flags = self.flags();
--        let vcode = self.compile_vcode(func, domtree, regalloc_ctx, ctrl_plane)?;
-+        let vcode = self.compile_vcode(func, release_ir, domtree, regalloc_ctx, ctrl_plane)?;
- 
-         let emit_result = vcode.emit(&regalloc_ctx.output, want_disasm, flags, ctrl_plane)?;
-         let value_labels_ranges = emit_result.value_labels_ranges;
---- cranelift-codegen-0.137.1/src/isa/x64/mod.rs
-+++ b/src/isa/x64/mod.rs
-@@ -59,7 +59,8 @@ impl X64Backend {
- 
-     fn compile_vcode(
-         &self,
--        func: &Function,
-+        func: &mut Function,
-+        release_ir: bool,
-         domtree: &DominatorTree,
-         regalloc_ctx: &mut regalloc2::Ctx,
-         ctrl_plane: &mut ControlPlane,
-@@ -71,6 +72,7 @@ impl X64Backend {
-         let abi = abi::X64Callee::new(func, self, &self.x64_flags, &sigs)?;
-         compile::compile::<Self>(
-             func,
-+            release_ir,
-             domtree,
-             regalloc_ctx,
-             self,
-@@ -85,13 +87,14 @@ impl X64Backend {
- impl TargetIsa for X64Backend {
-     fn compile_function(
-         &self,
--        func: &Function,
-+        func: &mut Function,
-         domtree: &DominatorTree,
-         regalloc_ctx: &mut regalloc2::Ctx,
-+        release_ir: bool,
-         want_disasm: bool,
-         ctrl_plane: &mut ControlPlane,
-     ) -> CodegenResult<CompiledCodeStencil> {
--        let vcode = self.compile_vcode(func, domtree, regalloc_ctx, ctrl_plane)?;
-+        let vcode = self.compile_vcode(func, release_ir, domtree, regalloc_ctx, ctrl_plane)?;
- 
-         let emit_result = vcode.emit(&regalloc_ctx.output, want_disasm, &self.flags, ctrl_plane)?;
-         let value_labels_ranges = emit_result.value_labels_ranges;
---- cranelift-codegen-0.137.1/src/machinst/compile.rs
-+++ b/src/machinst/compile.rs
-@@ -13,7 +13,8 @@ use regalloc2::{Algorithm, RegallocOptions};
- /// Compile the given function down to VCode with allocated registers, ready
- /// for binary emission.
- pub fn compile<B: LowerBackend + TargetIsa>(
--    f: &Function,
-+    f: &mut Function,
-+    release_ir: bool,
-     domtree: &DominatorTree,
-     regalloc_ctx: &mut regalloc2::Ctx,
-     b: &B,
-@@ -40,6 +41,12 @@ pub fn compile<B: LowerBackend + TargetIsa>(
-         let _tt = timing::vcode_lower();
-         lower.lower(b, ctrl_plane)?
-     };
-+    // The lowered code holds everything emission needs: the instructions are dropped before
-+    // register allocation, the compile's largest phase, so the two never hold memory together.
-+    if release_ir {
-+        f.dfg = crate::ir::DataFlowGraph::new();
-+        f.layout = crate::ir::Layout::new();
++/// Turns every call the function returns as it is into a tail call; returns whether any changed.
++pub(crate) fn run(func: &mut Function) -> bool {
++    if !func.signature.call_conv.supports_tail_calls()
++        || !func.sized_stack_slots.is_empty()
++        || !func.dynamic_stack_slots.is_empty()
++    {
++        return false;
 +    }
- 
-     log::debug!(
-         "Number of lowered vcode instructions: {}",
-
-diff -ruN -x Cargo.lock -x .cargo_vcs_info.json -x README.md -x QUENCH.patch -x Cargo.toml -x Cargo.toml.orig cranelift-codegen-0.137.1/src/context.rs b/src/context.rs
---- cranelift-codegen-0.137.1/src/context.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/context.rs	2026-11-20 06:40:00.000000000 +0000
-@@ -192,7 +192,11 @@
-         self.func.dfg.resolve_all_aliases();
- 
--        if opt_level != OptLevel::None {
-+        // Quench: Cranelift 0.137's AArch64 egraph elaboration leaves effectful
-+        // instructions in the graph (`egraph/elaborate.rs`'s assert) and
-+        // miscompiles them, so AArch64 skips the pass until the upstream fix is
-+        // picked up.
-+        let egraphs = !matches!(isa.triple().architecture, target_lexicon::Architecture::Aarch64(_));
-+        if opt_level != OptLevel::None && egraphs {
-             self.egraph_pass(isa, ctrl_plane)?;
-         }
- 
---- cranelift-codegen-0.137.1/src/opts/remat.isle	2026-11-27 16:38:51.960492194 +0000
-+++ b/src/opts/remat.isle	2026-11-27 16:38:51.962043584 +0000
-@@ -25,6 +25,11 @@
-       (remat x))
- (rule (simplify x @ (iconst _ _))
-       (remat x))
-+;; Quench: a symbol's address (a relocated immediate, such as an ahead image's
-+;; resolved shape id or linked method) is as cheap as an iconst to make again, so
-+;; it is made in each block that uses it rather than held, or spilled, across loops.
-+(rule (simplify x @ (symbol_value _ _))
-+      (remat x))
- (rule (simplify x @ (f32const _ _))
-       (remat x))
- (rule (simplify x @ (f64const _ _))
++    let blocks: Vec<Block> = func.layout.blocks().collect();
++    let mut changed = false;
++    for block in blocks {
++        let Some(last) = func.layout.last_inst(block) else { continue };
++        let Some(call) = func.layout.prev_inst(last) else { continue };
++        if !returns_results(func, call, last) || !same_convention(func, call) {
++            continue;
++        }
++        let data = match func.dfg.insts[call] {
++            InstructionData::Call { args, func_ref, .. } => {
++                InstructionData::Call { opcode: Opcode::ReturnCall, args, func_ref }
++            }
++            InstructionData::CallIndirect { args, sig_ref, .. } => {
++                InstructionData::CallIndirect { opcode: Opcode::ReturnCallIndirect, args, sig_ref }
++            }
++            _ => continue,
++        };
++        func.layout.remove_inst(last);
++        func.dfg.detach_inst_results(call);
++        func.dfg.insts[call] = data;
++        changed = true;
++    }
++    changed
++}
++
++/// Whether `last`, the instruction after the call `call`, returns the call's results as they are: a `return` of
++/// them, or a jump passing them to a block whose one instruction returns its parameters in the same order.
++fn returns_results(func: &Function, call: Inst, last: Inst) -> bool {
++    if !matches!(func.dfg.insts[call].opcode(), Opcode::Call | Opcode::CallIndirect) {
++        return false;
++    }
++    let results = func.dfg.inst_results(call);
++    let resolved = |values: &[Value]| -> Vec<Value> { values.iter().map(|v| func.dfg.resolve_aliases(*v)).collect() };
++    match func.dfg.insts[last] {
++        InstructionData::MultiAry { opcode: Opcode::Return, args } => {
++            resolved(args.as_slice(&func.dfg.value_lists)) == results
++        }
++        InstructionData::Jump { destination, .. } => {
++            let target = destination.block(&func.dfg.value_lists);
++            let mut insts = func.layout.block_insts(target);
++            let (Some(only), None) = (insts.next(), insts.next()) else { return false };
++            let InstructionData::MultiAry { opcode: Opcode::Return, args } = func.dfg.insts[only] else {
++                return false;
++            };
++            let params = func.dfg.block_params(target);
++            let passed: Vec<BlockArg> = destination.args(&func.dfg.value_lists).collect();
++            let returned = resolved(args.as_slice(&func.dfg.value_lists));
++            returned.len() == results.len()
++                && returned.iter().zip(results).all(|(value, result)| {
++                    let at = params.iter().position(|param| param == value);
++                    match at.and_then(|at| passed.get(at).copied()) {
++                        Some(BlockArg::Value(arg)) => func.dfg.resolve_aliases(arg) == *result,
++                        _ => false,
++                    }
++                })
++        }
++        _ => false,
++    }
++}
++
++/// Whether the callee of `call` has the caller's convention and returns what the caller returns.
++fn same_convention(func: &Function, call: Inst) -> bool {
++    let Some(sig_ref) = func.dfg.call_signature(call) else { return false };
++    let signature = &func.dfg.signatures[sig_ref];
++    signature.call_conv == func.signature.call_conv
++        && signature.returns.len() == func.signature.returns.len()
++        && signature.returns.iter().zip(&func.signature.returns).all(|(a, b)| a.value_type == b.value_type)
++}

@@ -29,12 +29,24 @@ pub(super) type Widen = fn(IntRange, IntRange) -> IntRange;
 /// A comparison narrows a widened index again where it is tested (`ops::bounded`), and a forward join keeps that
 /// (`Val::hull`).
 pub(super) fn widened(a: IntRange, b: IntRange) -> IntRange {
+    widened_in(a, b, WIDENING.with(std::cell::Cell::get))
+}
+
+/// `widened` at a loop's head (a back edge's join, `propagate`): a counter's climb there stops only at the constants
+/// the program compares with, where its test narrows it again (`ops::bounded`), not at every constant on its way, each
+/// of which cost the solve another walk of the loop's body (raytrace's compile: 1.60G Ir to 1.16G).
+pub(super) fn head_widened(a: IntRange, b: IntRange) -> IntRange {
+    widened_in(a, b, WIDENING.with(std::cell::Cell::get).max(Widening::Compared))
+}
+
+/// `widened` at the thresholds of widening stage `stage`.
+fn widened_in(a: IntRange, b: IntRange, stage: Widening) -> IntRange {
     if a.contains(b) {
         return a;
     }
     crate::aot::residual::reuse::note(|reads| reads.widened = true);
     let hull = a.join(b);
-    let (low, high) = thresholds_around(hull);
+    let (low, high) = thresholds_around(hull, stage);
     IntRange {
         min: widened_min(a.min, hull.min, low),
         max: widened_max(a.max, hull.max, high),
@@ -55,10 +67,10 @@ fn width(bound: i64) -> i64 {
 
 /// The widening thresholds around a hull (`widened`): the highest of the run's at or below its `min` (and at least 0),
 /// and the lowest at or above its `max` (and above 0).
-fn thresholds_around(hull: IntRange) -> (Option<i64>, Option<i64>) {
+fn thresholds_around(hull: IntRange, stage: Widening) -> (Option<i64>, Option<i64>) {
     THRESHOLDS.with(|thresholds| {
         let thresholds = thresholds.borrow();
-        let thresholds = &thresholds[WIDENING.with(std::cell::Cell::get) as usize];
+        let thresholds = &thresholds[stage as usize];
         (
             thresholds
                 .iter()

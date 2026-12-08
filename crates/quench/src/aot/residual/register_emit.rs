@@ -440,7 +440,7 @@ impl Homes for Registers<'_> {
         grow: closed::ElementGrow,
         word: ir::Value,
     ) {
-        code::quiet_call(
+        code::call(
             builder,
             grow.edge,
             &[grow.array, grow.key, grow.absent, word],
@@ -735,19 +735,8 @@ impl Emitter<'_, '_> {
     /// Whether a reached instruction other than `from` jumps to `to`, so `to` keeps a predecessor when `from` falls
     /// through to it.
     fn enters_elsewhere(&self, to: usize, from: usize) -> bool {
-        self.code.iter().enumerate().any(|(pc, instruction)| {
-            let mut enters = false;
-            if pc != from && self.kinds.states.reached(pc) {
-                quench_runtime::bytecode::for_each_instruction_successor(
-                    pc,
-                    *instruction,
-                    |next| {
-                        enters |= next == to;
-                    },
-                );
-            }
-            enters
-        })
+        let from_enters = self.kinds.states.reached(from) && successors(from, self.code[from]).contains(&to);
+        self.entries[to] > u32::from(from_enters)
     }
 
     /// Returns what `register` holds in the kinds `state`.
@@ -756,4 +745,29 @@ impl Emitter<'_, '_> {
         let held = self.read(usize::from(register), &kind);
         self.ret(held, &kind)
     }
+}
+
+/// The pcs `instruction` at `pc` passes control to, each once.
+fn successors(pc: usize, instruction: WideInstruction) -> smallvec::SmallVec<[usize; 2]> {
+    let mut targets = smallvec::SmallVec::new();
+    quench_runtime::bytecode::for_each_instruction_successor(pc, instruction, |next| {
+        if !targets.contains(&next) {
+            targets.push(next);
+        }
+    });
+    targets
+}
+
+/// How many reached instructions of `code` enter each of its pcs (`Emitter::entries`), counted once per function rather
+/// than by a walk of the code per question (`Emitter::enters_elsewhere`).
+pub(super) fn entries(code: &[WideInstruction], states: &super::states::States) -> Vec<u32> {
+    let mut entries = vec![0; code.len()];
+    for (pc, instruction) in code.iter().enumerate().filter(|(pc, _)| states.reached(*pc)) {
+        for next in successors(pc, *instruction) {
+            if let Some(count) = entries.get_mut(next) {
+                *count += 1;
+            }
+        }
+    }
+    entries
 }

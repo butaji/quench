@@ -53,6 +53,9 @@ pub struct RelationValueOperation {
     pub right: Operand,
     pub relation: NumberRelation,
     pub domain: Domain,
+    /// For an equality, whether it is strict (`===`, `!==`): two Numbers compare alike either way, and a pair that
+    /// is not two Numbers takes the equality of any two operands (`compare::equality`).
+    pub strict: bool,
 }
 
 /// Bitwise `operation` of two operands' ToInt32, defining the int32 it makes in `destination`

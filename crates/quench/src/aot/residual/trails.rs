@@ -89,7 +89,7 @@ impl FactTable for LeTable {
 
 impl LeTable {
     /// Adds `x <= y + c`, keeping the least `c` where the pair already has a row.
-    fn add(&mut self, x: u16, y: u16, c: i32) {
+    pub(super) fn add(&mut self, x: u16, y: u16, c: i32) {
         if x == y {
             return;
         }
@@ -100,7 +100,7 @@ impl LeTable {
     }
 
     /// Whether `other` holds each row of `self` with a `c` no larger: both sorted by `(x, y)`, walked once.
-    fn covered_by(&self, other: &Self) -> bool {
+    pub(super) fn covered_by(&self, other: &Self) -> bool {
         let mut others = other.0.iter();
         self.0.iter().all(|row| {
             others
@@ -321,34 +321,6 @@ pub(super) fn increment(instruction: WideInstruction) -> Option<(u16, u16, i32)>
     Some((dst, src, step))
 }
 
-/// The rows a loop head gets on entry: each indexed register `x` (`indexed`) that `entry` holds an int for gets a row
-/// `x <= y + c` to each other register `y` that holds an int there, `c` the entry's gap (`x`'s largest value less `y`'s
-/// least, which holds at entry whatever the values are). A gap past int32 is no row. The body keeps the ones it
-/// re-derives (`FactTable::widen`): a `++` of `x` alone grows `c`, so only a counter stepping with `x` keeps its row.
-fn candidates(indexed: &[usize], entry: &[Val], rels: &mut LeTable) {
-    for &x in indexed {
-        let Some(Val::Int(bound)) = entry.get(x) else {
-            continue;
-        };
-        if bound.min < 0 {
-            continue;
-        }
-        for (y, least) in entry.iter().enumerate() {
-            let Val::Int(least) = least else {
-                continue;
-            };
-            let gap = bound.max - least.min;
-            if y == x {
-                continue;
-            }
-            if let (Ok(x), Ok(y), Ok(c)) = (u16::try_from(x), u16::try_from(y), i32::try_from(gap))
-            {
-                rels.add(x, y, c);
-            }
-        }
-    }
-}
-
 /// `state` with each int's range clipped by the rows of `rels`: `x <= y + c` bounds `x` by `y`'s largest value plus `c`,
 /// so a counter a relation holds below another stops widening at that other's bound.
 pub(super) fn narrowed<'s>(state: &'s [Val], rels: &LeTable) -> std::borrow::Cow<'s, [Val]> {
@@ -431,61 +403,4 @@ pub(super) fn indexed_keys(cx: &Context<'_>, code: &[WideInstruction]) -> Vec<us
     keys.sort_unstable();
     keys.dedup();
     keys
-}
-
-/// The loop heads of a function (the targets of its back edges), with the indexed registers `candidates` gives their rows.
-pub(super) struct Heads {
-    bits: Vec<u64>,
-    indexed: Vec<usize>,
-}
-
-impl Heads {
-    /// The loop heads of `code`, with the `indexed` registers its array accesses name.
-    pub(super) fn new(code: &[WideInstruction], indexed: Vec<usize>) -> Self {
-        let mut bits = vec![0; code.len().div_ceil(u64::BITS as usize)];
-        for (pc, instruction) in code.iter().enumerate() {
-            quench_runtime::bytecode::for_each_instruction_successor(pc, *instruction, |next| {
-                if next <= pc {
-                    bits[next / u64::BITS as usize] |= 1 << (next % u64::BITS as usize);
-                }
-            });
-        }
-        Self { bits, indexed }
-    }
-
-    /// The indexed registers, if `head` is a loop head.
-    fn of_head(&self, head: usize) -> Option<&[usize]> {
-        let set = self.bits[head / u64::BITS as usize] & (1 << (head % u64::BITS as usize)) != 0;
-        set.then_some(self.indexed.as_slice())
-    }
-
-    /// The rows the edge `pc -> next` brings to `next`, whose rows so far are `previous` (none on the first arrival): a
-    /// forward edge into a loop head adds the head's entry rows (`candidates`); a back edge widens the head's rows, which
-    /// the body must re-derive. `None` where the rows are `previous`'s, unchanged.
-    pub(super) fn arriving(
-        &self,
-        rels: &LeTable,
-        state: &[Val],
-        (pc, next): (usize, usize),
-        previous: Option<&LeTable>,
-    ) -> Option<LeTable> {
-        let head = if next > pc { self.of_head(next) } else { None };
-        let arriving = match head {
-            Some(indexed) => {
-                let mut arriving = rels.clone();
-                candidates(indexed, state, &mut arriving);
-                std::borrow::Cow::Owned(arriving)
-            }
-            None => std::borrow::Cow::Borrowed(rels),
-        };
-        let table = match previous {
-            // The join (and a back edge's widening) keeps each row `previous` holds where the arriving one bounds it
-            // no looser: it is `previous`, unchanged.
-            Some(previous) if previous.covered_by(&arriving) => None,
-            Some(previous) if next <= pc => Some(previous.join(&arriving).widen(previous)),
-            Some(previous) => Some(previous.join(&arriving)),
-            None => Some(arriving.into_owned()),
-        };
-        table.filter(|table| Some(table) != previous)
-    }
 }

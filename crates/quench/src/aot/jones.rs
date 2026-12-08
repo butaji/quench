@@ -3,6 +3,7 @@
 //! its residual lowers every opcode without a hand lowering (a residual image). Every other
 //! program is refused, and the reason names what the compiler could not lower.
 use super::{residual, strict, DependencyGraph, GraphRequirement};
+use quench_runtime::NativeTarget;
 use serde_json::{json, Value};
 use std::{any::Any, panic::AssertUnwindSafe, path::Path};
 
@@ -14,30 +15,26 @@ pub(super) enum Verdict {
 }
 
 /// Decides whether `entry` is pure. An accepted image is staged at `staged`, a file in the build
-/// directory `work`; `report` gains what the compilers found.
+/// directory `work` and lowered for `target`; `report` gains what the compilers found.
 pub(super) fn decide(
     entry: &Path,
     staged: &Path,
     work: &Path,
     graph: &DependencyGraph,
+    target: &NativeTarget,
     report: &mut Value,
 ) -> Result<Verdict, String> {
-    // Checked before anything runs: a program with an unresolved requirement never executes.
-    if let Some(requirement) = graph.requirements.first() {
-        return Ok(Verdict::Refused(unresolved(requirement)));
+    if let Some(reason) = refused_before_running(graph, target) {
+        return Ok(Verdict::Refused(reason));
     }
     // The residual object is pure in the program: it is built on a thread of its own while the build-time evaluation
     // runs, for the verdict that sends a program to the residual (no run waits on standard input alone), and built
     // again for the one verdict that differs. A replay image leaves the thread to the process's exit.
     let speculated = (graph.files.len() == 1)
-        .then(|| speculate(entry))
+        .then(|| speculate(entry, target))
         .transpose()?;
-    let stdin_alone = match strict::compile(entry, staged, work, report)? {
-        strict::Outcome::Image => {
-            report["execution_mode"] = json!("replay");
-            report["support_variant"] = json!("strict");
-            return Ok(Verdict::Replay);
-        }
+    let stdin_alone = match strict::compile(entry, staged, work, target, report)? {
+        strict::Outcome::Image => return Ok(replay(report)),
         strict::Outcome::Waits(alone) => alone,
         strict::Outcome::Dynamic => false,
     };
@@ -47,31 +44,53 @@ pub(super) fn decide(
             graph.files.len()
         )));
     };
-    residual_verdict(built(entry, speculated, stdin_alone), staged, work, report)
+    residual_verdict(built(entry, target, speculated, stdin_alone), staged, work, report)
+}
+
+/// Why `decide` refuses before anything runs: a program with an unresolved requirement never executes, and a pure
+/// image links the support object this compiler carries, which is its own triple's.
+fn refused_before_running(graph: &DependencyGraph, target: &NativeTarget) -> Option<String> {
+    if let Some(requirement) = graph.requirements.first() {
+        return Some(unresolved(requirement));
+    }
+    (!target.on_host_triple()).then(|| {
+        format!("target {}: a pure image links the support object of this compiler's own triple", target.triple)
+    })
+}
+
+/// The verdict of a replay image, which `report` records.
+fn replay(report: &mut Value) -> Verdict {
+    report["execution_mode"] = json!("replay");
+    report["support_variant"] = json!("strict");
+    Verdict::Replay
 }
 
 /// The residual object `decide` links: the `speculated` one, unless every run waited on standard input alone.
 fn built(
     entry: &Path,
+    target: &NativeTarget,
     speculated: std::thread::JoinHandle<residual::Built>,
     stdin_alone: bool,
 ) -> std::thread::Result<residual::Built> {
     match stdin_alone {
         false => speculated.join(),
         true => {
-            std::panic::catch_unwind(AssertUnwindSafe(|| residual::program_object(entry, true)))
+            std::panic::catch_unwind(AssertUnwindSafe(|| residual::program_object(entry, target, true)))
         }
     }
 }
 
 /// Builds the residual object of `entry` for a run that waits on no standard input alone, on a thread with the
 /// compile's stack (`decide`).
-fn speculate(entry: &Path) -> Result<std::thread::JoinHandle<residual::Built>, String> {
-    let entry = entry.to_path_buf();
+fn speculate(
+    entry: &Path,
+    target: &NativeTarget,
+) -> Result<std::thread::JoinHandle<residual::Built>, String> {
+    let (entry, target) = (entry.to_path_buf(), target.clone());
     std::thread::Builder::new()
         .name("quench-residual".into())
         .stack_size(quench_runtime::WORKER_STACK_SIZE)
-        .spawn(move || residual::program_object(&entry, false))
+        .spawn(move || residual::program_object(&entry, &target, false))
         .map_err(|error| error.to_string())
 }
 

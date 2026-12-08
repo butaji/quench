@@ -134,7 +134,8 @@ pub(super) fn solve(
     }
     let mut states = crate::aot::residual::states::States::new(code.len(), entry.len());
     let mut tables = vec![LeTable::default(); code.len()];
-    let mut heads = trails::Heads::new(code, trails::indexed_keys(&cx, code));
+    let handlers = function.handlers.iter().map(|handler| handler.target as usize);
+    let mut heads = crate::aot::residual::heads::Heads::new(code, handlers, trails::indexed_keys(&cx, code));
     let mut returns = Val::Unset;
     let mut throws = Val::Unset;
     let mut work = Worklist::starting(code.len());
@@ -142,8 +143,10 @@ pub(super) fn solve(
     states.set(0, &entry);
     // The point's state the instruction steps, and the one it started from: buffers each step refills.
     let (mut state, mut before) = (Vec::new(), Vec::new());
+    // The successor the last step left `state` as the kinds of (`propagate`): popped next, it needs no reload.
+    let mut held = None;
     while let Some(pc) = work.pop() {
-        if !states.load(pc, &mut state) {
+        if held.take() != Some(pc) && !states.load(pc, &mut state) {
             return Err("an unreached instruction was queued".into());
         }
         spend(state.len())?;
@@ -187,7 +190,7 @@ pub(super) fn solve(
                     if target >= states.len() {
                         return Err("a handler past the function".into());
                     }
-                    let changed = states.join(target, &caught, Val::join);
+                    let (changed, _) = states.join(target, &caught, Val::join);
                     // A handler is entered from any point its range raises at, so it holds no relation.
                     if changed || !tables[target].is_empty() {
                         tables[target] = LeTable::default();
@@ -240,7 +243,7 @@ pub(super) fn solve(
                 // rather than one retry each.
                 if code[pc].written_registers().next().is_none() && !code[pc].split_return().1 {
                     states.load(pc, &mut state);
-                    propagate(
+                    held = propagate(
                         &cx,
                         (&mut work, &mut states, &mut tables, &mut heads),
                         (pc, code[pc]),
@@ -257,12 +260,14 @@ pub(super) fn solve(
         }
         match returned {
             Some(value) => returns = returns.join(&value),
-            None => propagate(
-                &cx,
-                (&mut work, &mut states, &mut tables, &mut heads),
-                (pc, code[pc]),
-                (&state, &rels),
-            )?,
+            None => {
+                held = propagate(
+                    &cx,
+                    (&mut work, &mut states, &mut tables, &mut heads),
+                    (pc, code[pc]),
+                    (&state, &rels),
+                )?;
+            }
         }
     }
     if resumable {
@@ -292,13 +297,15 @@ pub(super) fn solve(
 }
 
 /// Joins `state`, the kinds after the instruction at `pc`, into each successor's kinds, queueing
-/// every successor whose kinds changed.
+/// every successor whose kinds changed. The last successor queued whose kinds are now `state` itself, unnarrowed, which
+/// `state` already holds when it is popped next.
 pub(super) fn propagate(
     cx: &Context<'_>,
     (work, states, tables, heads): Points<'_>,
     (pc, instruction): (usize, WideInstruction),
     (state, rels): (&[Val], &LeTable),
-) -> Result<(), String> {
+) -> Result<Option<usize>, String> {
+    let (after, mut held) = (state, None);
     let mut targets = smallvec::SmallVec::<[usize; 2]>::new();
     quench_runtime::bytecode::for_each_instruction_successor(pc, instruction, |next| {
         targets.push(next)
@@ -314,7 +321,7 @@ pub(super) fn propagate(
         };
         let state = &*trails::narrowed(&bounded, rels);
         // Only a back edge widens (a loop's head); a forward one keeps the hull, so a comparison's narrowing holds.
-        let combine: fn(&Val, &Val) -> Val = if next <= pc { Val::join } else { Val::hull };
+        let combine: fn(&Val, &Val) -> Val = if next <= pc { Val::head_join } else { Val::hull };
         if next >= states.len() {
             return Err("a jump past the function".into());
         }
@@ -324,14 +331,20 @@ pub(super) fn propagate(
             (pc, next),
             states.reached(next).then(|| &tables[next]),
         );
-        if states.join(next, state, combine) | table.is_some() {
+        // A pc one edge enters holds the state that edge brings: the edge's state only grows, so the join is the state.
+        let (changed, exact) = match heads.entered_once(next) {
+            true => (states.set(next, state), (true, true)).1,
+            false => states.join(next, state, combine),
+        };
+        if changed | table.is_some() {
             work.push(next);
+            held = (exact && std::ptr::eq(state, after)).then_some(next);
         }
         if let Some(table) = table {
             tables[next] = table;
         }
     }
-    Ok(())
+    Ok(held)
 }
 
 /// What a solve keeps per point: the worklist, each pc's register values and relations, and the loop heads.
@@ -339,5 +352,5 @@ pub(super) type Points<'a> = (
     &'a mut Worklist,
     &'a mut crate::aot::residual::states::States,
     &'a mut [LeTable],
-    &'a trails::Heads,
+    &'a crate::aot::residual::heads::Heads,
 );

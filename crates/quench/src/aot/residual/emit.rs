@@ -52,6 +52,8 @@ pub(super) struct Emitter<'a, 'f> {
     pub(super) code: Vec<WideInstruction>,
     pub(super) registers: usize,
     pub(super) blocks: Vec<Option<ir::Block>>,
+    /// How many reached instructions enter each pc (`register_emit::entries`).
+    pub(super) entries: Vec<u32>,
     /// The instruction a fused branch consumed (`register_emit::value_flow`): no predecessor reaches it, so it is not emitted.
     pub(super) skipped: Option<usize>,
     pub(super) vars: Variables,
@@ -113,6 +115,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             b,
             index,
             kinds,
+            entries: super::register_emit::entries(&code, &kinds.states),
             fields: field_table(module, index, kinds, &code),
             vars: variables(module, &code),
             repeated: (index == module.analysis.entry).then(|| super::loop_access::in_loops(&code)),
