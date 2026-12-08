@@ -1187,18 +1187,7 @@ fn field(
     else {
         return Err("a field read by site".into());
     };
-    let base = match base.register_index() {
-        Some(register) => super::kinds::register(state, register)?,
-        None if base == quench_runtime::bytecode::FieldBase::THIS => cx.this.clone(),
-        // A local base (a local read fused into the lookup): the frame's local, past its registers.
-        None => match base.local_index() {
-            Some(slot) => state
-                .get(cx.registers + usize::from(slot))
-                .cloned()
-                .ok_or("a local past the frame")?,
-            None => return Err("a field of no register".into()),
-        },
-    };
+    let base = super::unread::read_base((&cx.this, cx.registers), state, base)?;
     if let Some(method) = fresh_method(cx, pc, &base, atom) {
         return Ok(method);
     }

@@ -1426,6 +1426,7 @@ fn analyze_copies(program: &mut ResidualProgram, host: Host) -> Result<Analysis,
         &mut solved.functions,
         &solved.facts,
     );
+    super::unread::fold_unread(program, &mut solved);
     // The joins past the solve (the emitter's) stop at thresholds again.
     WIDENING.with(|cell| cell.set(Widening::Every));
     solved.facts.restarts = super::heap::assumed();

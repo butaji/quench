@@ -7,7 +7,7 @@
 
 use crate::bitset::BitSet;
 use crate::bytecode::{
-    FieldLayout, ImmediateLayout, ImmediateRole, InstructionField, Register, RegisterWindow, WideInstruction,
+    ConstructArguments, FieldBase, FieldLayout, ImmediateLayout, ImmediateRole, InstructionField, Register, RegisterWindow, WideInstruction,
     for_each_instruction_successor,
 };
 use crate::staged::numeric::ArithmeticOperation;
@@ -88,29 +88,48 @@ fn uses(code: &[WideInstruction], pc: usize) -> Vec<usize> {
 }
 
 /// Whether `instruction` may read `register`: in a register or operand field, its result register where it reads it,
-/// a window it passes (a field pair's or a call immediate's), a register pair; and any register where its reads are a
+/// a field read's base, a window it passes (a field pair's, a call immediate's or a construction's), a register pair or
+/// a construction's spread list; and any register where its reads are a
 /// method site's or a superinstruction's, which the code alone does not tell.
-fn may_read(instruction: WideInstruction, register: Register) -> bool {
+pub fn may_read(instruction: WideInstruction, register: Register) -> bool {
     let op = instruction.op();
-    let holds = |window: RegisterWindow| (window.base..window.base.saturating_add(window.count)).contains(&register);
-    let windowed = InstructionField::ALL
-        .iter()
-        .any(|field| op.field_layout(*field) == FieldLayout::RegisterWindowBase);
     crate::bytecode::used_registers(instruction).contains(&register)
         || (op.result_layout().reads_result_register() && instruction.result_register() == register)
-        || (windowed && holds(instruction.register_window()))
-        || match op.immediate_layout() {
-            ImmediateLayout::CallWindow
-            | ImmediateLayout::CallWindowWithEvalFlags
-            | ImmediateLayout::SingleArgumentCallWindowWithEvalFlags => holds(instruction.call_window()),
-            ImmediateLayout::RegisterPair => {
-                let (first, second) = instruction.register_pair();
-                first == register || second == register
-            }
-            _ => false,
+        || field_layout_reads(instruction, register)
+        || immediate_reads(instruction, register)
+}
+
+/// Whether a window, a field read's base or a construction's arguments named by a field of `instruction` hold
+/// `register`.
+fn field_layout_reads(instruction: WideInstruction, register: Register) -> bool {
+    let has = |layout: FieldLayout| InstructionField::ALL.iter().any(|field| instruction.op().field_layout(*field) == layout);
+    (has(FieldLayout::RegisterWindowBase) && holds(instruction.register_window(), register))
+        || (instruction.op().field_layout(InstructionField::B) == FieldLayout::FieldBase
+            && FieldBase(instruction.b()).register_index() == Some(register))
+        || (has(FieldLayout::ConstructArguments)
+            && match instruction.construct_arguments() {
+                ConstructArguments::Registers(window) => holds(window, register),
+                ConstructArguments::Array(list) => list == register,
+            })
+}
+
+/// Whether the immediate of `instruction` names `register`: a call window or a register pair holds it, or its reads are
+/// a method site's or a superinstruction's, which the code alone does not tell.
+fn immediate_reads(instruction: WideInstruction, register: Register) -> bool {
+    let op = instruction.op();
+    let named = match op.immediate_layout() {
+        ImmediateLayout::CallWindow
+        | ImmediateLayout::CallWindowWithEvalFlags
+        | ImmediateLayout::SingleArgumentCallWindowWithEvalFlags => holds(instruction.call_window(), register),
+        ImmediateLayout::RegisterPair => {
+            let (first, second) = instruction.register_pair();
+            first == register || second == register
         }
-        || matches!(
-            op.immediate_role(),
-            ImmediateRole::MethodSiteIndex | ImmediateRole::SuperinstructionIndex
-        )
+        _ => false,
+    };
+    named || matches!(op.immediate_role(), ImmediateRole::MethodSiteIndex | ImmediateRole::SuperinstructionIndex)
+}
+
+fn holds(window: RegisterWindow, register: Register) -> bool {
+    (window.base..window.base.saturating_add(window.count)).contains(&register)
 }
