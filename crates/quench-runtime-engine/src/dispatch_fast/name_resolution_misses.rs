@@ -190,7 +190,8 @@ script_handler! {
 
 script_handler! {
     /// `global_name_refresh_miss` past its lexical binding and global property: a
-    /// global accessor's getter, activated in the lane, or a plain global property, recorded
+    /// global accessor's getter, activated in the lane or, a native one, called in place, or a
+    /// plain global property, recorded
     /// in the site's entry; any other read takes the general path. Out of line: the getter's
     /// activation and the lookups take stack temporaries, which the common read then does not
     /// hold.
@@ -208,7 +209,14 @@ script_handler! {
             if KIND == LOAD_NAME_CALL {
                 r.set(i.b, Value::UNDEFINED);
             }
-            return match activate_getter_in_lane(cx, r, ip, getter, globals, None) {
+            // A native getter (Node's lazy `process`) is called in place, as a field read's is.
+            let native = matches!(vm.function_record(getter), Some(FunctionRecord { kind: FunctionKind::Native(_), .. }));
+            let read = if native {
+                getters::call_native_getter(cx, ip, i, getter, globals)
+            } else {
+                activate_getter_in_lane(cx, r, ip, getter, globals, None)
+            };
+            return match read {
                 Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
                 Err(next) => next,
             };

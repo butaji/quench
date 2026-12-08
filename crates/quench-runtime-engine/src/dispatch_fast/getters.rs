@@ -204,11 +204,11 @@ pub(crate) fn lane_read_getter(
     )
 }
 
-/// `LaneGetter::call_native`: the native getter called as a lane `Call` of it with no arguments;
-/// out of line, so script getters keep their code.
-#[cold]
+/// `LaneGetter::call_native`, and a global name's native getter (`global_name_read_miss`): the
+/// native getter called as a lane `Call` of it with no arguments; out of line, so script getters
+/// keep their code.
 #[inline(never)]
-fn call_native_getter(
+pub(super) fn call_native_getter(
     cx: *mut LaneContext,
     ip: Ip,
     i: &LaneInstruction,

@@ -105,8 +105,9 @@ pub(super) struct CaptureStores {
 impl CaptureStores {
     /// The running function's own initialized slot written directly through its dense slots,
     /// tagged in the register file `r` at the run's first store (`admit_own_capture_stores`);
-    /// an outer slot by the VM's direct store (`outer_capture_store`); any other store is the
-    /// row's miss (`row_miss`: the general step).
+    /// an outer slot, or an own one the dense write declines (an iteration copy's slot shared with
+    /// its owner), by the VM's direct store (`outer_capture_store`); any other store is the row's
+    /// miss (`row_miss`: the general step).
     #[inline(always)]
     pub(super) fn own(r: Registers) -> Self {
         Self {
@@ -128,6 +129,7 @@ impl CaptureStores {
                         )
                     })
                     .is_some()
+                    || super::super::lane_reads::outer_capture_store(depth, slot, value)
             },
         }
     }
