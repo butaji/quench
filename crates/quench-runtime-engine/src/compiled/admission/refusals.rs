@@ -79,12 +79,6 @@ pub(super) static COUNTS: [std::sync::atomic::AtomicU64; Refusal::NAMES.len()] =
     [const { std::sync::atomic::AtomicU64::new(0) }; Refusal::NAMES.len()];
 pub(super) static REPORT: std::sync::Once = std::sync::Once::new();
 
-/// Whether refusals print at exit (`QUENCH_REFUSALS=1`).
-pub(super) fn reporting() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("QUENCH_REFUSALS").is_ok_and(|value| value == "1"))
-}
-
 /// Counts `refusal`, and registers the exit report on the first count when reporting is on.
 pub(crate) fn record(refusal: Refusal) {
     COUNTS[refusal.slot()].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -94,7 +88,7 @@ pub(crate) fn record(refusal: Refusal) {
             format_args!("{}", refusal.describe()),
         );
     }
-    if reporting() {
+    if quench_runtime::vm::switches::refusals() {
         REPORT.call_once(|| {
             // SAFETY: `report` is a plain function that outlives the process.
             unsafe { libc::atexit(report) };

@@ -244,7 +244,20 @@ fn should_call_pull(c: &mut Context<'_>, controller: RootId) -> Result<bool, Roo
 }
 
 pub(super) fn call_pull_if_needed(c: &mut Context<'_>, controller: RootId) -> Done {
-    if !should_call_pull(c, controller)? {
+    let due = should_call_pull(c, controller)?;
+    pull_when(c, controller, due, [Member::PullFulfilled, Member::PullRejected])
+}
+
+/// `ReadableStream[Byte|Default]ControllerCallPullIfNeeded` once the controller's own
+/// `ShouldCallPull` decided `due`: one pull runs at a time, a request during it marks the pull
+/// to run again, and the pull's promise settles into `reactions` (fulfilled, rejected).
+pub(crate) fn pull_when<M: crate::modules::host_members::Members>(
+    c: &mut Context<'_>,
+    controller: RootId,
+    due: bool,
+    [fulfilled, rejected]: [M; 2],
+) -> Done {
+    if !due {
         return Ok(());
     }
     if flag(c, controller, PULLING)? {
@@ -253,14 +266,7 @@ pub(super) fn call_pull_if_needed(c: &mut Context<'_>, controller: RootId) -> Do
     put_flag(c, controller, PULLING, true)?;
     let object = get(c, controller, SELF)?;
     let pulled = run_algorithm(c, controller, PULL, &[object])?;
-    upon(
-        c,
-        pulled,
-        Some(Member::PullFulfilled),
-        Some(Member::PullRejected),
-        &[controller],
-    )
-    .map(drop)
+    upon(c, pulled, Some(fulfilled), Some(rejected), &[controller]).map(drop)
 }
 
 pub(super) fn default_cancel_steps(

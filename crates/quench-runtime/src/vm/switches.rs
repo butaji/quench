@@ -87,6 +87,18 @@ pub fn keep_symbols() -> bool {
     *ON.get_or_init(|| named("QUENCH_KEEP_SYMBOLS"))
 }
 
+/// `QUENCH_REFUSALS`: the specializer's refusal counts print at exit (`compiled::admission::refusals`).
+pub fn refusals() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| named("QUENCH_REFUSALS"))
+}
+
+/// `QUENCH_AUDIT_WARN`: a native image whose audit finds compilation or interpretation support
+/// retained is published with a warning instead of refused (`native_link::link::audit`).
+pub(crate) fn audit_warn() -> bool {
+    named("QUENCH_AUDIT_WARN")
+}
+
 /// `QUENCH_MEMORY_PAGE_SIZE`: the page size a memory snapshot reports its slabs in, where set
 /// to a power of two.
 #[cfg(feature = "profile-memory")]
