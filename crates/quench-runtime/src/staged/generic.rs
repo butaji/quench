@@ -105,20 +105,34 @@ impl<W, P> Operation<W, P> {
         if let Some(number) = super::numeric::binary_operation(operator, destination, left, right) {
             return Some(Self::Number(number));
         }
-        Some(match equality_operator(operator) {
-            Some((strict, negated)) => Self::Equality {
-                destination,
-                left,
-                right,
-                strict,
-                negated,
-            },
-            None => Self::Binary {
+        Some(
+            Self::equality_of(instruction, operator).unwrap_or(Self::Binary {
                 destination,
                 left,
                 right,
                 operator,
-            },
+            }),
+        )
+    }
+
+    /// The Equality reading of an equality `Binary` (`==`, `!=`, `===`, `!==`): the row a tier steps where
+    /// the Number relation `decode_binary` gives it leaves the operand pair (a test against `null`,
+    /// `undefined`, a Boolean or an object). `None` for any other operator.
+    #[inline(always)]
+    pub fn decode_equality(instruction: WideInstruction) -> Option<Self> {
+        Self::equality_of(instruction, instruction.binary_operator())
+    }
+
+    /// The Equality operation of `instruction` under equality `operator`; `None` for any other operator.
+    #[inline(always)]
+    fn equality_of(instruction: WideInstruction, operator: u32) -> Option<Self> {
+        let (strict, negated) = equality_operator(operator)?;
+        Some(Self::Equality {
+            destination: instruction.result_register(),
+            left: instruction.operand_b(),
+            right: instruction.operand_c(),
+            strict,
+            negated,
         })
     }
 }
