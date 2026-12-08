@@ -88,9 +88,14 @@ impl<T: CollectionEntry> WeakEntries<T> {
         self.entries.len()
     }
 
+    /// Keeps the entries `keep` accepts. The positions are rebuilt only when an entry went: a
+    /// collection prunes every weak cell it reaches, and most lose no key.
     pub(crate) fn retain(&mut self, keep: impl FnMut(&T) -> bool) {
+        let before = self.entries.len();
         self.entries.retain(keep);
-        *self = Self::from_entries(std::mem::take(&mut self.entries));
+        if self.entries.len() != before {
+            *self = Self::from_entries(std::mem::take(&mut self.entries));
+        }
     }
 
     pub(crate) fn allocated_bytes(&self) -> usize {

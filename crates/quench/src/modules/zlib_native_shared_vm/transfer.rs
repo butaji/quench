@@ -310,9 +310,8 @@ fn queue_poll(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
     let callback = c.retain(callback)?;
     let undefined = c.undefined();
     let receiver = c.retain(undefined)?;
-    shared.borrow_mut().scheduler.queue_shared_immediate(
+    shared.borrow_mut().scheduler.park_shared_native_immediate(
         id,
-        crate::modules::shared_event_loop::SharedImmediateOwner::Host,
         crate::modules::shared_event_loop::SharedCallback {
             execution: None,
             callback,

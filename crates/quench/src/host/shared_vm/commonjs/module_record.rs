@@ -242,6 +242,9 @@ pub(super) enum ChildTransition {
     Detach,
 }
 
+/// Node's `updateChildren`: a module attaches to its parent's `children` unless already there
+/// (`ArrayPrototypeIncludes`, run as the intrinsic: every cached `require` checks it), and a
+/// detached one leaves its place.
 pub(super) fn transition_child(
     context: &mut Context<'_>,
     parent: RootId,
@@ -249,12 +252,32 @@ pub(super) fn transition_child(
     transition: ChildTransition,
 ) -> Result<(), RootedError> {
     let children = get(context, parent, "children")?;
+    match transition {
+        ChildTransition::Attach if context.array_includes_rooted(children, module)? => Ok(()),
+        ChildTransition::Attach => {
+            let length = children_length(context, children)?;
+            set(context, children, &length.to_string(), module)
+        }
+        ChildTransition::Detach => detach_child(context, children, module),
+    }
+}
+
+fn children_length(context: &mut Context<'_>, children: RootId) -> Result<usize, RootedError> {
     let length = get(context, children, "length")?;
-    let length = context
+    context
         .rooted_value(length)
         .and_then(|value| value.as_number())
-        .ok_or_else(|| RootedError::host("invalid module children length"))?
-        as usize;
+        .map(|length| length as usize)
+        .ok_or_else(|| RootedError::host("invalid module children length"))
+}
+
+/// Removes `module` from `children`, closing its gap.
+fn detach_child(
+    context: &mut Context<'_>,
+    children: RootId,
+    module: RootId,
+) -> Result<(), RootedError> {
+    let length = children_length(context, children)?;
     let mut position = None;
     for index in 0..length {
         let child = get(context, children, &index.to_string())?;
@@ -263,18 +286,15 @@ pub(super) fn transition_child(
             break;
         }
     }
-    match (transition, position) {
-        (ChildTransition::Attach, None) => set(context, children, &length.to_string(), module),
-        (ChildTransition::Detach, Some(position)) => {
-            for index in position..length - 1 {
-                let next = get(context, children, &(index + 1).to_string())?;
-                set(context, children, &index.to_string(), next)?;
-            }
-            let length = context.number((length - 1) as f64);
-            set(context, children, "length", length)
-        }
-        _ => Ok(()),
+    let Some(position) = position else {
+        return Ok(());
+    };
+    for index in position..length - 1 {
+        let next = get(context, children, &(index + 1).to_string())?;
+        set(context, children, &index.to_string(), next)?;
     }
+    let length = context.number((length - 1) as f64);
+    set(context, children, "length", length)
 }
 
 pub(super) fn set(

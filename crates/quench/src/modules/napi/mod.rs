@@ -42,6 +42,11 @@ pub(crate) fn wake_fd() -> Option<std::os::fd::RawFd> {
     work::wake_fd()
 }
 
+/// How many completions have notified the calling thread's wake signal.
+pub(crate) fn wake_notifications() -> u64 {
+    work::wake_notifications()
+}
+
 /// The calling thread's wake signal for cross-thread completions outside N-API.
 pub(crate) fn thread_wake() -> std::io::Result<std::sync::Arc<work::WakeSignal>> {
     work::thread_wake()

@@ -82,16 +82,19 @@ pub(crate) fn with_import_resolver<R>(
     IMPORT_RESOLVER.with(use_resolver)
 }
 
-/// Resolves through a kept resolver. One that finds nothing clears its cache and resolves
-/// again, so a file created since a lookup cached its absence is found: Node keeps resolved
-/// requests, never failed ones.
+/// Resolves through a kept resolver. A lookup it fails resolves again on a fresh cache, so a
+/// file created since the kept cache recorded its absence is found: Node keeps resolved
+/// requests, never failed ones. Only a fresh success proves the kept cache stale and clears
+/// it; a lookup that fails twice (an optional dependency's probe,
+/// `try { require('fsevents') } catch {}`) leaves every other request's metadata cached.
 pub(crate) fn resolve_kept<T, E>(
     resolver: &oxc_resolver::Resolver,
     resolve: impl Fn(&oxc_resolver::Resolver) -> Result<T, E>,
 ) -> Result<T, E> {
     resolve(resolver).or_else(|_| {
+        let found = resolve(&oxc_resolver::Resolver::new(resolver.options().clone()))?;
         resolver.clear_cache();
-        resolve(resolver)
+        Ok(found)
     })
 }
 

@@ -27,39 +27,23 @@ pub(crate) fn decode_bytes(
     bytes: &[u8],
     encoding: &str,
 ) -> Result<RootId, RootedError> {
-    decoded_string(c, bytes, encoding).ok_or_else(|| string_too_long(c))
+    let decoded = codec::decode_limited(bytes, encoding, Context::MAX_STRING_CODE_UNITS);
+    decoded_string(c, decoded)
 }
 
-/// `bytes` decoded under `encoding` as a string, or `None` past the longest string.
-fn decoded_string(c: &mut Context<'_>, bytes: &[u8], encoding: &str) -> Option<RootId> {
-    match decode_text(bytes, encoding)? {
-        DecodedText::Direct(text) => Some(c.decoded_string_rooted(text)),
-        DecodedText::Units(units) => Some(c.string_units_rooted(&units)),
-    }
-}
-
-/// A decoding's result: text the bytes spell directly, or UTF-16 code units.
-enum DecodedText<'a> {
-    Direct(&'a str),
-    Units(Vec<u16>),
-}
-
-/// `bytes` decoded under `encoding`, or `None` past the longest string. Bytes that spell
-/// their text directly (valid UTF-8 under `utf8`, ASCII under `latin1` and `ascii`) are the
-/// text itself; the rest decode through UTF-16 code units (`codec::decode_units_limited`).
-/// A 176 KB ASCII JSON file read as UTF-8 took 0.78 ms through the code units, against
-/// Bun's 0.12-0.16 (x86_64 VM, 2026-10-23).
-fn decode_text<'a>(bytes: &'a [u8], encoding: &str) -> Option<DecodedText<'a>> {
-    let maximum = Context::MAX_STRING_CODE_UNITS;
-    let direct = match encoding {
-        "utf8" => std::str::from_utf8(bytes).ok(),
-        "latin1" | "ascii" if bytes.is_ascii() => std::str::from_utf8(bytes).ok(),
-        _ => None,
-    };
-    match direct {
-        // A UTF-8 text has at most one UTF-16 code unit per byte.
-        Some(text) if text.len() <= maximum => Some(DecodedText::Direct(text)),
-        _ => codec::decode_units_limited(bytes, encoding, maximum).map(DecodedText::Units),
+/// A decoding as a string, or the error past the longest string. Bytes that spell their text
+/// directly (valid UTF-8 under `utf8`, ASCII under `latin1` and `ascii`, and the ASCII
+/// spellings of `hex` and Base64) make the string from the text, with no UTF-16 copy
+/// (`codec::decode_limited`). A 176 KB ASCII JSON file read as UTF-8 took 0.78 ms through the
+/// code units, against Bun's 0.12-0.16 (x86_64 VM, 2026-10-23).
+fn decoded_string(
+    c: &mut Context<'_>,
+    decoded: Option<codec::Decoded<'_>>,
+) -> Result<RootId, RootedError> {
+    match decoded {
+        Some(codec::Decoded::Text(text)) => Ok(c.decoded_string_rooted(&text)),
+        Some(codec::Decoded::Units(units)) => Ok(c.string_units_rooted(&units)),
+        None => Err(string_too_long(c)),
     }
 }
 
@@ -73,18 +57,11 @@ pub(super) fn decode_slice(
 ) -> Result<RootId, RootedError> {
     // The text leaves the buffer's borrow as an owned copy before the string is made.
     let decoded = c.with_buffer_bytes_rooted(view, |bytes| {
-        decode_text(bytes.get(start..end).unwrap_or_default(), encoding).map(
-            |decoded| match decoded {
-                DecodedText::Direct(text) => Ok(text.to_owned()),
-                DecodedText::Units(units) => Err(units),
-            },
-        )
+        let bytes = bytes.get(start..end).unwrap_or_default();
+        codec::decode_limited(bytes, encoding, Context::MAX_STRING_CODE_UNITS)
+            .map(codec::Decoded::into_owned)
     });
-    match decoded.flatten() {
-        Some(Ok(text)) => Ok(c.decoded_string_rooted(&text)),
-        Some(Err(units)) => Ok(c.string_units_rooted(&units)),
-        None => Err(string_too_long(c)),
-    }
+    decoded_string(c, decoded.flatten())
 }
 
 /// The longest prefix of `encoded` that fits `capacity` without splitting a character

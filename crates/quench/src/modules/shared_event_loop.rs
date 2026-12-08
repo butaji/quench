@@ -125,6 +125,10 @@ pub(crate) fn invoke_tick(
 struct SharedCallbacks {
     next_ticks: VecDeque<SharedCallback>,
     immediates: VecDeque<SharedImmediate>,
+    /// Host polls of pool work still running (`park_shared_native_immediate`), and the wake
+    /// count (`napi::wake_notifications`) they were last released under.
+    parked: Vec<SharedImmediate>,
+    released_under: u64,
     next_immediate_id: u64,
     /// Node's Immediate ref count is an aliased Uint32 and follows ref/unref
     /// transitions, not the reflectable per-handle Symbol slot.
@@ -174,6 +178,8 @@ impl Default for SharedCallbacks {
         Self {
             next_ticks: VecDeque::new(),
             immediates: VecDeque::new(),
+            parked: Vec::new(),
+            released_under: 0,
             next_immediate_id: FIRST_SHARED_IMMEDIATE_ID,
             immediate_ref_count: 0,
             immediate_ref_latch: false,
@@ -225,6 +231,34 @@ impl SharedEventLoop {
             owner,
             callback,
         });
+    }
+
+    /// Parks a host poll of work on the native pool. It is not an immediate the check phase
+    /// drains (`take_shared_native_immediate` takes host immediates queued while it runs, so a
+    /// poll that queued itself again spun the loop, starving its timers and I/O, until the work
+    /// finished): it waits until the pool notifies a completion (`release_parked_immediates`).
+    pub fn park_shared_native_immediate(&mut self, id: u64, callback: SharedCallback) {
+        self.shared.parked.push(SharedImmediate {
+            id,
+            owner: SharedImmediateOwner::Host,
+            callback,
+        });
+    }
+
+    /// Queues the parked polls when the pool has notified a completion since they were last
+    /// released (`notified`, the thread's wake count). A poll and the parking it does on finding
+    /// its work unfinished run in one call, so no completion falls between them.
+    pub fn release_parked_immediates(&mut self, notified: u64) {
+        if notified == self.shared.released_under {
+            return;
+        }
+        self.shared.released_under = notified;
+        self.shared.immediates.extend(self.shared.parked.drain(..));
+    }
+
+    /// Whether a host poll waits on pool work (`park_shared_native_immediate`).
+    pub fn has_parked_immediates(&self) -> bool {
+        !self.shared.parked.is_empty()
     }
 
     pub fn shared_active_timer_counts(&self) -> (usize, usize) {
@@ -290,8 +324,10 @@ impl SharedEventLoop {
     }
 
     pub fn take_all_shared_immediates(&mut self) -> Vec<SharedImmediate> {
+        let parked = std::mem::take(&mut self.shared.parked);
         std::mem::take(&mut self.shared.immediates)
             .into_iter()
+            .chain(parked)
             .collect()
     }
 
@@ -383,6 +419,8 @@ impl SharedEventLoop {
         let SharedCallbacks {
             next_ticks,
             immediates,
+            parked,
+            released_under: _,
             next_immediate_id: _,
             immediate_ref_count,
             immediate_ref_latch,
@@ -394,6 +432,7 @@ impl SharedEventLoop {
         } = &self.shared;
         next_ticks.is_empty()
             && immediates.is_empty()
+            && parked.is_empty()
             && *immediate_ref_count == 0
             && !immediate_ref_latch
             && timers.is_empty()

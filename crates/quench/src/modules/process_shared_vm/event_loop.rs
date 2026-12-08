@@ -251,6 +251,11 @@ fn poll_io(
         let alone = !has_work_besides_stdin(shared_state);
         return Err(crate::aot::prefix::reach_wait(runtime, program, alone));
     }
+    let notified = crate::modules::napi::wake_notifications();
+    shared_state
+        .borrow_mut()
+        .scheduler
+        .release_parked_immediates(notified);
     let mut progressed = poll_host_sources(runtime, program, shared_state)?;
     progressed |= poll_transport_sources(runtime, program, shared_state)?;
     progressed |= poll_watch_sources(runtime, program, shared_state)?;
@@ -452,6 +457,7 @@ fn has_polled_io_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) 
         || crate::modules::child_process_shared_vm::has_pending(shared_state)
         || crate::modules::net_shared_vm::has_work(&shared_state.borrow().tcp)
         || crate::modules::napi::has_work()
+        || shared_state.borrow().scheduler.has_parked_immediates()
         || crate::modules::worker_shared_vm::has_work(shared_state)
 }
 
