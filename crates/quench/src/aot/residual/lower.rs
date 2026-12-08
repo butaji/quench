@@ -175,15 +175,6 @@ impl Edge {
     }
 }
 
-/// The rows a residual function calls only on a rare path (an array's growth past its length), through a trampoline
-/// each (`replay_support::preserving`) that keeps every register: a call of one clobbers nothing, so a hot loop's
-/// values stay in registers across the rare path that calls it. x86-64 alone has the trampolines.
-const PRESERVING: [Edge; 1] = [Edge::ArrayReserve];
-/// The suffix of a preserving row's trampoline symbol: the row's own symbol, then this.
-const PRESERVING_SUFFIX: &str = "_preserving";
-/// The Cranelift ISA (`TargetIsa::name`) whose images link the trampolines: x86-64's.
-const PRESERVING_ISA: &str = "x64";
-
 /// The ABI type of numeric rank `rank` (`Val::rank`).
 pub(super) fn rank_type(rank: u8) -> ir::Type {
     [types::I32, types::I64, types::F64][usize::from(rank)]
@@ -198,8 +189,6 @@ pub(super) struct Module<'a> {
     /// a function the program does not reach.
     pub(super) declared: Vec<Option<(u32, ir::Signature)>>,
     pub(super) call_conv: ir::CallConv,
-    /// Whether the target has the preserving rows' trampolines (`PRESERVING_ISA`).
-    pub(super) preserving: bool,
     pub(super) pointer: ir::Type,
     pub(super) entry_path: Vec<u8>,
     pub(super) frontend: ir::TargetFrontendConfig,
@@ -235,19 +224,6 @@ impl Module<'_> {
             .collect();
         signature.returns = abi(returns);
         signature
-    }
-
-    /// The symbol and signature the image imports the edge row at `index` of `EDGES` by: a preserving row's trampoline
-    /// with every register kept (`PRESERVING`), where the target has them.
-    pub(super) fn edge_import(&self, index: usize) -> (String, ir::Signature) {
-        let (name, params, returns) = EDGES[index];
-        let mut signature = self.signature(params, returns);
-        let preserving = self.preserving && PRESERVING.iter().any(|edge| *edge as usize == index);
-        if !preserving {
-            return (name.to_owned(), signature);
-        }
-        signature.call_conv = ir::CallConv::PreserveAll;
-        (format!("{name}{PRESERVING_SUFFIX}"), signature)
     }
 
     /// The declaration index and signature of the reached function `index`.
@@ -347,7 +323,6 @@ pub(super) fn functions<T>(
         analysis,
         declared: vec![None; analysis.functions.len()],
         call_conv: isa.default_call_conv(),
-        preserving: isa.name() == PRESERVING_ISA,
         pointer: isa.pointer_type(),
         entry_path: entry_path.as_bytes().to_vec(),
         frontend: isa.frontend_config(),
@@ -363,10 +338,11 @@ pub(super) fn functions<T>(
         let signature = module.function_signature(*index, kinds)?;
         module.declared[*index as usize] = Some(((DEFINED_FROM + order) as u32, signature));
     }
-    let mut functions: Vec<NativeFunction> = (0..EDGES.len())
-        .map(|index| {
-            let (name, signature) = module.edge_import(index);
-            NativeFunction::Import { name, signature }
+    let mut functions: Vec<NativeFunction> = EDGES
+        .iter()
+        .map(|(name, params, returns)| NativeFunction::Import {
+            name: (*name).to_owned(),
+            signature: module.signature(params, returns),
         })
         .collect();
     functions.push(NativeFunction::Import {
