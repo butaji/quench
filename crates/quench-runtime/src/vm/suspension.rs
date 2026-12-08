@@ -28,7 +28,8 @@ impl Vm {
             vm: self,
             program: p,
             site,
-            registers: OwnerRegisters,
+            // The one host-frame instantiation of the staged step (`Vm::host_row`).
+            registers: &mut OwnerRegisters as &mut dyn HostRegisters,
             raised: None,
         };
         match crate::staged::step(&mut Concrete::new(std::ptr::null()), &mut frame, row) {

@@ -350,7 +350,7 @@ impl Vm {
         row: Operation<u64, ()>,
         op: crate::bytecode::Op,
     ) -> Result<(), JsError> {
-        self.host_row(p, site, row, OwnerRegisters)
+        self.host_row(p, site, row, &mut OwnerRegisters)
             .map(drop)
             .map_err(|raised| raised.unwrap_or_else(|| panic!("a step left to the VM raised: {op:?}")))
     }
@@ -363,7 +363,7 @@ impl Vm {
         p: &ResidualProgram,
         (function, resume): (u32, usize),
         instruction: WideInstruction,
-        registers: R,
+        mut registers: R,
     ) -> Result<Option<Edge>, JsError> {
         let row = Operation::<u64, ()>::decode(instruction, crate::staged::DecodeContext::of(p))
             .expect("a call-out row decodes");
@@ -372,18 +372,20 @@ impl Vm {
             function,
             resume,
         };
-        self.host_row(p, site, row, registers)
+        self.host_row(p, site, row, &mut registers)
             .map_err(|raised| raised.expect("a call-out row left to the VM raised"))
     }
 
     /// `row` on the host frame over `registers`: the edge it took, if any, or what the VM raised
-    /// (`None` where the row left with nothing raised).
-    fn host_row<R: HostRegisters>(
+    /// (`None` where the row left with nothing raised). The registers are behind `dyn`, so the staged step has one
+    /// host-frame instantiation, compiled here: a call-out is a slow path, and a copy of the whole step per runner's
+    /// register file (the lane runner's in the engine) doubled the engine crate's code and its build's memory.
+    fn host_row(
         &mut self,
         p: &ResidualProgram,
         site: CallSite,
         row: Operation<u64, ()>,
-        registers: R,
+        registers: &mut dyn HostRegisters,
     ) -> Result<Option<Edge>, Option<JsError>> {
         let mut frame = HostFrame {
             vm: self,
