@@ -155,8 +155,7 @@ pub(super) unsafe fn nested_polymorphic_value_in_lane(
     let (first, own) = match vm.primary_own_field_hit(code, base, site.first.1) {
         Some(value) => (value, Some(vm.field_cache_entry(site.first.1))),
         None => match vm.megamorphic_field_entry_hit(code, base, site.first.0, site.first.1)? {
-            (value, quench_runtime::vm::object::PolymorphicHit::Own(entry)) => (value, Some(entry)),
-            (value, _) => (value, None),
+            (value, hit) => (value, hit.hint()),
         },
     };
     if let Some(entry) = own {

@@ -147,10 +147,36 @@ struct FieldCacheHit {
 pub enum PolymorphicHit {
     /// The own entry the reading record keeps as its hint.
     Hint,
-    /// Another own entry, of the receiver's exact shape.
-    Own(FieldCache),
+    /// Another own entry, of the receiver's exact shape, with the receiver's layout id
+    /// (`Object::hint_shape`), which a lane record keeps as its hint (`PolymorphicHit::hint`).
+    Own { entry: FieldCache, layout: u32 },
     /// An entry of the receiver's immediate prototype, of both exact shapes.
     Holder(FieldCache),
+}
+
+impl PolymorphicHit {
+    /// The own hit at `slot` of `receiver`, whose exact shape an entry matched: that match
+    /// rules out dictionary storage, so its layout id names shape and form at once.
+    #[inline(always)]
+    pub(crate) fn own(receiver: &Object, slot: u16) -> Self {
+        Self::Own {
+            entry: FieldCache::own(receiver.exact_shape(), slot),
+            layout: receiver.hint_shape(),
+        }
+    }
+
+    /// An own hit's entry as a lane record's hint: keyed by the receiver's layout id, which the
+    /// hinted hits compare whole (`hinted_polymorphic_field_hit`). `None` for the other hits.
+    #[inline(always)]
+    pub fn hint(self) -> Option<FieldCache> {
+        match self {
+            Self::Own { entry, layout } => Some(FieldCache {
+                receiver: layout,
+                ..entry
+            }),
+            Self::Hint | Self::Holder(_) => None,
+        }
+    }
 }
 
 /// What a walk of an inherited entry's chain proved (`Vm::prove_inherited_chain`).

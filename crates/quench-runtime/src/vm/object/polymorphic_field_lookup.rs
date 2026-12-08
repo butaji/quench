@@ -79,11 +79,7 @@ impl Vm {
                 self.heap
                     .property_get_flat(receiver, usize::from(entry.slot))
             };
-            return Some((
-                value,
-                PolymorphicHit::Own(FieldCache::own(shape, entry.slot)),
-                0,
-            ));
+            return Some((value, PolymorphicHit::own(receiver, entry.slot), 0));
         }
         let holder = self.heap.record_prototype(receiver)?;
         let entry = set.get(shape, holder.exact_shape())?;
@@ -114,11 +110,7 @@ impl Vm {
                     self.heap
                         .property_get_flat(receiver, usize::from(entry.slot))
                 };
-                return Some((
-                    value,
-                    PolymorphicHit::Own(FieldCache::own(shape, entry.slot)),
-                    0,
-                ));
+                return Some((value, PolymorphicHit::own(receiver, entry.slot), 0));
             }
             // A prototype outside the records takes the slow path.
             let holder = self.heap.record_prototype(receiver)?;
