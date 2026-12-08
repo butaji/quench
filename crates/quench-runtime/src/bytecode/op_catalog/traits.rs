@@ -325,7 +325,7 @@ impl Traits {
     /// An op whose answered value the lane writes into its result register, not its row.
     pub(crate) const LANE_WRITES_RESULT: Self = Self(0, 1 << 10);
     /// An access to a local slot of the frame or the environment: a load, a store or an initialization.
-    pub(crate) const ACCESSES_LOCAL_SLOT: Self = Self(0, 1 << 11);
+    pub const ACCESSES_LOCAL_SLOT: Self = Self(0, 1 << 11);
     /// A store to a local slot of the frame or the environment.
     pub const STORES_LOCAL_SLOT: Self = Self(0, 1 << 12);
     /// A call through its callee register, with positional or forwarded arguments.

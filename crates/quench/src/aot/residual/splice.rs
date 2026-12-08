@@ -224,9 +224,10 @@ fn unfold_planned(
 ) -> Option<Unfolded> {
     let homes = unfold::parameter_homes(program.function(analysis.bodies.origin(planned.callee)));
     let code = inline::entry_captures(analysis, (caller, planned.callee), callee.code)?;
+    let (code, registers) = inline::registered_locals(&code, callee.registers)?;
     let body = Body {
         code: &code,
-        registers: callee.registers,
+        registers,
         homes: &homes,
     };
     let mut done = unfold::unfold(body, planned.site).ok()?;
