@@ -29,6 +29,9 @@ mod system;
 
 #[path = "replay_support/arena.rs"]
 mod arena;
+#[cfg(target_arch = "x86_64")]
+#[path = "replay_support/preserving.rs"]
+mod preserving;
 #[path = "replay_support/collector.rs"]
 mod collector;
 #[path = "../modules/readline_rules.rs"]
