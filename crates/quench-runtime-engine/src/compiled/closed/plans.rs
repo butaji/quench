@@ -183,7 +183,7 @@ pub struct ClosedPlans {
     pub element_write: Option<ElementWrite>,
     /// The element an indexed store writes (`ElementFrame::planned_element_store`).
     pub element_store: Option<ElementStore>,
-    /// The value of the VM step a row leaves to its frame (`CallOut::Unary`, `Binary`, `LoadElement`), which
+    /// The value of the VM step a row leaves to its frame (`Frame::general_unary`, `CallOut::Binary`, `LoadElement`), which
     /// the caller computed at the program's edge (a host string's Number, a concatenation it holds as Static
     /// pieces): the row's general arm takes it in place of a VM (`NumericFrame::general_operators`).
     pub host: Option<(ir::Value, Rep)>,

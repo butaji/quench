@@ -124,7 +124,7 @@ pub mod meaning_fast;
 mod meaning_instructions;
 mod meaning_parts;
 pub mod meaning_residual;
-pub use callout::{CallOut, OperandValues};
+pub use callout::{CallOut, NumericUpdate, OperandValues};
 #[allow(unused_imports)]
 pub use compare::{Comparison, nullish_of};
 pub use concrete::Concrete;

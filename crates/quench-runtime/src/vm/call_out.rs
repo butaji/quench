@@ -135,11 +135,6 @@ impl Vm {
     ) -> Result<Option<Value>, JsError> {
         match operation {
             CallOut::PropertyKey { .. } => self.to_property_key(p, operand).map(Some),
-            CallOut::ToNumeric { .. } => self.to_numeric(p, operand).map(Some),
-            CallOut::IncDec { decrement, .. } => {
-                self.inc_dec_value(p, operand, decrement).map(Some)
-            }
-            CallOut::Unary { operator, .. } => self.unary(p, operator, operand).map(Some),
             CallOut::Equality { .. }
             | CallOut::Binary { .. }
             | CallOut::Delete { .. }
@@ -210,6 +205,19 @@ impl Vm {
 
     /// `++` (or `--`) of `input`: the Number step, else ToNumeric and the step of the converted value
     /// (its BigInt update). The value the update defines.
+    /// The numeric update `update` of `value` (`Frame::general_update`): ToNumeric, or the `++`/`--` step.
+    pub(super) fn numeric_update_of(
+        &mut self,
+        p: &ResidualProgram,
+        update: crate::staged::NumericUpdate,
+        value: Value,
+    ) -> Result<Value, JsError> {
+        match update {
+            crate::staged::NumericUpdate::ToNumeric => self.to_numeric(p, value),
+            crate::staged::NumericUpdate::Step { decrement } => self.inc_dec_value(p, value, decrement),
+        }
+    }
+
     pub(super) fn inc_dec_value(
         &mut self,
         p: &ResidualProgram,

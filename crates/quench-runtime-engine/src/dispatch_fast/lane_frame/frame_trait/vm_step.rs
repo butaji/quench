@@ -44,15 +44,16 @@ impl<const ACC: u8> LaneFrame<ACC> {
             return unsafe { binary(context, operator, left, right) }
                 .map(|value| (value.to_bits(), Boxing::Value));
         }
-        if let (CallOut::Unary { operator, value }, Some((context, _)), Some(unary)) =
-            (operation, self.binary, self.unary)
-        {
-            let operand = self.read_value(value);
-            // SAFETY: the running lane's context, live for the row's step.
-            return unsafe { unary(context, operator, operand) }
-                .map(|value| (value.to_bits(), Boxing::Value));
-        }
         self.frame_operation(stage, operation)
+    }
+
+    /// The lane's unary operator of the register `source`, by the running lane's operator (`Frame::general_unary`).
+    #[inline]
+    pub(crate) fn frame_general_unary(&mut self, operator: u32, source: Register) -> Option<(u64, Boxing)> {
+        let ((context, _), unary) = (self.binary?, self.unary?);
+        let operand = self.read_value(source);
+        // SAFETY: the running lane's context, live for the row's step.
+        unsafe { unary(context, operator, operand) }.map(|value| (value.to_bits(), Boxing::Value))
     }
 
     /// Whether a receiver holds the constant fields its site caches, read in place.
