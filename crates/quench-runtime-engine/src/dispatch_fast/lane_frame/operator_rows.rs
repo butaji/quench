@@ -148,6 +148,8 @@ script_handler! {
         } else {
             OperandKind::Register
         };
+        // SAFETY: as above; stated too, so the payloads' masks fold where LLVM keeps the assumption.
+        unsafe { std::hint::assert_unchecked(Operand(i.b).kind() == Some(OperandKind::Register)) };
         let (left, right) = (Operand(i.b).payload(), Operand(i.c).payload());
         if const { FORM == OPERANDS_GUARDED } {
             if r.int(left).is_some() && r.int(right).is_some() {
