@@ -136,9 +136,14 @@ fn held_integer(range: IntRange, held: bool) -> bool {
 /// Whether the run has an exact fallback (`begin`), where a fact the analysis assumes is checked as it is made: an
 /// analysis that relies on it records that the image checks one (`assumed`).
 pub(super) fn assume() -> bool {
-    let fallback = FALLBACK.with(std::cell::Cell::get);
+    let fallback = fallback();
     ASSUMED.with(|cell| cell.set(cell.get() || fallback));
     fallback
+}
+
+/// Whether the run has the exact fallback an assumption needs, noting no assumption (`assume` notes one).
+pub(super) fn fallback() -> bool {
+    FALLBACK.with(std::cell::Cell::get)
 }
 
 /// Whether the analysis since `begin` assumed a fact the image checks, and restarts on the engine where one fails.

@@ -1461,6 +1461,10 @@ pub(super) fn holder(cx: &Context<'_>, pc: usize, register: u16) -> u16 {
 /// throw of a value other than an error record, which no handler of the image catches as one; a read of a field some
 /// classes of a union hold as a method and some as a field (`union::load_field`).
 pub(super) fn traps(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> bool {
+    // A trap needs the run's exact fallback (`heap::assume`): without one, nothing traps, whatever the operands.
+    if !super::heap::fallback() {
+        return false;
+    }
     let element = is_get_index_opcode(instruction)
         && operand(cx, state, instruction.operand_b()).is_ok_and(|base| {
             matches!(
