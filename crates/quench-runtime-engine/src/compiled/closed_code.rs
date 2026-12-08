@@ -39,7 +39,8 @@ pub use control::{
 };
 mod arithmetic;
 pub use arithmetic::{
-    conjoin, count, difference, incremented, is_null, offset, scaled, sign_extended, sum, truncated,
+    conjoin, count, difference, incremented, is_null, non_negative, offset, scaled, sign_extended, sum,
+    truncated,
 };
 mod calls;
 pub use calls::{call, protected_call, table_call};
