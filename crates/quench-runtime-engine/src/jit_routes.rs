@@ -14,7 +14,7 @@ pub(crate) type LaneJit = fn(
     u32,
     &[quench_runtime::Value],
     Option<(u64, u64)>,
-    crate::compiled::LaneBodyWork<'_>,
+    crate::compiled::LaneBodyStart<'_>,
 ) -> crate::compiled::LaneBodyOutcome;
 
 /// The routes `Vm::new` installs.

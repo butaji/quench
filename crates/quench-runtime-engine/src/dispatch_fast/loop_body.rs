@@ -3,7 +3,7 @@
 //! backward jump enters it on the activation's registers.
 use super::*;
 #[cfg(feature = "jit")]
-use crate::compiled::LaneBodyWork;
+use crate::compiled::LaneBodyStart;
 use crate::compiled::tier_policy::PERCENT;
 use crate::compiled::{LaneBodyOutcome, LaneExit};
 #[allow(unused_imports)]
@@ -110,10 +110,6 @@ impl LoopBody {
                 }
                 ready
             }
-            Self::Compiling { wait, .. } if *wait > 0 => {
-                *wait -= 1;
-                None
-            }
             _ => None,
         }
     }
@@ -130,7 +126,7 @@ impl LoopBody {
                 attempts,
             },
             // A loop entry's body is a u-jit one: where b-jit would serve the function better, its own entries stitch it (`specialize_in_lane`).
-            LaneBodyOutcome::Deferred | LaneBodyOutcome::Base => Self::Idle { stuck, attempts },
+            LaneBodyOutcome::Base => Self::Idle { stuck, attempts },
             LaneBodyOutcome::Declined | LaneBodyOutcome::Short => Self::Declined,
         }
     }
@@ -153,7 +149,7 @@ impl LoopBody {
     }
 }
 
-/// Plans or polls the body of `site`'s loop (its state is `Idle` or `Compiling` and due).
+/// Plans the body of `site`'s loop (its state is `Idle` and due).
 /// An execution-only build (no `jit`) plans no run-time body: a loop runs the image's body
 /// where one published, and the interpreter otherwise.
 fn plan_loop_body(cx: *mut LaneContext, own: &LaneView, site: &LoopSite) {
@@ -172,7 +168,7 @@ fn plan_jit_loop_body(cx: *mut LaneContext, own: &LaneView, site: &LoopSite) {
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let mut body = site.body.borrow_mut();
-    let Some((pending, stuck, attempts)) = take_planning_state(&mut body) else {
+    let Some((stuck, attempts)) = take_planning_state(&mut body) else {
         return;
     };
     let function = site.function;
@@ -185,32 +181,23 @@ fn plan_jit_loop_body(cx: *mut LaneContext, own: &LaneView, site: &LoopSite) {
         *body = LoopBody::Declined;
         return;
     }
-    if waits_for_first_plan(vm, site, pending.is_none()) {
+    if waits_for_first_plan(vm, site) {
         *body = LoopBody::Idle { stuck, attempts };
         return;
     }
-    let outcome = planned_body_outcome(cx, own, site, pending, stuck);
+    let outcome = planned_body_outcome(cx, own, site, stuck);
     *body = LoopBody::after(outcome, stuck, attempts);
     if matches!(*body, LoopBody::Ready { .. }) {
         raise_tier_up(vm, site);
     }
 }
 
-/// The planning state of `body` (`Idle`, or `Compiling` with its pending work), taken out to be
-/// planned or polled: `pending` is none for an idle body. A settled body stays as it is.
+/// The planning state of an `Idle` body, taken out to be planned. A settled body stays as it is.
 #[cfg(feature = "jit")]
-fn take_planning_state(
-    body: &mut LoopBody,
-) -> Option<(Option<Box<dyn std::any::Any>>, LaneLeaves, u8)> {
+fn take_planning_state(body: &mut LoopBody) -> Option<(LaneLeaves, u8)> {
     match std::mem::replace(body, LoopBody::Declined) {
-        LoopBody::Compiling {
-            pending,
-            stuck,
-            attempts,
-            ..
-        } => Some((Some(pending), stuck, attempts)),
         // The idle body's waiting is counted at its header dispatch (`lane_loop_enter_body`): here its wait is over.
-        LoopBody::Idle { stuck, attempts } => Some((None, stuck, attempts)),
+        LoopBody::Idle { stuck, attempts } => Some((stuck, attempts)),
         settled => {
             *body = settled;
             None
@@ -218,26 +205,22 @@ fn take_planning_state(
     }
 }
 
-/// Whether the first plan of `site`'s body waits for the iterations that pay for it (`unplanned`: no
-/// work is pending). A first plan waits as an unpaid body waits: planned before them, the plan would
-/// decline the loop's body for good.
+/// Whether the first plan of `site`'s body waits for the iterations that pay for it. A first plan
+/// waits as an unpaid body waits: planned before them, the plan would decline the loop's body for good.
 #[cfg(feature = "jit")]
-fn waits_for_first_plan(vm: &Vm, site: &LoopSite, unplanned: bool) -> bool {
-    unplanned
-        && vm
-            .programs
-            .planned_lane_ir(&(vm.active.program.raw(), site.function, Some(site.header)))
-            .is_none()
+fn waits_for_first_plan(vm: &Vm, site: &LoopSite) -> bool {
+    vm.programs
+        .planned_lane_ir(&(vm.active.program.raw(), site.function, Some(site.header)))
+        .is_none()
         && wait_for_iterations(vm, site)
 }
 
-/// The outcome of `site`'s body work: `pending` polled, or a first plan from `stuck` (on view `own`).
+/// The outcome of `site`'s body work: a plan from `stuck` (on view `own`).
 #[cfg(feature = "jit")]
 fn planned_body_outcome(
     cx: *mut LaneContext,
     own: &LaneView,
     site: &LoopSite,
-    pending: Option<Box<dyn std::any::Any>>,
     stuck: LaneLeaves,
 ) -> LaneBodyOutcome {
     let vm = unsafe { vm(cx) };
@@ -249,16 +232,10 @@ fn planned_body_outcome(
             .map(|body| direct_callees_in_lane(vm, own, function, code, body))
             .unwrap_or_default()
     };
-    let work = match pending {
-        Some(pending) => LaneBodyWork::Poll(pending),
-        None => LaneBodyWork::Start {
-            generic: &stuck.listed(),
-            shrinks: 0,
-            observed: None,
-            looped: Some((site.span(), site.body_iterations())),
-            called: false,
-            caller: own,
-        },
+    let work = LaneBodyStart {
+        generic: &stuck.listed(),
+        looped: Some((site.span(), site.body_iterations())),
+        caller: own,
     };
     vm.body_work_in_lane(
         code,
@@ -379,12 +356,7 @@ fn ready_loop_body(
     site: &LoopSite,
 ) -> Option<std::rc::Rc<crate::compiled::LaneMethod>> {
     let ready = site.body.borrow_mut().ready();
-    if ready.is_none()
-        && !matches!(
-            *site.body.borrow(),
-            LoopBody::Declined | LoopBody::Compiling { wait: 1.., .. }
-        )
-    {
+    if ready.is_none() && !matches!(*site.body.borrow(), LoopBody::Declined) {
         plan_loop_body(cx, own, site);
     }
     ready

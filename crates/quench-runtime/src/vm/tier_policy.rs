@@ -207,8 +207,8 @@ pub struct LaneBody {
     /// costs code and compile time at every call site, and short bodies (accessors, field updates)
     /// are where a call costs most relative to its work.
     pub max_inlined_instructions: usize,
-    /// The most entries between looks for a compiling body's code, which start one entry apart
-    /// and double (`LaneBody::Compiling`). A look costs a channel poll
+    /// The most entries between looks for a compiling loop region's code (`LoopTier::wait`),
+    /// which start one entry apart and double. A look costs a channel poll
     /// and the specialization's bookkeeping, some 300 instructions, at each backward jump of
     /// a hot loop while the code compiles (Richards' first body: 300 ms); the code waits at
     /// most this many entries once ready.

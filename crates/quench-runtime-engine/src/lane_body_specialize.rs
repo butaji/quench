@@ -96,7 +96,7 @@ impl LaneView {
         &self,
         entry: Handler,
         looped: bool,
-        work: impl FnOnce(crate::compiled::LaneBodyWork) -> crate::compiled::LaneBodyOutcome,
+        work: impl FnOnce(crate::compiled::LaneBodyStart) -> crate::compiled::LaneBodyOutcome,
     ) -> bool {
         if self.counted_between_attempts(looped) {
             return true;
@@ -107,9 +107,6 @@ impl LaneView {
         self.settle_retired_body();
         // SAFETY: as `lane_body`; specializing runs no lane body, and the body is out of the view while the VM works on it.
         let body = unsafe { &mut *self.tier().tier_lane.get() };
-        if awaits_look(body) {
-            return true;
-        }
         let (outcome, entries, recompiles, stuck) = match self.take_attempt(body, looped, work) {
             Ok(attempt) => attempt,
             Err(answer) => return answer,
@@ -136,7 +133,7 @@ impl LaneView {
         &self,
         body: &mut LaneBody,
         looped: bool,
-        work: impl FnOnce(crate::compiled::LaneBodyWork) -> crate::compiled::LaneBodyOutcome,
+        work: impl FnOnce(crate::compiled::LaneBodyStart) -> crate::compiled::LaneBodyOutcome,
     ) -> Result<BodyAttempt, bool> {
         match std::mem::replace(body, LaneBody::Declined) {
             LaneBody::Unspecialized {
@@ -153,15 +150,6 @@ impl LaneView {
             } => {
                 self.warm_entry(body, entries, recompiles, stuck);
                 Err(true)
-            }
-            LaneBody::Compiling {
-                pending,
-                recompiles,
-                stuck,
-                ..
-            } => {
-                let outcome = work(crate::compiled::LaneBodyWork::Poll(pending));
-                Ok((outcome, 0, recompiles, stuck))
             }
             settled => {
                 *body = settled;
@@ -199,7 +187,7 @@ impl LaneView {
         entries: u32,
         recompiles: u8,
         stuck: LaneLeaves,
-        work: impl FnOnce(crate::compiled::LaneBodyWork) -> crate::compiled::LaneBodyOutcome,
+        work: impl FnOnce(crate::compiled::LaneBodyStart) -> crate::compiled::LaneBodyOutcome,
     ) -> Result<BodyAttempt, bool> {
         if !self.affords_compile() {
             *body = LaneBody::Unspecialized {
@@ -216,12 +204,9 @@ impl LaneView {
         // A predecessor's few leaves are the specialization's feedback (`stuck`). Every attempt is priced on its entries
         // and loop work, a recurrent or looping one too: unpriced, setup functions compiled 8k-30k IR for nothing (TOD-2194).
         let generic: Vec<_> = stuck.exits().collect();
-        let outcome = work(crate::compiled::LaneBodyWork::Start {
+        let outcome = work(crate::compiled::LaneBodyStart {
             generic: &generic,
-            shrinks: self.tier().history.get().shrinks,
-            observed: Some(entries.saturating_add(1)),
             looped: None,
-            called: self.called_by_bodies(),
             caller: self,
         });
         Ok((outcome, entries, recompiles, stuck))
@@ -309,15 +294,13 @@ impl LaneView {
                 self.respecialize_callers();
                 self.specialized(entry, published, tier, recompiles, stuck)
             }
-            // A deferred body waits for its callees' bodies; a b-jit body serves a base one better
-            // (the entry stitches that body, `Vm::base_body_work`), and the u-jit body waits.
-            crate::compiled::LaneBodyOutcome::Deferred | crate::compiled::LaneBodyOutcome::Base => {
-                LaneBody::Unspecialized {
-                    entries: entries.saturating_add(1),
-                    recompiles,
-                    stuck,
-                }
-            }
+            // A b-jit body serves a base one better (the entry stitches that body,
+            // `Vm::base_body_work`), and the u-jit body waits.
+            crate::compiled::LaneBodyOutcome::Base => LaneBody::Unspecialized {
+                entries: entries.saturating_add(1),
+                recompiles,
+                stuck,
+            },
             crate::compiled::LaneBodyOutcome::Short => {
                 self.tier().history.set(LaneBodyHistory {
                     short: true,
@@ -348,7 +331,7 @@ impl LaneView {
         &self,
         entry: Handler,
         looped: bool,
-        specialize: impl FnOnce(crate::compiled::LaneBodyWork) -> crate::compiled::LaneBodyOutcome,
+        specialize: impl FnOnce(crate::compiled::LaneBodyStart) -> crate::compiled::LaneBodyOutcome,
     ) {
         self.skip_warm_up();
         self.specialize_lane_body(entry, looped, specialize);
@@ -386,7 +369,6 @@ fn count_body_outcome(outcome: &crate::compiled::LaneBodyOutcome) {
         O::Published(_) => Event::BodyPublished,
         O::Short => Event::BodyShort,
         O::Declined => Event::BodyDeclined,
-        O::Deferred => Event::BodyDeferred,
         O::Base => Event::BodyBase,
     });
 }

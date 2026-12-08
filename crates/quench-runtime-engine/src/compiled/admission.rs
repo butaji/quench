@@ -305,8 +305,6 @@ pub(crate) enum LaneRoute {
     Ahead,
     /// The stencil tier stitches it at once (`--b-jit`).
     Base,
-    /// It waits for callees that still compile, to call their bodies by their entries.
-    Deferred,
     /// The lane body tier plans it (`LanePlan` and the gates after it).
     Lane,
 }
@@ -318,8 +316,6 @@ pub(crate) struct LaneRouteFacts {
     pub(crate) ahead_image: bool,
     /// The process runs the stencil tier only (`jit_mode::base_only`).
     pub(crate) base_only: bool,
-    /// A start whose direct callees still compile (`body_tier_in_lane::callees_compiling`).
-    pub(crate) callees_compiling: bool,
 }
 
 /// The route of a function's lane body: the specializer decides it, as it decides each unit after.
@@ -328,8 +324,6 @@ pub(crate) fn route_for_lane(facts: LaneRouteFacts) -> LaneRoute {
         LaneRoute::Ahead
     } else if facts.base_only {
         LaneRoute::Base
-    } else if facts.callees_compiling {
-        LaneRoute::Deferred
     } else {
         LaneRoute::Lane
     }

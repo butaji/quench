@@ -88,7 +88,6 @@ impl LaneView {
         // SAFETY: as `lane_body`; read only.
         let state = match unsafe { &*self.tier().tier_lane.get() } {
             LaneBody::Unspecialized { entries, .. } => format!("unspecialized:{entries}"),
-            LaneBody::Compiling { .. } => "compiling".into(),
             LaneBody::Specialized { .. } => "specialized".into(),
             LaneBody::Declined => "declined".into(),
             #[allow(unreachable_patterns)]

@@ -155,18 +155,6 @@ pub enum LaneBody {
         recompiles: u8,
         stuck: LaneLeaves,
     },
-    /// Its body's code compiling on the code generator's thread; the function runs in the
-    /// lane meanwhile, and looks for the code (`Vm::body_work_in_lane`) at entries spaced twice
-    /// as far apart after each of its `looks`, up to `TIERS.lane_body.compile_poll_interval`:
-    /// a function entered seldom (a hot loop's) finds its code at its next entries, and a hot
-    /// one pays few looks. `wait` counts the entries left before the next.
-    Compiling {
-        pending: Box<dyn std::any::Any>,
-        wait: std::cell::Cell<u16>,
-        looks: u8,
-        recompiles: u8,
-        stuck: LaneLeaves,
-    },
     /// The body its prologue record enters directly (the body entry row (`PrologueFrame::body_entry`)); `tier_prologue` is
     /// the handler that record had, which it takes back when the body retires. Its
     /// publication may retire at a lifecycle edge (`ProgramStore::retire_dead_native_calls`),
@@ -422,7 +410,6 @@ impl LaneBody {
     pub fn tier_state(&self) -> TierState {
         match self {
             Self::Unspecialized { .. } => TierState::Warming,
-            Self::Compiling { .. } => TierState::Compiling,
             Self::Specialized { .. } => TierState::UJit,
             Self::Declined => TierState::Declined,
         }

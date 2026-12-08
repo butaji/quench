@@ -287,17 +287,6 @@ impl LaneView {
     }
 }
 
-/// The target of the callee the call at `pc` of `view` last reached itself, by the site's own
-/// record (`site_targets_in_lane`): the entry its record links is another callee's once the
-/// target cache replaced it.
-pub(crate) fn site_target(
-    vm: &super::Vm,
-    view: &LaneView,
-    pc: usize,
-) -> Option<super::ScriptCallTarget> {
-    site_targets(vm, view, pc).next()
-}
-
 /// Every callee the call at `pc` of `view` reached (`site_targets_in_lane`), by its target, the
 /// latest first.
 pub(crate) fn site_targets<'a>(
@@ -313,43 +302,4 @@ pub(crate) fn site_targets<'a>(
             vm.script_call_entry(site.identity()?)
                 .map(|target| unsafe { *target })
         })
-}
-
-/// Whether a first compile of `view` waits, before any planning, for callees that still compile: it
-/// then calls their bodies by their entries (`compiled::DirectCallee`). A callee that only lacks a
-/// body is asked to warm toward one and is not waited for. The fact `admission::route_for_lane` reads.
-pub(crate) fn callees_compiling(
-    vm: &super::Vm,
-    view: &LaneView,
-    body: Option<&quench_runtime::bytecode::Function>,
-) -> bool {
-    let Some(body) = body else { return false };
-    let calls = |pending: fn(&LaneView) -> bool| {
-        body.code.iter().enumerate().any(|(pc, packed)| {
-            crate::compiled::meaning_compiled::is_call(body.widened(*packed))
-                && site_target(vm, view, pc).is_some_and(|target| {
-                    // SAFETY: a resolved target's view outlives its program.
-                    target.program() == vm.active.program
-                        && !target.view.is_null()
-                        && !std::ptr::eq(target.view, view)
-                        && pending(unsafe { &*target.view })
-                })
-        })
-    };
-    // A callee declined for its length warms toward the body this one calls by its entry
-    // (`LaneView::demand_body`); until it publishes, the call takes the helper path, which runs
-    // natively too, so nothing waits for it.
-    calls(LaneView::demand_body);
-    calls(LaneView::compiling)
-}
-
-/// Whether a compiling `body` lets this entry pass without looking for its code, counting it
-/// down: a compile takes milliseconds and a hot loop enters at each backward jump.
-fn awaits_look(body: &LaneBody) -> bool {
-    let LaneBody::Compiling { wait, .. } = body else {
-        return false;
-    };
-    let left = wait.get();
-    wait.set(left.saturating_sub(1));
-    left > 0
 }
