@@ -1449,10 +1449,12 @@ pub(super) fn holder(cx: &Context<'_>, pc: usize, register: u16) -> u16 {
     let slot = loaded_local(cx, pc, register)
         .or_else(|| super::paths::first_read(cx, pc, register).map(usize::from))
         .unwrap_or(usize::from(register));
-    u16::try_from(slot)
+    let held = u16::try_from(slot)
         .ok()
         .filter(|slot| *slot != super::kinds::UNHELD)
-        .unwrap_or(super::kinds::UNHELD)
+        .unwrap_or(super::kinds::UNHELD);
+    super::kinds::note_holder(held);
+    held
 }
 
 /// Whether `instruction` is an operation the image leaves to the engine where the run has an exact fallback: it
