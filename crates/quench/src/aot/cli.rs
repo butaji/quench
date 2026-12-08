@@ -348,7 +348,7 @@ fn compile(options: Options) -> Result<(), String> {
     let mut report = compile_report(&entry, &output, &options, variant, support, &graph);
     let work = BuildDirectory::new(output.parent().ok_or("output has no parent")?)?;
     let staged = work.0.join("image");
-    match jones::decide(&entry, &staged, &work.0, &graph, &mut report)? {
+    match jones::decide(&entry, &staged, &work.0, &graph, &options.target, &mut report)? {
         jones::Verdict::Replay | jones::Verdict::Residual => publish_pure(
             &entry,
             &staged,

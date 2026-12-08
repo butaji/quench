@@ -18,6 +18,7 @@ mod jones;
 pub use graph::{DependencyGraph, GraphRequirement};
 mod builtin_families;
 mod compiler;
+mod image_link;
 pub(crate) mod prefix;
 mod replay;
 mod residual;

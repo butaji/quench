@@ -2,7 +2,7 @@
 //! as its typed residual instead of on the engine. Each register's kind is solved over the
 //! program (`kinds`), the program lowers to one object of Cranelift functions (`lower`, `emit`)
 //! that calls the support object's edge rows where a value crosses the edge, and it links
-//! with that support object alone (`strict::link_object`). A program outside the forms the
+//! with that support object alone (`image_link::link_object`). A program outside the forms the
 //! analysis keeps falls back to the engine image, and the report names why.
 mod bodies;
 mod body_compile;
@@ -104,7 +104,7 @@ pub(super) fn compile(
 ) -> Result<bool, String> {
     match built {
         Ok((object, provenance)) => {
-            super::strict::link_object(&object, output, work)?;
+            super::image_link::link_object(&object, output, work)?;
             report["residual"] = json!({"status": "image",
                 "instructions": {"row": provenance.row, "folded": provenance.folded, "hand": provenance.hand}});
             report["engine_linked"] = json!(false);
@@ -126,7 +126,11 @@ pub(super) fn compile(
 /// that reads standard input's lines needs.
 pub(super) type Built = Result<(Vec<u8>, emit::Provenance), String>;
 
-pub(super) fn program_object(entry: &Path, stdin_alone: bool) -> Built {
+pub(super) fn program_object(
+    entry: &Path,
+    target: &quench_runtime::vm::jit_backend::NativeTarget,
+    stdin_alone: bool,
+) -> Built {
     if !BARE {
         return Err("no bare support object on this target".into());
     }
@@ -139,7 +143,7 @@ pub(super) fn program_object(entry: &Path, stdin_alone: bool) -> Built {
                 program,
                 analysis,
                 &path.display().to_string(),
-                &quench_runtime::vm::jit_backend::NativeTarget::default(),
+                target,
             )
         },
     )
