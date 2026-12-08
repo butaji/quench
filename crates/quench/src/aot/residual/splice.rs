@@ -82,19 +82,19 @@ fn spliced_body(
         return None;
     }
     let code = analysis.bodies.code(function);
-    let mut top = analysis.bodies.registers(function) as u16;
+    let (base, mut window) = (analysis.bodies.registers(function) as u16, 0);
     let mut unfolded: Vec<Option<(Vec<WideInstruction>, Vec<ProgramPc>)>> = vec![None; code.len()];
     for (pc, instruction) in code.iter().enumerate() {
         let Some(state) = kinds.states.get(pc) else {
             continue;
         };
-        let Some(planned) = call_site(facts, &state, *instruction, top) else {
+        let Some(planned) = call_site(facts, &state, *instruction, base) else {
             continue;
         };
         splice(cx, planned.callee, spliced);
         let callee = callee_body(analysis, planned.callee, spliced);
         if let Some(done) = unfold_planned(program, analysis, (function, &callee), &planned) {
-            top += done.registers;
+            window = window.max(done.registers);
             let call = analysis.bodies.site(function, pc);
             let sites = unfolded_sites(callee.sites, &done, call);
             unfolded[pc] = Some((done.code, sites));
@@ -106,7 +106,7 @@ fn spliced_body(
         Spliced {
             code,
             sites,
-            registers: top,
+            registers: base + window,
         }
     })
 }
@@ -116,6 +116,9 @@ fn spliced_body(
 pub(super) struct Spliced {
     pub(super) code: Vec<WideInstruction>,
     pub(super) sites: Vec<ProgramPc>,
+    /// The caller's registers and the widest unfolding's window above them: every unfolding takes that one window, as
+    /// an unfolded body runs whole within its call, so its registers are dead past it and the next body names them
+    /// afresh.
     pub(super) registers: u16,
 }
 
