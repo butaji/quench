@@ -68,15 +68,18 @@ lane_handler! {
 return_handler! {
     /// `LoadConst` of the register the next record, a `Return`, returns
     /// (`specialize_constant_returns`): the constant's return in one record, as `return;` and
-    /// `return null;` compile. Any return past the common one writes the register and takes
-    /// the `Return` record's own path.
+    /// `return null;` compile. Any return past the common one runs the record as the
+    /// `LoadConst` row it replaced, which continues at the `Return` record's own path.
     pub(super) fn return_constant_miss<LEAF: u8>(cx, r, ip, i, view) {
-        let value = i.constant();
-        if let Some(resumed) = complete_plain_activation_in_lane::<LEAF>(cx, value) {
+        if let Some(resumed) = complete_plain_activation_in_lane::<LEAF>(cx, i.constant()) {
             resume!(cx, resumed)
         }
-        r.set(i.a, value);
-        next!(cx, r, following(ip), view)
+        sibling!(
+            generated_row!(quench_runtime::staged::LOAD_CONST_ROW, ACC_NONE, FLAG_UNREAD),
+            r,
+            ip,
+            view
+        )
     }
 }
 

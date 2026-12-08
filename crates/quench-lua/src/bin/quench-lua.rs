@@ -31,14 +31,14 @@ fn main() -> std::process::ExitCode {
     }
 }
 
-/// The compiler's WebAssembly build: `QUENCH_LUA_WASM`, else cargo's wasm32 release output
-/// beside this executable's target directory.
+/// The compiler's WebAssembly build: cargo's wasm32 release output beside this executable's
+/// target directory.
 fn compiler_path() -> std::path::PathBuf {
-    if let Some(path) = std::env::var_os("QUENCH_LUA_WASM") {
-        return path.into();
-    }
     let exe = std::env::current_exe().unwrap_or_default();
-    let target = exe.parent().and_then(std::path::Path::parent).unwrap_or_else(|| std::path::Path::new("."));
+    let target = exe
+        .parent()
+        .and_then(std::path::Path::parent)
+        .unwrap_or_else(|| std::path::Path::new("."));
     let path = target.join("wasm32-unknown-unknown/release/quench_lua.wasm");
     std::fs::canonicalize(&path).unwrap_or(path)
 }

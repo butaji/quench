@@ -14,8 +14,8 @@ mod typeof_kind;
 use tag_ops::MachineTags;
 pub use tag_ops::TagOps;
 use truth_words::{immediate_truth, int32_truth, truth_state};
-pub use typeof_kind::{TypeofKind, language_typeof_index};
 pub(crate) use typeof_kind::direct_typeof_index;
+pub use typeof_kind::{TypeofKind, language_typeof_index};
 
 /// The family field is the word's top bits, so a family test is one shift and a compare with
 /// a small immediate, with no 64-bit mask or tag to load.

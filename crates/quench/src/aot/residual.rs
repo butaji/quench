@@ -164,7 +164,7 @@ fn specialized_source(
         (true, true) => Engine::specialize_typescript_module(source, name),
         (true, false) => Engine::specialize_module(source, name),
         (false, true) => Engine::specialize_typescript(&wrapped(), name),
-        (false, false) => Engine::kept_records_script(&wrapped(), name),
+        (false, false) => Engine::specialize(&wrapped(), name),
     };
     specialized.map_err(|diagnostics| {
         diagnostics

@@ -171,7 +171,9 @@ impl Vm {
     /// function's word proves it is no such object (`staged::value::may_be_undetectable`).
     fn alloc_undetectable(&mut self) -> Value {
         let target = self.native_value(Native::IsHTMLDDA);
-        let handler = self.heap.alloc_object(crate::heap::Object::new(Value::NULL));
+        let handler = self
+            .heap
+            .alloc_object(crate::heap::Object::new(Value::NULL));
         self.heap.alloc(Cell::Proxy {
             object: Box::new(crate::heap::Object::proxy(self.proto.object)),
             kind: ProxyKind::Undetectable,

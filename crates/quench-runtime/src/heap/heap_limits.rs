@@ -32,7 +32,7 @@ pub(super) fn payload_unit() -> usize {
 /// The fewest allocations after which a collection is full on a small heap: the first
 /// collection runs after the young minimum, and is full once the allocation cap has passed.
 #[quench_macros::test_visible]
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(feature = "test-support")]
 pub(crate) fn full_collection_allocation_bound(policy: MemoryPolicy) -> usize {
     let pacing = policy.pacing();
     pacing.minimum_young.max(pacing.minimum_allocation_cap)

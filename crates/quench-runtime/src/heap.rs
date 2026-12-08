@@ -290,7 +290,7 @@ pub use word_runs::{
 /// `Heap::remembered_marks`, `heap/weak.rs`, `heap/snapshot.rs`, `heap/access/remembered.rs`).
 pub(crate) use crate::bitset::slot_bit;
 #[quench_macros::test_visible]
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(feature = "test-support")]
 pub(crate) use heap_limits::full_collection_allocation_bound;
 pub(crate) use heap_limits::{ASCII_UNITS, MAX_DENSE_ARRAY_HOLE_LENGTH, UNIT_STRINGS};
 use heap_limits::{

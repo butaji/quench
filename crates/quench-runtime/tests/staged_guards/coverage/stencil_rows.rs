@@ -112,7 +112,8 @@ fn a_lane_handler_is_known_by_its_dispatch_not_its_name() {
         fn renamed_in_lane() { r.set(a, b); next!(cx, r, ip, view) }\n\
         fn staged_route() { if wrap().is_none() { sibling!(general, r, ip, view) } next!(cx, r, ip, view) }\n\
         fn general() { vm.step(code, frame, instruction, &mut next, false); next!(cx, r, ip, view) }\n\
-        fn helper_in_lane() { r.set(a, b) }\n";
+        fn helper_in_lane() { r.set(a, b) }\n\
+        fn row_route() { sibling!(generated_row!(LOAD_CONST_ROW, ACC_NONE, FLAG_UNREAD), r, ip, view) }\n";
     assert_eq!(unstaged_lane_handlers(code, &[]), ["renamed_in_lane"]);
 }
 
@@ -130,9 +131,10 @@ fn lane_handlers_run_their_step_directly_or_through_one_own_wrapper() {
 }
 
 /// The interpreter's whole-row steps on `Concrete`: the general step (`Vm::step`, which the lane
-/// runs through its one wrapper `dispatch_fast::general_step`) and a generated row's family step
-/// (`row_step!`, which selects `staged::step_flow`, `step_local`, ...).
-const ROW_STEPS: &[&str] = &["vm.step(", "general_step(", "row_step!("];
+/// runs through its one wrapper `dispatch_fast::general_step`), a generated row's family step
+/// (`row_step!`, which selects `staged::step_flow`, `step_local`, ...) and a jump to an opcode's
+/// generated row (`generated_row!`), that row's projection.
+const ROW_STEPS: &[&str] = &["vm.step(", "general_step(", "row_step!(", "generated_row!("];
 
 /// Whether `body` calls a staged family step (`step_of`, `step_<family>_of`, with or without a
 /// turbofish), one of `ROW_STEPS`, `STAGED_WASM_STEPS` or `STAGED_REGEXP_ROWS`, at an identifier boundary.
