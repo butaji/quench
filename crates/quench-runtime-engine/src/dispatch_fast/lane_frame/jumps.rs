@@ -235,12 +235,6 @@ view_handler! {
         if const { FLAG == crate::dispatch_fast::LOCAL_FIELD_SITE } {
             sibling!(crate::dispatch_fast::local_field_miss, r, ip, Carried::script_in(script, view))
         }
-        if const { crate::dispatch_fast::general_site(FLAG) || crate::dispatch_fast::cached_field_site(FLAG) } {
-            // A proxy's read: its `get` trap activates on the lane, as at a getter's site (`read_get_trap`).
-            if unsafe { reads_proxy(script, r, i) } {
-                sibling!(crate::dispatch_fast::field_define_rows::get_field_getter_miss, r, ip, Carried::script_in(script, view))
-            }
-        }
         if const { crate::dispatch_fast::general_site(FLAG) } {
             // The general read the host path did not answer: its activation path, as `lane_get_field` made it.
             sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view))
@@ -340,13 +334,4 @@ view_handler! {
         }
         sibling!(row_get_field_own_refresh::<false, true>, r, ip, Carried::script_in(script, view))
     }
-}
-
-/// Whether the base of the `GetField` record `i`, `this` or a register of `r`, is a proxy.
-///
-/// # Safety
-/// `cx` is the running lane's script context and `r` its registers.
-unsafe fn reads_proxy(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> bool {
-    let base = unsafe { crate::dispatch_fast::field_base_in_lane(cx, r, quench_runtime::bytecode::FieldBase(i.b)) };
-    base.is_some_and(|base| unsafe { vm(cx) }.proxy_parts(base).is_some())
 }
