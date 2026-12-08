@@ -3,6 +3,16 @@ use super::frame::ClosedFrame;
 use super::*;
 
 impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+    /// The operator's value the caller computed at the program's edge (`ClosedPlans::host`).
+    fn general_unary(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        _operator: u32,
+        _source: Register,
+    ) -> Option<(ir::Value, Rep)> {
+        self.plans.host
+    }
+
     /// An int32 register as itself; an int32-or-absent word (`closed_code::ABSENT_INT32`) as its low half, with the
     /// test that it is present.
     fn optional_int(

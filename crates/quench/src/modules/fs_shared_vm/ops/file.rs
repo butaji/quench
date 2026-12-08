@@ -1,6 +1,7 @@
 //! Whole-file operations: `readFile` and `writeFile` over a path, a descriptor or a FileHandle.
 
-use super::descriptors::{close_descriptor, open_descriptor};
+use super::super::offload::{Offload, Started};
+use super::descriptors::{close_descriptor, open_descriptor, open_file};
 use super::reply::with_descriptor;
 use super::transfer::encode_string;
 use super::*;
@@ -38,16 +39,38 @@ fn aborted(c: &mut Context<'_>, signal: RootId) -> Result<bool, RootedError> {
 
 /// Every byte from the descriptor's offset to its end, within `kIoMaxLength`.
 fn read_to_end(c: &mut Context<'_>, fd: i32) -> Result<Vec<u8>, RootedError> {
-    let bytes = with_descriptor(c, fd, |file| {
-        let mut bytes = Vec::new();
-        file.take(MAX_READ_FILE_BYTES)
-            .read_to_end(&mut bytes)
-            .map(|_| bytes)
-    });
+    let bytes = with_descriptor(c, fd, |file| read_opened(file));
     failure::check(c, bytes, Syscall::bare("read"))
 }
 
-fn too_large(c: &mut Context<'_>, size: u64) -> RootedError {
+/// Every byte from an opened file's offset to its end, within `kIoMaxLength`: the read the JS
+/// thread and a native worker share.
+pub(crate) fn read_opened(file: &std::fs::File) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    file.take(MAX_READ_FILE_BYTES).read_to_end(&mut bytes).map(|_| bytes)
+}
+
+/// The smallest file a deferred `readFile` reads on a native worker. A worker handoff (submit,
+/// wake, poll) measured about 50 µs, the time to read about 75 KiB of cached file; from 1 MiB
+/// the handoff is under 5% of the read, and a smaller read holds the loop under a millisecond.
+const OFFLOAD_MIN_BYTES: u64 = 1 << 20;
+
+/// A path opened for `readFile` and its size, within `kIoMaxLength`.
+fn open_for_read(
+    c: &mut Context<'_>,
+    path: &FsPath,
+    flags: i32,
+) -> Result<(std::fs::File, u64), RootedError> {
+    let file = open_file(&path.io, flags, DEFAULT_FILE_MODE);
+    let file = failure::check(c, file, Syscall::at("open", &path.shown))?;
+    let size = file.metadata().map_or(0, |metadata| metadata.len());
+    if size > MAX_READ_FILE_BYTES {
+        return Err(too_large(c, size));
+    }
+    Ok((file, size))
+}
+
+pub(crate) fn too_large(c: &mut Context<'_>, size: u64) -> RootedError {
     failure::plain(
         c,
         crate::modules::codes::FS_FILE_TOO_LARGE,
@@ -68,43 +91,114 @@ pub(crate) fn read_whole(
             read_to_end(c, *fd)
         }
         FileArgument::Path(path) => {
-            let fd = open_descriptor(c, path, flags, DEFAULT_FILE_MODE)?;
-            let size =
-                with_descriptor(c, fd, |file| file.metadata()).map_or(0, |metadata| metadata.len());
-            let bytes = if size > MAX_READ_FILE_BYTES {
-                Err(too_large(c, size))
-            } else {
-                read_to_end(c, fd)
-            };
-            close_descriptor(c, fd)?;
-            bytes
+            let (file, _) = open_for_read(c, path, flags)?;
+            failure::check(c, read_opened(&file), Syscall::bare("read"))
         }
     }
 }
 
-pub(super) fn read_file(c: &mut Context<'_>, args: &[RootId], flavor: Flavor) -> Call {
+/// The arguments `readFile` reads, in the order Node checks them.
+struct ReadRequest {
+    file: FileArgument,
+    flags: i32,
+    encoding: Encoding,
+    signal: RootId,
+}
+
+fn read_request(c: &mut Context<'_>, args: &[RootId]) -> Result<ReadRequest, RootedError> {
     let options = args::options(c, args[1])?;
     let flag = get(c, options, "flag")?;
     let flags = args::flags(c, flag, "r")?;
     let file = file_argument(c, args[0])?;
     let encoding = args::encoding(c, options, Encoding::Buffer)?;
     let signal = get(c, options, "signal")?;
-    if flavor != Flavor::Sync && !is_undefined(c, signal) && aborted(c, signal)? {
-        return Ok(Err(failure::aborted(c, signal)));
+    Ok(ReadRequest {
+        file,
+        flags,
+        encoding,
+        signal,
+    })
+}
+
+/// Whether `signal` is set and already aborted: the read's reply is then its abort error.
+fn aborted_before(c: &mut Context<'_>, signal: RootId) -> Result<Option<RootedError>, RootedError> {
+    if is_undefined(c, signal) || !aborted(c, signal)? {
+        return Ok(None);
     }
-    let bytes = read_whole(c, &file, flags);
-    Ok(bytes
-        .and_then(|bytes| match encoding {
-            Encoding::Buffer if crate::modules::buffer_shared_vm::is_pooled(bytes.len()) => {
-                unsafe_buffer(c, &bytes)
-            }
-            _ => encoding.project(c, bytes),
-        })
-        .map(|value| abortable(c, value, signal)))
+    Ok(Some(failure::aborted(c, signal)))
+}
+
+pub(super) fn read_file(c: &mut Context<'_>, args: &[RootId], flavor: Flavor) -> Call {
+    let request = read_request(c, args)?;
+    if flavor != Flavor::Sync {
+        if let Some(error) = aborted_before(c, request.signal)? {
+            return Ok(Err(error));
+        }
+    }
+    Ok(settle_read(c, &request))
+}
+
+/// `readFile` for callback and promise callers: a path of at least `OFFLOAD_MIN_BYTES` is read
+/// on a native worker; a smaller file, a descriptor or an already aborted signal settles now.
+pub(super) fn read_file_start(
+    c: &mut Context<'_>,
+    args: &[RootId],
+    flavor: Flavor,
+) -> Result<Started, RootedError> {
+    if !flavor.is_deferred() {
+        return Ok(Started::Now(read_file(c, args, flavor)?));
+    }
+    let request = read_request(c, args)?;
+    if let Some(error) = aborted_before(c, request.signal)? {
+        return Ok(Started::Now(Err(error)));
+    }
+    let FileArgument::Path(path) = &request.file else {
+        return Ok(Started::Now(settle_read(c, &request)));
+    };
+    let (file, size) = match open_for_read(c, path, request.flags) {
+        Ok(opened) => opened,
+        Err(error) => return Ok(Started::Now(Err(error))),
+    };
+    if size < OFFLOAD_MIN_BYTES {
+        let bytes = failure::check(c, read_opened(&file), Syscall::bare("read"));
+        return Ok(Started::Now(bytes.and_then(|bytes| read_reply(c, &request, bytes))));
+    }
+    let (encoding, signal) = (request.encoding, request.signal);
+    Ok(Started::Later(Offload { file, encoding, signal }))
+}
+
+/// The reply of a read settled on this thread.
+fn settle_read(c: &mut Context<'_>, request: &ReadRequest) -> Result<Reply, RootedError> {
+    let bytes = read_whole(c, &request.file, request.flags)?;
+    read_reply(c, request, bytes)
+}
+
+/// A read's reply: its bytes under the request's encoding, cancellable by its signal.
+fn read_reply(
+    c: &mut Context<'_>,
+    request: &ReadRequest,
+    bytes: Vec<u8>,
+) -> Result<Reply, RootedError> {
+    let value = read_value(c, request.encoding, bytes)?;
+    Ok(abortable(c, value, request.signal))
+}
+
+/// The value of a read's bytes: a Buffer, or text under the encoding.
+pub(crate) fn read_value(
+    c: &mut Context<'_>,
+    encoding: Encoding,
+    bytes: Vec<u8>,
+) -> Result<RootId, RootedError> {
+    match encoding {
+        Encoding::Buffer if crate::modules::buffer_shared_vm::is_pooled(bytes.len()) => {
+            unsafe_buffer(c, &bytes)
+        }
+        _ => encoding.project(c, bytes),
+    }
 }
 
 /// `value`, cancelled when `signal` aborts before it is delivered.
-fn abortable(c: &mut Context<'_>, value: RootId, signal: RootId) -> Reply {
+pub(crate) fn abortable(c: &mut Context<'_>, value: RootId, signal: RootId) -> Reply {
     if is_undefined(c, signal) {
         Reply::Value(value)
     } else {

@@ -10,7 +10,7 @@ pub(super) use super::edges::{
     number_radix as quench_number_radix, text_string as quench_text_string,
 };
 
-/// The preserving allocation edge row's stub (`lower::PRESERVING`): it keeps every register but the result, so the
+/// The preserving allocation edge row's stub (`preserving::PRESERVING`): it keeps every register but the result, so the
 /// residual caller's values stay in registers across the row's cold call (Cranelift's `preserve_all` convention). The
 /// call-clobbered registers are saved around the row, the vector ones whole.
 #[cfg(target_arch = "x86_64")]

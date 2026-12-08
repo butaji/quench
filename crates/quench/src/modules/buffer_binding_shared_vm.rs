@@ -175,18 +175,18 @@ pub(crate) fn compare_offset(
     let count = source_span
         .min(target_span)
         .min(source_length - source_start);
-    let target = view_bytes(c, target);
-    let compared = target
-        .get(target_start..target_start + count)
-        .map(<[u8]>::to_vec)
-        .unwrap_or_default();
     let order = c.with_buffer_bytes_rooted(source, |source| {
-        let source = source
-            .get(source_start..source_start + compared.len())
-            .unwrap_or_default();
-        compare_bytes(source, &compared, source_span, target_span)
+        c.with_view_bytes_rooted(target, |target_bytes| {
+            let compared = target_bytes
+                .get(target_start..target_start + count)
+                .unwrap_or_default();
+            let source = source
+                .get(source_start..source_start + compared.len())
+                .unwrap_or_default();
+            compare_bytes(source, compared, source_span, target_span)
+        })
     });
-    Ok(c.number(order.unwrap_or_default()))
+    Ok(c.number(order.flatten().unwrap_or_default()))
 }
 
 /// `copy(source, target, targetStart, sourceStart, count)`: the bytes copied, none into a

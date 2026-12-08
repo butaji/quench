@@ -96,7 +96,7 @@ tier AHEAD_BODY_MAX_CODE_BYTES readers=crates/quench-runtime-engine/src/compiled
 tier ASSUMED_LOOP_TRIP readers=crates/quench-runtime-engine/src/compiled/lane_unit/weights.rs writers=crates/quench-runtime/src/vm/tier_policy.rs
 tier FLOOR readers=crates/quench-bjit/src/numeric.rs,crates/quench-bjit/stencils/library.rs,crates/quench-bjit/stencils/numeric/math.rs,crates/quench-bjit/stencils/row_catalog.rs,crates/quench-runtime/src/vm/tier_policy.rs writers=crates/quench-runtime/src/vm/tier_policy/tables.rs
 tier HOT_LOOP_BACK_EDGES readers=crates/quench-runtime/src/vm/dispatch_frame.rs,crates/quench-runtime/src/vm/dispatch_frame/frame_pushes.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
-tier INDIRECT_MISS_MILLI_IR readers=crates/quench-runtime/src/vm/tier_policy.rs writers=crates/quench-runtime/src/vm/tier_policy.rs
+tier INDIRECT_MISS_MILLI_IR readers=crates/quench-runtime/src/vm/tier_policy/dispatch.rs writers=crates/quench-runtime/src/vm/tier_policy.rs
 tier JIT_MAX_ARTIFACTS readers=crates/quench-runtime/src/vm/program_store.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier JIT_MAX_MAPPED_BYTES readers=crates/quench-runtime/src/vm/program_store.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier JS_COMPILED_MAX_CODE_BYTES readers=crates/quench-runtime-engine/src/compiled/admission.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
@@ -148,7 +148,7 @@ tier RESIDUAL_STATE_VALUES_PER_INSTRUCTION readers=crates/quench/src/aot/residua
 tier RESIDUAL_THRESHOLD_ROUNDS readers=crates/quench/src/aot/residual/kinds.rs writers=crates/quench-runtime/src/vm/tier_policy.rs
 tier RESIDUAL_WIDTH_ROUNDS readers=crates/quench/src/aot/residual/kinds.rs writers=crates/quench-runtime/src/vm/tier_policy.rs
 tier RESIDUAL_WORK_PER_INSTRUCTION readers=crates/quench-runtime/src/vm/tier_policy/limits.rs,crates/quench/src/aot/residual/kinds.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
-tier SPECULATION readers=crates/quench-runtime-engine/src/compiled/site_posterior.rs writers=crates/quench-runtime/src/vm/tier_policy.rs
+tier SPECULATION readers=crates/quench-runtime-engine/src/compiled/site_posterior.rs,crates/quench-runtime/src/vm/tier_policy.rs writers=crates/quench-runtime/src/vm/tier_policy/speculation.rs
 tier STATIC_ROWS readers=crates/quench-runtime-engine/src/compiled/base_body.rs,crates/quench-runtime-engine/src/compiled/base_region/resume.rs,crates/quench-runtime-engine/src/compiled/lane_unit/emit/constructors.rs,crates/quench-runtime-engine/src/compiled/loop_model.rs,crates/quench-runtime-engine/src/regexp_native.rs writers=crates/quench-runtime/src/vm/tier_policy.rs
 tier THREAD_BUDGET readers=crates/quench-runtime-engine/src/compiled.rs,crates/quench-runtime-engine/src/compiled/wasm_threading.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier TIER0_BLOCKED_RUNS readers=crates/quench-runtime/src/vm/tier0_promotion.rs writers=crates/quench-runtime/src/vm/tier_policy.rs

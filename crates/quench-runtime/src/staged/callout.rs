@@ -3,7 +3,7 @@
 //! method, the lane specializer's frame calls the lane helper that decodes the record and makes
 //! the same step (`dispatch_fast::vm_operation_step`), and a frame with no host declines.
 
-use super::{Arguments, NumericFrame, NumericStage, Operation, Protocol, Register, Step};
+use super::{Arguments, GatheredCall, GlobalName, LocalStep, NumericFrame, NumericStage, Operation, Register, Step};
 use crate::bytecode::Operand;
 #[cfg(not(stencil_build))]
 use smallvec::SmallVec;
@@ -16,7 +16,8 @@ const CALL_OUT_INLINE_ARGUMENTS: usize = 8;
 mod lowering;
 #[path = "callout/vocabulary.rs"]
 mod vocabulary;
-pub use vocabulary::CallOut;
+pub use lowering::HostStep;
+pub use vocabulary::{CallOut, NumericUpdate};
 
 /// The registers the VM reads for a `CallOut`: up to two of fixed place, and a list a call
 /// passes (`Arguments`), which a handle names without copying it.
@@ -109,49 +110,6 @@ impl CallOut {
         }
     }
 
-    /// Whether the step reads or writes the locals of the running activation, or resolves a name
-    /// through its bindings (`Vm::load_name` searches its scope): its owner is the activation's
-    /// (`Vm::running_owner`), not the innermost frame's, which beside the lane's frameless
-    /// activations is their caller's.
-    pub fn names_activation(self) -> bool {
-        matches!(
-            self,
-            Self::LoadEnvLocal { .. }
-                | Self::StoreEnvLocal { .. }
-                | Self::LoadName { .. }
-                | Self::GlobalTypeof { .. }
-                | Self::GlobalWrite { .. }
-                | Self::GlobalLexicalLoad { .. }
-                | Self::GlobalLexicalStore { .. }
-                | Self::ArgumentsLength { .. }
-                | Self::ArgumentGet { .. }
-        ) || self.owns_activation_variable()
-    }
-
-    /// Whether the step is an activation variable's (`Protocol::Owned`: a local, a `var` binding or a TDZ of the
-    /// running activation), resolves or deletes a name through its scope (`ResolveName`, `DeleteName`: a `with`
-    /// object or a direct eval's binding of a resumed generator's window), or makes a closure over its environment
-    /// at its binding site: the owner of the running activation makes it, as `names_activation` steps are.
-    #[cfg(not(stencil_build))]
-    fn owns_activation_variable(self) -> bool {
-        use super::protocol_literals::LiteralStep;
-        use super::protocol_values::ValueStep;
-        matches!(
-            self,
-            Self::Protocol {
-                step: Protocol::Owned(_)
-                    | Protocol::Value(ValueStep::ResolveName { .. } | ValueStep::DeleteName { .. })
-                    | Protocol::Literal(LiteralStep::Closure { .. }),
-                ..
-            }
-        )
-    }
-
-    #[cfg(stencil_build)]
-    fn owns_activation_variable(self) -> bool {
-        false
-    }
-
     /// The registers the VM reads, in the order its operation takes them: the first operand
     /// then the second, which is the only one an operation of a single operand has, then the
     /// list of arguments a call passes.
@@ -164,24 +122,7 @@ impl CallOut {
                 base: left,
                 key: right,
             } => return Operands::of_operands([Some(left), Some(right)]),
-            Self::Delete {
-                base: left,
-                key: right,
-                ..
-            }
-            | Self::Decide { left, right, .. }
-            | Self::EnumeratedGet {
-                base: left,
-                key: right,
-            } => [Some(left), Some(right)],
-            Self::PropertyKey { source: operand }
-            | Self::ForInNext { state: operand }
-            | Self::ToNumeric { source: operand }
-            | Self::IncDec {
-                source: operand, ..
-            }
-            | Self::Unary { value: operand, .. } => [None, Some(operand)],
-            Self::ArgumentGet { index, .. } => [Some(index), None],
+            Self::Decide { left, right, .. } => [Some(left), Some(right)],
             _ => return self.store_operands(),
         };
         Operands::of_fixed(fixed)
@@ -210,57 +151,15 @@ impl CallOut {
         }
     }
 
-    /// `operands` of the rows past its first group: the environment, accessor, protocol and call rows.
+    /// `operands` of the rows past its first group: a field read's.
     fn operands_rest(self) -> Operands {
         let fixed = match self {
-            Self::StoreEnvLocal {
-                source: operand, ..
-            }
-            | Self::GlobalWrite {
-                source: operand, ..
-            }
-            | Self::GlobalLexicalStore {
-                source: operand, ..
-            } => [Some(operand), None],
-            Self::LoadEnvLocal { .. }
-            | Self::ArgumentsLength { .. }
-            | Self::GlobalTypeof { .. }
-            | Self::LoadName { .. }
-            | Self::CloneEnv { .. }
-            | Self::LoadField { .. }
-            | Self::GlobalLexicalLoad { .. } => [None, None],
-            Self::Accessor { receiver, .. } => [Some(receiver), None],
-            Self::Protocol { operands, .. } => operands,
-            _ => return self.call_operands(),
+            Self::LoadField { .. } => [None, None],
+            _ => unreachable!("{self:?} names its operands in an earlier group"),
         };
         Operands::of_fixed(fixed)
     }
 
-    /// `operands` of the call rows: a spread call's callee and receiver with its argument list, and
-    /// a `super` call's callee with its argument list.
-    fn call_operands(self) -> Operands {
-        match self {
-            Self::Spread {
-                callee,
-                receiver,
-                arguments,
-                ..
-            } => Operands {
-                fixed: [
-                    Some(Operand::register(callee)),
-                    Some(Operand::register(receiver)),
-                ],
-                list: Some(arguments),
-            },
-            Self::SuperCall {
-                callee, arguments, ..
-            } => Operands {
-                fixed: [Some(Operand::register(callee)), None],
-                list: Some(arguments),
-            },
-            _ => unreachable!("`operands` takes the first group"),
-        }
-    }
 }
 
 /// A store row's VM call-out where the frame takes the general operations in place
@@ -301,7 +200,20 @@ pub(super) fn calling<S: NumericStage, F: NumericFrame<S>>(
     call: CallOut,
     destination: Option<Register>,
 ) -> Step<S::Word, F::Control> {
-    match frame.vm_step(stage, call, destination) {
+    let answer = frame.vm_step(stage, call, destination);
+    defining(stage, frame, answer, destination)
+}
+
+/// The step of a frame's answer to an operation a row's words leave to it (`Frame::vm_step`,
+/// `Frame::general_unary`, `Frame::general_update`): its word, written to `destination` with its fact; unresolved without one.
+#[inline(always)]
+pub(super) fn defining<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    answer: Option<(S::Word, F::Fact)>,
+    destination: Option<Register>,
+) -> Step<S::Word, F::Control> {
+    match answer {
         Some((value, fact)) => {
             if let Some(destination) = destination {
                 frame.write(stage, destination, value, fact);

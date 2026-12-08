@@ -5,6 +5,7 @@
 use super::api::{Call, Flavor, Reply, Transfer};
 use super::args::{self, Encoding, FsPath, UTF8};
 use super::failure::{self, Coded, Syscall};
+use super::offload::Started;
 use crate::modules::js::{
     call_method, captures, closure, get, is_nullish, is_undefined, put, Context, Outcome,
 };
@@ -73,7 +74,7 @@ mod writing;
 
 pub(crate) use descriptors::close_descriptor;
 pub(crate) use directory::{join_shown, list_directory, make_directories};
-pub(crate) use file::{file_argument, write_whole};
+pub(crate) use file::{abortable, file_argument, read_opened, read_value, write_whole};
 pub(crate) use inspect::metadata;
 pub(crate) use links::copy_file_contents;
 pub(crate) use reply::{c_path, valid_mode};
@@ -184,6 +185,13 @@ const CALLBACK_PARAMETERS: [(usize, usize); 45] = [
     (1, 2),
 ];
 
+/// The arguments an operation reads, padded with `undefined` to its positional maximum.
+fn pad_arguments(c: &mut Context<'_>, given: &[RootId]) -> Vec<RootId> {
+    let mut padded = given.to_vec();
+    padded.resize(given.len().max(MAX_PARAMETERS), c.undefined());
+    padded
+}
+
 impl Op {
     pub(crate) const ALL: [Self; 45] = [
         Self::Access,
@@ -239,10 +247,24 @@ impl Op {
         CALLBACK_PARAMETERS[self as usize]
     }
 
+    /// `Op::start`: a deferred `readFile` may yield a read for a native worker; every other
+    /// call settles now, as `Op::call` gives it.
+    pub(crate) fn start(
+        self,
+        c: &mut Context<'_>,
+        given: &[RootId],
+        flavor: Flavor,
+    ) -> Result<Started, RootedError> {
+        if self != Self::ReadFile {
+            return Ok(Started::Now(self.call(c, given, flavor)?));
+        }
+        let args = pad_arguments(c, given);
+        file::read_file_start(c, &args, flavor)
+    }
+
     /// `Op::call`: the family that owns the operation does it.
     pub(crate) fn call(self, c: &mut Context<'_>, given: &[RootId], flavor: Flavor) -> Call {
-        let mut padded = given.to_vec();
-        padded.resize(given.len().max(MAX_PARAMETERS), c.undefined());
+        let padded = pad_arguments(c, given);
         let args = &padded[..];
         if let Some(call) = self.permission_call(c, args, flavor) {
             return call;

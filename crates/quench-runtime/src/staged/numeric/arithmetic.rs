@@ -61,18 +61,11 @@ pub(super) fn number_arithmetic<S: NumericStage, F: NumericFrame<S>>(
     let Some(fact) = frame.tagged_number_fact().filter(|_| operation.integral()) else {
         return float_into(stage, frame, destination, (left, right), operation);
     };
-    let (Some((left_int, left_test)), Some((right_int, right_test))) =
-        (fast_int(stage, frame, left), fast_int(stage, frame, right))
-    else {
+    let Some((ints, tests)) = fast_int_pair(stage, frame, left, right) else {
         return float_into(stage, frame, destination, (left, right), operation);
     };
     // A pair whose tags are not both int32 settles on its tags alone, with no int32 arithmetic spent first.
-    let packed = packed_int(
-        stage,
-        operation,
-        (left_int, right_int),
-        [left_test, right_test],
-    );
+    let packed = packed_int(stage, operation, ints, tests);
     let taken = stage.ne_imm(packed, NOT_INT32);
     let boxed_int = frame.int_result(stage, packed);
     let boxed = stage.choose_leaving(
@@ -87,6 +80,22 @@ pub(super) fn number_arithmetic<S: NumericStage, F: NumericFrame<S>>(
     )?;
     frame.write(stage, destination, boxed, fact);
     Some(boxed)
+}
+
+/// The int32 words of both operands with their tag tests (`fast_int`), `None` where either has no int32 word.
+#[inline]
+fn fast_int_pair<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    left: Operand,
+    right: Operand,
+) -> Option<((S::Word, S::Word), [Option<S::Cond>; 2])> {
+    let (Some((left_int, left_test)), Some((right_int, right_test))) =
+        (fast_int(stage, frame, left), fast_int(stage, frame, right))
+    else {
+        return None;
+    };
+    Some(((left_int, right_int), [left_test, right_test]))
 }
 
 /// The binary64 result of `operation` over the two Numbers, defining `destination` with it (`number_fact`).

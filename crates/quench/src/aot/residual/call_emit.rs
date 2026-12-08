@@ -111,7 +111,9 @@ impl Emitter<'_, '_> {
         self.note_call();
         let callee = self.edge_callee(edge);
         let results = code::call(self.b, callee, arguments);
-        self.reload_headers();
+        if edge.returns() {
+            self.reload_headers();
+        }
         results
     }
 
@@ -130,7 +132,7 @@ impl Emitter<'_, '_> {
                     ));
                 let signature = self
                     .b
-                    .import_signature(self.module.edge_signature(index));
+                    .import_signature(self.module.edge_import(index).1);
                 let callee = self.b.import_function(ir::ExtFuncData {
                     name: ir::ExternalName::user(name),
                     signature,

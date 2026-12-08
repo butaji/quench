@@ -168,6 +168,14 @@ pub(super) enum Edge {
     ArenaAllocatePreserving,
 }
 
+impl Edge {
+    /// Whether a call of the edge row comes back: `Restart` starts the process again as the engine's run, so nothing
+    /// past its call reads what the call may have changed (`Emitter::edge_call`).
+    pub(super) const fn returns(self) -> bool {
+        !matches!(self, Edge::Restart)
+    }
+}
+
 /// The ABI type of numeric rank `rank` (`Val::rank`).
 pub(super) fn rank_type(rank: u8) -> ir::Type {
     [types::I32, types::I64, types::F64][usize::from(rank)]
@@ -182,6 +190,8 @@ pub(super) struct Module<'a> {
     /// a function the program does not reach.
     pub(super) declared: Vec<Option<(u32, ir::Signature)>>,
     pub(super) call_conv: ir::CallConv,
+    /// Whether the target has the preserving rows' trampolines (`preserving::RECORDED_ISA`).
+    pub(super) preserving: bool,
     pub(super) pointer: ir::Type,
     pub(super) entry_path: Vec<u8>,
     pub(super) frontend: ir::TargetFrontendConfig,
@@ -204,19 +214,25 @@ impl Module<'_> {
                 .collect::<Vec<_>>()
         };
         let mut signature = ir::Signature::new(self.call_conv);
-        signature.params = abi(params);
+        // An int32 parameter arrives zero-extended to the word: each caller extends it once, and the callee's
+        // 64-bit uses of it (an index, a loop counter it seeds) need no extension of their own.
+        signature.params = abi(params)
+            .into_iter()
+            .map(|param| match param.value_type == types::I32 {
+                true => param.uext(),
+                false => param,
+            })
+            .collect();
         signature.returns = abi(returns);
         signature
     }
 
-    /// The signature of edge row `index` (`EDGES`), in its calling convention (`PRESERVING`).
-    pub(super) fn edge_signature(&self, index: usize) -> ir::Signature {
-        let (_, params, returns) = EDGES[index];
-        let mut signature = self.signature(params, returns);
-        if super::preserving::PRESERVING.iter().any(|(_, preserving)| *preserving as usize == index) {
-            signature.call_conv = ir::CallConv::PreserveAll;
-        }
-        signature
+    /// The symbol and signature the image imports the edge row at `index` of `EDGES` by: a preserving row's trampoline
+    /// with every register kept (`preserving`).
+    pub(super) fn edge_import(&self, index: usize) -> (String, ir::Signature) {
+        let (name, params, returns) = EDGES[index];
+        let signature = self.signature(params, returns);
+        super::preserving::import(self, index, name, signature)
     }
 
     /// The declaration index and signature of the reached function `index`.
@@ -321,6 +337,7 @@ pub(super) fn functions<T>(
         analysis,
         declared: vec![None; analysis.functions.len()],
         call_conv: isa.default_call_conv(),
+        preserving: isa.name() == super::preserving::RECORDED_ISA,
         pointer: isa.pointer_type(),
         entry_path: entry_path.as_bytes().to_vec(),
         frontend: isa.frontend_config(),
@@ -336,9 +353,9 @@ pub(super) fn functions<T>(
         module.declared[*index as usize] = Some(((DEFINED_FROM + order) as u32, signature));
     }
     let mut functions: Vec<NativeFunction> = (0..EDGES.len())
-        .map(|index| NativeFunction::Import {
-            name: EDGES[index].0.to_owned(),
-            signature: module.edge_signature(index),
+        .map(|index| {
+            let (name, signature) = module.edge_import(index);
+            NativeFunction::Import { name, signature }
         })
         .collect();
     functions.push(NativeFunction::Import {

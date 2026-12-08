@@ -85,7 +85,7 @@ fn from_object_value(
     if c.is_callable_rooted(method)? {
         let hint = c.string_rooted("string");
         let primitive = c.call_rooted(method, value, &[hint])?;
-        if c.string_text(primitive)?.is_some() {
+        if crate::modules::js::is_string(c, primitive) {
             return from_string(c, primitive, second).map(Some);
         }
     }
@@ -103,7 +103,7 @@ fn value_of_replacement(c: &mut Context<'_>, value: RootId) -> Result<Option<Roo
         .rooted_value(primitive)
         .is_some_and(|value| value.is_undefined() || value.is_null())
         && !c.strict_equal_rooted(primitive, value)?
-        && (c.string_text(primitive)?.is_some() || c.is_object_rooted(primitive)?);
+        && (crate::modules::js::is_string(c, primitive) || c.is_object_rooted(primitive)?);
     Ok(replaced.then_some(primitive))
 }
 
@@ -113,7 +113,6 @@ fn from_string(
     string: RootId,
     encoding: RootId,
 ) -> Result<RootId, RootedError> {
-    let units = c.string_code_units(string)?.unwrap_or_default();
     let encoding = if c
         .string_text(encoding)?
         .is_some_and(|name| !name.is_empty())
@@ -122,7 +121,14 @@ fn from_string(
     } else {
         DEFAULT_ENCODING
     };
-    from_bytes(c, codec::encode_units(&units, encoding))
+    // UTF-8 takes the string's own UTF-8 form in one copy; other encodings read its code units.
+    let bytes = if encoding == DEFAULT_ENCODING {
+        c.string_utf8(string)?.unwrap_or_default()
+    } else {
+        let units = c.string_code_units(string)?.unwrap_or_default();
+        codec::encode_units(&units, encoding)
+    };
+    from_bytes(c, bytes)
 }
 
 /// `fromArrayBuffer(buffer, byteOffset, length)`: a view sharing the buffer's memory.

@@ -215,12 +215,24 @@ fn settle_idle_state(
     program: &quench_runtime::ResidualProgram,
 ) -> Result<(), String> {
     runtime.clear_kept_objects();
-    let hooks: Vec<_> = runtime
-        .host_mut()
-        .shared_state()
-        .borrow()
-        .armed_hooks()
-        .collect();
+    prune_collected_resources(runtime, program)?;
+    prune_promise_resources(runtime, program)
+}
+
+/// Releases the tables whose entries die only when the collector frees their host weak roots.
+/// Those entries change only at a collection, so the prune runs once per collection epoch; a
+/// drain between collections reads one epoch and does no table work.
+fn prune_collected_resources(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+) -> Result<(), String> {
+    let epoch = runtime.collection_epoch();
+    let shared = runtime.host_mut().shared_state();
+    // Recorded before the prunes run: a collection they trigger is pruned by the next drain.
+    if !shared.borrow_mut().mark_collected_pruned(epoch) {
+        return Ok(());
+    }
+    let hooks: Vec<_> = shared.borrow().armed_hooks().collect();
     for hooks in hooks {
         (hooks.prune)(runtime);
     }
@@ -232,7 +244,6 @@ fn settle_idle_state(
     super::super::contextify_shared_vm::prune(runtime);
     super::super::serdes_shared_vm::prune(runtime)
         .map_err(|error| rooted_error_message(runtime, program, error))?;
-    prune_promise_resources(runtime, program)?;
     super::super::fs_stat_watch_shared_vm::prune(runtime);
     Ok(())
 }

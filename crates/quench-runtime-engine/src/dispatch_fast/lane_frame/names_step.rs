@@ -4,36 +4,26 @@ use super::*;
 use quench_runtime::staged::protocol_classes::ClassStep;
 use quench_runtime::staged::protocol_literals::LiteralStep;
 
-/// The fast answer of a `Names` row's iteration or for-in call-out over its operands (`[first, second]`,
-/// the registers the call names in order): the VM's fast arm of the step, which runs no guest code and
-/// allocates at most what the general step would. `None` where the general step decides it.
+/// The fast answer of a `Names` row's protocol step over its operands (`[first, second]`, the registers the
+/// step names in order): the VM's fast arm of the step, which runs no guest code and allocates at most what
+/// the general step would. `None` where the general step decides it.
 ///
 /// # Safety
 /// `cx` is the running lane's context. Called through `LaneFrame::names`, a constant function pointer
 /// in the inlined frame `row_frame` builds, so the call inlines.
 #[inline(always)]
-pub(super) unsafe fn fast_names_step(
+pub(super) unsafe fn fast_protocol_step(
     cx: *mut (),
-    call: CallOut,
+    step: Protocol,
     [first, second]: [Option<Value>; 2],
 ) -> Option<Value> {
     let vm = unsafe { vm(cx.cast::<LaneContext>()) };
-    match call {
-        CallOut::Protocol { step, .. } => fast_protocol_step(cx, vm, step, first, second),
-        // The next key of a listed snapshot, `Value::DELETED` once none is left (which takes the exit).
-        CallOut::ForInNext { .. } => vm
-            .for_in_step_listed(second?)
-            .map(|key| key.unwrap_or(Value::DELETED)),
-        // ToPropertyKey of a primitive: the VM's conversion, which runs no guest code for one. An object's
-        // conversion calls its `toString` or `valueOf`, so the general step makes it.
-        CallOut::PropertyKey { .. } => fast_property_key(cx, vm, second),
-        _ => None,
-    }
+    fast_protocol_arm(cx, vm, step, first, second)
 }
 
-/// The fast answer of a protocol step over the operands `first` and `second`.
+/// The fast arm of a protocol step over the operands `first` and `second`.
 #[inline]
-fn fast_protocol_step(
+fn fast_protocol_arm(
     cx: *mut (),
     vm: &mut Vm,
     step: Protocol,
@@ -222,10 +212,25 @@ fn fast_copy_data_properties(
     Some(Value::UNDEFINED)
 }
 
-/// `ToPropertyKey` of the primitive `second`, which the VM converts without guest code.
+/// The next key of the for-in state `state` where its snapshot is listed, `Value::DELETED` once none is
+/// left (which takes the exit); any other state is the general step's.
+///
+/// # Safety
+/// `cx` is the running lane's context.
 #[inline]
-fn fast_property_key(cx: *mut (), vm: &mut Vm, second: Option<Value>) -> Option<Value> {
-    let source = second?;
+pub(super) unsafe fn listed_for_in_next(cx: *mut (), state: Value) -> Option<Value> {
+    let vm = unsafe { vm(cx.cast::<LaneContext>()) };
+    vm.for_in_step_listed(state).map(|key| key.unwrap_or(Value::DELETED))
+}
+
+/// `ToPropertyKey` of the primitive `source`, which the VM converts without guest code. An object's
+/// conversion calls its `toString` or `valueOf`, so the general step makes it.
+///
+/// # Safety
+/// `cx` is the running lane's context.
+#[inline]
+pub(super) unsafe fn primitive_property_key(cx: *mut (), source: Value) -> Option<Value> {
+    let vm = unsafe { vm(cx.cast::<LaneContext>()) };
     if vm.is_object_like(source) {
         return None;
     }

@@ -118,8 +118,10 @@ impl EnvironmentFrame<Concrete> for Places {
 }
 
 impl<'a, const N: usize> EnvironmentFrame<Concrete> for PlannedPlaces<'a, N> {}
+impl<'a, const N: usize> crate::staged::HostStepFrame<Concrete> for PlannedPlaces<'a, N> {}
 
 impl<'a> EnvironmentFrame<Concrete> for PlacesView<'a> {}
+impl<'a> crate::staged::HostStepFrame<Concrete> for PlacesView<'a> {}
 
 impl GlobalFrame<Concrete> for Places {
     /// The global object's slot (the id is hole 1, the byte offset the stage's next site) read into

@@ -28,7 +28,7 @@ pub(crate) fn general_step(cx: *mut LaneContext, r: Registers, ip: Ip, view: Car
     // A running leaf becomes the activation its call would have pushed.
     materialize_running_leaf_in_lane(cx);
     if vm.lane_stack.has_frames() {
-        return step_beside_activations_in_lane(cx, r, ip);
+        return step_beside_activations_in_lane(cx, ip);
     }
     let (code, frame, pc, instruction) = frame_record(cx, ip);
     // A return op itself (a raw return such as `WasmReturn64`) completes the frame, which the general path does.

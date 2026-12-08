@@ -89,7 +89,14 @@ host_steps! {
 #[inline(always)]
 pub(crate) fn operands(instruction: WideInstruction) -> [Option<Register>; 2] {
     let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
-    match instruction.op() {
+    let op = instruction.op();
+    pair_operands(op, a, b, c).unwrap_or_else(|| single_operands(op, a, b))
+}
+
+/// The two-register opcodes: a write or fill reading `a` and `b`, or a read of `b` and `c`.
+#[inline]
+fn pair_operands(op: Op, a: Register, b: Register, c: Register) -> Option<[Option<Register>; 2]> {
+    match op {
         Op::WasmArrayCopy
         | Op::WasmArrayFill
         | Op::WasmArrayInitData
@@ -101,7 +108,7 @@ pub(crate) fn operands(instruction: WideInstruction) -> [Option<Register>; 2] {
         | Op::WasmTableFill
         | Op::WasmTableCopy
         | Op::WasmTableInit
-        | Op::WasmMemoryInit => [Some(a), Some(b)],
+        | Op::WasmMemoryInit => Some([Some(a), Some(b)]),
         Op::WasmArrayGet
         | Op::WasmArrayGetRaw
         | Op::WasmArrayGetS
@@ -114,7 +121,15 @@ pub(crate) fn operands(instruction: WideInstruction) -> [Option<Register>; 2] {
         | Op::WasmTableGet
         | Op::WasmTableSet
         | Op::WasmTableGrow
-        | Op::WasmIndirectTarget => [Some(b), Some(c)],
+        | Op::WasmIndirectTarget => Some([Some(b), Some(c)]),
+        _ => None,
+    }
+}
+
+/// The one-register opcodes and the throw, whose single operand is `a`; `[None, None]` for any other.
+#[inline]
+fn single_operands(op: Op, a: Register, b: Register) -> [Option<Register>; 2] {
+    match op {
         Op::WasmThrowRef => [Some(a), None],
         Op::WasmArrayLen
         | Op::WasmArrayNewDefault

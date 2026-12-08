@@ -1,13 +1,12 @@
 //! The calls whose arguments the VM gathers, as call-out rows: a call with a spread argument
 //! (`CallSpread`, `CallArray`) and `super(...)`. Their arguments are an iterable to spread (guest
 //! code), an array to apply, or registers a construction passes; callee, receiver and argument
-//! registers are operands (`CallOut::operands`), and the VM's call or construction (`Vm::call_out`)
-//! is the one definition every tier runs.
+//! registers are operands (`GatheredCall::operands`), and the VM's call or construction is the one
+//! definition every tier runs (`HostStepFrame::gathered_call`).
 
-#[cfg(not(stencil_build))]
-use super::Arguments;
-use super::callout::calling;
-use super::{NumericFrame, NumericStage, Operation, Step};
+use super::callout::{Operands, defining};
+use super::{Arguments, NumericFrame, NumericStage, Operation, Step};
+use crate::bytecode::{Operand, Register};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{ConstructArguments, Op, WideInstruction};
 
@@ -24,6 +23,31 @@ pub enum Passing {
     /// `Iterable` spreads one, or `undefined`, for the values the activation kept past its fixed
     /// parameters.
     Rest,
+}
+
+/// A call whose arguments the VM gathers (`HostStepFrame::gathered_call`): a spread call of `callee` with
+/// `receiver`, or, with no receiver, a `super(...)` construction of `callee` with the running activation's
+/// `new.target`. The arguments are the registers `arguments` names, passed as `passing` says.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct GatheredCall {
+    pub callee: Register,
+    pub receiver: Option<Register>,
+    pub arguments: Arguments,
+    pub passing: Passing,
+}
+
+impl GatheredCall {
+    /// The registers the VM reads, in the order its call takes them: the callee, the receiver, then the
+    /// argument registers.
+    pub fn operands(self) -> Operands {
+        Operands {
+            fixed: [
+                Some(Operand::register(self.callee)),
+                self.receiver.map(Operand::register),
+            ],
+            list: Some(self.arguments),
+        }
+    }
 }
 
 /// The call-out row of a spread call or a super construction; `None` for any other instruction,
@@ -99,8 +123,11 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    match operation.call_out() {
-        Some((call, destination)) => calling(stage, frame, call, destination),
+    match operation.gathered_call() {
+        Some((call, destination)) => {
+            let answer = frame.gathered_call(stage, call);
+            defining(stage, frame, answer, destination)
+        }
         None => Step::Unresolved,
     }
 }
@@ -119,7 +146,7 @@ pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(
 mod tests {
     use super::*;
     use crate::bytecode::ImmediateLayout;
-    use crate::staged::{CallOut, DecodeContext};
+    use crate::staged::DecodeContext;
 
     type Row = Operation<u64, ()>;
 
@@ -136,14 +163,14 @@ mod tests {
             (Op::CallRest, Passing::Rest),
         ] {
             let (call, result) = decoded(op, imm)
-                .and_then(|row| row.call_out())
-                .expect("a spread call is a call-out row");
+                .and_then(|row| row.gathered_call())
+                .expect("a spread call is a gathered call");
             let arguments = Arguments::Window { first: 7, count: 1 };
             assert_eq!(
                 call,
-                CallOut::Spread {
+                GatheredCall {
                     callee: 5,
-                    receiver: 6,
+                    receiver: Some(6),
                     arguments,
                     passing
                 },
@@ -180,12 +207,13 @@ mod tests {
             Op::Construct,
             ImmediateLayout::construct_immediate(2, true, false),
         )
-        .and_then(|row| row.call_out());
-        let (call, _) = values.expect("a super construction is a call-out row");
+        .and_then(|row| row.gathered_call());
+        let (call, _) = values.expect("a super construction is a gathered call");
         assert_eq!(
             call,
-            CallOut::SuperCall {
+            GatheredCall {
                 callee: 5,
+                receiver: None,
                 arguments: Arguments::Window { first: 6, count: 2 },
                 passing: Passing::Values
             }
@@ -202,12 +230,13 @@ mod tests {
             Op::Construct,
             ImmediateLayout::construct_immediate(0, true, true),
         )
-        .and_then(|row| row.call_out());
-        let (call, _) = array.expect("an applied super construction is a call-out row");
+        .and_then(|row| row.gathered_call());
+        let (call, _) = array.expect("an applied super construction is a gathered call");
         assert_eq!(
             call,
-            CallOut::SuperCall {
+            GatheredCall {
                 callee: 5,
+                receiver: None,
                 arguments: Arguments::Window { first: 6, count: 1 },
                 passing: Passing::Array
             }
@@ -215,14 +244,14 @@ mod tests {
     }
 
     #[test]
-    fn an_ordinary_construction_is_not_a_call_out() {
+    fn an_ordinary_construction_gathers_no_arguments() {
         assert!(
             decoded(
                 Op::Construct,
                 ImmediateLayout::construct_immediate(2, false, false)
             )
-            .is_some_and(|row| row.call_out().is_none()),
-            "an ordinary construction is a call, not a call-out"
+            .is_some_and(|row| row.gathered_call().is_none()),
+            "an ordinary construction is a call the frame makes"
         );
     }
 }

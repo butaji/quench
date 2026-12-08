@@ -319,10 +319,10 @@ fn completion_callback(
 /// `Buffer.from(arrayBuffer)` over its store, which Buffer shares rather than copies.
 pub(super) fn buffer_from_bytes(
     runtime: &mut Runtime<NodeHost>,
-    bytes: &[u8],
+    bytes: impl Into<Vec<u8>>,
 ) -> Result<RootId, String> {
     let view = runtime
-        .uint8_array_from_rooted(bytes.to_vec())
+        .uint8_array_from_rooted(bytes.into())
         .map_err(|error| error.to_string())?;
     let store_key = runtime.string_rooted("buffer");
     let store = runtime.get_property_rooted(view, store_key);

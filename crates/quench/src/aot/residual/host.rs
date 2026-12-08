@@ -5,6 +5,9 @@
 mod arena;
 #[path = "../replay_support/collector.rs"]
 mod collector;
+#[cfg(target_arch = "x86_64")]
+#[path = "../replay_support/preserving.rs"]
+mod preserving;
 #[path = "../replay_support/edges.rs"]
 mod edges;
 #[path = "../../../../quench-runtime/src/staged/fdlibm_exponential.rs"]
@@ -265,9 +268,24 @@ pub(super) fn edge(name: &str) -> Option<usize> {
             core::ptr::addr_of!(collector::quench_bump) as usize,
         ),
     ];
+    let preserving = preserving_rows();
     rows.iter()
+        .chain(&preserving)
         .find(|(row, _)| *row == name)
         .map(|(_, address)| *address)
+}
+
+/// The trampolines of the rare rows a caller keeps every register across (`preserving::RECORDED`).
+#[cfg(target_arch = "x86_64")]
+fn preserving_rows() -> [(&'static str, usize); 1] {
+    [(
+        "quench_array_reserve_preserving",
+        preserving::quench_array_reserve_preserving as *const () as usize,
+    )]
+}
+#[cfg(not(target_arch = "x86_64"))]
+fn preserving_rows() -> [(&'static str, usize); 0] {
+    []
 }
 
 /// Ignores `SIGPIPE`, as Node does.

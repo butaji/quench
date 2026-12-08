@@ -237,7 +237,7 @@ fn binary_row<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     })
 }
 
-/// The VM's `Unary` callout, as the `UNARY` row admits it.
+/// The VM's unary operator (`Frame::general_unary`), as the `UNARY` row admits it.
 #[inline(always)]
 fn unary_row<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -246,12 +246,9 @@ fn unary_row<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     source: Register,
     operator: u32,
 ) -> Step<S::Word, F::Control> {
-    let call = CallOut::Unary {
-        operator,
-        value: source,
-    };
     admitted_row!(KIND, super::op_kind::UNARY, {
-        super::callout::calling(stage, frame, call, Some(destination))
+        let answer = frame.general_unary(stage, operator, source);
+        super::callout::defining(stage, frame, answer, Some(destination))
     })
 }
 
@@ -304,11 +301,8 @@ fn unary_add_string<S: NumericStage, F: NumericFrame<S>>(
     if !frame.general_operators() {
         return Step::Unresolved;
     }
-    let call = CallOut::Unary {
-        operator,
-        value: source,
-    };
-    super::callout::calling(stage, frame, call, Some(destination))
+    let answer = frame.general_unary(stage, operator, source);
+    super::callout::defining(stage, frame, answer, Some(destination))
 }
 
 /// The runtime test of a string chain's operand: a string, or a primitive other than a heap value,
@@ -371,8 +365,7 @@ fn property_key<S: NumericStage, F: NumericFrame<S>>(
         |_| Some(bits),
         #[inline(always)]
         |stage| {
-            let (key, fact) =
-                frame.vm_step(stage, CallOut::PropertyKey { source }, Some(destination))?;
+            let (key, fact) = frame.property_key(stage, source)?;
             converted = Some(fact);
             Some(key)
         },

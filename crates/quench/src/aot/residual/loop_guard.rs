@@ -58,7 +58,21 @@ impl Emitter<'_, '_> {
                 None => within,
             });
         }
-        holds.ok_or_else(|| "a loop guard of no access".to_string())
+        let mut holds = holds.ok_or("a loop guard of no access")?;
+        if counts_down_to_constant(&version.counter) {
+            let runs = code::non_negative(self.b, reach);
+            holds = code::conjoin(self.b, holds, runs);
+        }
+        Ok(holds)
+    }
+
+    /// Whether `register`'s `--` in the active fast copy stays inside int32: it is the copy's counter, which steps down to
+    /// a constant bound, and the copy's guard held its reach non-negative (`guard_holds`), so each value it steps from lies
+    /// above the bound's last value.
+    pub(super) fn counter_decrement_held(&self, register: u16) -> bool {
+        self.active
+            .map(|active| &self.copies[active].version.counter)
+            .is_some_and(|counter| counter.register == register && counts_down_to_constant(counter))
     }
 
     /// How far the iterations reach past the entry: the comparison reads the counter plus `delta`, and the counter's last
@@ -105,5 +119,17 @@ impl Emitter<'_, '_> {
             }
             _ => Err("a loop guard's array of no site".into()),
         }
+    }
+}
+
+/// Whether `counter` steps down to a constant bound whose last value, less the comparison's delta and the final step, is an
+/// int32: a guard of its reach then bounds every value it steps from (`counter_decrement_held`).
+fn counts_down_to_constant(counter: &Counter) -> bool {
+    match counter.bound {
+        Bound::Constant(bound) => {
+            counter.step == DOWN
+                && i32::try_from(bound + counter.adjust + counter.delta + DOWN).is_ok()
+        }
+        Bound::Register(_) => false,
     }
 }

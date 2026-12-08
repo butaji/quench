@@ -79,7 +79,7 @@ pub(crate) fn window_local_handler(
 /// closure row, which takes the scope where the function resolves names at run time (`scoped`).
 /// `None` for any other record.
 fn clone_or_closure_handler(op: Op, scoped: bool) -> Option<Handler> {
-    // A clone is its generated row, which clones the window's environment (`CallOut::CloneEnv`).
+    // A clone is its generated row, which clones the window's environment (`LocalStep::Clone`).
     if op as u16 == quench_runtime::staged::CLONE_ENV_ROW {
         return Some(
             generated_row!(quench_runtime::staged::CLONE_ENV_ROW, ACC_NONE, FLAG_UNREAD) as Handler,

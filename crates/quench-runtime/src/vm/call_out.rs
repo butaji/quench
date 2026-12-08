@@ -1,17 +1,19 @@
 //! The VM operations staged rows call out for (`staged::CallOut`), and the interpreter's frame
-//! that runs those rows in place. The lane's helper (`dispatch_fast::vm_operation_step`) makes the same
-//! step by `Vm::call_out`, so every tier shares the one definition.
+//! that runs those rows in place. The lane's helper (`dispatch_fast::vm_operation_step`) runs the
+//! same row on that frame over its own registers (`Vm::call_out_row`), so every tier shares the one
+//! definition.
 
 mod access_steps;
 mod binding_steps;
 mod getter_reads;
 mod host_frame;
 pub(super) use host_frame::*;
+pub use host_frame::HostRegisters;
 
 use super::*;
 use crate::bytecode::{FieldLookup, Operand, Register, WideInstruction};
 use crate::staged::{
-    CallOut, Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalFrame, NoPlans, NumericFrame,
+    CallOut, Concrete, Constant, Edge, EnvironmentFrame, Frame, GatheredCall, GlobalFrame, GlobalName, LocalStep, NoPlans, NumericFrame,
     OperandValues, Operation, PropertyFrame, Protocol, Step,
 };
 
@@ -86,13 +88,6 @@ impl Vm {
             fixed: [first, second],
             list,
         } = operands;
-        #[cfg(any(test, feature = "test-support"))]
-        if matches!(
-            operation,
-            CallOut::GlobalWrite { .. } | CallOut::GlobalTypeof { .. }
-        ) {
-            counts::bump(&counts::GLOBAL_CALL_OUTS);
-        }
         self.call_out_step(p, site, operation, (first, second), &list)
     }
 
@@ -111,76 +106,10 @@ impl Vm {
             CallOut::LoadField { .. } | CallOut::LoadElement { .. } => {
                 self.frame_read_step(p, site, operation, first, operand)
             }
-            CallOut::EnumeratedGet { .. }
-            | CallOut::Accessor { .. }
-            | CallOut::ForInNext { .. } => self.read_step(p, operation, first, operand),
             CallOut::StoreField { .. } | CallOut::StoreElement { .. } => {
                 self.store_step(p, site, operation, first, operand, list)
             }
-            CallOut::Protocol { .. } | CallOut::Spread { .. } | CallOut::SuperCall { .. } => {
-                self.call_step(p, site, operation, (first, second), list)
-            }
-            _ => self.operand_step(p, site, operation, first, operand),
-        }
-    }
-
-    /// The conversion and operator steps of `call_out` over its operand, else the name steps.
-    fn operand_step(
-        &mut self,
-        p: &ResidualProgram,
-        site: CallSite,
-        operation: CallOut,
-        first: Option<Value>,
-        operand: Value,
-    ) -> Result<Option<Value>, JsError> {
-        match operation {
-            CallOut::PropertyKey { .. } => self.to_property_key(p, operand).map(Some),
-            CallOut::ToNumeric { .. } => self.to_numeric(p, operand).map(Some),
-            CallOut::IncDec { decrement, .. } => {
-                self.inc_dec_value(p, operand, decrement).map(Some)
-            }
-            CallOut::Unary { operator, .. } => self.unary(p, operator, operand).map(Some),
-            CallOut::Equality { .. }
-            | CallOut::Binary { .. }
-            | CallOut::Delete { .. }
-            | CallOut::Decide { .. }
-            | CallOut::DecideOperand { .. } => {
-                self.operator_step(p, site, operation, (first, operand))
-            }
-            _ => self.name_step(p, site, operation, first),
-        }
-    }
-
-    /// The protocol, rest view, spread and super call steps of `call_out`.
-    fn call_step(
-        &mut self,
-        p: &ResidualProgram,
-        site: CallSite,
-        operation: CallOut,
-        (first, second): (Option<Value>, Option<Value>),
-        list: &[Value],
-    ) -> Result<Option<Value>, JsError> {
-        match operation {
-            CallOut::Protocol {
-                step: Protocol::RestView { get, fixed, rest },
-                ..
-            } => self
-                .rest_view_step(
-                    p,
-                    site,
-                    (get, fixed, rest),
-                    first,
-                    second.unwrap_or(Value::UNDEFINED),
-                )
-                .map(Some),
-            CallOut::Protocol { step, .. } => self.protocol_step(p, site, step, first, second),
-            CallOut::Spread { passing, .. } => self
-                .spread_call(p, site, passing, [first, second], list)
-                .map(Some),
-            CallOut::SuperCall { passing, .. } => {
-                self.super_call(p, passing, first, list).map(Some)
-            }
-            _ => unreachable!("{operation:?} is no call step"),
+            _ => self.operator_step(p, operation, (first, operand)),
         }
     }
 
@@ -210,6 +139,19 @@ impl Vm {
 
     /// `++` (or `--`) of `input`: the Number step, else ToNumeric and the step of the converted value
     /// (its BigInt update). The value the update defines.
+    /// The numeric update `update` of `value` (`Frame::general_update`): ToNumeric, or the `++`/`--` step.
+    pub(super) fn numeric_update_of(
+        &mut self,
+        p: &ResidualProgram,
+        update: crate::staged::NumericUpdate,
+        value: Value,
+    ) -> Result<Value, JsError> {
+        match update {
+            crate::staged::NumericUpdate::ToNumeric => self.to_numeric(p, value),
+            crate::staged::NumericUpdate::Step { decrement } => self.inc_dec_value(p, value, decrement),
+        }
+    }
+
     pub(super) fn inc_dec_value(
         &mut self,
         p: &ResidualProgram,
@@ -252,11 +194,10 @@ impl Vm {
     }
 
     /// The operator steps of `call_out` over the operands `(left, right)`: equality, a binary
-    /// operator, a delete and a branch decision.
+    /// operator and a branch decision.
     fn operator_step(
         &mut self,
         p: &ResidualProgram,
-        site: CallSite,
         operation: CallOut,
         (left, right): (Option<Value>, Value),
     ) -> Result<Option<Value>, JsError> {
@@ -273,11 +214,6 @@ impl Vm {
                 Ok(Some(Value::boolean(equal != negated)))
             }
             CallOut::Binary { operator, .. } => self.binary(p, operator, left, right).map(Some),
-            CallOut::Delete { strict, .. } => {
-                let strict = strict || p.function(site.function as usize).strict;
-                self.delete_reference_property_mode(p, left, right, strict)
-                    .map(Some)
-            }
             CallOut::Decide { operator, .. } => self
                 .binary_truthy(p, operator, left, right)
                 .map(|holds| Some(Value::boolean(holds))),
@@ -292,7 +228,7 @@ impl Vm {
 
     /// An iteration or spread `step` of its operand values, or a receiver's constant fields
     /// test: the value it defines, if any (`AppendArray` defines none).
-    fn protocol_step(
+    pub fn protocol_step(
         &mut self,
         p: &ResidualProgram,
         site: CallSite,
@@ -306,9 +242,9 @@ impl Vm {
             | Protocol::ForInStart
             | Protocol::IteratorClose
             | Protocol::ConstantFieldsHeld { .. } => self.source_protocol_step(p, step, source),
-            Protocol::RestView { .. } => {
-                unreachable!("a rest view's step reads its activation (`rest_view_step`)")
-            }
+            Protocol::RestView { get, fixed, rest } => self
+                .rest_view_step(p, site, (get, fixed, rest), array, source)
+                .map(Some),
             Protocol::Literal(step) => self.literal_step(p, site, step, array, operand),
             Protocol::Class(step) => self.class_step(p, site, step, array, operand),
             Protocol::Value(step) => self.value_step(p, site, step, array, operand),
@@ -372,8 +308,8 @@ impl Vm {
     /// The owner a call-out of `operation` made by a lane's helper runs for: the running
     /// activation where the step reads its names or locals (`CallOut::names_activation`), else
     /// the innermost frame.
-    pub fn call_out_owner(&mut self, operation: CallOut) -> VarOwner {
-        if operation.names_activation() {
+    pub fn call_out_owner(&mut self, names_activation: bool) -> VarOwner {
+        if names_activation {
             self.running_owner()
         } else {
             VarOwner::Frame(self.frames.len().saturating_sub(1))
@@ -414,17 +350,53 @@ impl Vm {
         row: Operation<u64, ()>,
         op: crate::bytecode::Op,
     ) -> Result<(), JsError> {
+        self.host_row(p, site, row, OwnerRegisters)
+            .map(drop)
+            .map_err(|raised| raised.unwrap_or_else(|| panic!("a step left to the VM raised: {op:?}")))
+    }
+
+    /// The call-out row `instruction` of `function`, whose next record is `resume`, made in place
+    /// over `registers` (a runner's own register file): its destination written through them, and
+    /// the edge a decision takes. An error the VM raised is returned.
+    pub fn call_out_row<R: HostRegisters>(
+        &mut self,
+        p: &ResidualProgram,
+        (function, resume): (u32, usize),
+        instruction: WideInstruction,
+        registers: R,
+    ) -> Result<Option<Edge>, JsError> {
+        let row = Operation::<u64, ()>::decode(instruction, crate::staged::DecodeContext::of(p))
+            .expect("a call-out row decodes");
+        let site = CallSite {
+            owner: self.running_owner(),
+            function,
+            resume,
+        };
+        self.host_row(p, site, row, registers)
+            .map_err(|raised| raised.expect("a call-out row left to the VM raised"))
+    }
+
+    /// `row` on the host frame over `registers`: the edge it took, if any, or what the VM raised
+    /// (`None` where the row left with nothing raised).
+    fn host_row<R: HostRegisters>(
+        &mut self,
+        p: &ResidualProgram,
+        site: CallSite,
+        row: Operation<u64, ()>,
+        registers: R,
+    ) -> Result<Option<Edge>, Option<JsError>> {
         let mut frame = HostFrame {
             vm: self,
             program: p,
             site,
+            registers,
             raised: None,
         };
         match crate::staged::step(&mut Concrete::new(std::ptr::null()), &mut frame, row) {
-            Step::Unresolved => Err(frame
-                .raised
-                .unwrap_or_else(|| panic!("a step left to the VM raised: {op:?}"))),
-            Step::Value(_) | Step::Control(_) => Ok(()),
+            Step::Value(_) => Ok(None),
+            Step::Control(HostControl::Edge(edge)) => Ok(Some(edge)),
+            Step::Control(HostControl::Suspend(_)) => unreachable!("a host row does not suspend"),
+            Step::Unresolved => Err(frame.raised),
         }
     }
 }

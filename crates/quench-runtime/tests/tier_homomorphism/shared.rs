@@ -290,6 +290,7 @@ impl Frame<Concrete> for NumberFrame {
 impl GlobalFrame<Concrete> for NumberFrame {}
 
 impl EnvironmentFrame<Concrete> for NumberFrame {}
+impl quench_runtime::staged::HostStepFrame<Concrete> for NumberFrame {}
 impl CallFrame<Concrete> for NumberFrame {}
 impl PropertyFrame<Concrete> for NumberFrame {
     type Plans = NoPlans;

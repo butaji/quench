@@ -1,0 +1,114 @@
+//! The host part of a register frame: the steps a row's words leave to the host, each a typed capability
+//! the frame answers in place by the interpreter's own definition.
+
+use super::{CallOut, Frame, GatheredCall, GlobalName, LocalStep, Protocol, Stage};
+use crate::bytecode::Register;
+
+/// A frame's answer to the steps a row leaves to the host; a frame with no host declines each, leaving the
+/// instruction to the interpreter.
+pub trait HostStepFrame<S: Stage>: Frame<S> {
+    /// The VM's own operation `operation` (`CallOut`), run in place where a row's words do not
+    /// decide it, defining `result` where the operation has one: the word it defined with the
+    /// fact the frame keeps of it, or a placeholder word where it defines none. `None` where the
+    /// frame has no host, or the operation raised, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn vm_step(
+        &mut self,
+        _stage: &mut S,
+        _operation: CallOut,
+        _result: Option<Register>,
+    ) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+    /// The iteration, spread, literal, class, name or Wasm host step `step` over its operand registers,
+    /// by the interpreter's own definition: the word it defines (a placeholder where it defines none) with
+    /// the fact the frame keeps of it. `None` where the frame has no host or no fast arm of the step, or the
+    /// step raised, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn protocol(
+        &mut self,
+        _stage: &mut S,
+        _step: Protocol,
+        _operands: [Option<Register>; 2],
+    ) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+    /// The global-name step `name` by the binding rules of the running activation, storing the register
+    /// `source` where it has one: the word it defines (a placeholder where it defines none) with the fact the
+    /// frame keeps of it. `None` where the frame has no host, or the step raised, leaving the instruction to
+    /// the interpreter.
+    #[inline(always)]
+    fn global_name(
+        &mut self,
+        _stage: &mut S,
+        _name: GlobalName,
+        _source: Option<Register>,
+    ) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+
+    /// The step `step` over the running activation's locals by its binding rules, over the register
+    /// `operand` where it takes one (a stored value, an `arguments` index): the word it defines (a
+    /// placeholder where it defines none) with the fact the frame keeps of it. `None` where the frame has no
+    /// host or does not hold the locals, or the step raised, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn local_step(
+        &mut self,
+        _stage: &mut S,
+        _step: LocalStep,
+        _operand: Option<Register>,
+    ) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+
+    /// The call `call` whose arguments the VM gathers (a spread call, a `super(...)` construction): the
+    /// value it returns with the fact the frame keeps of it. `None` where the frame has no host, or the call
+    /// raised, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn gathered_call(&mut self, _stage: &mut S, _call: GatheredCall) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+
+    /// `base[key]` of a for-in's enumerated read whose state's memo did not answer, by the VM's element read:
+    /// the value with the fact the frame keeps of it. `None` where the frame has no host, or the read raised,
+    /// leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn enumerated_get(
+        &mut self,
+        _stage: &mut S,
+        _base: Register,
+        _key: Register,
+    ) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+
+    /// `delete base[key]` by the VM's deletion of a reference (a non-configurable property, a proxy, an exotic
+    /// object), which refuses by throwing where `strict` or the running function is strict: the boolean it
+    /// defines with the fact the frame keeps of it. `None` where the frame has no host, or the deletion raised,
+    /// leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn delete_reference(
+        &mut self,
+        _stage: &mut S,
+        _base: Register,
+        _key: Register,
+        _strict: bool,
+    ) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+
+    /// The next key of the for-in state in register `state`, `Value::DELETED` once none is left (which takes the
+    /// loop's exit), with the fact the frame keeps of it. `None` where the frame has no host or its fast arm does
+    /// not prove the snapshot current, or the step raised, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn for_in_next(&mut self, _stage: &mut S, _state: Register) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+    /// ToPropertyKey of the register `source` where its word is no direct string (a row decides those): the key
+    /// the frame defines with the fact it keeps of it. `None` where the frame has no host, or the conversion
+    /// raised or would run guest code the frame does not run, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn property_key(&mut self, _stage: &mut S, _source: Register) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+}

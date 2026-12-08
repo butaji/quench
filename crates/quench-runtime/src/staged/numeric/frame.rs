@@ -1,7 +1,7 @@
 //! The frame a Number row runs over: the operand facts and the results' representations it proves and defines.
 
 use super::super::{
-    CallFrame, ElementFrame, EnvironmentFrame, GlobalFrame, IntOf, NumberOf, PropertyFrame,
+    CallFrame, ElementFrame, EnvironmentFrame, HostStepFrame, GlobalFrame, IntOf, NumberOf, NumericUpdate, PropertyFrame,
 };
 use super::*;
 
@@ -11,7 +11,7 @@ use super::*;
 /// A frame whose operands a numeric operation proves in its representation and whose result
 /// it defines with that representation's fact.
 pub trait NumericFrame<S: Stage>:
-    Frame<S> + GlobalFrame<S> + PropertyFrame<S> + ElementFrame<S> + CallFrame<S> + EnvironmentFrame<S>
+    Frame<S> + GlobalFrame<S> + PropertyFrame<S> + ElementFrame<S> + CallFrame<S> + EnvironmentFrame<S> + HostStepFrame<S>
 {
     /// The shard module of this frame type's out-of-line `step` (`step_out_of_line`), 0 to 3: frame types with
     /// large instances name different shards, so that each instance gets its own codegen unit.
@@ -140,10 +140,36 @@ pub trait NumericFrame<S: Stage>:
     }
 
     /// Whether a Number row its words leave takes the VM's general operator in place (`CallOut::Binary`,
-    /// `ToNumeric`, `IncDec`). A frame that keeps declining answers `false`, and the row stays unresolved.
+    /// `general_unary`, `general_update`). A frame that keeps declining answers `false`, and the row stays unresolved.
     #[inline(always)]
     fn general_operators(&self) -> bool {
         false
+    }
+
+    /// The VM's unary operator `operator` (an oxc `UnaryOperator`) of the register `source`, run in place
+    /// where a row's words do not decide it: the word it defines with the fact the frame keeps of it.
+    /// `None` where the frame has no host, or the operator raised, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn general_unary(
+        &mut self,
+        _stage: &mut S,
+        _operator: u32,
+        _source: Register,
+    ) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+
+    /// The VM's numeric update `update` of the register `source` (ToNumeric, or a `++`/`--` step), run in
+    /// place where a row's words do not decide it: the word it defines with the fact the frame keeps of it.
+    /// `None` where the frame has no host, or the conversion raised, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn general_update(
+        &mut self,
+        _stage: &mut S,
+        _update: NumericUpdate,
+        _source: Register,
+    ) -> Option<(S::Word, Self::Fact)> {
+        None
     }
     /// The decoded Number operation `decoded` as the operands' Static facts specialize it (the domain,
     /// overflow and `-0` handling they decide, rule 1); `decoded` itself where the frame holds no such facts.

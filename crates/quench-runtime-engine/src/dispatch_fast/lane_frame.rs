@@ -10,7 +10,7 @@ use quench_runtime::bytecode::RegisterWindow;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::{
     Allocation, CallOut, Comparison, Concrete, Constant, Edge, EnvironmentFrame, Float64, Form,
-    Frame, GlobalBinding, Int32, IntFact, NumberOperation, NumericFrame, Operation, Protocol, Step,
+    Frame, GlobalBinding, Int32, IntFact, NumberOperation, NumericFrame, LocalStep, Operation, Protocol, Step,
     WasmFrame, WasmRep,
 };
 use quench_runtime::typed_ir::Type;
@@ -31,9 +31,9 @@ type PropertyDeleter = unsafe fn(*mut (), Value, Value) -> Option<Value>;
 /// run resolved, which runs no guest code; `None` leaves the instruction to the residual.
 type NameReader = unsafe fn(*mut (), NameRead, u32) -> Option<Value>;
 
-/// The fast answer of a `Names` row's iteration or for-in call-out over its operands (`fast_names_step`),
-/// which runs no guest code; `None` leaves the call to the row's miss.
-type NamesStep = unsafe fn(*mut (), CallOut, [Option<Value>; 2]) -> Option<Value>;
+/// The fast answer of a `Names` row's protocol step over its operands (`fast_protocol_step`), which runs no
+/// guest code; `None` leaves the step to the row's miss.
+type NamesStep = unsafe fn(*mut (), Protocol, [Option<Value>; 2]) -> Option<Value>;
 
 /// The values a keeping activation kept (`kept_values`).
 type KeptValues = unsafe fn(*mut ()) -> Option<(u16, *const Value)>;
@@ -253,7 +253,7 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     /// The lane's pure unary operation (`unary_values`), which answers a `Unary` call-out a generic
     /// row makes where its words do not decide it (a template part's ToString of a Number).
     unary: Option<unsafe fn(*mut (), u32, Value) -> Option<Value>>,
-    /// The lane context and the fast answers of an iteration or for-in call-out (`fast_names_step`), for
+    /// The lane context and the fast answers of a protocol step (`fast_protocol_step`), for
     /// the row that makes one (`Decoder::Names`).
     names: Option<(*mut (), NamesStep)>,
     /// The lane context a Wasm GC value row's call-out runs in (`wasm_gc_in_lane`), and the record an

@@ -1,6 +1,7 @@
 //! Staged name tests: name reads.
 
 use super::*;
+use crate::staged::{GlobalName, HostStep};
 
 #[test]
 fn a_global_store_passes_its_value_to_the_host_and_declines_with_it() {
@@ -75,16 +76,7 @@ fn a_protocol_step_names_its_operands_defines_its_result_and_declines_with_the_h
         operands: [None, Some(1)],
     };
     assert!(matches!(run(&mut frame, iterator), Step::Value(_)));
-    assert_eq!(
-        frame.calls,
-        [(
-            CallOut::Protocol {
-                step: Protocol::GetIterator,
-                operands: [None, Some(1)]
-            },
-            Some(2)
-        )]
-    );
+    assert_eq!(frame.protocols, [(Protocol::GetIterator, [None, Some(1)])]);
     assert_eq!(Value::from_bits(frame.registers[2]), Value::number(9.0));
     frame.registers[2] = 0;
     let append = Row::Protocol {
@@ -102,29 +94,21 @@ fn a_protocol_step_names_its_operands_defines_its_result_and_declines_with_the_h
 }
 
 #[test]
-fn a_row_that_calls_out_names_the_call_its_frame_receives() {
-    let mut frame = Probe::new(3);
-    let rows = [
-        Row::Protocol {
-            step: Protocol::IteratorClose,
-            destination: Some(2),
-            operands: [None, Some(1)],
-        },
-        Row::ForInNext {
-            destination: 2,
-            state: 1,
-        },
-    ];
-    for row in rows {
-        run(&mut frame, row);
-        let (call, result) = row.call_out().expect("a calling row");
-        assert_eq!(frame.calls.last(), Some(&(call, result)));
-    }
+fn a_protocol_row_steps_in_place_on_its_host() {
+    let close = Row::<u64, ()>::Protocol {
+        step: Protocol::IteratorClose,
+        destination: Some(2),
+        operands: [None, Some(1)],
+    };
     assert_eq!(
-        CallOut::ForInNext { state: 1 }.operands().fixed,
-        [None, Some(Operand::register(1))]
+        close.host_step(),
+        Some(HostStep {
+            destination: Some(2),
+            names_activation: false
+        })
     );
-    assert!(Row::<u64, ()>::Jump.call_out().is_none());
+    assert!(close.call_out().is_none());
+    assert!(Row::<u64, ()>::Jump.host_step().is_none());
 }
 
 /// The row the catalog decodes for `op` with immediate `imm` and operands 1, 1, 1.
@@ -222,28 +206,8 @@ fn a_delete_the_frame_does_not_answer_is_the_vms_and_defines_its_result() {
         strict: true,
     };
     assert!(matches!(run(&mut frame, delete), Step::Value(_)));
-    assert_eq!(
-        frame.calls,
-        [(
-            CallOut::Delete {
-                base: 1,
-                key: 2,
-                strict: true
-            },
-            Some(0)
-        )]
-    );
+    assert_eq!(frame.deletes, [(1, 2, true)]);
     assert_eq!(Value::from_bits(frame.registers[0]), Value::number(9.0));
-    assert_eq!(
-        CallOut::Delete {
-            base: 1,
-            key: 2,
-            strict: true
-        }
-        .operands()
-        .fixed,
-        [Some(Operand::register(1)), Some(Operand::register(2))]
-    );
     frame.declines = true;
     assert!(matches!(run(&mut frame, delete), Step::Unresolved));
 }
@@ -260,8 +224,8 @@ fn a_name_read_the_frame_does_not_resolve_is_the_vms_and_a_call_receiver_is_the_
     };
     assert!(matches!(run(&mut frame, read), Step::Value(_)));
     assert_eq!(
-        frame.calls,
-        [(CallOut::LoadName { atom: 8, site: 3 }, Some(0))]
+        frame.global_names,
+        [(GlobalName::Load { atom: 8, site: 3 }, None)]
     );
     let call = Row::LoadName {
         destination: 0,
@@ -365,8 +329,8 @@ fn a_name_the_frame_cannot_read_leaves_its_refill_to_the_vm_and_a_call_to_the_in
     };
     assert!(matches!(run(&mut frame, read), Step::Value(_)));
     assert_eq!(
-        frame.calls,
-        [(CallOut::LoadName { atom: 8, site: 3 }, Some(0))]
+        frame.global_names,
+        [(GlobalName::Load { atom: 8, site: 3 }, None)]
     );
     frame.declines = true;
     assert!(
