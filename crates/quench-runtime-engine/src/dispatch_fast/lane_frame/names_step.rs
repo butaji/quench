@@ -207,7 +207,7 @@ fn fast_define_computed_field(
 /// too: its immediates and the running function name everything the define reads, so no frame
 /// materializes for it (each class field a constructor defined left the lane, ~7K instructions).
 /// A proxy's define runs its trap, and a define that throws leaves, both to the general step.
-#[inline(always)]
+#[inline]
 fn fast_define_field(
     cx: *mut (),
     vm: &mut Vm,

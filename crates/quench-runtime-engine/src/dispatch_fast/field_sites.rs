@@ -175,26 +175,9 @@ pub(crate) fn requicken_store_form<const OP: u16>(script: *mut LaneContext, ip: 
     {
         return;
     }
-    match store_formed_handler::<OP>(own_form_index(Some(layout))) {
-        Some(handler) => requicken(ip, handler),
-        // A form no instance fixes (extras, a narrow run): an instance whose miss the plain row
-        // completed (`store_miss!`) no longer holds its form's proof once the VM's store moved the
-        // hint, so it retires to the plain row; its next store wrote the extras word as a run start.
-        None if holds_store_instance::<OP>(ip) => {
-            requicken(ip, generated_row!(OP, ACC_NONE, FLAG_UNREAD));
-        }
-        None => {}
+    if let Some(handler) = store_formed_handler::<OP>(own_form_index(Some(layout))) {
+        requicken(ip, handler);
     }
-}
-
-/// Whether the record at `ip` runs a store instance of opcode `OP` (`store_formed_handler`).
-fn holds_store_instance<const OP: u16>(ip: Ip) -> bool {
-    // SAFETY: `ip` is a live record of the running view.
-    let handler = unsafe { (*ip).handler };
-    [PLAIN_UNTAGGED_FORM_INDEX, INLINE_FORM_INDEX]
-        .into_iter()
-        .filter_map(store_formed_handler::<OP>)
-        .any(|instance| instance as *const () == handler)
 }
 
 /// The site fact (`generated_row`'s `FLAG`) of an own-field read of `this` (else of a register) whose
