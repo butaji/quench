@@ -1,13 +1,14 @@
 //! PBKDF2, scrypt and HKDF, synchronous and with a completion callback.
 
+use super::callback_argument;
 use super::errors::{self, CryptoError};
-use super::{callback_argument, complete};
 use crate::modules::crypto_error_shared_vm;
+use crate::modules::crypto_secret_job_shared_vm::{derive_async, Derivation, Derived};
 use crate::modules::js::{arg, get, is_undefined, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// The job failure message a derivation reports.
-const DERIVE_FAILED: &str = "Deriving bits failed";
+pub(crate) const DERIVE_FAILED: &str = "Deriving bits failed";
 /// HKDF's `info` limit (RFC 5869 leaves it open; Node bounds it).
 const HKDF_MAX_INFO_BYTES: usize = 1024;
 const INT32_MAX: f64 = i32::MAX as f64;
@@ -98,10 +99,18 @@ pub(crate) fn pbkdf2(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
         callback = inputs[4];
         inputs[4] = c.undefined();
     }
-    let parameters = pbkdf2_parameters(c, &inputs)?;
+    let Pbkdf2Parameters {
+        digest,
+        password,
+        salt,
+        iterations,
+        length,
+    } = pbkdf2_parameters(c, &inputs)?;
     let callback = callback_argument(c, callback, "callback")?;
-    let result = pbkdf2_bytes(c, parameters).map(|key| vec![key]);
-    complete(c, callback, result)
+    let derive: Derivation = Box::new(move || {
+        crate::modules::crypto_pbkdf2::derive(&digest, &password, &salt, iterations, length)
+    });
+    derive_async(c, "PBKDF2REQUEST", Derived::Buffer, derive, callback)
 }
 
 // ---- scrypt --------------------------------------------------------------------------
@@ -236,10 +245,11 @@ fn check_scrypt_parameters(
     Err(errors::throw(c, CryptoError::InvalidScryptParams(reason)))
 }
 
-fn scrypt_bytes(c: &mut Context<'_>, parameters: ScryptParameters) -> Outcome {
+/// scrypt's derived key (none for a zero length, which OpenSSL refuses).
+fn scrypt_key(parameters: &ScryptParameters) -> Result<Vec<u8>, openssl::error::ErrorStack> {
     let mut key = vec![0; parameters.length];
     if !key.is_empty() {
-        let derived = openssl::pkcs5::scrypt(
+        openssl::pkcs5::scrypt(
             &parameters.password,
             &parameters.salt,
             parameters.cost,
@@ -247,9 +257,13 @@ fn scrypt_bytes(c: &mut Context<'_>, parameters: ScryptParameters) -> Outcome {
             parameters.parallelization,
             parameters.max_memory,
             &mut key,
-        );
-        derived.map_err(|stack| derive_failed(c, &stack))?;
+        )?;
     }
+    Ok(key)
+}
+
+fn scrypt_bytes(c: &mut Context<'_>, parameters: ScryptParameters) -> Outcome {
+    let key = scrypt_key(&parameters).map_err(|stack| derive_failed(c, &stack))?;
     super::buffer(c, key)
 }
 
@@ -269,8 +283,10 @@ pub(crate) fn scrypt(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
     }
     let parameters = scrypt_parameters(c, &inputs)?;
     let callback = callback_argument(c, callback, "callback")?;
-    let result = scrypt_bytes(c, parameters).map(|key| vec![key]);
-    complete(c, callback, result)
+    let derive: Derivation = Box::new(move || {
+        scrypt_key(&parameters).map(crate::modules::crypto_secret_material::Material::new)
+    });
+    derive_async(c, "SCRYPTREQUEST", Derived::Buffer, derive, callback)
 }
 
 // ---- HKDF ----------------------------------------------------------------------------
@@ -355,12 +371,22 @@ pub(crate) fn hkdf_derive(
     info: &[u8],
     length: usize,
 ) -> Result<Vec<u8>, RootedError> {
+    let digest = hkdf_digest(c, digest_name, length)?;
+    let derived = crate::modules::crypto_hkdf::derive(&digest, key, salt, info, length);
+    Ok(derived.map_err(|stack| derive_failed(c, &stack))?.to_vec())
+}
+
+/// HKDF's digest by name, which can derive `length` bytes (`HKDFJob`'s construction).
+fn hkdf_digest(
+    c: &mut Context<'_>,
+    digest_name: &str,
+    length: usize,
+) -> Result<std::sync::Arc<crate::modules::crypto_digest::Digest>, RootedError> {
     let digest = digest(c, digest_name)?;
     if length > crate::modules::crypto_hkdf::maximum(&digest) {
         return Err(errors::throw(c, CryptoError::InvalidKeyLength));
     }
-    let derived = crate::modules::crypto_hkdf::derive(&digest, key, salt, info, length);
-    Ok(derived.map_err(|stack| derive_failed(c, &stack))?.to_vec())
+    Ok(digest)
 }
 
 /// PBKDF2's output bytes, for WebCrypto's `deriveBits`.
@@ -398,9 +424,24 @@ pub(crate) fn hkdf_sync(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outc
 
 /// `crypto.hkdf(digest, ikm, salt, info, keylen, callback)`.
 pub(crate) fn hkdf(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let parameters = hkdf_parameters(c, args)?;
+    let HkdfParameters {
+        digest,
+        key,
+        salt,
+        info,
+        length,
+    } = hkdf_parameters(c, args)?;
     let callback = arg(c, args, 5);
     let callback = callback_argument(c, callback, "callback")?;
-    let result = hkdf_bytes(c, parameters).map(|key| vec![key]);
-    complete(c, callback, result)
+    // The digest and length are checked before the job runs: an invalid one throws (`HKDFJob`).
+    let digest = hkdf_digest(c, &digest, length)?;
+    let derive: Derivation =
+        Box::new(move || crate::modules::crypto_hkdf::derive(&digest, &key, &salt, &info, length));
+    derive_async(
+        c,
+        "DERIVEBITSREQUEST",
+        Derived::ArrayBuffer,
+        derive,
+        callback,
+    )
 }

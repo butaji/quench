@@ -29,11 +29,13 @@ pub(super) fn queue(
         receiver,
         args: Vec::new(),
     };
-    let scheduler = &mut shared.borrow_mut().scheduler;
-    if completion {
-        scheduler.queue_shared_immediate(id, SharedImmediateOwner::Host, queued);
-    } else {
-        scheduler.park_shared_native_immediate(id, queued);
+    {
+        let scheduler = &mut shared.borrow_mut().scheduler;
+        if completion {
+            scheduler.queue_shared_immediate(id, SharedImmediateOwner::Host, queued);
+        } else {
+            scheduler.park_shared_native_immediate(id, queued);
+        }
     }
     if let Some((_, resource_id)) = resource {
         release_resource(c, resource_id);
