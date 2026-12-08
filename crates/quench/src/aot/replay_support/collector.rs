@@ -194,23 +194,6 @@ pub(super) fn heap_start(roots: *const usize, frame: usize) {
     }
 }
 
-/// Each object size in words, its class.
-static CLASS_OF: [u8; SMALL_MOST / WORD_BYTES + 1] = class_of();
-
-/// The class of each object size in words: the least class whose cells hold it.
-const fn class_of() -> [u8; SMALL_MOST / WORD_BYTES + 1] {
-    let mut table = [0u8; SMALL_MOST / WORD_BYTES + 1];
-    let (mut words, mut class) = (0, 0);
-    while words < table.len() {
-        while CLASS_BYTES[class] < words << WORD_SHIFT {
-            class += 1;
-        }
-        table[words] = class as u8;
-        words += 1;
-    }
-    table
-}
-
 /// `bytes` of heap memory, collecting first where `collects` and the budget is spent: its class's first free cell,
 /// else the next cell of the page it carves. Word-aligned and zeroed (`clear`); the process ends where the system
 /// gives no more. Where `scanned` is false the object never holds a pointer, so its class is one the marking does not
@@ -252,8 +235,7 @@ pub(super) fn allocate_unzeroed(bytes: usize, collects: bool, scanned: bool) -> 
 /// run time, which a site whose size is static knows when it is compiled (`quench_bump`).
 #[inline(always)]
 pub(super) fn small_class(bytes: usize, scanned: bool) -> Option<usize> {
-    let words = (bytes + WORD_BYTES - 1) >> WORD_SHIFT;
-    let class = usize::from(*CLASS_OF.get(words)?);
+    let class = cells::class_of(bytes)?;
     Some(if scanned { class } else { class + CLASSES })
 }
 
