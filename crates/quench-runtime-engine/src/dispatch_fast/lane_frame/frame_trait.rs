@@ -235,11 +235,11 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     /// stored before the row's first test (a fused loop step's `i++`, back edge and test ran 190 stores of 220
     /// instructions). The call runs over a copy instead, made and written back on its own cold path.
     #[inline(always)]
-    fn out_of_line<R>(&mut self, call_out: impl FnOnce(&mut Self) -> R) -> R {
+    fn out_of_line<R>(&mut self, run: impl FnOnce(&mut Self) -> R) -> R {
         // SAFETY: the copy stands for the frame while the call runs, which reads nothing else of it, and is written
         // back over it; a frame owns nothing to drop, and a call that unwinds leaves the frame as it was.
         let mut copy = std::mem::ManuallyDrop::new(unsafe { std::ptr::read(self) });
-        let result = call_out(&mut copy);
+        let result = run(&mut copy);
         unsafe { std::ptr::write(self, std::mem::ManuallyDrop::into_inner(copy)) };
         result
     }
