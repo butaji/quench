@@ -98,8 +98,12 @@ fn renamed_immediate(
 }
 
 /// The base of an argument window of `count` registers from `base` once renamed: a window renames as one block, each
-/// of its registers to the one after the base's rename; `None` where the rename splits it.
+/// of its registers to the one after the base's rename; `None` where the rename splits it. An empty window reads no
+/// register, so it names none: its base is the first.
 fn renamed_window(base: Register, count: u16, register: &dyn Fn(Register) -> Register) -> Option<Register> {
+    if count == 0 {
+        return Some(0);
+    }
     let renamed_base = register(base);
     (0..count)
         .all(|offset| register(base + offset) == renamed_base + offset)

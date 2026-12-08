@@ -76,6 +76,7 @@ mod states;
 mod stdin_lines;
 mod string_slices;
 mod text_units;
+mod threading;
 mod trails;
 mod union;
 mod union_emit;
