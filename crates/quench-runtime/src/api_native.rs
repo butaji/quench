@@ -31,7 +31,7 @@ pub use values::Detach;
 #[path = "api_native/vocabulary.rs"]
 mod vocabulary;
 pub use vocabulary::{
-    BufferStorage, BuiltinBrand, BuiltinData, CollectionPreview, DescriptorFields,
+    ArrayPrimordial, BufferStorage, BuiltinBrand, BuiltinData, CollectionPreview, DescriptorFields,
     ErrorSourcePosition, HostCallback, HostFunction, HostFunctionDescriptor, HostFunctionId,
     HostWeakRoot, IntactBuiltin, ModuleAcceptArguments, ModuleAcceptCallback, NativeArithmetic,
     PromiseSnapshot, RootedIterator, SourceStackFrame, SynchronousModule, ValueType,
