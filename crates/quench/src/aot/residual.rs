@@ -11,7 +11,6 @@ mod builtins;
 #[path = "residual/call_emit.rs"]
 mod call_emit;
 mod capture_slots;
-mod collects;
 mod constant_copies;
 mod dynamic;
 mod dynamic_emit;

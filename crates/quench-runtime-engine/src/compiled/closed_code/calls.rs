@@ -9,17 +9,8 @@ pub fn call(
     callee: ir::FuncRef,
     arguments: &[ir::Value],
 ) -> Vec<ir::Value> {
-    let call = call_site(builder, callee, arguments);
+    let call = builder.ins().call(callee, arguments);
     builder.inst_results(call).to_vec()
-}
-
-/// The call instruction of `callee` with `arguments`.
-pub(super) fn call_site(
-    builder: &mut FunctionBuilder<'_>,
-    callee: ir::FuncRef,
-    arguments: &[ir::Value],
-) -> cranelift_codegen::ir::Inst {
-    builder.ins().call(callee, arguments)
 }
 
 /// Calls `callee` where a handler protects the call (`try_call`): the call site names `landing` in the image's
@@ -73,13 +64,12 @@ fn normal_block(builder: &mut FunctionBuilder<'_>, returns: &[ir::Type]) -> ir::
 }
 
 /// Calls the function a class set's dispatch table `table` (one address per class from `lowest` on) holds for the
-/// class word `word` (the set is exact, so the word indexes an entry): one load and one indirect call, a safepoint
-/// where `collects`.
+/// class word `word` (the set is exact, so the word indexes an entry): one load and one indirect call.
 pub fn table_call(
     builder: &mut FunctionBuilder<'_>,
     (table, lowest): (ir::Value, i64),
     word: ir::Value,
-    (signature, collects): (cranelift_codegen::ir::SigRef, bool),
+    signature: cranelift_codegen::ir::SigRef,
     arguments: &[ir::Value],
 ) -> Vec<ir::Value> {
     let pointer = builder.func.dfg.value_type(table);
@@ -93,8 +83,5 @@ pub fn table_call(
     let bias = i32::try_from(lowest * bytes).unwrap_or(i32::MAX);
     let callee = builder.ins().load(pointer, flags, entry, -bias);
     let call = builder.ins().call_indirect(signature, callee, arguments);
-    if !collects {
-        builder.declare_call_cannot_collect(call);
-    }
     builder.inst_results(call).to_vec()
 }

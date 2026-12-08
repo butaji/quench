@@ -156,23 +156,6 @@ pub(super) enum Edge {
     ArenaAllocatePreserving,
 }
 
-impl Edge {
-    /// Whether the edge row may collect (`replay_support::collector`): it makes a new object, so a call of it is a
-    /// safepoint. A row that only grows a buffer (an array's values, a message's text) allocates without collecting:
-    /// what growth leaves behind is at most what the buffer holds, and the next new object collects it.
-    pub(super) const fn collects(self) -> bool {
-        matches!(
-            self,
-            Edge::ArenaAllocate
-                | Edge::ArenaAllocatePreserving
-                | Edge::NumberFixed
-                | Edge::NumberPrecision
-                | Edge::NumberRadix
-                | Edge::TextString
-        )
-    }
-}
-
 /// The ABI type of numeric rank `rank` (`Val::rank`).
 pub(super) fn rank_type(rank: u8) -> ir::Type {
     [types::I32, types::I64, types::F64][usize::from(rank)]
@@ -190,8 +173,6 @@ pub(super) struct Module<'a> {
     pub(super) pointer: ir::Type,
     pub(super) entry_path: Vec<u8>,
     pub(super) frontend: ir::TargetFrontendConfig,
-    /// Per function, whether it may collect (`collects`): true until it is emitted and found not to.
-    pub(super) collects: std::cell::RefCell<Vec<bool>>,
 }
 
 impl Module<'_> {
@@ -326,7 +307,6 @@ pub(super) fn functions<T>(
         pointer: isa.pointer_type(),
         entry_path: entry_path.as_bytes().to_vec(),
         frontend: isa.frontend_config(),
-        collects: std::cell::RefCell::new(vec![true; analysis.functions.len()]),
     };
     let reached: Vec<(u32, &FunctionKinds)> = analysis
         .functions
@@ -355,7 +335,7 @@ pub(super) fn functions<T>(
     Ok((functions, defined, data.records, sites, provenance))
 }
 
-/// What `define` made of each definition of `reached`, in its order, emitted callees first (`collects::order`), and
+/// What `define` made of each definition of `reached`, in its order, and
 /// where their instructions came from. Past the first refusal nothing more is defined: the program declines.
 fn define_functions<T>(
     module: &Module<'_>,
@@ -368,7 +348,7 @@ fn define_functions<T>(
     let mut defined: Vec<Option<T>> = (0..reached.len()).map(|_| None).collect();
     // Every function's refusal, not the first one's: one compile names each blocker (R-cb).
     let mut refusals = Vec::new();
-    for at in super::collects::order(module.program, module.analysis, reached) {
+    for at in 0..reached.len() {
         let (index, kinds) = reached[at];
         let (function, emitted) = match emit_function(module, data, &mut context, index, kinds) {
             Ok(emitted) => emitted,
@@ -579,9 +559,6 @@ fn emit_with(
         emitter.fields = super::field_cache::FieldCache::off(emitter.code.len());
     }
     let provenance = emitter.run()?;
-    if let Some(collects) = module.collects.borrow_mut().get_mut(index as usize) {
-        *collects = builder.has_safepoint();
-    }
     builder.finalize(module.frontend);
     super::preserving::preserving(&mut function);
     Ok((function, provenance))

@@ -440,7 +440,7 @@ impl Homes for Registers<'_> {
         grow: closed::ElementGrow,
         word: ir::Value,
     ) {
-        code::quiet_call(
+        code::call(
             builder,
             grow.edge,
             &[grow.array, grow.key, grow.absent, word],

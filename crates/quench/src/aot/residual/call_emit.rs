@@ -110,10 +110,7 @@ impl Emitter<'_, '_> {
     pub(super) fn edge_call(&mut self, edge: Edge, arguments: &[ir::Value]) -> Vec<ir::Value> {
         self.note_call();
         let callee = self.edge_callee(edge);
-        let results = match edge.collects() {
-            true => code::call(self.b, callee, arguments),
-            false => code::quiet_call(self.b, callee, arguments),
-        };
+        let results = code::call(self.b, callee, arguments);
         self.reload_headers();
         results
     }
@@ -187,26 +184,14 @@ impl Emitter<'_, '_> {
         // A call whose callee raises nothing (`kinds::FunctionKinds::throws`) needs no handler record.
         let throws = self.callee(function)?.throws != Val::Unset;
         let handler = self.handler(self.at).filter(|_| throws);
-        // A callee that never collects (`collects`) makes the call no safepoint: nothing is spilled around it.
-        let collects = self.collects(function);
         let result = match handler {
             Some(handler) => self.protected_call(callee_ref, &arguments, handler)?,
-            None if collects => code::call(self.b, callee_ref, &arguments),
-            None => code::quiet_call(self.b, callee_ref, &arguments),
+            None => code::call(self.b, callee_ref, &arguments),
         };
         self.reload_headers();
         self.call_held(function, &result)
     }
 
-    /// Whether a call of `function` may collect (`collects`): it is then a safepoint.
-    pub(super) fn collects(&self, function: u32) -> bool {
-        self.module
-            .collects
-            .borrow()
-            .get(function as usize)
-            .copied()
-            .unwrap_or(true)
-    }
 
     /// `function`'s index among the module's functions and its signature.
     pub(super) fn declaration_of(&self, function: u32) -> Result<(u32, ir::Signature), String> {
