@@ -21,6 +21,7 @@ mod enumerate;
 #[path = "residual/fallback.rs"]
 mod fallback;
 mod field_cache;
+mod preserving;
 mod folded;
 mod fresh_this;
 #[path = "residual/heap.rs"]
