@@ -3,7 +3,9 @@
 //! other kind. Until then nothing reads `this`, calls or allocates, so neither a read nor a collection sees those words
 //! of the object a construction just made, which its allocation need not zero (`heap_emit`'s construction).
 use quench_runtime::bytecode::{for_each_instruction_successor, Traits, WideInstruction};
-use quench_runtime::staged::meaning_residual::{is_jump_opcode, is_load_const_opcode, is_move_opcode};
+use quench_runtime::staged::meaning_residual::{
+    is_jump_opcode, is_load_const_opcode, is_move_opcode, is_return_opcode,
+};
 use quench_runtime::staged::sealed;
 
 /// What one instruction of a constructor's entry does to the fields stored so far.
@@ -28,9 +30,20 @@ fn step(instruction: WideInstruction) -> Step {
     if passes { Step::Passes } else { Step::Ends }
 }
 
-/// The fields of `this` that every path from the entry of `code` stores first (module docs): a forward must-analysis,
-/// each pc's set the intersection of its predecessors', which only shrinks, so the worklist ends.
-fn stored_first(code: &[WideInstruction]) -> Vec<u32> {
+/// What a constructor's entry does to its fresh `this` (`entry`).
+pub(super) struct Entry {
+    /// The fields every path stores first.
+    pub(super) stored: Vec<u32>,
+    /// Whether every path ends at a return: the constructor does nothing to `this` but those stores, so it neither
+    /// reads `this` nor lets it reach anything else.
+    pub(super) only_stores: bool,
+}
+
+/// The fields of `this` that every path from the entry of `code` stores first (module docs), and whether it does
+/// nothing else to `this`: a forward must-analysis, each pc's set the intersection of its predecessors', which only
+/// shrinks, so the worklist ends.
+pub(super) fn entry(code: &[WideInstruction]) -> Entry {
+    let mut only_stores = true;
     let mut entered: Vec<Option<Vec<u32>>> = vec![None; code.len()];
     let mut first: Option<Vec<u32>> = None;
     let mut work = Vec::new();
@@ -44,6 +57,7 @@ fn stored_first(code: &[WideInstruction]) -> Vec<u32> {
             Step::Stores(atom) if !stored.contains(&atom) => stored.push(atom),
             Step::Stores(_) | Step::Passes => {}
             Step::Ends => {
+                only_stores &= is_return_opcode(code[pc]);
                 first = Some(meet(first, &stored));
                 continue;
             }
@@ -54,7 +68,10 @@ fn stored_first(code: &[WideInstruction]) -> Vec<u32> {
             }
         });
     }
-    first.unwrap_or_default()
+    Entry {
+        stored: first.unwrap_or_default(),
+        only_stores,
+    }
 }
 
 /// The fields both `held` (none yet where `None`) and `stored` hold.
@@ -81,7 +98,8 @@ impl super::emit::Emitter<'_, '_> {
     /// in part of its word (an int32, a boolean) leaves the rest unwritten, which the marking reads.
     pub(super) fn stored_words(&self, class: u32, constructor: u32) -> Vec<usize> {
         let analysis = &self.module.analysis;
-        stored_first(analysis.bodies.code(constructor))
+        entry(analysis.bodies.code(constructor))
+            .stored
             .into_iter()
             .filter_map(|atom| analysis.facts.field(class, atom))
             .map(|(index, kind)| (analysis.field_offset(class, index), kind))

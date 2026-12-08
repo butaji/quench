@@ -22,6 +22,7 @@ mod enumerate;
 mod fallback;
 mod field_cache;
 mod preserving;
+mod frame_objects;
 mod folded;
 mod fresh_this;
 #[path = "residual/heap.rs"]

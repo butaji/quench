@@ -40,16 +40,29 @@ impl Emitter<'_, '_> {
     /// words `written` holds before anything reads the object (`arena_object`).
     pub(super) fn allocate(&mut self, pc: usize, bytes: usize, written: impl Fn(usize) -> bool) -> ir::Value {
         if self.kinds.region && self.built_once(pc) {
-            let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(
-                ir::StackSlotKind::ExplicitSlot,
-                bytes as u32,
-                WORD_ALIGN_SHIFT,
-            ));
-            self.b
-                .declare_slot_needs_stack_map(slot, bytes.div_ceil(FIELD_BYTES) as u32);
-            return code::slot_address(self.b, self.module.pointer, slot);
+            return self.frame_object(bytes);
         }
         self.arena_object(bytes, written)
+    }
+
+    /// `bytes` of the frame for an object that dies with the activation: unzeroed, its words read by the marking.
+    pub(super) fn frame_object(&mut self, bytes: usize) -> ir::Value {
+        let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(
+            ir::StackSlotKind::ExplicitSlot,
+            bytes as u32,
+            WORD_ALIGN_SHIFT,
+        ));
+        self.b
+            .declare_slot_needs_stack_map(slot, bytes.div_ceil(FIELD_BYTES) as u32);
+        code::slot_address(self.b, self.module.pointer, slot)
+    }
+
+    /// Zeroes the words of the first `words` of `object` that `written` does not hold, which the marking reads.
+    pub(super) fn zero_unwritten(&mut self, object: ir::Value, words: usize, written: impl Fn(usize) -> bool) {
+        let zero = code::constant(self.b, self.module.pointer, 0);
+        for word in (0..words).filter(|word| !written(*word)) {
+            closed::field_write(self.b, object, sealed::Place::word(word, sealed::Held::Word), zero);
+        }
     }
 
     /// `bytes` of arena memory for a new object: the next cell of the class its static size takes, taken in line from
@@ -92,15 +105,7 @@ impl Emitter<'_, '_> {
         self.b.set_cold_block(grow);
         self.b.switch_to_block(take);
         closed::cell_bump(self.b, record, run, (next, cell as u64));
-        let zero = code::constant(self.b, pointer, 0);
-        for word in (0..cell / FIELD_BYTES).filter(|word| !written(*word)) {
-            closed::field_write(
-                self.b,
-                next,
-                sealed::Place::word(word, sealed::Held::Word),
-                zero,
-            );
-        }
+        self.zero_unwritten(next, cell / FIELD_BYTES, written);
         code::jump(self.b, done, &[next]);
         self.b.switch_to_block(grow);
         let size = code::constant(self.b, pointer, bytes as i64);
