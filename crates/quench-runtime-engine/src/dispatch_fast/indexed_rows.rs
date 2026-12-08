@@ -45,6 +45,7 @@ pub(super) fn row_index_read(context: *mut (), ip: Ip, base: Value, key: Value) 
     // element too, which allocates), and a string every index inside its length, so their reads
     // come before the ordinary array probes, which would only decline them.
     vm.dense_array_element(base, key)
+        .or_else(|| vm.proved_own_index_read(ip.addr(), base, key))
         .or_else(|| named_key_element(vm, base, key))
         .or_else(|| allocated_element_in_lane(vm, base, key, Vm::bigint_typed_element))
         .or_else(|| row_typed_element(ip, vm, base, key))

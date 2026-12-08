@@ -349,16 +349,22 @@ impl SymbolLoadProofs {
         property: PropertyKey,
     ) {
         if let Some(SymbolLoadAnswer::Own(slot)) = self.answer(layout, property) {
-            self.sites.set(
-                site_index(site),
-                SiteOwnRead {
-                    site,
-                    layout,
-                    key,
-                    slot,
-                },
-            );
+            self.set_site_own_slot(site, layout, key, slot);
         }
+    }
+
+    /// Records at `site` the own slot `slot` a proof gave on a receiver of `layout`, for reads
+    /// whose key value is `key`.
+    pub(super) fn set_site_own_slot(&self, site: usize, layout: u32, key: Value, slot: u32) {
+        self.sites.set(
+            site_index(site),
+            SiteOwnRead {
+                site,
+                layout,
+                key,
+                slot,
+            },
+        );
     }
 
     fn clear_entries(&self) {
