@@ -569,6 +569,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         };
         let (present, absent) = (self.b.create_block(), self.b.create_block());
         code::branch_on_nullish(self.b, object, present, absent);
+        self.b.set_cold_block(absent);
         self.b.switch_to_block(absent);
         // The engine's message (`object_get::species_diagnostics`, `object_assignment`): the object's `null` or
         // `undefined` by its word, and the field's name.
@@ -614,6 +615,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
         if let Some(handler) = self.handler(pc) {
             return self.catch(pc, handler, error);
         }
+        // A throw leaves the function: its block is out of the hot path's line.
+        let block = self.b.current_block().ok_or("a throw outside a block")?;
+        self.b.set_cold_block(block);
         self.edge_call(Edge::Throw, &[error]);
         code::unreachable(self.b);
         Ok(())

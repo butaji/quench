@@ -956,7 +956,8 @@ impl Emitter<'_, '_> {
     }
 
     /// An error record of class word `class` (`unwind::ERROR_NAMES`) and the message of `length` bytes at `bytes`,
-    /// allocated at `pc`.
+    /// allocated at `pc`. A record is built to be thrown, or beside the text rows that build its message: the in-line
+    /// fast path of a hot site (`arena_object`) saves nothing there, so outside a region it is the allocating row's.
     pub(super) fn error_record(
         &mut self,
         pc: usize,
@@ -966,7 +967,14 @@ impl Emitter<'_, '_> {
     ) -> ir::Value {
         let pointer = self.module.pointer;
         let words = super::host::unwind::ERROR_WORDS;
-        let record = self.allocate(pc, words * super::heap::FIELD_BYTES, |word| word < words);
+        let bytes_of = words * super::heap::FIELD_BYTES;
+        let record = match self.kinds.region {
+            true => self.allocate(pc, bytes_of, |word| word < words),
+            false => {
+                let size = code::constant(self.b, pointer, bytes_of as i64);
+                self.edge_call(Edge::ArenaAllocate, &[size])[0]
+            }
+        };
         let class = code::constant(self.b, pointer, class as i64);
         for (word, value) in [class, bytes, length].into_iter().enumerate() {
             quench_layers::engine::closed::field_write(
