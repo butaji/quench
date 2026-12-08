@@ -4,8 +4,9 @@
 use crate::{MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND, NANOSECONDS_PER_SECOND, TIMESPEC_WORDS};
 
 unsafe extern "C" {
-    #[link_name = "write"]
+    #[link_name = "read"]
     fn c_read(fd: i32, buf: *mut u8, n: usize) -> isize;
+    #[link_name = "write"]
     fn c_write(fd: i32, buf: *const u8, n: usize) -> isize;
     fn isatty(fd: i32) -> i32;
     fn getenv(name: *const u8) -> *const u8;

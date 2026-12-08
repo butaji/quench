@@ -89,186 +89,120 @@ pub(super) fn set_arguments(arguments: &[String]) {
     );
 }
 
-/// The address of the edge row `name` (`lower::EDGES`).
+/// The address of the edge row `name` (`lower::EDGES`): the first group that names it, then the preserving rows.
 pub(super) fn edge(name: &str) -> Option<usize> {
-    let rows: [(&str, usize); 44] = [
-        (
-            "quench_ignore_sigpipe",
-            quench_ignore_sigpipe as *const () as usize,
-        ),
-        (
-            "quench_argument_count",
-            edges::quench_argument_count as *const () as usize,
-        ),
-        (
-            "quench_argument",
-            edges::quench_argument as *const () as usize,
-        ),
-        (
-            "quench_string_number",
-            edges::quench_string_number as *const () as usize,
-        ),
-        (
-            "quench_line_text",
-            edges::quench_line_text as *const () as usize,
-        ),
-        (
-            "quench_line_integer",
-            edges::quench_line_integer as *const () as usize,
-        ),
-        (
-            "quench_line_space",
-            edges::quench_line_space as *const () as usize,
-        ),
-        (
-            "quench_line_end",
-            edges::quench_line_end as *const () as usize,
-        ),
-        (
-            "quench_arena_allocate",
-            frames::quench_arena_allocate as *const () as usize,
-        ),
-        (
-            "quench_region_allocate",
-            arena::quench_region_allocate as *const () as usize,
-        ),
-        (
-            "quench_arena_mark",
-            arena::quench_arena_mark as *const () as usize,
-        ),
-        (
-            "quench_arena_release",
-            arena::quench_arena_release as *const () as usize,
-        ),
-        (
-            "quench_array_push",
-            arena::quench_array_push as *const () as usize,
-        ),
-        (
-            "quench_array_push_number",
-            arena::quench_array_push_number as *const () as usize,
-        ),
-        (
-            "quench_time_value",
-            edges::quench_time_value as *const () as usize,
-        ),
-        (
-            "quench_math_log",
-            edges::quench_math_log as *const () as usize,
-        ),
-        (
-            "quench_math_pow",
-            edges::quench_math_pow as *const () as usize,
-        ),
-        (
-            "quench_number_remainder",
-            edges::quench_number_remainder as *const () as usize,
-        ),
-        (
-            "quench_number_fixed",
-            frames::quench_number_fixed as *const () as usize,
-        ),
-        (
-            "quench_number_precision",
-            frames::quench_number_precision as *const () as usize,
-        ),
-        (
-            "quench_number_radix",
-            frames::quench_number_radix as *const () as usize,
-        ),
-        ("quench_sites", frames::quench_sites as *const () as usize),
-        ("quench_throw", unwind::quench_throw as *const () as usize),
-        (
-            "quench_text_begin",
-            edges::quench_text_begin as *const () as usize,
-        ),
-        (
-            "quench_text_bytes",
-            edges::quench_text_bytes as *const () as usize,
-        ),
-        (
-            "quench_text_integer",
-            edges::quench_text_integer as *const () as usize,
-        ),
-        (
-            "quench_text_end",
-            edges::quench_text_end as *const () as usize,
-        ),
-        (
-            "quench_line_number",
-            edges::quench_line_number as *const () as usize,
-        ),
-        (
-            "quench_text_number",
-            edges::quench_text_number as *const () as usize,
-        ),
-        (
-            "quench_text_string",
-            frames::quench_text_string as *const () as usize,
-        ),
-        (
-            "quench_array_reserve",
-            arena::quench_array_reserve as *const () as usize,
-        ),
-        (
-            "quench_input_read",
-            edges::quench_input_read as *const () as usize,
-        ),
-        (
-            "quench_input_line",
-            input::quench_input_line as *const () as usize,
-        ),
-        (
-            "quench_input_line_end",
-            edges::quench_input_line_end as *const () as usize,
-        ),
-        (
-            "quench_withhold",
-            super::fallback::quench_withhold as *const () as usize,
-        ),
-        (
-            "quench_restart",
-            super::fallback::quench_restart as *const () as usize,
-        ),
-        (
-            "quench_strings_equal",
-            edges::quench_strings_equal as *const () as usize,
-        ),
-        (
-            "quench_regexp_find",
-            regexp_edges::quench_regexp_find as *const () as usize,
-        ),
-        (
-            "quench_regexp_replace",
-            regexp_edges::quench_regexp_replace as *const () as usize,
-        ),
-        (
-            "quench_regexp_reset",
-            regexp_edges::quench_regexp_reset as *const () as usize,
-        ),
-        (
-            "quench_text_substring",
-            string_slice_edges::quench_text_substring as *const () as usize,
-        ),
-        (
-            "quench_string_units",
-            string_slice_edges::quench_string_units as *const () as usize,
-        ),
-        (
-            "quench_string_unit",
-            string_slice_edges::quench_string_unit as *const () as usize,
-        ),
-        // The bump record, the support symbol past the edge rows (`BUMP_SYMBOL`): a datum, linked by its address.
-        (
-            BUMP_SYMBOL,
-            core::ptr::addr_of!(collector::quench_bump) as usize,
-        ),
-    ];
-    let preserving = preserving_rows();
+    process_edges(name)
+        .or_else(|| arena_edges(name))
+        .or_else(|| number_edges(name))
+        .or_else(|| text_edges(name))
+        .or_else(|| input_edges(name))
+        .or_else(|| string_edges(name))
+        .or_else(|| find_row(name, &preserving_rows()))
+}
+
+/// The address of the first row of `rows` named `name`.
+fn find_row(name: &str, rows: &[(&str, usize)]) -> Option<usize> {
     rows.iter()
-        .chain(&preserving)
         .find(|(row, _)| *row == name)
         .map(|(_, address)| *address)
+}
+
+/// The process's edge rows: the ignored signal, the arguments, and standard input's line edges.
+fn process_edges(name: &str) -> Option<usize> {
+    find_row(
+        name,
+        &[
+            ("quench_ignore_sigpipe", quench_ignore_sigpipe as *const () as usize),
+            ("quench_argument_count", edges::quench_argument_count as *const () as usize),
+            ("quench_argument", edges::quench_argument as *const () as usize),
+            ("quench_string_number", edges::quench_string_number as *const () as usize),
+            ("quench_line_text", edges::quench_line_text as *const () as usize),
+            ("quench_line_integer", edges::quench_line_integer as *const () as usize),
+            ("quench_line_space", edges::quench_line_space as *const () as usize),
+            ("quench_line_end", edges::quench_line_end as *const () as usize),
+        ],
+    )
+}
+
+/// The arena's edge rows: its allocation, mark, release and array pushes, and the time.
+fn arena_edges(name: &str) -> Option<usize> {
+    find_row(
+        name,
+        &[
+            ("quench_arena_allocate", frames::quench_arena_allocate as *const () as usize),
+            ("quench_region_allocate", arena::quench_region_allocate as *const () as usize),
+            ("quench_arena_mark", arena::quench_arena_mark as *const () as usize),
+            ("quench_arena_release", arena::quench_arena_release as *const () as usize),
+            ("quench_array_push", arena::quench_array_push as *const () as usize),
+            ("quench_array_push_number", arena::quench_array_push_number as *const () as usize),
+            ("quench_time_value", edges::quench_time_value as *const () as usize),
+        ],
+    )
+}
+
+/// The number edge rows: the math functions, number remainder, and the number texts.
+fn number_edges(name: &str) -> Option<usize> {
+    find_row(
+        name,
+        &[
+            ("quench_math_log", edges::quench_math_log as *const () as usize),
+            ("quench_math_pow", edges::quench_math_pow as *const () as usize),
+            ("quench_number_remainder", edges::quench_number_remainder as *const () as usize),
+            ("quench_number_fixed", frames::quench_number_fixed as *const () as usize),
+            ("quench_number_precision", frames::quench_number_precision as *const () as usize),
+            ("quench_number_radix", frames::quench_number_radix as *const () as usize),
+            ("quench_sites", frames::quench_sites as *const () as usize),
+        ],
+    )
+}
+
+/// The text edge rows: a throw and the text builders.
+fn text_edges(name: &str) -> Option<usize> {
+    find_row(
+        name,
+        &[
+            ("quench_throw", unwind::quench_throw as *const () as usize),
+            ("quench_text_begin", edges::quench_text_begin as *const () as usize),
+            ("quench_text_bytes", edges::quench_text_bytes as *const () as usize),
+            ("quench_text_integer", edges::quench_text_integer as *const () as usize),
+            ("quench_text_end", edges::quench_text_end as *const () as usize),
+            ("quench_line_number", edges::quench_line_number as *const () as usize),
+            ("quench_text_number", edges::quench_text_number as *const () as usize),
+            ("quench_text_string", frames::quench_text_string as *const () as usize),
+        ],
+    )
+}
+
+/// The input and array edge rows: array reserve, standard input's reads, and the withheld and restart rows.
+fn input_edges(name: &str) -> Option<usize> {
+    find_row(
+        name,
+        &[
+            ("quench_array_reserve", arena::quench_array_reserve as *const () as usize),
+            ("quench_input_read", edges::quench_input_read as *const () as usize),
+            ("quench_input_line", input::quench_input_line as *const () as usize),
+            ("quench_input_line_end", edges::quench_input_line_end as *const () as usize),
+            ("quench_withhold", super::fallback::quench_withhold as *const () as usize),
+            ("quench_restart", super::fallback::quench_restart as *const () as usize),
+            ("quench_strings_equal", edges::quench_strings_equal as *const () as usize),
+        ],
+    )
+}
+
+/// The string edge rows: the matcher and string slice rows, and the bump record.
+fn string_edges(name: &str) -> Option<usize> {
+    find_row(
+        name,
+        &[
+            ("quench_regexp_find", regexp_edges::quench_regexp_find as *const () as usize),
+            ("quench_regexp_replace", regexp_edges::quench_regexp_replace as *const () as usize),
+            ("quench_regexp_reset", regexp_edges::quench_regexp_reset as *const () as usize),
+            ("quench_text_substring", string_slice_edges::quench_text_substring as *const () as usize),
+            ("quench_string_units", string_slice_edges::quench_string_units as *const () as usize),
+            ("quench_string_unit", string_slice_edges::quench_string_unit as *const () as usize),
+            (BUMP_SYMBOL, core::ptr::addr_of!(collector::quench_bump) as usize),
+        ],
+    )
 }
 
 /// The trampolines of the rare rows a caller keeps every register across (`lower::PRESERVING`).
@@ -384,122 +318,9 @@ pub(super) unsafe fn write_all(fd: i32, bytes: *const u8, length: usize) {
 }
 
 /// The calls the edge rows make of the system (`replay_support/bare.rs` in an image).
-mod system {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+#[path = "host/system.rs"]
+mod system;
 
-    /// The shortest digits of a Number: the VM's own (Ryu), which match the strict image's exact ones.
-    pub(super) use quench_runtime::number_to_string::shortest_digits;
-
-    /// The arena's reservation: address space only, which the kernel backs as it is touched.
-    /// Where the system refuses that much (strict overcommit, or under valgrind), half of it is
-    /// asked for, down to `LEAST_RESERVED_BYTES`.
-    const RESERVED_BYTES: usize = 1 << 36;
-    const LEAST_RESERVED_BYTES: usize = 1 << 24;
-    static BASE: AtomicUsize = AtomicUsize::new(0);
-    static RESERVED: AtomicUsize = AtomicUsize::new(0);
-
-    /// Reads up to `length` bytes from `fd` into `bytes` with one `read(2)`: the count, 0 at end of input.
-    ///
-    /// # Safety
-    /// `bytes` must address `length` writable bytes.
-    pub(super) unsafe fn read(fd: i32, bytes: *mut u8, length: usize) -> isize {
-        // SAFETY: the caller's contract.
-        unsafe { libc::read(fd, bytes.cast(), length) }
-    }
-
-    /// The image's argument count: its own path, then the guest's arguments.
-    pub(super) fn argument_count() -> usize {
-        1 + super::ARGUMENTS.get().map_or(0, Vec::len)
-    }
-
-    /// Argument `index`; 0 is the image's own path, which the edge rows read elsewhere.
-    pub(super) fn argument(index: usize) -> Option<&'static [u8]> {
-        super::ARGUMENTS
-            .get()?
-            .get(index.checked_sub(1)?)
-            .map(Vec::as_slice)
-    }
-
-    /// Writes this executable's path into `buffer`: its length.
-    pub(super) fn executable_path(buffer: &mut [u8]) -> usize {
-        let path = std::env::current_exe()
-            .map(|path| path.into_os_string().into_encoded_bytes())
-            .unwrap_or_default();
-        let length = path.len().min(buffer.len());
-        buffer[..length].copy_from_slice(&path[..length]);
-        length
-    }
-
-    /// The time now, in whole milliseconds since the epoch, as `Date.now()` reads it.
-    pub(super) fn time_value() -> f64 {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0.0, |since| since.as_millis() as f64)
-    }
-
-    /// The monotonic clock, in nanoseconds: what the collector times its work and the run's between collections by.
-    pub(super) fn monotonic_nanos() -> u64 {
-        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-        START.get_or_init(std::time::Instant::now).elapsed().as_nanos() as u64
-    }
-
-    /// The arena grows within one reservation, so memory past a mark stays next to it.
-    pub(super) const CONTIGUOUS: bool = true;
-
-    pub(super) fn exit(status: i32) -> ! {
-        super::super::fallback::release();
-        std::process::exit(status)
-    }
-
-    /// Moves the arena's end to `end` inside its reservation, `0` asking where it starts: the
-    /// end then, which falls short of `end` past the reservation.
-    pub(super) fn grow(end: usize) -> usize {
-        let base = match BASE.load(Ordering::Relaxed) {
-            0 => reserve_arena(),
-            base => base,
-        };
-        match (base, end) {
-            (0, _) => 0,
-            (_, 0) => base,
-            _ => end.min(base + RESERVED.load(Ordering::Relaxed)),
-        }
-    }
-
-    /// Reserves the arena's region: its base, `0` where the system gives none.
-    fn reserve_arena() -> usize {
-        let mut size = RESERVED_BYTES;
-        while size >= LEAST_RESERVED_BYTES {
-            let base = reserve(size) as usize;
-            if base != 0 {
-                RESERVED.store(size, Ordering::Relaxed);
-                BASE.store(base, Ordering::Relaxed);
-                return base;
-            }
-            size /= 2;
-        }
-        0
-    }
-
-    /// Reserves `bytes` of private memory the kernel backs as it is touched: its address, null where
-    /// the system refuses.
-    pub(super) fn reserve(bytes: usize) -> *mut u8 {
-        // SAFETY: a fresh private anonymous mapping, which nothing else addresses.
-        let base = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                bytes,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
-                -1,
-                0,
-            )
-        };
-        match base == libc::MAP_FAILED {
-            true => std::ptr::null_mut(),
-            false => base.cast(),
-        }
-    }
-}
 
 #[cfg(all(
     test,
