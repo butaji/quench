@@ -40,6 +40,8 @@ pub mod js_step_head;
 mod layout_offset_checks;
 /// The stencil layout numbers, one source for the stencils (`#[path]`) and the runtime's const checks.
 pub mod layout_offsets;
+/// The native record layouts `layout_offsets` re-exports, shared with the stencils.
+pub mod native_record_layouts;
 /// The object, array and record words (storage forms, tags, prototype ranges, record blocks), shared with the stencils.
 pub mod object_encoding;
 /// The head of an object's extras record (inline values, arena start, element backing).
