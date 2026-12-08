@@ -74,7 +74,13 @@ fn frame_record(
     vm.frames[frame].pc = pc;
     vm.frames[frame].pc_is_resume = false;
     let instruction = function.widened(function.code[pc]);
-    lane_exit_census::note(lane_exit_census::Departure::Step, instruction.op());
+    let census = (instruction.op(), vm.frames[frame].function, pc);
+    lane_exit_census::note(
+        lane_exit_census::Departure::Step,
+        census.0,
+        census.1,
+        census.2,
+    );
     (code, frame, pc, instruction)
 }
 

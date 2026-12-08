@@ -115,7 +115,8 @@ pub(super) unsafe fn nested_hinted_first_in_lane(
 /// The second field step of the nested read `site` from `first`, the value its hinted first
 /// step read, past the step's primary own entry (`nested_last_step`): the megamorphic stub
 /// cache, then the step's polymorphic entries (`Vm::megamorphic_field_hit`), as `node.left.type`
-/// reads nodes of many shapes behind one receiver's field. The first step is not read again.
+/// reads nodes of many shapes behind one receiver's field, then its inherited entry, which also
+/// proves a name absent (`this.options.loose` of an empty options object). The first step is not read again.
 /// Out of line, so the hinted probe keeps its registers; `None` for a `length` step or a miss.
 #[inline(never)]
 pub(super) fn nested_second_value_in_lane(
@@ -125,9 +126,9 @@ pub(super) fn nested_second_value_in_lane(
     first: Value,
 ) -> Option<Value> {
     match site.second {
-        Some((atom, cache)) if atom != vm.atom.length => {
-            vm.megamorphic_field_hit(code, first, atom, cache)
-        }
+        Some((atom, cache)) if atom != vm.atom.length => vm
+            .megamorphic_field_hit(code, first, atom, cache)
+            .or_else(|| vm.inherited_field_hit(code, first, cache)),
         _ => None,
     }
 }
@@ -167,7 +168,8 @@ pub(super) unsafe fn nested_polymorphic_value_in_lane(
         Some((atom, _)) if atom == vm.atom.length => own_length(vm, first),
         Some((atom, cache)) => vm
             .primary_own_field_hit(code, first, cache)
-            .or_else(|| vm.megamorphic_field_hit(code, first, atom, cache)),
+            .or_else(|| vm.megamorphic_field_hit(code, first, atom, cache))
+            .or_else(|| vm.inherited_field_hit(code, first, cache)),
     }
 }
 

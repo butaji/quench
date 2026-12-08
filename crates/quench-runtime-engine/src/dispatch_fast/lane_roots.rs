@@ -334,12 +334,11 @@ impl Vm {
         // SAFETY: the context's program outlives the lane run.
         let (code, frame, pc) =
             unsafe { (&*(*cx).code, (*cx).frame(), record_pc(cx, ip) as usize) };
-        let function = code.function(self.frames[frame].function as usize);
+        let id = self.frames[frame].function;
+        let function = code.function(id as usize);
         if let Some(&word) = function.code.get(pc) {
-            lane_exit_census::note(
-                lane_exit_census::Departure::Exit,
-                function.widened(word).op(),
-            );
+            let op = function.widened(word).op();
+            lane_exit_census::note(lane_exit_census::Departure::Exit, op, id, pc);
         }
     }
 
