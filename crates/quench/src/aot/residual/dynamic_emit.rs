@@ -102,26 +102,44 @@ impl Emitter<'_, '_> {
                 let other = self.boxed(other, other_kind)?;
                 Ok(word::same(code::scalar_machine(self.b), boxed, other))
             }
-            Identity::Number => {
-                let Held::Number(value, rank) = other else {
-                    return Err(format!("{other_kind:?} held as no Number"));
-                };
-                let number = self.widen(value, rank, RANK_NUMBER);
-                Ok(word::number_equal(code::scalar_machine(self.b), boxed, number))
-            }
-            Identity::String => {
-                let string = super::print::string(self, other, other_kind)?;
-                let machine = code::scalar_machine(self.b);
-                let is = word::is_tagged(machine, boxed, word::STRING_TAG);
-                // A word that holds no string compares the string with itself, which the tag test then answers.
-                let untagged = machine.raw_binary_imm(Binary::Sub, boxed, word::STRING_TAG);
-                let compared = machine.raw_select(is, untagged, string);
-                let equal = self.edge_call(Edge::StringsEqual, &[compared, string])[0];
-                let machine = code::scalar_machine(self.b);
-                let equal = machine.raw_compare_imm(Relation::NotEqual, equal, 0);
-                Ok(machine.raw_binary(Binary::And, is, equal))
-            }
+            Identity::Number => self.number_identical(boxed, other, other_kind),
+            Identity::String => self.string_identical(boxed, other, other_kind),
         }
+    }
+
+    /// Whether the dynamic word `boxed` holds a Number equal to `other`, a value of kind `other_kind` that must be a
+    /// Number (`Identity::Number`).
+    fn number_identical(
+        &mut self,
+        boxed: ir::Value,
+        other: Held,
+        other_kind: &Val,
+    ) -> Result<ir::Value, String> {
+        let Held::Number(value, rank) = other else {
+            return Err(format!("{other_kind:?} held as no Number"));
+        };
+        let number = self.widen(value, rank, RANK_NUMBER);
+        Ok(word::number_equal(code::scalar_machine(self.b), boxed, number))
+    }
+
+    /// Whether the dynamic word `boxed` holds a string equal to `other`, a value of kind `other_kind` that must be a
+    /// string (`Identity::String`): a string word whose units the edge compares.
+    fn string_identical(
+        &mut self,
+        boxed: ir::Value,
+        other: Held,
+        other_kind: &Val,
+    ) -> Result<ir::Value, String> {
+        let string = super::print::string(self, other, other_kind)?;
+        let machine = code::scalar_machine(self.b);
+        let is = word::is_tagged(machine, boxed, word::STRING_TAG);
+        // A word that holds no string compares the string with itself, which the tag test then answers.
+        let untagged = machine.raw_binary_imm(Binary::Sub, boxed, word::STRING_TAG);
+        let compared = machine.raw_select(is, untagged, string);
+        let equal = self.edge_call(Edge::StringsEqual, &[compared, string])[0];
+        let machine = code::scalar_machine(self.b);
+        let equal = machine.raw_compare_imm(Relation::NotEqual, equal, 0);
+        Ok(machine.raw_binary(Binary::And, is, equal))
     }
 
     /// Whether two dynamic words hold strictly equal values: equal words are (but NaN's), two Numbers are where their

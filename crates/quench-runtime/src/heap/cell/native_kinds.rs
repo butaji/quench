@@ -141,55 +141,74 @@ impl Native {
     /// The methods of `Date.prototype` (`Vm::date_native`): they read and write their receiver's
     /// time value, and call guest code only as conversions (`valueOf`, `toJSON`'s `toISOString`).
     pub const fn is_date_method(self) -> bool {
+        Self::is_date_read(self) || Self::is_date_write(self) || Self::is_date_conversion(self)
+    }
+
+    /// Date reads: the time value and its local and UTC fields.
+    const fn is_date_read(self) -> bool {
         matches!(
             self,
             Self::DateGetTime
-                | Self::DateValueOf
-                | Self::DateGetTimezoneOffset
-                | Self::DateGetFullYear
-                | Self::DateGetMonth
-                | Self::DateGetDate
-                | Self::DateGetDay
-                | Self::DateGetHours
-                | Self::DateGetMinutes
-                | Self::DateGetSeconds
-                | Self::DateGetMilliseconds
-                | Self::DateGetUTCFullYear
-                | Self::DateGetUTCMonth
-                | Self::DateGetUTCDate
-                | Self::DateGetUTCDay
-                | Self::DateGetUTCHours
-                | Self::DateGetUTCMinutes
-                | Self::DateGetUTCSeconds
-                | Self::DateGetUTCMilliseconds
-                | Self::DateGetYear
-                | Self::DateSetTime
-                | Self::DateSetFullYear
-                | Self::DateSetMonth
-                | Self::DateSetUTCMonth
-                | Self::DateSetDate
-                | Self::DateSetUTCDate
-                | Self::DateSetUTCFullYear
-                | Self::DateSetHours
-                | Self::DateSetMinutes
-                | Self::DateSetSeconds
-                | Self::DateSetMilliseconds
-                | Self::DateSetUTCHours
-                | Self::DateSetUTCMinutes
-                | Self::DateSetUTCSeconds
-                | Self::DateSetUTCMilliseconds
-                | Self::DateSetYear
-                | Self::DateToString
-                | Self::DateToDateString
-                | Self::DateToTimeString
-                | Self::DateToUTCString
-                | Self::DateToLocaleString
-                | Self::DateToLocaleDateString
-                | Self::DateToLocaleTimeString
-                | Self::DateToISOString
-                | Self::DateToJSON
-                | Self::DateToPrimitive
-                | Self::DateToTemporalInstant
+            | Self::DateValueOf
+            | Self::DateGetTimezoneOffset
+            | Self::DateGetFullYear
+            | Self::DateGetMonth
+            | Self::DateGetDate
+            | Self::DateGetDay
+            | Self::DateGetHours
+            | Self::DateGetMinutes
+            | Self::DateGetSeconds
+            | Self::DateGetMilliseconds
+            | Self::DateGetUTCFullYear
+            | Self::DateGetUTCMonth
+            | Self::DateGetUTCDate
+            | Self::DateGetUTCDay
+            | Self::DateGetUTCHours
+            | Self::DateGetUTCMinutes
+            | Self::DateGetUTCSeconds
+            | Self::DateGetUTCMilliseconds
+            | Self::DateGetYear
+        )
+    }
+
+    /// Date writes: the setters of the time value and its fields.
+    const fn is_date_write(self) -> bool {
+        matches!(
+            self,
+            Self::DateSetTime
+            | Self::DateSetFullYear
+            | Self::DateSetMonth
+            | Self::DateSetUTCMonth
+            | Self::DateSetDate
+            | Self::DateSetUTCDate
+            | Self::DateSetUTCFullYear
+            | Self::DateSetHours
+            | Self::DateSetMinutes
+            | Self::DateSetSeconds
+            | Self::DateSetMilliseconds
+            | Self::DateSetUTCHours
+            | Self::DateSetUTCMinutes
+            | Self::DateSetUTCSeconds
+            | Self::DateSetUTCMilliseconds
+            | Self::DateSetYear
+        )
+    }
+
+    /// Date conversions to strings, JSON and primitives.
+    const fn is_date_conversion(self) -> bool {
+        matches!(
+            self,
+            Self::DateToString
+            | Self::DateToDateString
+            | Self::DateToTimeString
+            | Self::DateToUTCString
+            | Self::DateToLocaleString
+            | Self::DateToLocaleDateString
+            | Self::DateToLocaleTimeString
+            | Self::DateToISOString
+            | Self::DateToJSON
+            | Self::DateToPrimitive
+            | Self::DateToTemporalInstant
         )
     }
 

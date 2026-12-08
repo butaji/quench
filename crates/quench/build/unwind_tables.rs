@@ -21,6 +21,11 @@ const SH_NAME: usize = 0x00;
 const SH_TYPE: usize = 0x04;
 const SH_OFFSET: usize = 0x18;
 const SHT_NULL: u32 = 0;
+/// Field widths in bytes of the ELF64 little-endian integers read here, and bits per byte.
+const ELF_HALF: usize = 2;
+const ELF_WORD: usize = 4;
+const ELF_XWORD: usize = 8;
+const BYTE_BITS: usize = 8;
 
 /// Drops the unwind sections of the object at `path`; an object that is not little-endian ELF64
 /// is left as it is.
@@ -33,20 +38,20 @@ pub fn drop_unwind_tables(path: &Path) {
         object[at..at + width]
             .iter()
             .rev()
-            .fold(0, |value, byte| value << 8 | usize::from(*byte))
+            .fold(0, |value, byte| value << BYTE_BITS | usize::from(*byte))
     };
-    let (table, entry) = (field(&object, SHOFF, 8), field(&object, SHENTSIZE, 2));
+    let (table, entry) = (field(&object, SHOFF, ELF_XWORD), field(&object, SHENTSIZE, ELF_HALF));
     let header = |index: usize| table + index * entry;
-    let names = field(&object, header(field(&object, SHSTRNDX, 2)) + SH_OFFSET, 8);
-    for index in 0..field(&object, SHNUM, 2) {
-        let name = &object[names + field(&object, header(index) + SH_NAME, 4)..];
+    let names = field(&object, header(field(&object, SHSTRNDX, ELF_HALF)) + SH_OFFSET, ELF_XWORD);
+    for index in 0..field(&object, SHNUM, ELF_HALF) {
+        let name = &object[names + field(&object, header(index) + SH_NAME, ELF_WORD)..];
         let name = &name[..name
             .iter()
             .position(|byte| *byte == 0)
             .unwrap_or(name.len())];
         if UNWIND_SECTIONS.contains(&name) {
             let at = header(index) + SH_TYPE;
-            object[at..at + 4].copy_from_slice(&SHT_NULL.to_le_bytes());
+            object[at..at + ELF_WORD].copy_from_slice(&SHT_NULL.to_le_bytes());
         }
     }
     fs::write(path, object).expect("write the support object");

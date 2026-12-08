@@ -69,9 +69,6 @@ pub static QUENCH_NARROW_UPPER_WORDS: [u64; value_encoding::NARROW_LOOKUP_CODES]
 pub(crate) use quench_bjit::shared_words;
 #[cfg_attr(not(feature = "jit"), allow(dead_code))] // a specializer's composition
 pub mod barrier;
-#[cfg_attr(not(test), allow(dead_code))]
-// the division is data the specializers will ask; today only its tests do
-pub mod division;
 pub mod flow;
 mod global;
 mod heap;

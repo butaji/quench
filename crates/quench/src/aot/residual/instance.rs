@@ -74,11 +74,13 @@ pub(super) fn instance(facts: &Facts, operator: u32, left: &Val, right: &Val) ->
         return Some(Instance::Decided(false));
     }
     let (classes, always) = objects(left)?;
-    let answers: Vec<bool> = classes
+    let (all, any) = classes
         .iter()
-        .map(|class| instance_of(facts, *class, *function))
-        .collect();
-    match (answers.iter().all(|holds| *holds), answers.contains(&true)) {
+        .fold((true, false), |(all, any), class| {
+            let holds = instance_of(facts, *class, *function);
+            (all && holds, any || holds)
+        });
+    match (all, any) {
         (true, _) if always => Some(Instance::Decided(true)),
         (true, _) => Some(Instance::Tagged(word::OBJECT_TAG)),
         (false, false) => Some(Instance::Decided(false)),

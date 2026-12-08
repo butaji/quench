@@ -9,9 +9,6 @@
 //! A full run that passes on a clean tree records the tree (`passed.rs`); `--passed` only answers
 //! whether the checked-out tree has that record.
 
-/// The marker that starts a comment in the gate's ratchet, budget and table files.
-const COMMENT: char = '#';
-
 mod aot;
 mod build;
 mod c_bound;
@@ -45,6 +42,7 @@ mod tiers;
 use std::process::ExitCode;
 
 use config::Config;
+use ratchet::COMMENT;
 use step::{Outcome, Step};
 
 /// The exit status of a run that was asked for something it cannot do.
