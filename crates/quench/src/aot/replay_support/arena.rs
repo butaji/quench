@@ -52,6 +52,7 @@ unsafe fn set_open(count: usize) {
 /// `bytes` of memory for a new object, aligned: the region arena's inside an open region (where the break moves
 /// contiguously), else the collected heap's, which may collect first; the process ends where the system gives no
 /// more.
+#[unsafe(export_name = "quench_arena_allocate")]
 pub(super) extern "C" fn arena_allocate(bytes: usize) -> *mut u8 {
     allocate_in(bytes, true, true)
 }

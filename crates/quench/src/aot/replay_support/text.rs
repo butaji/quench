@@ -129,6 +129,7 @@ const STRING_NON_ASCII: usize = 1 << (usize::BITS - 1);
 
 /// Ends the text as a string value: an arena copy of its length word, flagged where a byte lies past ASCII, then its
 /// bytes (`kinds::Val::Str`).
+#[unsafe(export_name = "quench_text_string")]
 pub(crate) extern "C" fn text_string() -> *const u8 {
     // SAFETY: the run's one thread owns the text, whose `written` bytes are at `at`; the copy has room for them past
     // its length word.

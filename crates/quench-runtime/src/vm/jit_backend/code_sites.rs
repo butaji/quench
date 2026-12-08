@@ -1,7 +1,7 @@
 //! The catching call sites of compiled functions, as a residual image's site table holds them
-//! (`aot::residual::unwind`), in the words `site_layout` names: each function's span, then each call site that
-//! catches, in its function's order. A site names no address of its own, being its span's. The collector reads no
-//! site: it scans the stack (`replay_support::collector`), so a call that may collect needs no entry.
+//! (`aot::residual::unwind`), in the words `site_layout` names: the spans a throw or a fault reads, then each call
+//! site that catches, in its function's order. A site names no address of its own, being its span's. The collector
+//! reads no site: it scans the stack (`replay_support::collector`), so a call that may collect needs no entry.
 use super::site_layout::{FRAMED, HEADER_BYTES, SITE_BYTES, SPAN_BYTES};
 use cranelift_codegen::{CompiledCode, MachExceptionHandler};
 
@@ -10,6 +10,9 @@ use cranelift_codegen::{CompiledCode, MachExceptionHandler};
 pub struct CodeSites {
     pub bytes: u32,
     pub framed: bool,
+    /// Whether an instruction may fault (a null object's field read): a fault in a function that keeps no frame
+    /// record is read off its span (`unwind::Table::from_fault`).
+    pub traps: bool,
     /// Each catching call site: its return address's offset, the stack pointer's distance below the frame pointer at
     /// the call, and its handler's offset.
     pub sites: Vec<[u32; 3]>,
@@ -24,6 +27,7 @@ impl CodeSites {
         Some(Self {
             bytes,
             framed: compiled.buffer.frame_layout().is_some_and(|layout| layout.framed),
+            traps: !compiled.buffer.traps().is_empty(),
             sites: catching_sites(compiled)?,
         })
     }
@@ -48,9 +52,21 @@ fn catching_sites(compiled: &CompiledCode) -> Option<Vec<[u32; 3]>> {
     Some(sites)
 }
 
-/// The site table of `functions` (each a function's declaration index and its sites): its bytes, with each span's
-/// function address 0, and where each address goes (the byte offset, the function's declaration index).
+/// Whether the site table holds the span of `code`, the function at `at` of `count` in address order: the first and
+/// the last bound the image's code (`unwind::Table::holds`), a function with catching sites names them, and one that
+/// keeps no frame record but may fault tells the fault where its return address is. Any other frame is passed by its
+/// frame record and needs no span.
+fn spanned(at: usize, count: usize, code: &CodeSites) -> bool {
+    at == 0 || at + 1 == count || !code.sites.is_empty() || (code.traps && !code.framed)
+}
+
+/// The site table of `functions` (each a function's declaration index and its sites, in address order): its bytes,
+/// with each span's function address 0, and where each address goes (the byte offset, the function's declaration
+/// index).
 pub fn site_table(functions: &[(u32, CodeSites)]) -> (Vec<u8>, Vec<(u32, u32)>) {
+    let count = functions.len();
+    let functions: Vec<&(u32, CodeSites)> =
+        functions.iter().enumerate().filter(|(at, (_, code))| spanned(*at, count, code)).map(|(_, f)| f).collect();
     let sites: usize = functions.iter().map(|(_, code)| code.sites.len()).sum();
     let mut bytes = Vec::with_capacity(HEADER_BYTES + functions.len() * SPAN_BYTES + sites * SITE_BYTES);
     for count in [functions.len(), sites] {
@@ -59,7 +75,7 @@ pub fn site_table(functions: &[(u32, CodeSites)]) -> (Vec<u8>, Vec<(u32, u32)>) 
     bytes.resize(HEADER_BYTES, 0);
     let mut addresses = Vec::with_capacity(functions.len());
     let mut end = 0;
-    for (function, code) in functions {
+    for (function, code) in &functions {
         end += code.sites.len() as u32;
         addresses.push((bytes.len() as u32, *function));
         bytes.extend_from_slice(&0u64.to_ne_bytes());

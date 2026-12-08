@@ -71,7 +71,8 @@ impl Table {
         }
     }
 
-    /// The span of the function whose code holds `pc`, by its index.
+    /// The span of the function whose code holds `pc`, by its index, where the table holds it (`code_sites`: a
+    /// function that catches or that faults without a frame record, and the first and last).
     fn span(&self, pc: usize) -> Option<(usize, &Span)> {
         self.spans.iter().enumerate().find(|(_, span)| {
             pc >= span.function && pc < span.function + (span.code & !FRAMED) as usize
@@ -91,20 +92,25 @@ impl Table {
         Some((site, span))
     }
 
-    /// Whether `pc` is in the image's code.
+    /// Whether `pc` is in the image's code: from the first span's function through the last's.
     pub(crate) fn holds(&self, pc: usize) -> bool {
-        self.span(pc).is_some()
+        match (self.spans.first(), self.spans.last()) {
+            (Some(first), Some(last)) => {
+                pc >= first.function && pc < last.function + (last.code & !FRAMED) as usize
+            }
+            _ => false,
+        }
     }
 
     /// Where a throw from the call whose return address is `pc`, in the frame whose frame pointer is `fp`, resumes:
-    /// that call site's handler, or the nearest caller's; `None` where the throw leaves the image uncaught.
+    /// that call site's handler, or the nearest caller's; `None` where the throw leaves the image's code uncaught (the
+    /// support never calls back into it, so the frame past the entry's is the support's).
     ///
     /// # Safety
     /// `pc` and `fp` must be a live call's return address and frame pointer in the image's code.
     pub(crate) unsafe fn from_call(&self, mut pc: usize, mut fp: usize) -> Option<Resume> {
-        loop {
-            let (site, span) = self.site(pc)?;
-            if let Some(site) = site {
+        while self.holds(pc) {
+            if let Some((Some(site), span)) = self.site(pc) {
                 return Some(Resume { pc: span.function + site.handler as usize, sp: fp - site.frame as usize, fp });
             }
             // SAFETY: a frame that calls keeps its frame record at its frame pointer: the caller's frame pointer,
@@ -114,11 +120,13 @@ impl Table {
                 fp = *(fp as *const usize);
             }
         }
+        None
     }
 
-    /// Where a fault at `pc` resumes, the frame pointer `fp` there: the handler of the frame's caller chain. A leaf
-    /// keeps no frame record, so its return address is `leaf_return` (the word at its stack pointer on x86-64, the
-    /// link register on AArch64) and the frame pointer is its caller's; any other function's frame pointer is its own.
+    /// Where a fault at `pc` resumes, the frame pointer `fp` there: the handler of the frame's caller chain; `None`
+    /// for a fault outside the image's code. A leaf keeps no frame record, so its return address is `leaf_return` (the
+    /// word at its stack pointer on x86-64, the link register on AArch64) and the frame pointer is its caller's; any
+    /// other function's frame pointer is its own. A leaf that may fault has its span, which says so (`code_sites`).
     ///
     /// # Safety
     /// `pc`, `leaf_return` and `fp` must be a faulting instruction's in the image's code.
@@ -128,10 +136,13 @@ impl Table {
         leaf_return: usize,
         fp: usize,
     ) -> Option<Resume> {
-        let (_, span) = self.span(pc)?;
+        if !self.holds(pc) {
+            return None;
+        }
+        let framed = self.span(pc).is_none_or(|(_, span)| span.code & FRAMED != 0);
         // SAFETY: the caller's contract; the frame record is live where the function keeps one.
         unsafe {
-            if span.code & FRAMED == 0 {
+            if !framed {
                 self.from_call(leaf_return, fp)
             } else {
                 self.from_call(*(fp as *const usize).add(1), *(fp as *const usize))

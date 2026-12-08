@@ -278,6 +278,7 @@ fn scaled(mut value: u64, mut exponent: i32, sign: u64) -> f64 {
 ///
 /// # Safety
 /// `length` must be writable.
+#[unsafe(export_name = "quench_number_fixed")]
 pub(super) unsafe extern "C" fn number_fixed(
     value: f64,
     digits: i32,
@@ -298,6 +299,7 @@ pub(super) unsafe extern "C" fn number_fixed(
 ///
 /// # Safety
 /// `length` must be writable.
+#[unsafe(export_name = "quench_number_precision")]
 pub(super) unsafe extern "C" fn number_precision(
     value: f64,
     digits: i32,
@@ -317,6 +319,7 @@ pub(super) unsafe extern "C" fn number_precision(
 ///
 /// # Safety
 /// `length` must be writable.
+#[unsafe(export_name = "quench_number_radix")]
 pub(super) unsafe extern "C" fn number_radix(
     value: f64,
     radix: i32,

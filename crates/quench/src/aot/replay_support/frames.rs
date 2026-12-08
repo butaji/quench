@@ -1,71 +1,18 @@
-//! The residual frames a collection reads (`collector`). Every collecting edge row (`lower::Edge::collects`) is
-//! entered through a stub that records the call: its return address into the residual code and the caller's frame
-//! pointer, then jumps to the row. A collection starts only inside such a row, so the record names the innermost
-//! residual frame, and the frame records lead from there to the entry's frame. At each frame's call site the site
-//! table (`unwind::Table::roots`) names the frame slots that hold live words (Cranelift's stack maps), so the marking
-//! reads exactly those. No collecting row takes an object among its arguments, so none is held only in a register.
+//! The residual frames' edges into the support: the collecting rows under their imported names, the preserving
+//! allocation stub, the entry's registration of the site table, the roots and its frame (`quench_sites`), and the
+//! callee-saved registers a collection reads with the stack (`collector::Heap::mark_stack`).
 
-/// The call the latest collecting edge row was entered by: the return address and the frame pointer.
-pub(super) static mut CALL: [usize; 2] = [0; 2];
+/// The collecting edge rows under the names the residual code imports them by: the rows themselves, since a
+/// collection reads the stack rather than a record of the call (`collector::Heap::mark_stack`).
+pub(super) use super::arena::arena_allocate as quench_arena_allocate;
+pub(super) use super::edges::{
+    number_fixed as quench_number_fixed, number_precision as quench_number_precision,
+    number_radix as quench_number_radix, text_string as quench_text_string,
+};
 
-/// The stubs: each named for its collecting edge row, recording the call into `CALL` and going on to the row's code.
-macro_rules! recorded {
-    ($($stub:ident => $row:path),* $(,)?) => {$(
-        #[cfg(target_arch = "x86_64")]
-        #[unsafe(naked)]
-        #[unsafe(no_mangle)]
-        pub(super) unsafe extern "C" fn $stub() {
-            core::arch::naked_asm!(
-                "mov r11, [rsp]",
-                "mov [rip + {call}], r11",
-                "mov [rip + {call} + 8], rbp",
-                "jmp {row}",
-                call = sym CALL,
-                row = sym $row,
-            )
-        }
-
-        #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
-        #[unsafe(naked)]
-        #[unsafe(no_mangle)]
-        pub(super) unsafe extern "C" fn $stub() {
-            core::arch::naked_asm!(
-                "adrp x16, {call}@PAGE",
-                "add x16, x16, {call}@PAGEOFF",
-                "stp x30, x29, [x16]",
-                "b {row}",
-                call = sym CALL,
-                row = sym $row,
-            )
-        }
-
-        #[cfg(all(target_arch = "aarch64", not(target_vendor = "apple")))]
-        #[unsafe(naked)]
-        #[unsafe(no_mangle)]
-        pub(super) unsafe extern "C" fn $stub() {
-            core::arch::naked_asm!(
-                "adrp x16, {call}",
-                "add x16, x16, :lo12:{call}",
-                "stp x30, x29, [x16]",
-                "b {row}",
-                call = sym CALL,
-                row = sym $row,
-            )
-        }
-    )*};
-}
-
-recorded! {
-    quench_arena_allocate => super::arena::arena_allocate,
-    quench_number_fixed => super::edges::number_fixed,
-    quench_number_precision => super::edges::number_precision,
-    quench_number_radix => super::edges::number_radix,
-    quench_text_string => super::edges::text_string,
-}
-
-/// The preserving allocation edge row's stub (`lower::PRESERVING`): it records the call as `recorded!`'s stubs do, and keeps every
-/// register but the result, so the residual caller's values stay in registers across the row's cold call (Cranelift's
-/// `preserve_all` convention). The call-clobbered registers are saved around the row, the vector ones whole.
+/// The preserving allocation edge row's stub (`lower::PRESERVING`): it keeps every register but the result, so the
+/// residual caller's values stay in registers across the row's cold call (Cranelift's `preserve_all` convention). The
+/// call-clobbered registers are saved around the row, the vector ones whole.
 #[cfg(target_arch = "x86_64")]
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
@@ -74,9 +21,6 @@ pub(super) unsafe extern "C" fn quench_arena_allocate_preserving() {
     // eight bytes align it for the row's call.
     core::arch::naked_asm!(
         "push r11",
-        "mov r11, [rsp + 8]",
-        "mov [rip + {call}], r11",
-        "mov [rip + {call} + 8], rbp",
         "push rcx", "push rdx", "push rsi", "push rdi", "push r8", "push r9", "push r10",
         "sub rsp, 264",
         "movdqu [rsp], xmm0", "movdqu [rsp + 16], xmm1", "movdqu [rsp + 32], xmm2", "movdqu [rsp + 48], xmm3",
@@ -93,57 +37,38 @@ pub(super) unsafe extern "C" fn quench_arena_allocate_preserving() {
         "add rsp, 264",
         "pop r10", "pop r9", "pop r8", "pop rdi", "pop rsi", "pop rdx", "pop rcx", "pop r11",
         "ret",
-        call = sym CALL,
         row = sym super::arena::arena_allocate,
     )
 }
 
-/// The aarch64 body of `quench_arena_allocate_preserving`, after the record of `CALL`'s address in x16: saves x1-x18, the link
-/// register and every vector register whole (`preserve_all`), calls the row and restores them.
+/// `quench_arena_allocate_preserving` on aarch64: saves x1-x18, the link register and every vector register whole.
 #[cfg(target_arch = "aarch64")]
-macro_rules! preserving_body {
-    ($($address:literal),*) => {
-        core::arch::naked_asm!(
-            "stp x16, x17, [sp, #-16]!",
-            $($address,)*
-            "stp x30, x29, [x16]",
-            "stp x1, x2, [sp, #-16]!", "stp x3, x4, [sp, #-16]!", "stp x5, x6, [sp, #-16]!",
-            "stp x7, x8, [sp, #-16]!", "stp x9, x10, [sp, #-16]!", "stp x11, x12, [sp, #-16]!",
-            "stp x13, x14, [sp, #-16]!", "stp x15, x18, [sp, #-16]!", "stp x30, xzr, [sp, #-16]!",
-            "stp q0, q1, [sp, #-32]!", "stp q2, q3, [sp, #-32]!", "stp q4, q5, [sp, #-32]!", "stp q6, q7, [sp, #-32]!",
-            "stp q8, q9, [sp, #-32]!", "stp q10, q11, [sp, #-32]!", "stp q12, q13, [sp, #-32]!",
-            "stp q14, q15, [sp, #-32]!", "stp q16, q17, [sp, #-32]!", "stp q18, q19, [sp, #-32]!",
-            "stp q20, q21, [sp, #-32]!", "stp q22, q23, [sp, #-32]!", "stp q24, q25, [sp, #-32]!",
-            "stp q26, q27, [sp, #-32]!", "stp q28, q29, [sp, #-32]!", "stp q30, q31, [sp, #-32]!",
-            "bl {row}",
-            "ldp q30, q31, [sp], #32", "ldp q28, q29, [sp], #32", "ldp q26, q27, [sp], #32", "ldp q24, q25, [sp], #32",
-            "ldp q22, q23, [sp], #32", "ldp q20, q21, [sp], #32", "ldp q18, q19, [sp], #32", "ldp q16, q17, [sp], #32",
-            "ldp q14, q15, [sp], #32", "ldp q12, q13, [sp], #32", "ldp q10, q11, [sp], #32", "ldp q8, q9, [sp], #32",
-            "ldp q6, q7, [sp], #32", "ldp q4, q5, [sp], #32", "ldp q2, q3, [sp], #32", "ldp q0, q1, [sp], #32",
-            "ldp x30, xzr, [sp], #16",
-            "ldp x15, x18, [sp], #16", "ldp x13, x14, [sp], #16", "ldp x11, x12, [sp], #16",
-            "ldp x9, x10, [sp], #16", "ldp x7, x8, [sp], #16", "ldp x5, x6, [sp], #16",
-            "ldp x3, x4, [sp], #16", "ldp x1, x2, [sp], #16",
-            "ldp x16, x17, [sp], #16",
-            "ret",
-            call = sym CALL,
-            row = sym super::arena::arena_allocate,
-        )
-    };
-}
-
-#[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
 pub(super) unsafe extern "C" fn quench_arena_allocate_preserving() {
-    preserving_body!("adrp x16, {call}@PAGE", "add x16, x16, {call}@PAGEOFF")
-}
-
-#[cfg(all(target_arch = "aarch64", not(target_vendor = "apple")))]
-#[unsafe(naked)]
-#[unsafe(no_mangle)]
-pub(super) unsafe extern "C" fn quench_arena_allocate_preserving() {
-    preserving_body!("adrp x16, {call}", "add x16, x16, :lo12:{call}")
+    core::arch::naked_asm!(
+        "stp x16, x17, [sp, #-16]!",
+        "stp x1, x2, [sp, #-16]!", "stp x3, x4, [sp, #-16]!", "stp x5, x6, [sp, #-16]!",
+        "stp x7, x8, [sp, #-16]!", "stp x9, x10, [sp, #-16]!", "stp x11, x12, [sp, #-16]!",
+        "stp x13, x14, [sp, #-16]!", "stp x15, x18, [sp, #-16]!", "stp x30, xzr, [sp, #-16]!",
+        "stp q0, q1, [sp, #-32]!", "stp q2, q3, [sp, #-32]!", "stp q4, q5, [sp, #-32]!", "stp q6, q7, [sp, #-32]!",
+        "stp q8, q9, [sp, #-32]!", "stp q10, q11, [sp, #-32]!", "stp q12, q13, [sp, #-32]!",
+        "stp q14, q15, [sp, #-32]!", "stp q16, q17, [sp, #-32]!", "stp q18, q19, [sp, #-32]!",
+        "stp q20, q21, [sp, #-32]!", "stp q22, q23, [sp, #-32]!", "stp q24, q25, [sp, #-32]!",
+        "stp q26, q27, [sp, #-32]!", "stp q28, q29, [sp, #-32]!", "stp q30, q31, [sp, #-32]!",
+        "bl {row}",
+        "ldp q30, q31, [sp], #32", "ldp q28, q29, [sp], #32", "ldp q26, q27, [sp], #32", "ldp q24, q25, [sp], #32",
+        "ldp q22, q23, [sp], #32", "ldp q20, q21, [sp], #32", "ldp q18, q19, [sp], #32", "ldp q16, q17, [sp], #32",
+        "ldp q14, q15, [sp], #32", "ldp q12, q13, [sp], #32", "ldp q10, q11, [sp], #32", "ldp q8, q9, [sp], #32",
+        "ldp q6, q7, [sp], #32", "ldp q4, q5, [sp], #32", "ldp q2, q3, [sp], #32", "ldp q0, q1, [sp], #32",
+        "ldp x30, xzr, [sp], #16",
+        "ldp x15, x18, [sp], #16", "ldp x13, x14, [sp], #16", "ldp x11, x12, [sp], #16",
+        "ldp x9, x10, [sp], #16", "ldp x7, x8, [sp], #16", "ldp x5, x6, [sp], #16",
+        "ldp x3, x4, [sp], #16", "ldp x1, x2, [sp], #16",
+        "ldp x16, x17, [sp], #16",
+        "ret",
+        row = sym super::arena::arena_allocate,
+    )
 }
 
 /// The site edge row (`lower::Edge::Sites`): registers the site table and the collector's roots, the entry's frame
