@@ -97,9 +97,10 @@ fn dense_view<S: Stage, F: ElementFrame<S>>(
     prove_and_keep(stage, frame, base, writable, miss)
 }
 
-/// `base[key]` by the VM's own element step, once the dense arm and the key's int32 left it.
-#[cfg_attr(not(stencil_build), cold, inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
+/// `base[key]` by the VM's own element step, once the dense arm and the key's int32 left it. Inline: out of
+/// line, it took the frame's address on the dense read's own path, so a lane frame with no host step (whose
+/// `index_get_host` folds to `None`) was written whole per execution.
+#[inline(always)]
 fn read_host<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -362,10 +363,8 @@ fn write_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// The VM's indexed read of `base[key]` into `destination`, which the frame takes where the dense
-/// arm leaves it.
-#[cold]
-#[cfg_attr(not(stencil_build), inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
+/// arm leaves it; its VM step is out of line behind the frame's gate (`callout::loading`).
+#[inline(always)]
 fn load_element<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -381,10 +380,8 @@ fn load_element<S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// The VM's keyed store of `object[index] = value`, which the frame takes where the dense arm
-/// leaves it.
-#[cold]
-#[cfg_attr(not(stencil_build), inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
+/// leaves it; its VM step is out of line behind the frame's gate (`callout::storing`).
+#[inline(always)]
 fn store_element<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

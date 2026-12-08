@@ -173,7 +173,23 @@ pub(super) fn storing<S: NumericStage, F: NumericFrame<S>>(
     if !frame.general_stores() {
         return None;
     }
-    frame.vm_step(stage, call, None).map(|(word, _)| word)
+    vm_step_out(stage, frame, call, None).map(|(word, _)| word)
+}
+
+/// The frame's VM step behind a call-out's gate (`general_stores`, `general_loads`), out of line: the gate is
+/// tested inline, so a frame whose gate is false (the lane's) passes itself to no call, and a frame built per
+/// execution stays in registers; the interpreter's 1.8 KB lane frame was written whole on every element read
+/// because a call that only answered `Unresolved` took its address.
+#[cold]
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
+fn vm_step_out<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    call: CallOut,
+    destination: Option<Register>,
+) -> Option<(S::Word, F::Fact)> {
+    frame.vm_step(stage, call, destination)
 }
 
 /// A load row's VM call-out, defining `destination`, where the frame takes the general reads in place
@@ -188,7 +204,8 @@ pub(super) fn loading<S: NumericStage, F: NumericFrame<S>>(
     if !frame.general_loads() {
         return Step::Unresolved;
     }
-    calling(stage, frame, call, Some(destination))
+    let answer = vm_step_out(stage, frame, call, Some(destination));
+    defining(stage, frame, answer, Some(destination))
 }
 
 /// A row whose operation is the VM's: the frame makes it, and the word it defines, if any, is
