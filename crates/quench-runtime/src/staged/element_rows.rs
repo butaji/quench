@@ -23,6 +23,10 @@ use crate::bytecode::{Op, WideInstruction};
 use crate::bytecode::{Operand, Register};
 use crate::typed_ir::Type;
 
+#[path = "element_rows/host_steps.rs"]
+mod host_steps;
+use host_steps::{load_element, read_host, store_element};
+
 /// An array's elements as an access reads them, once proved: a dense array's backing or a
 /// typed array's elements, whose kind the proof carries.
 #[derive(Clone, Copy)]
@@ -95,37 +99,6 @@ fn dense_view<S: Stage, F: ElementFrame<S>>(
         return Some(view);
     }
     prove_and_keep(stage, frame, base, writable, miss)
-}
-
-/// `base[key]` by the VM's own element step, once the dense arm and the key's int32 left it, where
-/// the frame has one (`PropertyFrame::reads_index_host`): a frame without leaves here, in line, so
-/// the cold step never takes it.
-#[inline(always)]
-fn read_host<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    object: S::Word,
-    key: Operand,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    if !frame.reads_index_host() {
-        return None;
-    }
-    index_host_read(stage, frame, object, key, miss)
-}
-
-/// `read_host`'s step.
-#[cfg_attr(not(stencil_build), cold, inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
-fn index_host_read<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    object: S::Word,
-    key: Operand,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    let key = frame.key_word(stage, key)?;
-    frame.index_get_host(stage, object, key, miss)
 }
 
 /// `base[key]` of a frame that keeps no views: the element of any backing in place, else the
@@ -376,64 +349,6 @@ fn write_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     } else {
         unreachable!()
     }
-}
-
-/// The VM's indexed read of `base[key]` into `destination`, which the frame takes where the dense
-/// arm leaves it and it makes general loads (`NumericFrame::general_loads`): a frame that makes
-/// none leaves here, in line, so the cold call never takes it.
-#[inline(always)]
-fn load_element<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operands: (Operand, Operand),
-    destination: Register,
-) -> Step<S::Word, F::Control> {
-    if !frame.general_loads() {
-        return Step::Unresolved;
-    }
-    element_load_call(stage, frame, operands, destination)
-}
-
-/// `load_element`'s call-out.
-#[cold]
-#[cfg_attr(not(stencil_build), inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
-fn element_load_call<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    (base, key): (Operand, Operand),
-    destination: Register,
-) -> Step<S::Word, F::Control> {
-    super::callout::calling(
-        stage,
-        frame,
-        super::CallOut::LoadElement { base, key },
-        Some(destination),
-    )
-}
-
-/// The VM's keyed store of `object[index] = value`, which the frame takes where the dense arm
-/// leaves it.
-#[cold]
-#[cfg_attr(not(stencil_build), inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
-fn store_element<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    (object, index, value): (Register, Register, Register),
-    strict: bool,
-) -> Step<S::Word, F::Control> {
-    super::callout::storing(
-        stage,
-        frame,
-        super::CallOut::StoreElement {
-            object,
-            index,
-            value,
-            strict,
-        },
-    )
-    .map_or(Step::Unresolved, Step::Value)
 }
 
 /// The element rows of an operation no element row admits: the frame's catch-all arm.
