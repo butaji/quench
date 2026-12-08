@@ -154,6 +154,13 @@ impl<R: HostRegisters> Frame<Concrete> for HostFrame<'_, R> {
         stash_raise(&mut self.raised, result)
     }
 
+    /// The VM's ToPropertyKey of the register `source`. A raise is stashed for the runner.
+    fn property_key(&mut self, stage: &mut Concrete, source: Register) -> Option<(u64, ())> {
+        let value = Value::from_bits(self.read(stage, source));
+        let key = self.vm.to_property_key(self.program, value);
+        stash_raise(&mut self.raised, key).map(|key| (key.to_bits(), ()))
+    }
+
     fn vm_step(
         &mut self,
         _stage: &mut Concrete,

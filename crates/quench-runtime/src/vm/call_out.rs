@@ -136,7 +136,6 @@ impl Vm {
         operand: Value,
     ) -> Result<Option<Value>, JsError> {
         match operation {
-            CallOut::PropertyKey { .. } => self.to_property_key(p, operand).map(Some),
             CallOut::Equality { .. }
             | CallOut::Binary { .. }
             | CallOut::Delete { .. }

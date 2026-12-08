@@ -12,7 +12,6 @@ pub(super) fn answered_by_frame(operation: &CallOut) -> bool {
             | CallOut::ForInNext { .. }
             | CallOut::Binary { .. }
             | CallOut::Equality { .. }
-            | CallOut::PropertyKey { .. }
             | CallOut::Decide { .. }
             | CallOut::DecideOperand { .. }
             | CallOut::StoreField { .. }

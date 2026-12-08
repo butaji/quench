@@ -133,6 +133,10 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         }
         Some(())
     }
+    /// The key the caller converted at the program's edge (`ClosedPlans::host`).
+    fn property_key(&mut self, _stage: &mut Emit<'_, '_>, _source: Register) -> Option<(ir::Value, Rep)> {
+        self.plans.host
+    }
     /// There is no VM: an environment local's load is the caller's frame slot (`ClosedPlans::environment`).
     fn vm_step(
         &mut self,

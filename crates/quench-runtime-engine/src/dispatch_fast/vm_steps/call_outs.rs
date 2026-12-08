@@ -45,7 +45,7 @@ unsafe fn vm_operation_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
     let after = unsafe { (*cx).registers };
     if after.0 != r.0 {
         let resume = unsafe { call_out_resume((*cx).base, ip, instruction, edge) };
-        let (_, result) = decode_call_out(code, instruction);
+        let result = host_destination(code, instruction);
         return left_at(cx, resume, result.map_or(Value::UNDEFINED, |register| after.get(register)));
     }
     if holds {
@@ -55,20 +55,18 @@ unsafe fn vm_operation_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
     }
 }
 
-/// The call-out `instruction` decodes to, and the register its result is written to.
-fn decode_call_out(
+/// The register the host step of `instruction` defines, if any (`Operation::host_step`).
+fn host_destination(
     code: &quench_runtime::bytecode::ResidualProgram,
     instruction: WideInstruction,
-) -> (
-    quench_runtime::staged::CallOut,
-    Option<quench_runtime::bytecode::Register>,
-) {
+) -> Option<quench_runtime::bytecode::Register> {
     quench_runtime::staged::Operation::<(), ()>::decode(
         instruction,
         quench_runtime::staged::DecodeContext::of(code),
     )
-    .and_then(|row| row.call_out())
-    .expect("a call-out record decodes")
+    .and_then(|row| row.host_step())
+    .expect("a host step record decodes")
+    .destination
 }
 
 /// The instruction a call-out that left the body resumes at: a decision that failed took its jump

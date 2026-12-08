@@ -244,6 +244,16 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         true
     }
 
+    /// The VM's ToPropertyKey of the register `source` at the frame's site. A raise is stashed for the runner.
+    #[inline(always)]
+    fn property_key(&mut self, stage: &mut Concrete, source: Register) -> Option<(u64, InterpreterFact)> {
+        let value = Value::from_bits(self.read(stage, source));
+        let program = self.program;
+        let key = self.vm().to_property_key(program, value);
+        crate::vm::call_out::stash_raise(&mut self.raised, key)
+            .map(|key| (key.to_bits(), InterpreterFact::Value))
+    }
+
     /// The VM's operation for a name read, a global `typeof` or a store, a for-in step, an async
     /// iterator and a template object (`CallOut`), at the frame's site. A raise is stashed for the runner.
     #[inline(always)]

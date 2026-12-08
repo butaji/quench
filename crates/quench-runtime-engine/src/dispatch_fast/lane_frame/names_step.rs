@@ -24,9 +24,6 @@ pub(super) unsafe fn fast_names_step(
         CallOut::ForInNext { .. } => vm
             .for_in_step_listed(second?)
             .map(|key| key.unwrap_or(Value::DELETED)),
-        // ToPropertyKey of a primitive: the VM's conversion, which runs no guest code for one. An object's
-        // conversion calls its `toString` or `valueOf`, so the general step makes it.
-        CallOut::PropertyKey { .. } => fast_property_key(cx, vm, second),
         _ => None,
     }
 }
@@ -222,10 +219,14 @@ fn fast_copy_data_properties(
     Some(Value::UNDEFINED)
 }
 
-/// `ToPropertyKey` of the primitive `second`, which the VM converts without guest code.
+/// `ToPropertyKey` of the primitive `source`, which the VM converts without guest code. An object's
+/// conversion calls its `toString` or `valueOf`, so the general step makes it.
+///
+/// # Safety
+/// `cx` is the running lane's context.
 #[inline]
-fn fast_property_key(cx: *mut (), vm: &mut Vm, second: Option<Value>) -> Option<Value> {
-    let source = second?;
+pub(super) unsafe fn primitive_property_key(cx: *mut (), source: Value) -> Option<Value> {
+    let vm = unsafe { vm(cx.cast::<LaneContext>()) };
     if vm.is_object_like(source) {
         return None;
     }

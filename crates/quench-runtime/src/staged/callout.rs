@@ -16,6 +16,7 @@ const CALL_OUT_INLINE_ARGUMENTS: usize = 8;
 mod lowering;
 #[path = "callout/vocabulary.rs"]
 mod vocabulary;
+pub use lowering::HostStep;
 pub use vocabulary::{CallOut, NumericUpdate};
 
 /// The registers the VM reads for a `CallOut`: up to two of fixed place, and a list a call
@@ -174,8 +175,7 @@ impl CallOut {
                 base: left,
                 key: right,
             } => [Some(left), Some(right)],
-            Self::PropertyKey { source: operand }
-            | Self::ForInNext { state: operand } => [None, Some(operand)],
+            Self::ForInNext { state: operand } => [None, Some(operand)],
             Self::ArgumentGet { index, .. } => [Some(index), None],
             _ => return self.store_operands(),
         };

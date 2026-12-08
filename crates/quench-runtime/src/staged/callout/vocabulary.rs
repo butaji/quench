@@ -8,7 +8,6 @@ use crate::bytecode::{FieldLookup, Operand};
 /// The tag byte of each `CallOut`, which a helper-call row passes as its immediate.
 pub(crate) const TAG_EQUALITY: u8 = 0;
 pub(crate) const TAG_BINARY: u8 = 1;
-pub(crate) const TAG_PROPERTY_KEY: u8 = 2;
 pub(crate) const TAG_PROTOCOL: u8 = 3;
 pub(crate) const TAG_FOR_IN_NEXT: u8 = 4;
 pub(crate) const TAG_LOAD_ENV_LOCAL: u8 = 5;
@@ -61,9 +60,6 @@ pub enum CallOut {
         right: Operand,
         operator: u32,
     } = TAG_BINARY,
-    /// ToPropertyKey of `source` (`Vm::to_property_key`): a Number allocates, an object runs
-    /// guest code.
-    PropertyKey { source: Register } = TAG_PROPERTY_KEY,
     /// An iteration or spread step over its operand registers (`Protocol`).
     Protocol {
         step: Protocol,

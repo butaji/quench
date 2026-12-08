@@ -3,15 +3,35 @@
 
 use super::*;
 
+/// What the host completes in place of a row whose words leave part of it (`Vm::call_out_row`): the
+/// register it defines, and whether its owner is the running activation (`CallOut::names_activation`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct HostStep {
+    pub destination: Option<Register>,
+    pub names_activation: bool,
+}
+
 impl<W, P> Operation<W, P> {
+    /// The host's step of a row it completes in place: a row that calls out, or one whose words
+    /// leave the rest to a typed frame capability the host answers (`Frame::property_key`).
+    pub fn host_step(&self) -> Option<HostStep> {
+        if let Self::PropertyKey { destination, .. } = *self {
+            return Some(HostStep {
+                destination: Some(destination),
+                names_activation: false,
+            });
+        }
+        let (call, destination) = self.call_out()?;
+        Some(HostStep {
+            destination,
+            names_activation: call.names_activation(),
+        })
+    }
+
     /// The VM operation of a row that calls out, and the register it defines, if any; `None`
     /// for a row that never does.
     pub fn call_out(&self) -> Option<(CallOut, Option<Register>)> {
         Some(match *self {
-            Self::PropertyKey {
-                destination,
-                source,
-            } => (CallOut::PropertyKey { source }, Some(destination)),
             Self::Equality {
                 destination,
                 left,

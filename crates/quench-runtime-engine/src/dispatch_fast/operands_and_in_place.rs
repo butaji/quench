@@ -326,16 +326,16 @@ fn beside_call_out(
     if !instruction.op().steps_with_result() || instruction.result_flags() & RETURN_REGISTER != 0 {
         return Err(exit(ip));
     }
-    let (operation, _) = quench_runtime::staged::Operation::<(), ()>::decode(
+    let step = quench_runtime::staged::Operation::<(), ()>::decode(
         instruction,
         quench_runtime::staged::DecodeContext::of(code),
     )
-    .and_then(|row| row.call_out())
-    .expect("a result step is a call-out row");
+    .and_then(|row| row.host_step())
+    .expect("a result step is a host step");
     // A step of the activation's own names has its owner only beside a native's deferred call
     // (`Vm::running_owner`'s window); beside any other frameless activation, such as a resumed
     // job's, the general path makes the activations frames first.
-    if operation.names_activation() && unsafe { vm(cx) }.lane.deferred.is_none() {
+    if step.names_activation && unsafe { vm(cx) }.lane.deferred.is_none() {
         return Err(exit(ip));
     }
     unwound_in_place(cx, ip, |vm, code| {

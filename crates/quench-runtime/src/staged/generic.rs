@@ -365,8 +365,7 @@ fn property_key<S: NumericStage, F: NumericFrame<S>>(
         |_| Some(bits),
         #[inline(always)]
         |stage| {
-            let (key, fact) =
-                frame.vm_step(stage, CallOut::PropertyKey { source }, Some(destination))?;
+            let (key, fact) = frame.property_key(stage, source)?;
             converted = Some(fact);
             Some(key)
         },
