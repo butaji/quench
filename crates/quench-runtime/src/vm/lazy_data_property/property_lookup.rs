@@ -87,8 +87,8 @@ impl Vm {
             writable: Some(true),
             enumerable: None,
             configurable: None,
-            getter: None,
-            setter: None,
+            get: None,
+            set: None,
         };
         if self.heap.array(holder).is_some()
             && let PropertyKey::String(atom) = key

@@ -14,8 +14,8 @@ fn legacy_accessor_descriptor(native: Native, function: Value) -> PropertyDescri
         writable: None,
         enumerable: Some(true),
         configurable: Some(true),
-        getter,
-        setter,
+        get: getter,
+        set: setter,
     }
 }
 

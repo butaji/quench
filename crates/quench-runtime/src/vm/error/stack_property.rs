@@ -201,8 +201,8 @@ impl Vm {
                 writable: None,
                 enumerable: Some(false),
                 configurable: Some(true),
-                getter: Some(getter),
-                setter: Some(setter),
+                get: Some(getter),
+                set: Some(setter),
             },
         )?;
         Ok(())

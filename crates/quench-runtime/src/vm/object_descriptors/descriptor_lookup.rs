@@ -19,8 +19,8 @@ impl Vm {
             writable,
             enumerable,
             configurable,
-            getter,
-            setter,
+            get: getter,
+            set: setter,
         };
         if record.has_accessor_fields() && record.has_data_fields() {
             return Err(self.type_error(
@@ -51,8 +51,8 @@ impl Vm {
             writable: writable.map(|v| self.truthy(v)),
             enumerable: enumerable.map(|v| self.truthy(v)),
             configurable: configurable.map(|v| self.truthy(v)),
-            getter,
-            setter,
+            get: getter,
+            set: setter,
         }
     }
 
@@ -79,8 +79,8 @@ impl Vm {
                         writable: None,
                         enumerable: Some(attributes.enumerable),
                         configurable: Some(attributes.configurable),
-                        getter: Some(attributes.getter.unwrap_or(Value::UNDEFINED)),
-                        setter: Some(attributes.setter.unwrap_or(Value::UNDEFINED)),
+                        get: Some(attributes.getter.unwrap_or(Value::UNDEFINED)),
+                        set: Some(attributes.setter.unwrap_or(Value::UNDEFINED)),
                     }
                 } else {
                     PropertyDescriptorRecord {
@@ -88,8 +88,8 @@ impl Vm {
                         writable: Some(attributes.writable),
                         enumerable: Some(attributes.enumerable),
                         configurable: Some(attributes.configurable),
-                        getter: None,
-                        setter: None,
+                        get: None,
+                        set: None,
                     }
                 }
             }))

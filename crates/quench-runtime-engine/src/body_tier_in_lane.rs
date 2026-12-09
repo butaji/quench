@@ -6,7 +6,7 @@ use super::{LaneBody, LaneLeaves, LaneView};
 use crate::compiled::LaneExit;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use entries::{LaneViewEntryOps, holds_work};
+use entries::LaneViewEntryOps;
 use leaves::{LaneViewLeaveOps, name_leave};
 use publish::LaneViewPublishOps;
 use quench_runtime::vm::tier_machine::TierEvent;
@@ -111,13 +111,6 @@ impl LaneView {
         let exits = self.entry.note_leave();
         name_leave(leaves_at, exit, method, left_new);
         self.settle_leave(body, exits)
-    }
-
-    /// Whether the default mode starts this function's body on b-jit (`LaneBodyHistory::base_first`): one not promoted
-    /// past it, none of whose loops holds its work (`holds_work`). Such a loop keeps its own region, which tiers up by its
-    /// measured runs; a stencil body around it never would (c_i32_indirect: 263 Ir/iter in it, 13 in the loop's u-jit region).
-    pub(crate) fn starts_on_base(&self, history: LaneBodyHistory) -> bool {
-        !history.promoted && !self.loops.iter().any(|site| holds_work(self.tiers, site))
     }
 
     /// Notes the level of the compile it plans now: quick, of about `ir` IR instructions, or optimizing.

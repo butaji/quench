@@ -84,7 +84,7 @@ impl Vm {
                 self.type_error(p, "proxy set trap changed a frozen target property".into())
             );
         }
-        if !is_data && descriptor.setter.is_none_or(Value::is_undefined) {
+        if !is_data && descriptor.set.is_none_or(Value::is_undefined) {
             return Err(self.type_error(
                 p,
                 "proxy set trap accepted a property without a setter".into(),

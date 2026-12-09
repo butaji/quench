@@ -10,7 +10,7 @@ impl Vm {
         record: &super::super::object_descriptors::PropertyDescriptorRecord,
     ) -> Result<(), JsError> {
         // ToPropertyDescriptor's checks, which a descriptor object would have passed.
-        if [record.getter, record.setter]
+        if [record.get, record.set]
             .into_iter()
             .flatten()
             .any(|accessor| !accessor.is_undefined() && !self.is_function(accessor))
@@ -47,8 +47,8 @@ impl Vm {
             writable: fields.writable,
             enumerable: fields.enumerable,
             configurable: fields.configurable,
-            getter: fields.get,
-            setter: fields.set,
+            get: fields.get,
+            set: fields.set,
         };
         self.check_descriptor_fields(&program, &record)?;
         let key = self.embedding_value(key)?;
@@ -223,8 +223,8 @@ impl Vm {
                 writable: Some(writable),
                 enumerable: Some(enumerable),
                 configurable: Some(configurable),
-                getter: None,
-                setter: None,
+                get: None,
+                set: None,
             },
         )
     }
@@ -300,7 +300,7 @@ fn full_data_descriptor(
         writable: Some(writable),
         enumerable: Some(enumerable),
         configurable: Some(configurable),
-        getter: None,
-        setter: None,
+        get: None,
+        set: None,
     }
 }

@@ -161,15 +161,14 @@ fn jit_route_outcome(
     direct: &dyn Fn(&Vm) -> Vec<crate::compiled::DirectCandidates>,
 ) -> Option<crate::compiled::LaneBodyOutcome> {
     let base_only = true;
-    let base_first = base_first_start(own, vm);
     match crate::compiled::admission::route_for_lane(crate::compiled::admission::LaneRouteFacts {
         ahead_image: false,
-        base_only: base_only || base_first,
+        base_only,
     }) {
         // `--b-jit` stitches its body at once: it calls the callees its sites recorded by their entries and waits for none.
-        crate::compiled::admission::LaneRoute::Base => base_route(
-            vm, code, function, parameters, own, work, base_first, direct,
-        ),
+        crate::compiled::admission::LaneRoute::Base => {
+            base_route(vm, code, function, parameters, own, work, direct)
+        }
         crate::compiled::admission::LaneRoute::Ahead => {
             unreachable!("an ahead image's program returned above")
         }
@@ -239,25 +238,7 @@ fn with_looped(
     }
 }
 
-/// Whether a start runs on the base tier first, recording the choice in the view's history (`jit_lane_body`).
-fn base_first_start(own: &LaneView, vm: &Vm) -> bool {
-    // The default mode starts each body on the tier below u-jit: its b-jit body's completions then weigh the
-    // u-jit compile over it (`LaneView::promote_base_body`), so the default is never costlier than b-jit.
-    let history = own.tier().history.get();
-    let base_first = own.starts_on_base(history) && !vm.programs.tiers().admits_all && false;
-    if base_first && !history.base_first {
-        own.tier()
-            .history
-            .set(quench_runtime::vm::engine_types::LaneBodyHistory {
-                base_first: true,
-                ..history
-            });
-    }
-    base_first
-}
-
-/// The base route of a start (`jit_lane_body`): the stitched body's outcome, or `None` where a base-first
-/// start the stencil tier refuses goes on to the lane tier.
+/// The base route of a start (`jit_lane_body`): the stitched body's outcome.
 fn base_route(
     vm: &mut Vm,
     code: &ResidualProgram,
@@ -265,23 +246,11 @@ fn base_route(
     parameters: &[Value],
     own: &LaneView,
     work: &crate::compiled::LaneBodyStart<'_>,
-    base_first: bool,
     direct: &dyn Fn(&Vm) -> Vec<crate::compiled::DirectCandidates>,
 ) -> Option<crate::compiled::LaneBodyOutcome> {
     let generic = work.generic;
     match vm.base_unit_or_outcome(code, function, parameters, own) {
         Ok(unit) => Some(vm.base_body_work(unit, code, function, generic, parameters, own, direct)),
-        // A body the stencil tier refuses in default starts on the tier above it, never stays in the lane.
-        Err(_) if base_first => {
-            own.tier()
-                .history
-                .set(quench_runtime::vm::engine_types::LaneBodyHistory {
-                    base_first: false,
-                    promoted: true,
-                    ..own.tier().history.get()
-                });
-            None
-        }
         Err(outcome) => Some(outcome),
     }
 }

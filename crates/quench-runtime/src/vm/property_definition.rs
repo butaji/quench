@@ -1,4 +1,5 @@
 use super::object_descriptors::{PropertyDescriptorRecord, TypedArrayIndexKey};
+use crate::api::DescriptorFields;
 use super::property_key::PropertyKey;
 use super::*;
 
@@ -11,21 +12,16 @@ pub enum PropertyDefinitionKind {
     Reflect,
 }
 
-pub(super) struct RootedPropertyDescriptor {
-    value: Option<RootId>,
-    getter: Option<RootId>,
-    setter: Option<RootId>,
-    writable: Option<bool>,
-    enumerable: Option<bool>,
-    configurable: Option<bool>,
-}
+/// A property descriptor whose object fields are GC roots: the `PropertyDescriptorRecord` shape
+/// over `RootId`s, so a definition keeps its values alive while guest code runs.
+pub(super) type RootedPropertyDescriptor = DescriptorFields<RootId>;
 
 impl RootedPropertyDescriptor {
     pub(super) fn new(heap: &mut Heap, record: PropertyDescriptorRecord) -> Self {
         Self {
             value: record.value.map(|v| heap.root(v)),
-            getter: record.getter.map(|v| heap.root(v)),
-            setter: record.setter.map(|v| heap.root(v)),
+            get: record.get.map(|v| heap.root(v)),
+            set: record.set.map(|v| heap.root(v)),
             writable: record.writable,
             enumerable: record.enumerable,
             configurable: record.configurable,
@@ -34,15 +30,15 @@ impl RootedPropertyDescriptor {
     pub(super) fn resolve(&self, heap: &Heap) -> PropertyDescriptorRecord {
         PropertyDescriptorRecord {
             value: self.value.map(|r| heap.root_value(r).unwrap()),
-            getter: self.getter.map(|r| heap.root_value(r).unwrap()),
-            setter: self.setter.map(|r| heap.root_value(r).unwrap()),
+            get: self.get.map(|r| heap.root_value(r).unwrap()),
+            set: self.set.map(|r| heap.root_value(r).unwrap()),
             writable: self.writable,
             enumerable: self.enumerable,
             configurable: self.configurable,
         }
     }
     pub(super) fn release(self, heap: &mut Heap) {
-        for root in [self.value, self.getter, self.setter].into_iter().flatten() {
+        for root in [self.value, self.get, self.set].into_iter().flatten() {
             heap.release_root(root);
         }
     }
@@ -130,8 +126,8 @@ impl Vm {
             [target, key]
                 .into_iter()
                 .chain(record.value)
-                .chain(record.getter)
-                .chain(record.setter),
+                .chain(record.get)
+                .chain(record.set),
         );
         let outcome = self.define_ordinary_own_property(p, target, key, record);
         self.active.call_roots.truncate(start);

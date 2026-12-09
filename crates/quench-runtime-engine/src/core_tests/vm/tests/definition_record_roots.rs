@@ -234,7 +234,7 @@ fn assert_descriptor_record(
         assert_eq!(vm.own_property(value, atom), Some(Value::number(42.0)));
         value
     } else {
-        let getter = record.getter.unwrap();
+        let getter = record.get.unwrap();
         assert_eq!(
             vm.call_value(program, getter, Value::UNDEFINED, &[])
                 .unwrap(),

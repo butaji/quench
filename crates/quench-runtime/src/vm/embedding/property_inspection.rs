@@ -51,8 +51,8 @@ impl Vm {
             Ok(record.map(|record| crate::api::DescriptorFields {
                 value: record.value,
                 writable: record.writable,
-                get: record.getter,
-                set: record.setter,
+                get: record.get,
+                set: record.set,
                 enumerable: record.enumerable,
                 configurable: record.configurable,
             }))

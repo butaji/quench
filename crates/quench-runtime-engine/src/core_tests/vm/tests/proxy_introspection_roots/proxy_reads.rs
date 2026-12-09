@@ -122,8 +122,8 @@ fn proxy_read_define(
             PropertyDescriptorRecord {
                 value: None,
                 writable: None,
-                getter: Some(Value::UNDEFINED),
-                setter: Some(Value::UNDEFINED),
+                get: Some(Value::UNDEFINED),
+                set: Some(Value::UNDEFINED),
                 enumerable: Some(true),
                 configurable: Some(false),
             }

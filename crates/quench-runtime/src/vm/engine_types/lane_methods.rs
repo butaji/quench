@@ -183,8 +183,6 @@ pub enum LaneBody {
 #[derive(Clone, Copy, Default)]
 pub struct LaneBodyHistory {
     pub lifetimes: u8,
-    /// The inlining budget halvings its last plan needed to fit (`PendingLaneMethod::shrinks`).
-    pub shrinks: u8,
     /// The bodies it specialized past because a callee published one (`respecialize_callers`).
     pub callee_recompiles: u8,
     pub late_calls: u32,
@@ -206,15 +204,6 @@ pub struct LaneBodyHistory {
     /// function as the warm-up's are, which a recompile's pricing counts with its own warm-up's
     /// (Lindy: a function that ran this long runs on), rather than starting again from none.
     pub runs: u32,
-    /// Whether a u-jit body of it gave up (no run completed, or its leaves outweighed its runs) where
-    /// the stencil tier also runs: the tier below serves it from then on (`tier_model::Pick::Base`), so
-    /// the default mode never runs it costlier than `--b-jit` would.
-    pub base_fallback: bool,
-    /// Whether its current body is the b-jit body the default mode starts every function with (the tier
-    /// below u-jit, by construction): its completions weigh the u-jit compile (`tier_model::promotes`).
-    pub base_first: bool,
-    /// Whether its b-jit body's completions repaid the u-jit compile over it: the next compile is u-jit.
-    pub promoted: bool,
 }
 
 /// A view's lane-body counters, which only a diagnostics run keeps

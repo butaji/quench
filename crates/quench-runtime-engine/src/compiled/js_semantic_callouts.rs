@@ -27,7 +27,7 @@ pub unsafe extern "C" fn native_js_operation_entry<const OPCODE: usize>(
     quench_runtime::vm::native_op_profile::record(OPCODE);
     // SAFETY: forwarded from this entry's native ABI contract. Invalid opcode
     // constants are reported inside the shared exception boundary.
-    unsafe { js_semantic_callout::<true, OPCODE>(context.cast(), pc, arguments, result) }
+    unsafe { js_semantic_callout::<OPCODE>(context.cast(), pc, arguments, result) }
 }
 
 /// Whether the callout's step pushed a frame: it runs in the program its push made active, so
@@ -44,7 +44,7 @@ pub(super) fn pushed_a_frame<E>(called: &Result<Result<JsCalloutStep, JsError>, 
 }
 
 #[cfg(feature = "native-execution")]
-pub(super) unsafe fn js_semantic_callout<const SINGLE_OPERATION: bool, const OPCODE: usize>(
+pub(super) unsafe fn js_semantic_callout<const OPCODE: usize>(
     context: *mut CallContext,
     function: u64,
     arguments: *const u64,
@@ -54,30 +54,22 @@ pub(super) unsafe fn js_semantic_callout<const SINGLE_OPERATION: bool, const OPC
     // every opcode, so one body per host runs it (`js_semantic_callout_with`): one copy per opcode was
     // 290 instances of ~6 KB that every edit to a helper it inlines compiled again.
     let operation = const {
-        if SINGLE_OPERATION {
-            match Op::from_index(OPCODE) {
-                Some(opcode) => Some(StaticJsOperation {
-                    opcode,
-                    execute: Vm::resolve_step_operation(opcode),
-                }),
-                None => None,
-            }
-        } else {
-            None
+        match Op::from_index(OPCODE) {
+            Some(opcode) => Some(StaticJsOperation {
+                opcode,
+                execute: Vm::resolve_step_operation(opcode),
+            }),
+            None => None,
         }
     };
     // SAFETY: forwarded from this callout's contract.
-    unsafe {
-        js_semantic_callout_with::<SINGLE_OPERATION>(
-            operation, context, function, arguments, result,
-        )
-    }
+    unsafe { js_semantic_callout_with(operation, context, function, arguments, result) }
 }
 
-/// `js_semantic_callout`'s body, with the operation its opcode resolved (`None` for the dynamic entry).
+/// `js_semantic_callout`'s body, with the operation its opcode resolved (`None` for an invalid opcode).
 #[cfg(feature = "native-execution")]
 #[inline(never)]
-pub unsafe fn js_semantic_callout_with<const SINGLE_OPERATION: bool>(
+pub unsafe fn js_semantic_callout_with(
     operation: Option<StaticJsOperation>,
     context: *mut CallContext,
     function: u64,
@@ -97,7 +89,7 @@ pub unsafe fn js_semantic_callout_with<const SINGLE_OPERATION: bool>(
     let called = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         // SAFETY: forwarded from this callout's contract.
         unsafe {
-            chain::run_callout::<SINGLE_OPERATION>(
+            chain::run_callout(
                 operation.as_ref(),
                 context_ref,
                 function,
@@ -109,7 +101,7 @@ pub unsafe fn js_semantic_callout_with<const SINGLE_OPERATION: bool>(
     // SAFETY: the context's VM outlives the callout.
     unsafe { leave_callout(context_ref, &entered_from, &called, active) };
     // SAFETY: the callout's context and result word are live, as this callout's contract makes them.
-    unsafe { settle_callout::<SINGLE_OPERATION>(called, context_ref, function, result) }
+    unsafe { settle_callout(called, context_ref, function, result) }
 }
 
 /// Leaves the callout: the active native context is restored, then the program the activation
@@ -134,7 +126,7 @@ unsafe fn leave_callout(
 ///
 /// # Safety
 /// `context` is the callout's live context, and `result` is a writable result word.
-unsafe fn settle_callout<const SINGLE_OPERATION: bool>(
+unsafe fn settle_callout(
     called: std::thread::Result<Result<JsCalloutStep, JsError>>,
     context: &mut CallContext,
     function: u64,
@@ -148,7 +140,7 @@ unsafe fn settle_callout<const SINGLE_OPERATION: bool>(
         }
         Ok(Ok(JsCalloutStep::Stop(step))) => {
             // SAFETY: the adapter payload is unique to this native entry.
-            unsafe { stopped::<SINGLE_OPERATION>(context, step, result) }
+            unsafe { stopped(context, step, result) }
         }
         Ok(Err(error)) => {
             let pc = usize::try_from(function).unwrap_or(0);
@@ -158,7 +150,7 @@ unsafe fn settle_callout<const SINGLE_OPERATION: bool>(
                 result: Err(error),
             };
             // SAFETY: as above.
-            unsafe { stopped::<SINGLE_OPERATION>(context, step, result) }
+            unsafe { stopped(context, step, result) }
         }
         Err(panic) => {
             context.raised = Some(Raised::Panic(panic));
@@ -167,25 +159,20 @@ unsafe fn settle_callout<const SINGLE_OPERATION: bool>(
     }
 }
 
-/// A callout's stop: a semantic entry's (`SINGLE_OPERATION`, run by an image body's generic row) in
-/// the body's own protocol (`semantic_stop::settle`); the dynamic step's as its step in the payload.
+/// A callout's stop, in the body's own protocol (`semantic_stop::settle`).
 ///
 /// # Safety
 /// The context's VM and adapter payload are live and unborrowed; `result` is writable.
 #[cfg(feature = "native-execution")]
-pub(super) unsafe fn stopped<const SINGLE_OPERATION: bool>(
+pub(super) unsafe fn stopped(
     context: &mut CallContext,
     step: JsNativeStep,
     result: *mut u64,
 ) -> i64 {
     // SAFETY: as the caller promises.
     let dispatch = unsafe { &mut *context.adapter_payload.cast::<JsStepDispatch>() };
-    let (status, word) = if SINGLE_OPERATION {
-        semantic_stop::settle(unsafe { &mut *context.vm.cast::<Vm>() }, dispatch, step)
-    } else {
-        dispatch.outcome = Some(step);
-        (i64::from(NATIVE_JS_STOPPED), 0)
-    };
+    let (status, word) =
+        semantic_stop::settle(unsafe { &mut *context.vm.cast::<Vm>() }, dispatch, step);
     unsafe { result.write(word) };
     status
 }

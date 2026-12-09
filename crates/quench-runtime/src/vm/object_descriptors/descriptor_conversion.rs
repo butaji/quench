@@ -192,8 +192,8 @@ impl Vm {
             writable: (!accessor).then_some(descriptor.writable.unwrap_or(false)),
             enumerable: Some(descriptor.enumerable.unwrap_or(false)),
             configurable: Some(descriptor.configurable.unwrap_or(false)),
-            getter: accessor.then_some(descriptor.getter.unwrap_or(Value::UNDEFINED)),
-            setter: accessor.then_some(descriptor.setter.unwrap_or(Value::UNDEFINED)),
+            get: accessor.then_some(descriptor.get.unwrap_or(Value::UNDEFINED)),
+            set: accessor.then_some(descriptor.set.unwrap_or(Value::UNDEFINED)),
         })
     }
 
@@ -236,8 +236,8 @@ impl Vm {
         for (name, field) in [
             ("value", fields.value),
             ("writable", fields.writable.map(Self::integrity_bool)),
-            ("get", fields.getter),
-            ("set", fields.setter),
+            ("get", fields.get),
+            ("set", fields.set),
             ("enumerable", fields.enumerable.map(Self::integrity_bool)),
             (
                 "configurable",

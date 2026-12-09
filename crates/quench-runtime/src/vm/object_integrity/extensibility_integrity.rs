@@ -146,8 +146,8 @@ impl Vm {
             writable: is_data.then_some(false),
             enumerable: None,
             configurable: Some(false),
-            getter: None,
-            setter: None,
+            get: None,
+            set: None,
         };
         let target = self.heap.root_value(object).unwrap();
         let property = self.heap.root_value(key).unwrap();

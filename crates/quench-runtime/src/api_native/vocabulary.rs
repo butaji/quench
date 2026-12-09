@@ -178,7 +178,9 @@ pub enum BuiltinBrand {
 }
 
 /// A property descriptor's fields, as [[GetOwnProperty]] reports them or [[DefineOwnProperty]]
-/// reads them, without a descriptor object. An absent field is `None`.
+/// reads them, without a descriptor object. An absent field is `None`. This is the one shape of
+/// a descriptor in the crate: the VM's record is `DescriptorFields<Value>` and its rooted form
+/// `DescriptorFields<RootId>`, so the fields are defined once.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DescriptorFields<T = RootId> {
     pub value: Option<T>,

@@ -277,8 +277,7 @@ impl LaneView {
         self.bump_body_epoch();
     }
 
-    /// The body a view's compile work came to (`LaneBodyOutcome`) makes of it; a compile in
-    /// flight records the inlining its plan fits (`LaneBodyHistory::shrinks`).
+    /// The body a view's compile work came to (`LaneBodyOutcome`) makes of it.
     fn body_after(
         &self,
         outcome: crate::compiled::LaneBodyOutcome,
