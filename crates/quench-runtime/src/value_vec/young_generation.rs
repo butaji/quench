@@ -122,16 +122,21 @@ impl ValueArena {
     /// of a constructor's receiver whose fields its learned count says will reach `slots`,
     /// bumped from the nursery's range whole, so the adds that follow append in place up to
     /// that count (`reserved_room`) where the class of each length would move the run. Its
-    /// owner must be a direct object record, as for every young run. `None`, taking nothing,
-    /// where the nursery's range lacks the room: a reservation never grows the arena.
+    /// owner must be a direct object record, as for every young run. Past the range's end the
+    /// nursery grows as for any young run (`grow_nursery`): a program whose free lists answer
+    /// every other young run never starts a range, and refusing there made every receiver move
+    /// its values class by class instead (a constructor of ten fields: 4 moves per receiver, a
+    /// fifth of its loop's instructions). `None`, taking nothing, where it cannot.
     #[inline(always)]
     pub(crate) fn young_reserved_run(&mut self, slots: usize) -> Option<u32> {
         let capacity = capacity_class(slots);
         let start = self.nursery.top;
-        if capacity > self.nursery.end - start {
-            return None;
-        }
-        self.nursery.top = start + capacity;
+        let start = if capacity <= self.nursery.end - start {
+            self.nursery.top = start + capacity;
+            start
+        } else {
+            self.grow_nursery(capacity)?
+        };
         self.reservations[Reservation::index(start)] = Reservation {
             start: start as u32,
             end: (start + capacity) as u32,
