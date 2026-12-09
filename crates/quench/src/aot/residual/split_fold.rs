@@ -6,7 +6,8 @@
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::unfold::{constant_array, constant_load};
 use quench_runtime::bytecode::{
-    for_each_instruction_successor, Constant, Register, ResidualProgram, WideInstruction,
+    for_each_instruction_successor, Constant, FieldLookup, Register, ResidualProgram,
+    WideInstruction,
 };
 use quench_runtime::compile::liveness::{register_in, transfer, RegisterSet};
 use quench_runtime::staged::meaning_residual::{
@@ -51,12 +52,8 @@ fn fold(
     let [receiver, method, separator] =
         <[WideInstruction; PRELUDE]>::try_from(code.get(start..pc)?).ok()?;
     let call = *code.get(pc)?;
-    let named = program
-        .atoms
-        .get(method.atom_index() as usize)
-        .is_some_and(|name| name == SPLIT);
     if !shaped([receiver, method, separator], call)
-        || !named
+        || !named_split(program, method)
         || !dead_after(program, code, pc, method.result_register())
     {
         return None;
@@ -83,7 +80,6 @@ fn shaped(
     [receiver, method, separator]: [WideInstruction; PRELUDE],
     call: WideInstruction,
 ) -> bool {
-    let window = call.call_window();
     is_call_opcode(call)
         && is_load_const_opcode(receiver)
         && is_get_field_opcode(method)
@@ -91,7 +87,16 @@ fn shaped(
         && method.register_b() == receiver.result_register()
         && call.register_b() == method.result_register()
         && call.register_c() == receiver.result_register()
-        && (window.base, window.count) == (separator.result_register(), SEPARATOR_ONLY)
+        && {
+            let window = call.call_window();
+            (window.base, window.count) == (separator.result_register(), SEPARATOR_ONLY)
+        }
+}
+
+/// Whether the field read `method` names `split` by its atom; a read through a field site folds nothing.
+fn named_split(program: &ResidualProgram, method: WideInstruction) -> bool {
+    matches!(method.field_lookup(), Some(FieldLookup::Atom { atom, .. })
+        if program.atoms.get(atom as usize).is_some_and(|name| name == SPLIT))
 }
 
 /// The String constant `load` loads.

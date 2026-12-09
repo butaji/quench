@@ -28,6 +28,11 @@ pub(super) const TARGET_READS_IMPLICIT: u8 = 16;
 /// closures ride the window (`CallPlan::suspended_environment`).
 pub(super) const TARGET_SETTLES_IN_ENVIRONMENT: u8 = 32;
 
+/// `ScriptCallTarget::forms`: `new` activates it over an environment window
+/// (`LaneEnvironmentCall`): an environment body's, and a base class constructor's whose calls
+/// take a frame (`CallPlan::environment_activation`).
+pub(super) const TARGET_CONSTRUCTS_IN_ENVIRONMENT: u8 = 64;
+
 #[quench_macros::ext(ScriptCallTargetOps1)]
 impl ScriptCallTarget {
     /// The closure environment and captures pointer its activation's window holds
@@ -41,6 +46,12 @@ impl ScriptCallTarget {
     #[inline(always)]
     fn constructs(&self) -> bool {
         self.forms & TARGET_CONSTRUCTS != 0
+    }
+
+    /// `new` activates it over an environment window.
+    #[inline(always)]
+    fn constructs_in_environment(&self) -> bool {
+        self.forms & TARGET_CONSTRUCTS_IN_ENVIRONMENT != 0
     }
 
     /// `new` may run its body as the stores alone (`Function::only_initializes_this_fields`).

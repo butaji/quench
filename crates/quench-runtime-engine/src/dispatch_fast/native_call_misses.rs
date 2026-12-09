@@ -226,7 +226,7 @@ script_handler! {
                 return frame_return(vm, ip, this);
             }
         }
-        let activated = if target.entry == CallEntry::Environment {
+        let activated = if target.constructs_in_environment() {
             // SAFETY: the construction's arguments are a window of the running function's registers.
             step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LaneEnvironmentCall { cx, r, ip, target: &target, passed: unsafe { window_in_lane(r, i.c, i) }, this, constructs: true }, ())
         } else {

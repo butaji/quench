@@ -1510,7 +1510,8 @@ fn primitive_store(cx: &Context<'_>, state: &[Val], instruction: WideInstruction
 /// Whether `instruction` reads a field of a value the solve holds `null` or `undefined` (`heap::load_field`'s nullish
 /// arm, whose read of word 0 faults): it raises its TypeError there, and nothing runs past it.
 pub(super) fn faults(state: &[Val], instruction: WideInstruction) -> bool {
-    let Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) = instruction.field_lookup()
+    let Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) =
+        super::heap::field_lookup_if_role(instruction)
     else {
         return false;
     };

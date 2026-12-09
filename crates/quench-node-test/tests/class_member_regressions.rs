@@ -18,3 +18,10 @@ fn getter_reads_run_their_bodies() {
 fn private_names_keep_their_errors() {
     matches_node(include_str!("../../../tests/lanes/private-steps.js"));
 }
+
+/// Constructors whose arrows read `this` construct in place; arrows reading `new.target`,
+/// `arguments` or `super`, and an early object return, keep their values.
+#[test]
+fn constructor_arrows_keep_their_bindings() {
+    matches_node(include_str!("../../../tests/lanes/construct-arrow-bindings.js"));
+}
