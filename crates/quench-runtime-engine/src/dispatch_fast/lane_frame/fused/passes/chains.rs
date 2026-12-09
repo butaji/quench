@@ -5,6 +5,7 @@ use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
+use super::pairs::table_bits;
 use super::raw::{chain_link_raw, jump_targets, raw_out_link};
 
 macro_rules! link {
@@ -103,14 +104,21 @@ fn matching_chain<'a>(
     plain: &'a [ChainRow],
     window: &'a [ChainRow],
     records: &[LaneInstruction],
+    decoded: &[quench_runtime::bytecode::WideInstruction],
     pc: usize,
 ) -> Option<&'a ChainRow> {
-    plain
-        .iter()
-        .chain(window.iter())
-        .find(|(links, length, _, _, _, _)| {
-            pc + length <= records.len() && (0..*length).all(|k| links[k](records[pc + k].handler))
-        })
+    let ops = decoded.get(pc..pc + quench_runtime::staged::CHAIN_FIXED_LINKS)?;
+    let ops = std::array::from_fn(|link| ops[link].op());
+    let candidates = u128::from(quench_runtime::staged::chain_candidates(ops));
+    let matches = |(links, length, ..): &&ChainRow| {
+        pc + length <= records.len() && (0..*length).all(|k| links[k](records[pc + k].handler))
+    };
+    let plain_match = table_bits(candidates).map(|index| &plain[index]).find(matches);
+    plain_match.or_else(|| {
+        table_bits(candidates)
+            .filter_map(|index| window.get(index))
+            .find(matches)
+    })
 }
 
 /// Gives each record that starts a run of records whose rows are a chain of
@@ -134,7 +142,7 @@ pub(crate) fn fuse_chains(
     let chains = plain_chain_table();
     let mut fused_records = Vec::new();
     for pc in 0..records.len() {
-        let Some(chain) = matching_chain(&chains, &window_chains, records, pc) else {
+        let Some(chain) = matching_chain(&chains, &window_chains, records, decoded, pc) else {
             continue;
         };
         let &(_, length, handler, ..) = chain;

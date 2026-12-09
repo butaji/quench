@@ -345,6 +345,10 @@ pub use fused_rows::*;
 mod fused_chains;
 pub use fused_chains::*;
 
+#[path = "staged/fused_index.rs"]
+mod fused_index;
+pub use fused_index::*;
+
 #[path = "staged/fused_settings.rs"]
 mod fused_settings;
 pub use fused_settings::*;
