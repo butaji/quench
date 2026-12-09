@@ -5,7 +5,6 @@
 //! objects and naming shared buffers. Guest code runs while serializing (getters,
 //! coercions, hooks); deserializing only allocates, apart from host-object hooks.
 
-use super::object_descriptors::PropertyDescriptorRecord;
 use super::*;
 use crate::shared_backing::SharedBacking;
 use std::cell::RefCell;

@@ -1,7 +1,7 @@
 //! VM regressions: definition record roots.
 
-use super::super::object_descriptors::PropertyDescriptorRecord;
 use super::*;
+use quench_runtime::DescriptorFields;
 use quench_runtime::{Diagnostic, ResidualProgram};
 
 type CompileFn = fn(&str, &str) -> Result<ResidualProgram, Vec<Diagnostic>>;
@@ -225,7 +225,7 @@ fn assert_descriptor_record(
     vm: &mut Vm,
     program: &ResidualProgram,
     phase: &str,
-    record: PropertyDescriptorRecord,
+    record: DescriptorFields<Value>,
     roots: usize,
 ) {
     let value = if phase == "data-success" {

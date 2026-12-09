@@ -1,6 +1,7 @@
 //! object integrity builtins: write validation.
 
 use super::*;
+use crate::api::DescriptorFields;
 
 impl Vm {
     pub(in crate::vm) fn check_property_write(
@@ -45,7 +46,7 @@ impl Vm {
         p: &ResidualProgram,
         target: RootId,
         key: RootId,
-        descriptor: &super::super::property_definition::RootedPropertyDescriptor,
+        descriptor: &DescriptorFields<RootId>,
     ) -> Result<(), JsError> {
         let object = self.heap.root_value(target).unwrap();
         let property = self.heap.root_value(key).unwrap();
@@ -54,12 +55,7 @@ impl Vm {
             None
         } else {
             let record = self.own_descriptor_record(current);
-            Some(
-                super::super::property_definition::RootedPropertyDescriptor::new(
-                    &mut self.heap,
-                    record,
-                ),
-            )
+            Some(DescriptorFields::<RootId>::new(&mut self.heap, record))
         };
         let outcome = self.validate_define_record_rooted(p, target, descriptor, current.as_ref());
         if let Some(current) = current {
@@ -75,8 +71,8 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         target: RootId,
-        descriptor: &super::super::property_definition::RootedPropertyDescriptor,
-        current: Option<&super::super::property_definition::RootedPropertyDescriptor>,
+        descriptor: &DescriptorFields<RootId>,
+        current: Option<&DescriptorFields<RootId>>,
     ) -> Result<(), JsError> {
         let object = self.heap.root_value(target).unwrap();
         let extensible = self.object_is_extensible(p, &[object])?;
@@ -99,8 +95,8 @@ impl Vm {
     fn check_define_configurability(
         &mut self,
         p: &ResidualProgram,
-        record: PropertyDescriptorRecord,
-        current: Option<PropertyDescriptorRecord>,
+        record: DescriptorFields<Value>,
+        current: Option<DescriptorFields<Value>>,
     ) -> Result<(), JsError> {
         if record.configurable == Some(false)
             && current.is_none_or(|r| r.configurable == Some(true))

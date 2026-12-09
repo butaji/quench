@@ -1,5 +1,6 @@
 //! embedding API: property mutation.
 
+use crate::api::DescriptorFields;
 use super::*;
 
 impl Vm {
@@ -7,7 +8,7 @@ impl Vm {
     fn check_descriptor_fields(
         &mut self,
         program: &Rc<ResidualProgram>,
-        record: &super::super::object_descriptors::PropertyDescriptorRecord,
+        record: &DescriptorFields<Value>,
     ) -> Result<(), JsError> {
         // ToPropertyDescriptor's checks, which a descriptor object would have passed.
         if [record.get, record.set]
@@ -42,7 +43,7 @@ impl Vm {
                 "Reflect.defineProperty called on non-object".into(),
             ));
         }
-        let record = super::super::object_descriptors::PropertyDescriptorRecord {
+        let record = DescriptorFields::<Value> {
             value: fields.value,
             writable: fields.writable,
             enumerable: fields.enumerable,
@@ -218,7 +219,7 @@ impl Vm {
             &program,
             object,
             key,
-            super::super::object_descriptors::PropertyDescriptorRecord {
+            DescriptorFields::<Value> {
                 value: Some(value),
                 writable: Some(writable),
                 enumerable: Some(enumerable),
@@ -294,8 +295,8 @@ fn full_data_descriptor(
     writable: bool,
     enumerable: bool,
     configurable: bool,
-) -> super::super::object_descriptors::PropertyDescriptorRecord {
-    super::super::object_descriptors::PropertyDescriptorRecord {
+) -> DescriptorFields<Value> {
+    DescriptorFields::<Value> {
         value: Some(value),
         writable: Some(writable),
         enumerable: Some(enumerable),

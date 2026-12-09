@@ -8,9 +8,7 @@ pub(super) use method_name::class_method_function_name;
 pub(super) use source_span::class_method_source_span;
 
 use super::*;
-use crate::bytecode::{
-    CALL_INVOKE, ELEMENT_STORE, JUMP_IF_FALSE, OBJECT_FIELD_STORE, REGISTER_MOVE, Traits, the_op,
-};
+use crate::bytecode::{CALL_INVOKE, JUMP_IF_FALSE, REGISTER_MOVE, Traits, the_op};
 use initializer_names::function_parameter_names;
 
 /// The op that puts a block-scoped binding into its TDZ.
@@ -616,23 +614,17 @@ impl FunctionCompiler<'_, '_> {
                         self.literal(Constant::Undefined)
                     };
                     self.set_class_field_function_name(field, value);
-                    if matches!(field, ClassField::Property(field) if matches!(&field.key, PropertyKey::PrivateIdentifier(_)))
-                    {
-                        self.emit(
-                            PRIVATE_FIELD_DEFINE,
-                            value,
-                            class_value,
-                            class_value,
-                            name.unwrap(),
-                        );
-                    } else if let Some(key) =
-                        computed_key.filter(|_| matches!(field, ClassField::Property(_)))
-                    {
-                        self.emit(ELEMENT_STORE, value, class_value, key, 1);
-                    } else {
-                        let cache = self.owner.cache_site();
-                        self.emit(OBJECT_FIELD_STORE, value, class_value, cache, name.unwrap());
-                    }
+                    // A static field is defined on the constructor, as instance fields are on the receiver.
+                    self.define_field_element(
+                        field,
+                        name,
+                        computed_key,
+                        value,
+                        class_value,
+                        class_value,
+                        None,
+                        &mut None,
+                    );
                 }
                 ClassElement::StaticBlock(block) => {
                     let function_id = self.owner.compile_class_static_block(

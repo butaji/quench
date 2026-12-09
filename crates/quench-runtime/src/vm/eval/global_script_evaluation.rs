@@ -1,6 +1,7 @@
 //! Script evaluation: global script evaluation.
 
 use super::*;
+use crate::api::DescriptorFields;
 
 #[path = "global_script_evaluation/eval_program.rs"]
 mod eval_program;
@@ -369,7 +370,7 @@ impl Vm {
             p,
             self.realm.globals,
             key,
-            PropertyDescriptorRecord::data(value),
+            DescriptorFields::<Value>::data(value),
         );
         self.heap.release_root(value_root);
         result

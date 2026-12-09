@@ -99,7 +99,6 @@ tier HOT_LOOP_BACK_EDGES readers=crates/quench-runtime/src/vm/dispatch_frame.rs,
 tier INDIRECT_MISS_MILLI_IR readers=crates/quench-runtime/src/vm/tier_policy/dispatch.rs writers=crates/quench-runtime/src/vm/tier_policy.rs
 tier JIT_MAX_ARTIFACTS readers=crates/quench-runtime/src/vm/program_store.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier JIT_MAX_MAPPED_BYTES readers=crates/quench-runtime/src/vm/program_store.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
-tier JS_COMPILED_MAX_CODE_BYTES readers=crates/quench-runtime-engine/src/compiled/admission.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier JS_COMPILED_MAX_INSTRUCTIONS readers=crates/quench-runtime-engine/src/js_compiled.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier JS_COMPILED_MAX_REGISTERS readers=crates/quench-runtime-engine/src/js_compiled.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier JS_JIT_MAX_FUNCTIONS readers=crates/quench-runtime/src/vm/program_store.rs,crates/quench-runtime/src/vm/program_store/entry_calls.rs,crates/quench-runtime/src/vm/tier_policy/limits.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs

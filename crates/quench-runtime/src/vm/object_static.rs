@@ -1,5 +1,4 @@
 use super::native_rows::Holder;
-use super::object_descriptors::PropertyDescriptorRecord;
 use super::object_keys::EnumerableOwnPropertyKind;
 use super::object_symbols::PropertyCopyKind;
 use super::property_key::PropertyKey;

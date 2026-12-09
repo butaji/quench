@@ -6,10 +6,7 @@ use crate::api::DescriptorFields;
 /// A property descriptor record over the value domain. It is the one `DescriptorFields` shape,
 /// so the descriptor fields are defined once, in the API vocabulary, and reused here and by
 /// the rooted form in `property_definition`.
-#[quench_macros::test_visible]
-pub type PropertyDescriptorRecord = DescriptorFields<Value>;
-
-impl PropertyDescriptorRecord {
+impl DescriptorFields<Value> {
     #[quench_macros::test_visible]
     pub(in crate::vm) fn data(value: Value) -> Self {
         Self {

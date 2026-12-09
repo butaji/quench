@@ -1,6 +1,7 @@
 //! WebAssembly JS API: export objects.
 
 use super::*;
+use crate::api::DescriptorFields;
 
 /// The most parameters an exported function's frame call takes: one bit per parameter of the
 /// `f32_params` mask.
@@ -30,8 +31,7 @@ impl Vm {
                 let exports = self.heap.root_value(exports_root).expect("rooted exports");
                 let key = self.heap.alloc_string(JsString::from_str(&export.name));
                 let key = self.to_property_key(p, key)?;
-                let record =
-                    super::super::object_descriptors::PropertyDescriptorRecord::data(value);
+                let record = DescriptorFields::<Value>::data(value);
                 self.define_own_property_record(p, exports, key, record)?;
             }
             let exports = self.heap.root_value(exports_root).expect("rooted exports");

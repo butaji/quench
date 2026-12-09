@@ -1,6 +1,7 @@
 //! Object symbol-keyed property: property copy.
 
 use super::*;
+use crate::api::DescriptorFields;
 
 #[path = "property_copy/memo.rs"]
 mod memo;
@@ -163,7 +164,7 @@ impl Vm {
                 p,
                 target,
                 key,
-                super::super::object_descriptors::PropertyDescriptorRecord::data(value),
+                DescriptorFields::<Value>::data(value),
             )?,
         }
         Ok(())

@@ -1,7 +1,7 @@
 //! VM regressions: diagnostics.
 
-use super::super::object_descriptors::PropertyDescriptorRecord;
 use super::*;
+use quench_runtime::DescriptorFields;
 use quench_runtime::{Diagnostic, ResidualProgram};
 
 type ModuleCompileFn = fn(&str, &str) -> Result<ResidualProgram, Vec<Diagnostic>>;
@@ -85,7 +85,7 @@ fn namespace_operation(
                 program,
                 namespace,
                 key,
-                PropertyDescriptorRecord::data(Value::number(42.0)),
+                DescriptorFields::<Value>::data(Value::number(42.0)),
             )
             .map(Vm::integrity_bool),
         "seal" | "freeze" => vm.object_set_integrity(program, &[namespace], operation == "freeze"),

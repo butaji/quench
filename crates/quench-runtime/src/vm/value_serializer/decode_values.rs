@@ -1,6 +1,7 @@
 //! value serializer: decode values.
 
 use super::*;
+use crate::api::DescriptorFields;
 
 impl Vm {
     /// Deserialize a message into this heap; `host_objects` replace the sender's in order.
@@ -262,7 +263,7 @@ impl Vm {
                 program,
                 array,
                 key,
-                PropertyDescriptorRecord::data(element),
+                DescriptorFields::<Value>::data(element),
             )? {
                 return Err(ReadFailure::Invalid);
             }

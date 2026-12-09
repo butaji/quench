@@ -1,6 +1,7 @@
 //! object descriptor builtins: descriptor conversion.
 
 use super::*;
+use crate::api::DescriptorFields;
 
 impl Vm {
     /// ToPropertyDescriptor's fields' keys, in the order it reads them.
@@ -25,7 +26,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         descriptor: Value,
-    ) -> Result<PropertyDescriptorRecord, JsError> {
+    ) -> Result<DescriptorFields<Value>, JsError> {
         if !self.is_object_like(descriptor) {
             return Err(self.type_error(p, "property descriptor is not an object".into()));
         }
@@ -65,7 +66,7 @@ impl Vm {
         descriptor_root: crate::heap::RootId,
         keys: [Atom; DESCRIPTOR_FIELDS],
         field_roots: &mut [Option<crate::heap::RootId>; DESCRIPTOR_FIELDS],
-    ) -> Result<PropertyDescriptorRecord, JsError> {
+    ) -> Result<DescriptorFields<Value>, JsError> {
         for (index, key) in keys.into_iter().enumerate() {
             let descriptor = self.heap.root_value(descriptor_root).unwrap();
             let field = self.descriptor_field(p, descriptor, key)?;
@@ -184,10 +185,10 @@ impl Vm {
 
     pub(in crate::vm) fn complete_property_descriptor(
         &mut self,
-        descriptor: PropertyDescriptorRecord,
+        descriptor: DescriptorFields<Value>,
     ) -> Result<Value, JsError> {
         let accessor = descriptor.has_accessor_fields();
-        self.from_property_descriptor(PropertyDescriptorRecord {
+        self.from_property_descriptor(DescriptorFields::<Value> {
             value: (!accessor).then_some(descriptor.value.unwrap_or(Value::UNDEFINED)),
             writable: (!accessor).then_some(descriptor.writable.unwrap_or(false)),
             enumerable: Some(descriptor.enumerable.unwrap_or(false)),
@@ -204,12 +205,9 @@ impl Vm {
     #[quench_macros::test_visible]
     pub(in crate::vm) fn from_property_descriptor(
         &mut self,
-        record: PropertyDescriptorRecord,
+        record: DescriptorFields<Value>,
     ) -> Result<Value, JsError> {
-        let record = super::super::property_definition::RootedPropertyDescriptor::new(
-            &mut self.heap,
-            record,
-        );
+        let record = DescriptorFields::<RootId>::new(&mut self.heap, record);
         let prototype = self
             .realm
             .intrinsics
@@ -229,7 +227,7 @@ impl Vm {
     /// `descriptor`, in `from_property_descriptor`'s order, and returns that object.
     fn write_descriptor_fields(
         &mut self,
-        record: &super::super::property_definition::RootedPropertyDescriptor,
+        record: &DescriptorFields<RootId>,
         descriptor: crate::heap::RootId,
     ) -> Result<Value, JsError> {
         let fields = record.resolve(&self.heap);

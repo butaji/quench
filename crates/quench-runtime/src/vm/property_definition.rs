@@ -1,7 +1,7 @@
-use super::object_descriptors::{PropertyDescriptorRecord, TypedArrayIndexKey};
-use crate::api::DescriptorFields;
+use super::object_descriptors::TypedArrayIndexKey;
 use super::property_key::PropertyKey;
 use super::*;
+use crate::api::DescriptorFields;
 
 /// The positions of `Object.defineProperty`'s target, key and descriptor arguments.
 const DEFINE_PROPERTY_ARGUMENTS: [usize; 3] = [0, 1, 2];
@@ -12,12 +12,10 @@ pub enum PropertyDefinitionKind {
     Reflect,
 }
 
-/// A property descriptor whose object fields are GC roots: the `PropertyDescriptorRecord` shape
+/// A property descriptor whose object fields are GC roots: the `DescriptorFields<Value>` shape
 /// over `RootId`s, so a definition keeps its values alive while guest code runs.
-pub(super) type RootedPropertyDescriptor = DescriptorFields<RootId>;
-
-impl RootedPropertyDescriptor {
-    pub(super) fn new(heap: &mut Heap, record: PropertyDescriptorRecord) -> Self {
+impl DescriptorFields<RootId> {
+    pub(super) fn new(heap: &mut Heap, record: DescriptorFields<Value>) -> Self {
         Self {
             value: record.value.map(|v| heap.root(v)),
             get: record.get.map(|v| heap.root(v)),
@@ -27,8 +25,8 @@ impl RootedPropertyDescriptor {
             configurable: record.configurable,
         }
     }
-    pub(super) fn resolve(&self, heap: &Heap) -> PropertyDescriptorRecord {
-        PropertyDescriptorRecord {
+    pub(super) fn resolve(&self, heap: &Heap) -> DescriptorFields<Value> {
+        DescriptorFields::<Value> {
             value: self.value.map(|r| heap.root_value(r).unwrap()),
             get: self.get.map(|r| heap.root_value(r).unwrap()),
             set: self.set.map(|r| heap.root_value(r).unwrap()),
@@ -84,7 +82,7 @@ impl Vm {
         p: &ResidualProgram,
         target: Value,
         key: Value,
-        descriptor: PropertyDescriptorRecord,
+        descriptor: DescriptorFields<Value>,
     ) -> Result<(), JsError> {
         if self.define_own_property_record(p, target, key, descriptor)? {
             Ok(())
@@ -99,7 +97,7 @@ impl Vm {
         p: &ResidualProgram,
         target: Value,
         key: Value,
-        record: PropertyDescriptorRecord,
+        record: DescriptorFields<Value>,
     ) -> Result<bool, JsError> {
         let _stack = self.enter_stack()?;
         if self.is_wasm_gc_object(target) {
@@ -112,7 +110,7 @@ impl Vm {
             // A trap runs guest code, and the definition is read back through these roots.
             let target = self.heap.root(target);
             let key = self.heap.root(key);
-            let descriptor = RootedPropertyDescriptor::new(&mut self.heap, record);
+            let descriptor = DescriptorFields::<RootId>::new(&mut self.heap, record);
             let outcome = self.define_proxy_property_record(p, target, key, &descriptor);
             descriptor.release(&mut self.heap);
             self.heap.release_root(key);
@@ -143,7 +141,7 @@ impl Vm {
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
-        descriptor: PropertyDescriptorRecord,
+        descriptor: DescriptorFields<Value>,
     ) -> Result<Option<bool>, JsError> {
         if matches!(self.heap.get(object), Some(Cell::TypedArray { .. })) {
             match Self::typed_array_index_key(self.atom_name(atom)) {
@@ -159,7 +157,7 @@ impl Vm {
         let Some(unit) = self.string_wrapper_unit(object, PropertyKey::string(atom)) else {
             return Ok(None);
         };
-        let current = PropertyDescriptorRecord::from_attributes(
+        let current = DescriptorFields::<Value>::from_attributes(
             unit,
             super::string_wrapper::STRING_INDEX_ATTRIBUTES,
         );
@@ -177,7 +175,7 @@ impl Vm {
         p: &ResidualProgram,
         object: Value,
         key: Value,
-        descriptor: PropertyDescriptorRecord,
+        descriptor: DescriptorFields<Value>,
     ) -> Result<bool, JsError> {
         let property = match self.string_key_atom(key) {
             Some(atom) => PropertyKey::string(atom),
@@ -206,7 +204,7 @@ impl Vm {
         object: Value,
         property: PropertyKey,
         atom: Atom,
-        descriptor: PropertyDescriptorRecord,
+        descriptor: DescriptorFields<Value>,
     ) -> Result<Option<bool>, JsError> {
         if self.heap.array(object).is_some()
             && atom == self.atom.length
@@ -242,7 +240,7 @@ impl Vm {
         p: &ResidualProgram,
         object: Value,
         property: PropertyKey,
-        descriptor: PropertyDescriptorRecord,
+        descriptor: DescriptorFields<Value>,
     ) -> Result<(), JsError> {
         self.evaluate_deferred_namespace_for_key(p, object, Some(property))?;
         // A lazy data property is configurable with the attributes its data property
@@ -260,7 +258,7 @@ impl Vm {
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
-        descriptor: PropertyDescriptorRecord,
+        descriptor: DescriptorFields<Value>,
     ) -> Result<bool, JsError> {
         let Some(current) = self.module_namespace_value(p, object, atom)? else {
             return Ok(false);
@@ -279,7 +277,7 @@ impl Vm {
         p: &ResidualProgram,
         object: Value,
         property: PropertyKey,
-        descriptor: PropertyDescriptorRecord,
+        descriptor: DescriptorFields<Value>,
     ) -> Result<(), JsError> {
         if self.watched_lazy_member(object, property)
             || (matches!(property, PropertyKey::Symbol(_)) && !descriptor.replaces_kind_fields())
@@ -294,7 +292,7 @@ impl Vm {
         p: &ResidualProgram,
         proxy: RootId,
         key: RootId,
-        record: &RootedPropertyDescriptor,
+        record: &DescriptorFields<RootId>,
     ) -> Result<bool, JsError> {
         let proxy = self.heap.root_value(proxy).unwrap();
         let Some((target, handler)) = self.proxy_parts(proxy) else {
@@ -319,7 +317,7 @@ impl Vm {
         target: RootId,
         handler: RootId,
         key: RootId,
-        record: &RootedPropertyDescriptor,
+        record: &DescriptorFields<RootId>,
     ) -> Result<bool, JsError> {
         let atom = self.trap_atom(ProxyTrap::DefineProperty);
         let object = self.heap.root_value(handler).unwrap();
@@ -351,7 +349,7 @@ impl Vm {
         handler: RootId,
         target: RootId,
         key: RootId,
-        record: &RootedPropertyDescriptor,
+        record: &DescriptorFields<RootId>,
     ) -> Result<bool, JsError> {
         let descriptor = self.from_property_descriptor(record.resolve(&self.heap))?;
         let descriptor = self.heap.root(descriptor);

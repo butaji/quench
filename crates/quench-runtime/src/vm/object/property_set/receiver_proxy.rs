@@ -2,6 +2,7 @@
 //! through the Proxy's own descriptor operations.
 
 use super::*;
+use crate::api::DescriptorFields;
 
 impl Vm {
     pub(in crate::vm) fn set_receiver_proxy_data_property(
@@ -53,13 +54,11 @@ impl Vm {
         p: &ResidualProgram,
         current: Value,
         value: crate::heap::RootId,
-    ) -> Result<Option<crate::vm::object_descriptors::PropertyDescriptorRecord>, JsError> {
+    ) -> Result<Option<DescriptorFields<Value>>, JsError> {
         if current.is_undefined() {
-            return Ok(Some(
-                crate::vm::object_descriptors::PropertyDescriptorRecord::data(
-                    self.heap.root_value(value).unwrap(),
-                ),
-            ));
+            return Ok(Some(DescriptorFields::<Value>::data(
+                self.heap.root_value(value).unwrap(),
+            )));
         }
         if self
             .descriptor_field(p, current, self.atom.runtime.get)?
@@ -71,10 +70,8 @@ impl Vm {
         {
             return Ok(None);
         }
-        Ok(Some(
-            crate::vm::object_descriptors::PropertyDescriptorRecord::value(
-                self.heap.root_value(value).unwrap(),
-            ),
-        ))
+        Ok(Some(DescriptorFields::<Value>::value(
+            self.heap.root_value(value).unwrap(),
+        )))
     }
 }

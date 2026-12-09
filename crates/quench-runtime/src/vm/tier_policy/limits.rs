@@ -160,8 +160,6 @@ pub const JS_COMPILED_MAX_INSTRUCTIONS: usize = 256;
 
 pub const JS_COMPILED_MAX_REGISTERS: usize = 256;
 
-pub const JS_COMPILED_MAX_CODE_BYTES: usize = 64 * 1024;
-
 /// The longest callee the residual compiler unfolds into its caller, in bytecodes (`aot::residual::inline`), apart from
 /// the b-jit stitcher's bound: an unfolded body's frame, moves and return fold away where a stitched one keeps its
 /// rows. Measured on V8-v7 (Dec 7 2026, 3 interleaved runs, default mode): 24 -> 40 moved deltablue 66.4K -> 77.7K,

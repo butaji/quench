@@ -1,7 +1,7 @@
 //! The host's side of the literal, template, closure and object-construction call-out rows (`staged::protocol_literals`): each step runs
 //! the interpreter's own helper for its opcode.
-use super::object_descriptors::PropertyDescriptorRecord;
 use super::*;
+use crate::api::DescriptorFields;
 use crate::bytecode::Register;
 use crate::staged::protocol_literals::LiteralStep;
 
@@ -224,7 +224,7 @@ impl Vm {
             LiteralStep::DefinePropertyRecord { mode, value } => {
                 let frame = self.own_frame();
                 let value = self.read(frame, value);
-                let descriptor = PropertyDescriptorRecord::for_definition(mode, value);
+                let descriptor = DescriptorFields::<Value>::for_definition(mode, value);
                 self.define_property_or_throw(p, target, second, descriptor)
             }
             _ => unreachable!("{step:?} is no definition step"),

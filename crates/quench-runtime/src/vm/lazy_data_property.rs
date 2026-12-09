@@ -27,8 +27,8 @@
 //! listeners, script's writes and deletes materialize the group first, so the binding keeps
 //! the value the member had, as Node's snapshot does.
 
-use super::object_descriptors::PropertyDescriptorRecord;
 use super::*;
+use crate::api::DescriptorFields;
 
 mod definition;
 mod group_state;
@@ -149,7 +149,7 @@ impl Vm {
         self.lazy_member_key(member.key)?;
         let environment = self.native_environment(&slots);
         let accessor = self.native_with_env(Native::LazyDataProperty, environment);
-        let record = PropertyDescriptorRecord {
+        let record = DescriptorFields::<Value> {
             value: None,
             writable: None,
             enumerable: Some(member.enumerable),

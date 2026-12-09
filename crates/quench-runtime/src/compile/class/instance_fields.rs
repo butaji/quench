@@ -2,6 +2,7 @@
 //! leading run of constant fields that a fresh receiver may already hold (`vm::preshaped_receiver`).
 
 use super::*;
+use crate::bytecode::OBJECT_FIELD_STORE;
 
 impl FunctionCompiler<'_, '_> {
     /// The instance elements' initialization: private methods' brands, then each field's define
@@ -94,8 +95,7 @@ impl FunctionCompiler<'_, '_> {
             *skip = self.open_constant_skip(this, next);
         }
         let value = self.instance_field_value(field, span, initializer, this);
-        if self.define_instance_field(field, name, computed_key, value, this, home, constant, skip)
-        {
+        if self.define_field_element(field, name, computed_key, value, this, home, constant, skip) {
             return;
         }
         *leading = false;
@@ -189,9 +189,10 @@ impl FunctionCompiler<'_, '_> {
         value
     }
 
-    /// Emits the define of one instance field stored in `value`. Returns `true` where the field
-    /// extends the leading run of constant fields, whose define ends the loop iteration.
-    fn define_instance_field(
+    /// Emits the define of one class field stored in `value` on `this` (an instance, or the
+    /// constructor for a static field, with `home` the private home). Returns `true` where the
+    /// field extends the leading run of constant fields, whose define ends the loop iteration.
+    pub(super) fn define_field_element(
         &mut self,
         field: ClassField<'_>,
         name: Option<Atom>,

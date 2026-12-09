@@ -1,6 +1,7 @@
 //! lazy data property: property lookup.
 
 use super::*;
+use crate::api::DescriptorFields;
 
 impl Vm {
     /// Whether `holder`'s own property `key` is still a lazy data property: its group has not
@@ -82,7 +83,7 @@ impl Vm {
         key: PropertyKey,
         value: Value,
     ) -> Result<bool, JsError> {
-        let record = PropertyDescriptorRecord {
+        let record = DescriptorFields::<Value> {
             value: Some(value),
             writable: Some(true),
             enumerable: None,

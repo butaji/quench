@@ -57,13 +57,11 @@ fn compiler(stitch_runs: u32, native_runs: u32) -> NativeCompiler {
         NativeCompiler {
             runs: stitch_runs,
             start: stitch_start,
-            optimize: None,
         }
     } else {
         NativeCompiler {
             runs: native_runs,
             start,
-            optimize: None,
         }
     }
 }

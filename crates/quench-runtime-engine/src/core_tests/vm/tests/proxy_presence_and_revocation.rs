@@ -1,6 +1,7 @@
 //! VM regressions: proxy presence and revocation.
 
 use super::*;
+use quench_runtime::DescriptorFields;
 use quench_runtime::ResidualProgram;
 use quench_runtime::heap::WeakHandle;
 
@@ -210,9 +211,9 @@ fn define_presence_entry(
         program,
         raw,
         key,
-        super::super::object_descriptors::PropertyDescriptorRecord {
+        DescriptorFields::<Value> {
             configurable: Some(phase != "nonconfig"),
-            ..super::super::object_descriptors::PropertyDescriptorRecord::data(Value::number(42.0))
+            ..DescriptorFields::<Value>::data(Value::number(42.0))
         },
     )
     .unwrap();
