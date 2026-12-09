@@ -106,6 +106,11 @@ impl Vm {
         transition: Transition,
         value: Value,
     ) {
+        // A transition whose form fits no storage in place (`Transition::form`) is decided at the
+        // site: neither the row nor a plain append can take it, only a reserved run or a move.
+        if transition.form().is_none() {
+            return self.add_by_reserve_or_move(object, record_id, transition, value);
+        }
         // SAFETY: `record_id` names the live record of `object`; the row proves the rest.
         if unsafe { concrete_add_property(&mut self.heap, record_id, transition, value) } {
             return;
@@ -138,9 +143,7 @@ impl Vm {
         self.add_by_append_or_move(object, record_id, transition, value);
     }
 
-    /// The plain append, else the append into a learned receiver's reserved run, else the add
-    /// that moves the run (`Heap::record_property_add_moving`) and reserves the size the shape
-    /// tree predicts for it, so the object's next adds append in place rather than move it again.
+    /// The plain append, else `add_by_reserve_or_move`.
     fn add_by_append_or_move(
         &mut self,
         object: Value,
@@ -159,6 +162,20 @@ impl Vm {
         {
             return;
         }
+        self.add_by_reserve_or_move(object, record_id, transition, value);
+    }
+
+    /// The append into a learned receiver's reserved run, else the add that moves the run
+    /// (`Heap::record_property_add_moving`) and reserves the size the shape tree predicts for it,
+    /// so the object's next adds append in place rather than move it again.
+    fn add_by_reserve_or_move(
+        &mut self,
+        object: Value,
+        record_id: u32,
+        transition: Transition,
+        value: Value,
+    ) {
+        let (slot, shape) = (usize::from(transition.slot), transition.after);
         if self
             .heap
             .record_property_append_reserved(record_id, slot, value, shape)
