@@ -210,11 +210,13 @@ impl Vm {
     /// and is not branded yet. `false`, nothing written, where `mark_private_name` raises.
     pub fn marked_private_name(&mut self, object: Value, home: Value, atom: Atom) -> bool {
         let brand = PrivateBrand { home, name: atom };
+        let branded = self.has_private_name(object, brand);
         let markable = object == home
-            || self.object_data(object).is_some_and(|data| {
-                self.private_element_addable(data) && !self.has_private_name(object, brand)
-            });
-        if markable {
+            || !branded
+                && self
+                    .object_data(object)
+                    .is_some_and(|data| self.private_element_addable(data));
+        if markable && !branded {
             self.add_private_name(object, brand);
         }
         markable

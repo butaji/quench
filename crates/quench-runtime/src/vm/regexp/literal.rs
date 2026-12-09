@@ -235,11 +235,17 @@ impl Vm {
         site_index: usize,
         object: Value,
     ) {
-        match self.regexp_argument_share_proof(object) {
-            Some((constructor, watch)) => {
+        let proof = match self.regexp_argument_share_reproof(program, site_index, object) {
+            Some(proof) => Some(proof),
+            None => self.regexp_argument_share_proof(object),
+        };
+        let receiver = self.object_data(object).map(|data| (data.shape(), data.proto()));
+        match proof.zip(receiver) {
+            Some(((constructor, watch), receiver)) => {
                 let realm = self.realm.globals;
                 let share = crate::vm::program_store::RegExpArgumentShare {
                     object,
+                    receiver,
                     frame,
                     realm,
                     constructor,
@@ -298,6 +304,34 @@ impl Vm {
         }
         let (_, last_index) = self.regexp_last_index_value(object)?;
         (last_index.as_number() == Some(0.0)).then_some(object)
+    }
+
+    /// The constructor and watch the share of literal site `site_index` was proved under, for a
+    /// fresh `object` of the receiver layout (shape and prototype) that proof covered, while it
+    /// stands: the realm, the watch on the prototype's values and the `@@species` fuse hold as
+    /// `regexp_argument_share_hit` reads them. No own property shadowing a builtin and the
+    /// `lastIndex` slot are facts of the receiver's shape, the builtins facts of the watched
+    /// values, so only `lastIndex`'s value is read again.
+    fn regexp_argument_share_reproof(
+        &mut self,
+        program: ProgramId,
+        site_index: usize,
+        object: Value,
+    ) -> Option<(Value, crate::heap::PrototypeValueWatch)> {
+        let share = self.programs.regexp_literal_argument(program, site_index)?;
+        let (receiver, realm, constructor) = (share.receiver, share.realm, share.constructor);
+        let watch = share.watch.clone();
+        let layout = self.object_data(object).map(|data| (data.shape(), data.proto()));
+        let fuses = self.heap.dependencies().fuses();
+        let holds = layout == Some(receiver)
+            && realm == self.realm.globals
+            && watch.is_published()
+            && fuses.intact(
+                crate::code_dependencies::IntactFuse::RegExpSpecies,
+                constructor,
+            ) == Some(true);
+        let (_, last_index) = self.regexp_last_index_value(object).filter(|_| holds)?;
+        (last_index.as_number() == Some(0.0)).then_some((constructor, watch))
     }
 
     /// The realm's RegExp constructor and a watch on the values of `RegExp.prototype`, where
