@@ -100,12 +100,6 @@ fn runs_unlowered(program: &ResidualProgram, index: usize, function: &Function) 
         && !crate::trace::Dev::Tier0Off.on()
         && !function.loops()
         && !function.suspends()
-        // A program running from its kept form lowers every record on first read, as its
-        // decoded ones are: a first-call chunk appended to it adds records that would otherwise
-        // run unlowered, and a recursive one (a parser's descent, a tree walk's visitor) keeps
-        // a frame of itself live through its runs until its unlowered record is pinned for good
-        // (`ResidualProgram::tier0_blocked`): acorn-wtb +8% per steady iteration.
-        && program.encoded_records.is_none()
 }
 
 impl ResidualProgram {
@@ -121,15 +115,12 @@ impl ResidualProgram {
         }
         // Copied before any run derives facts into it (its call plan, its decoded form): the
         // unlowered record stays as the load left it for the lowering.
-        let mut function = slot
-            .unlowered
-            .with(|unlowered| unlowered.map(|unlowered| unlowered.function(slot.header())))?;
-        if !runs_unlowered(self, index, &function) {
-            // The lowering this read goes on to takes the record unpacked here, not again.
-            slot.unlowered
-                .set(Some(super::Unlowered::Record(Rc::new(function))));
-            return None;
-        }
+        let mut function = match self.held_unlowered(index) {
+            Some(held) => held?,
+            None => self
+                .archived_unlowered(index)
+                .filter(|function| runs_unlowered(self, index, function))?,
+        };
         // Every register is a root and starts `undefined`: no liveness runs for it.
         function.register_roots = RegisterRoots::new(false);
         function.decoded.prime_loop(&function.code, &function.wide);
@@ -141,6 +132,38 @@ impl ResidualProgram {
             })
         });
         Some(tier0.record())
+    }
+
+    /// The unlowered record slot `index` holds, `Some(None)` where it may not run unlowered.
+    fn held_unlowered(&self, index: usize) -> Option<Option<Function>> {
+        let slot = &self.functions[index];
+        let function = slot
+            .unlowered
+            .with(|unlowered| unlowered.map(|unlowered| unlowered.function(slot.header())))?;
+        if runs_unlowered(self, index, &function) {
+            return Some(Some(function));
+        }
+        // The lowering this read goes on to takes the record unpacked here, not again.
+        slot.unlowered
+            .set(Some(super::Unlowered::Record(Rc::new(function))));
+        Some(None)
+    }
+
+    /// The archived record `index` as its load left it unlowered, its rewrites settled: the
+    /// record a program running from its kept form runs first, as a compiled one runs its slot's.
+    /// Its lowering settles the rewrites again from the archive at the sites settled here
+    /// (`compile::settle_deferred_rewrite` replays a function's rewrites at their cursors).
+    fn archived_unlowered(&self, index: usize) -> Option<Function> {
+        let records = self.encoded_records.as_deref()?;
+        let entry = (*records.ranges.get(index)?)?;
+        if !entry.unlowered() {
+            return None;
+        }
+        let mut function = super::binary::decode_deferred_function(records, index)?.ok()?;
+        if entry.rewrites_pending() {
+            crate::compile::settle_deferred_rewrite(self, index as u32, &mut function);
+        }
+        Some(function)
     }
 
     /// Whether function `index` runs unlowered, unpinned, and made its `runs`, counting the
