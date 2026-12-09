@@ -1,6 +1,7 @@
 //! Vm object get: private members.
 
 use super::*;
+use crate::vm::private_slots::refusals::PrivateAccess;
 
 #[path = "private_members/home_chain.rs"]
 mod home_chain;
@@ -194,13 +195,7 @@ impl Vm {
                 "Cannot add private field to a non-extensible object".into(),
             ));
         }
-        let name = crate::bytecode::private_identity_label(self.atom_name(atom))
-            .unwrap_or_else(|| self.atom_name(atom))
-            .to_owned();
-        Err(self.type_error(
-            p,
-            format!("Cannot initialize #{name} twice on the same object"),
-        ))
+        Err(self.duplicate_private_field_error(p, atom))
     }
 
     /// `MarkPrivateName`: brands `object` with private method name `atom` of the class home
@@ -236,60 +231,27 @@ impl Vm {
         let addable = self
             .object_data(object)
             .is_some_and(|data| self.private_element_addable(data));
-        let message = if addable {
-            "Cannot add private method to an object that already has it"
-        } else {
-            "Cannot add private method to a non-extensible object"
-        };
-        Err(self.type_error(p, message.into()))
+        if addable {
+            return Err(self.duplicate_private_methods_error(p, home));
+        }
+        Err(self.type_error(
+            p,
+            "Cannot add private method to a non-extensible object".into(),
+        ))
     }
 
+    /// The brand check of `atom` on `target`, whose refusal is the TypeError of `access`.
     pub(in crate::vm) fn check_private_brand(
         &mut self,
         p: &ResidualProgram,
         target: Value,
         atom: Atom,
+        access: PrivateAccess,
     ) -> Result<(), JsError> {
         if self.has_private_brand(p, target, atom) {
             return Ok(());
         }
-        Err(self.type_error(p, "private member is not present on this object".into()))
-    }
-
-    /// Report a failed private read with V8/Node's public error wording. Keep
-    /// `check_private_brand` unchanged for writes and brand checks whose error
-    /// semantics are distinct from reading a private member.
-    pub(in crate::vm) fn check_private_brand_for_read(
-        &mut self,
-        p: &ResidualProgram,
-        target: Value,
-        atom: Atom,
-    ) -> Result<(), JsError> {
-        if self.has_private_brand(p, target, atom) {
-            return Ok(());
-        }
-        Err(self.undeclared_private_read_error(p, atom))
-    }
-
-    /// V8/Node's TypeError for reading private member `atom` from an object without its brand.
-    pub(super) fn undeclared_private_read_error(
-        &mut self,
-        p: &ResidualProgram,
-        atom: Atom,
-    ) -> JsError {
-        let name = self.atom_name(atom);
-        let name = crate::bytecode::private_identity_label(name).unwrap_or(name);
-        let member = if name.starts_with('#') {
-            name.to_owned()
-        } else {
-            format!("#{name}")
-        };
-        self.type_error(
-            p,
-            format!(
-                "Cannot read private member {member} from an object whose class did not declare it"
-            ),
-        )
+        Err(self.private_access_error(p, target, atom, access))
     }
 
     pub(in crate::vm) fn has_private_brand(
@@ -380,22 +342,19 @@ impl Vm {
             return Ok(value);
         }
         let Some(home) = self.private_brand_home(p, proxy, atom) else {
-            return Err(self.undeclared_private_read_error(p, atom));
+            return Err(self.private_access_error(p, proxy, atom, PrivateAccess::Read));
         };
         if let Some(value) = self.own_property(proxy, atom) {
             return Ok(value);
         }
         if let Some(attributes) = self.property_accessor(home, atom) {
             let Some(getter) = attributes.getter else {
-                return Err(
-                    self.type_error(p, "private member is not present on this object".into())
-                );
+                return Err(self.private_missing_getter_error(p, atom));
             };
             return self.call_value(p, getter, proxy, &[]);
         }
         // Methods live on the home object, which does not carry its own brand.
-        self.own_property(home, atom).ok_or_else(|| {
-            self.type_error(p, "private member is not present on this object".into())
-        })
+        self.own_property(home, atom)
+            .ok_or_else(|| self.private_access_error(p, proxy, atom, PrivateAccess::Read))
     }
 }

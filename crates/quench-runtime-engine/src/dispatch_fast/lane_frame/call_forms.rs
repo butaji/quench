@@ -141,8 +141,8 @@ const fn plain_activation(argc: u16) -> CallActivation {
 /// # Safety
 /// `context` is the running lane's context and `record` the call record at `ip` of the caller's
 /// registers `r`; `target` is the entry the frame admitted for it (one admission compare, its
-/// callee, its parameters taking the arguments, a plain activation's room at `depth`), of an
-/// unpublished entry cell (its proof), and `this` the receiver it binds.
+/// callee, its parameters taking the arguments, a plain activation's room at `depth`), of a proved
+/// entry cell (`entered_body_of` enters a published body first), and `this` the receiver it binds.
 #[inline(always)]
 pub(super) unsafe fn plain_call_activation<const ARGC: u16>(
     context: *mut (),

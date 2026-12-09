@@ -19,6 +19,13 @@ fn private_names_keep_their_errors() {
     matches_node(include_str!("../../../tests/lanes/private-steps.js"));
 }
 
+/// Invalid private reads, writes, calls, brand checks and declarations keep Node's messages, on the
+/// lane path past its threshold.
+#[test]
+fn private_errors_match_node_wording() {
+    matches_node(include_str!("../../../tests/lanes/private-errors.js"));
+}
+
 /// Constructors whose arrows read `this` construct in place; arrows reading `new.target`,
 /// `arguments` or `super`, and an early object return, keep their values.
 #[test]
