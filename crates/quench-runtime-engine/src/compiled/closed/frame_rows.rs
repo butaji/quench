@@ -196,15 +196,6 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
 }
 
 impl<H: Homes> quench_runtime::staged::HostStepFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
-    /// The operation the caller made at the program's edge (`ClosedPlans::host`).
-    fn vm_step(
-        &mut self,
-        _stage: &mut Emit<'_, '_>,
-        _call: staged::CallOut,
-        _result: Option<Register>,
-    ) -> Option<(ir::Value, Rep)> {
-        self.plans.host
-    }
     /// There is no VM: an environment local's load is the caller's frame slot (`ClosedPlans::environment`).
     fn local_step(
         &mut self,

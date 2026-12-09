@@ -159,28 +159,6 @@ impl<R: HostRegisters> Frame<Concrete> for HostFrame<'_, R> {
 }
 
 impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, R> {
-    fn vm_step(
-        &mut self,
-        _stage: &mut Concrete,
-        operation: CallOut,
-        _result: Option<Register>,
-    ) -> Option<(u64, ())> {
-        let (vm, registers, owner) = (&mut *self.vm, &mut self.registers, self.site.owner);
-        let operands = operation
-            .operands()
-            .read(&self.program.method_arguments, |operand| {
-                registers.operand(vm, owner, operand)
-            });
-        let owner = self.registers.call_owner(self.vm, owner, false);
-        let site = CallSite { owner, ..self.site };
-        match self.vm.call_out(self.program, site, operation, operands) {
-            Ok(value) => Some((value.map_or(0, Value::to_bits), ())),
-            Err(error) => {
-                self.raised = Some(error);
-                None
-            }
-        }
-    }
     /// The VM's protocol step `step` over its operand registers, made for the owner the step names. A raise
     /// is stashed for the runner.
     fn protocol(
@@ -306,6 +284,12 @@ impl<R: HostRegisters> HostFrame<'_, R> {
         Some(self.register_value(stage, register?))
     }
 
+    /// The values of a binary operator's operands, each a register or a constant the owner reads.
+    fn binary_operands(&mut self, GeneralBinary { left, right, .. }: GeneralBinary) -> [Value; 2] {
+        let (vm, owner) = (&mut *self.vm, self.site.owner);
+        [left, right].map(|operand| self.registers.operand(vm, owner, operand))
+    }
+
     /// The value in `register`.
     fn register_value(&mut self, stage: &mut Concrete, register: Register) -> Value {
         Value::from_bits(self.read(stage, register))
@@ -384,6 +368,20 @@ impl<R: HostRegisters> NumericFrame<Concrete> for HostFrame<'_, R> {
         let operand = Value::from_bits(self.read(stage, source));
         let result = self.vm.unary(self.program, operator, operand);
         stash_raise(&mut self.raised, result).map(|value| (value.to_bits(), ()))
+    }
+
+    /// The VM's binary operator of its operands. A raise is stashed for the runner.
+    fn general_binary(&mut self, _stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, ())> {
+        let [left, right] = self.binary_operands(binary);
+        let result = self.vm.binary(self.program, binary.operator, left, right);
+        stash_raise(&mut self.raised, result).map(|value| (value.to_bits(), ()))
+    }
+
+    /// The truth of the VM's binary operator of its operands. A raise is stashed for the runner.
+    fn general_decision(&mut self, _stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, ())> {
+        let [left, right] = self.binary_operands(binary);
+        let result = self.vm.binary_truthy(self.program, binary.operator, left, right);
+        stash_raise(&mut self.raised, result).map(|holds| (Value::boolean(holds).to_bits(), ()))
     }
 
     /// The VM's numeric update of the register `source`. A raise is stashed for the runner.

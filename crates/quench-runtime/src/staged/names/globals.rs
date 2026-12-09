@@ -181,7 +181,7 @@ fn global_row<S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// `LoadName`: the global the frame resolves, whose call receiver is `undefined`; else the VM's
-/// read, which a call's receiver (a `with` object) leaves to the interpreter.
+/// read, or a call's read of the callee and its `this` (`name_call`).
 #[inline(always)]
 pub(super) fn load_name<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -211,12 +211,27 @@ pub(super) fn load_name<S: NumericStage, F: NumericFrame<S>>(
             GlobalName::Load { atom, site },
             (None, Some(destination)),
         ),
-        (None, Some(_)) => Step::Unresolved,
+        (None, Some(receiver)) => name_call(stage, frame, (destination, receiver), (atom, site)),
         (Some(()), receiver) => {
             undefined_receiver(stage, frame, receiver);
             Step::Value(stage.constant(0))
         }
     }
+}
+
+/// `LoadNameCall`'s read by the host: the callee to `destination` and its `this` to `receiver`.
+fn name_call<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    (destination, receiver): (Register, Register),
+    (atom, site): (u32, u16),
+) -> Step<S::Word, F::Control> {
+    let Some([(callee, callee_fact), (this, this_fact)]) = frame.name_call(stage, atom, site) else {
+        return Step::Unresolved;
+    };
+    frame.write(stage, destination, callee, callee_fact);
+    frame.write(stage, receiver, this, this_fact);
+    Step::Value(callee)
 }
 
 /// `LoadName` of a name no binding holds: the ReferenceError the frame raises, else the VM's read.

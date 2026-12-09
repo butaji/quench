@@ -363,30 +363,6 @@ pub(crate) fn private_miss_value(
     }
 }
 
-/// The operands and operator of a binary call-out the lane's pure binary answers: a `Binary`, or an
-/// `Equality` as the operator of its strictness and negation.
-#[inline(always)]
-pub(super) fn binary_call(operation: CallOut) -> Option<(Operand, Operand, u32)> {
-    match operation {
-        CallOut::Binary {
-            left,
-            right,
-            operator,
-        } => Some((left, right, operator)),
-        CallOut::Equality {
-            left,
-            right,
-            strict,
-            negated,
-        } => Some((
-            left,
-            right,
-            quench_runtime::vm::operations::equality_binary_operator(strict, negated),
-        )),
-        _ => None,
-    }
-}
-
 /// The lane frame's fact about a word: how it becomes a register's `Value`. Staged rows hand an
 /// int32 result already boxed (`NumericFrame::int_result`) and a binary64 result as its raw bits
 /// (`number_fact`), which the write boxes.

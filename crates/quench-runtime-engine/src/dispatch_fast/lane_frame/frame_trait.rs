@@ -306,15 +306,6 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
 }
 
 impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete> for LaneFrame<ACC> {
-    #[inline(always)]
-    fn vm_step(
-        &mut self,
-        stage: &mut Concrete,
-        operation: CallOut,
-        result: Option<Register>,
-    ) -> Option<(u64, Boxing)> {
-        self.out_of_line(|frame| frame.out_of_line_vm_step(stage, operation, result))
-    }
     /// A protocol step by the lane's fast arms (`frame_protocol`), out of line as every host step is.
     #[inline(always)]
     fn protocol(

@@ -1,11 +1,11 @@
 //! The equality of two operands (`==`, `===`, negated for `!=`, `!==`): a pair the frame's static facts
-//! decide, else the words, else the VM's `CallOut::Decide` or `CallOut::Equality`.
+//! decide, else the words, else the VM's (`NumericFrame::general_decision`).
 
 use super::*;
 use crate::staged::generic;
 
 /// Whether the pair is equal (unequal for `negated`): the words decide it where they can
-/// (`generic::decide`), the VM's `CallOut::Decide` otherwise; an operand that is no register
+/// (`generic::decide`), the VM's (`NumericFrame::general_decision`) otherwise; an operand that is no register
 /// leaves a pair the words do not decide at the frame's miss edge.
 #[inline(always)]
 pub(in crate::staged) fn equality<S: NumericStage, F: NumericFrame<S>>(
@@ -47,21 +47,13 @@ fn equality_word<S: NumericStage, F: NumericFrame<S>>(
     decided: S::Cond,
     decision: S::Word,
 ) -> Option<S::Word> {
-    let call = match [left.register_index(), right.register_index()] {
-        [Some(left), Some(right)] => Some(CallOut::Decide {
-            left,
-            right,
-            operator: equality_binary_operator(strict, negated),
-        }),
-        // A constant operand the words do not decide: the VM's equality, which takes constants (`CallOut::Equality`).
-        _ if frame.general_operators() => Some(CallOut::Equality {
-            left,
-            right,
-            strict,
-            negated,
-        }),
-        _ => None,
-    };
+    let both_registers = left.register_index().is_some() && right.register_index().is_some();
+    // A constant operand the words do not decide is the VM's where the frame takes the general operators.
+    let call = (both_registers || frame.general_operators()).then_some(GeneralBinary {
+        operator: equality_binary_operator(strict, negated),
+        left,
+        right,
+    });
     match call {
         Some(call) => stage.choose_leaving(
             decided,

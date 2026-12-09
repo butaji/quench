@@ -1,21 +1,9 @@
-//! The call-out routes of the lane frame's `vm_step` and `protocol`: constant fields, operators, decisions,
-//! protocol steps and environment slots, each answered by the step that owns it.
+//! The host routes of the lane frame: operators, decisions, constant fields, protocol steps and environment
+//! slots, each answered by the step that owns it.
 
 use super::*;
 
 impl<const ACC: u8> LaneFrame<ACC> {
-    /// `frame_vm_step` out of line, the one place a call-out leaves the row (`Frame::out_of_line`); not cold, as a
-    /// string concatenation's row takes it on its own path.
-    #[inline(never)]
-    pub(super) fn out_of_line_vm_step(
-        &mut self,
-        stage: &mut Concrete,
-        operation: CallOut,
-        result: Option<Register>,
-    ) -> Option<(u64, Boxing)> {
-        self.frame_vm_step(stage, operation, result)
-    }
-
     /// `frame_protocol` out of line (`Frame::out_of_line`).
     #[inline(never)]
     pub(super) fn out_of_line_protocol(
@@ -27,27 +15,45 @@ impl<const ACC: u8> LaneFrame<ACC> {
         self.frame_protocol(stage, step, operands)
     }
 
-    /// The lane frame's answer to a call-out; `None` when no step of the frame answers it.
-    #[inline]
-    pub(super) fn frame_vm_step(
+    /// The lane's binary operator of its operands, by the running lane's pure operator (`NumericFrame::general_binary`).
+    /// Out of line, as every host step is (`Frame::out_of_line`).
+    #[inline(never)]
+    pub(crate) fn frame_general_binary(
         &mut self,
         stage: &mut Concrete,
-        operation: CallOut,
-        _result: Option<Register>,
+        binary: GeneralBinary,
     ) -> Option<(u64, Boxing)> {
-        if let Some((context, binary)) = self.binary
-            && let Some((left, right, operator)) = binary_call(operation)
-        {
-            let (left, right) = (
-                self.operand_word(stage, left)?,
-                self.operand_word(stage, right)?,
-            );
-            let (left, right) = (Value::from_bits(left), Value::from_bits(right));
-            // SAFETY: the running lane's context, live for the row's step.
-            return unsafe { binary(context, operator, left, right) }
-                .map(|value| (value.to_bits(), Boxing::Value));
-        }
-        self.frame_operation(operation)
+        let (context, operate) = self.binary?;
+        let [left, right] = self.binary_operands(stage, binary)?;
+        // SAFETY: the running lane's context, live for the row's step.
+        unsafe { operate(context, binary.operator, left, right) }.map(|value| (value.to_bits(), Boxing::Value))
+    }
+
+    /// The truth of the lane's binary operator of its operands (`NumericFrame::general_decision`): the lane's steady
+    /// decision where the row carries it, else the pure operator's boolean (a relation's, an equality's). A value
+    /// that is no boolean leaves the row, whose ToBoolean is the interpreter's. Out of line (`Frame::out_of_line`).
+    #[inline(never)]
+    pub(crate) fn frame_general_decision(
+        &mut self,
+        stage: &mut Concrete,
+        binary: GeneralBinary,
+    ) -> Option<(u64, Boxing)> {
+        let Some(Decisions { context, decide, .. }) = self.decisions else {
+            return self
+                .frame_general_binary(stage, binary)
+                .filter(|&(word, _)| Value::from_bits(word).as_bool().is_some());
+        };
+        let [left, right] = self.binary_operands(stage, binary)?;
+        decide(context, binary.operator, left, right).map(|holds| (Value::boolean(holds).to_bits(), Boxing::Value))
+    }
+
+    /// The values of a binary operator's operands, each a register or a constant the frame reads.
+    #[inline(always)]
+    fn binary_operands(&mut self, stage: &mut Concrete, GeneralBinary { left, right, .. }: GeneralBinary) -> Option<[Value; 2]> {
+        Some([
+            Value::from_bits(self.operand_word(stage, left)?),
+            Value::from_bits(self.operand_word(stage, right)?),
+        ])
     }
 
     /// The lane's unary operator of the register `source`, by the running lane's operator (`Frame::general_unary`).
@@ -75,26 +81,6 @@ impl<const ACC: u8> LaneFrame<ACC> {
         // SAFETY: the host's context is the running lane's.
         let held = unsafe { (host.constant_fields)(host.cx, receiver, site) };
         Some((Value::boolean(held).to_bits(), Boxing::Value))
-    }
-
-    /// The decision call-out.
-    #[inline]
-    pub(super) fn frame_operation(&mut self, operation: CallOut) -> Option<(u64, Boxing)> {
-        match operation {
-            CallOut::Decide {
-                left,
-                right,
-                operator,
-            } => {
-                let Decisions {
-                    context, decide, ..
-                } = self.decisions?;
-                let (left, right) = (self.read_value(left), self.read_value(right));
-                decide(context, operator, left, right)
-                    .map(|holds| (Value::boolean(holds).to_bits(), Boxing::Value))
-            }
-            _ => None,
-        }
     }
 
     /// A protocol step: a receiver's constant fields test, which reads one cache entry and the receiver's

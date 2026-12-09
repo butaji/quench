@@ -76,7 +76,7 @@ pub(super) fn concat_run(
     fast: Planned,
     helpers: LaneHelpers,
 ) -> Result<Planned, String> {
-    // Two register operands: the call-out of the operation (`CallOut::Binary`, `Vm::binary`, the concatenation) is the miss.
+    // Two register operands: the general binary operator (`NumericFrame::general_binary`, `Vm::binary`, the concatenation) is the miss.
     // A constant operand has no register call-out, so the generic step makes the operation.
     let registers = matches!(
         (decoded.a, decoded.b),

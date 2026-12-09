@@ -34,7 +34,7 @@ pub(super) fn instanceof<S: NumericStage, F: NumericFrame<S>>(
     let Some(records) = frame.object_records(stage) else {
         return decided_by_vm(stage, frame, operands, INSTANCEOF_OPERATOR);
     };
-    let call = decision_call(operands, INSTANCEOF_OPERATOR)?;
+    let call = register_decision(operands, INSTANCEOF_OPERATOR)?;
     stable_instanceof(stage, frame, call, left?, target, records)
 }
 
@@ -44,7 +44,7 @@ pub(super) fn instanceof<S: NumericStage, F: NumericFrame<S>>(
 fn stable_instanceof<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    call: CallOut,
+    call: GeneralBinary,
     value: S::Word,
     target: S::Word,
     records: S::Word,

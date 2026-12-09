@@ -23,6 +23,15 @@ pub enum LocalStep {
     /// The clone of the activation's environment by its clone plan `plan` (`CloneEnv`), which defines no
     /// register.
     Clone { plan: u32 },
+    /// The read of local `slot` by the binding rules (its dead zone raises), wherever the activation keeps
+    /// it (`LoadLocal`).
+    Read { slot: u16 },
+    /// The store to local `slot` by the function-name, dead-zone and constant rules, `initialize` where it
+    /// declares the binding (`StoreLocal`).
+    Assign { slot: u16, initialize: bool },
+    /// The dead zone of local `slot` opened, wherever the activation keeps it (`InitializeTdz`), which
+    /// defines no register.
+    Open { slot: u16 },
 }
 
 impl LocalStep {

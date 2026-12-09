@@ -1,104 +1,41 @@
-//! The property access steps of `call_out`: the named and indexed reads, and the named and keyed
+//! The property access steps a frame makes in place: the named and indexed reads, and the named and keyed
 //! stores.
 
 use super::*;
 
-/// The value of a read with no destination: such a read inlines no getter.
-fn unpushed(loaded: Loaded) -> Option<Value> {
-    match loaded {
-        Loaded::Value(value) => Some(value),
-        Loaded::Pushed(_) => unreachable!("a read with no destination inlines no getter"),
-    }
-}
-
 impl Vm {
-    /// The frame reads of `call_out`: a named read by its lookup, and an indexed read of `first`
-    /// by `operand`; neither takes a destination, so no getter runs in place.
-    pub(super) fn frame_read_step(
+    /// The named store `store` at `site` (`NumericFrame::field_store`): to the object register it names, else to
+    /// the running frame's `this`, strict where the store says so (no function's strictness).
+    pub(in crate::vm) fn named_store(
         &mut self,
         p: &ResidualProgram,
         site: CallSite,
-        operation: CallOut,
-        first: Option<Value>,
-        operand: Value,
-    ) -> Result<Option<Value>, JsError> {
-        match operation {
-            CallOut::LoadField { lookup } => {
+        store: NamedStore,
+    ) -> Result<(), JsError> {
+        let value = self.owner_register(site.owner, store.value);
+        let object = match store.object {
+            Some(object) => self.owner_register(site.owner, object),
+            None => {
                 let frame = self
                     .owner_frame(site.owner)
-                    .expect("a field read names its frame");
-                self.load_field_step(p, frame, site.resume, lookup, None, false)
-                    .map(unpushed)
+                    .expect("a store to this names its frame");
+                self.checked_this_binding(p, frame)?
             }
-            CallOut::LoadElement { .. } => {
-                let frame = self
-                    .owner_frame(site.owner)
-                    .expect("an element read names its frame");
-                let base = first.expect("an element read names its base");
-                self.load_element_step(p, frame, site.resume, (base, operand), None, false)
-                    .map(unpushed)
-            }
-            _ => unreachable!("{operation:?} is no frame read step"),
-        }
+        };
+        self.set_field_cached(p, object, store.atom, value, store.site, store.strict)
     }
 
-    /// The store steps of `call_out`: a named store to its object, and a keyed store, strict where
-    /// the row or the function is.
-    pub(super) fn store_step(
+    /// The keyed store `store` at `site` (`NumericFrame::element_store`), strict where the store or the function is.
+    pub(in crate::vm) fn keyed_store(
         &mut self,
         p: &ResidualProgram,
         site: CallSite,
-        operation: CallOut,
-        first: Option<Value>,
-        operand: Value,
-        list: &[Value],
-    ) -> Result<Option<Value>, JsError> {
-        match operation {
-            // A named store is the field store the row names, or the store to the frame's `this`: strict where the row
-            // says so (no function's strictness).
-            CallOut::StoreField {
-                object,
-                atom,
-                site: cache,
-                strict,
-                ..
-            } => {
-                let object = self.named_store_object(p, site, object.is_some(), first)?;
-                self.set_field_cached(p, object, atom, operand, cache, strict)
-                    .map(|()| None)
-            }
-            // A keyed store: the value is the operand list's register, and strict where the row or the function is.
-            CallOut::StoreElement { strict, .. } => {
-                let (object, value) = (
-                    first.expect("a keyed store names its object"),
-                    list.first()
-                        .copied()
-                        .expect("a keyed store names its value"),
-                );
-                let strict = strict || p.function(site.function as usize).strict;
-                self.set_index_mode(p, object, operand, value, strict)
-                    .map(|()| None)
-            }
-            _ => unreachable!("{operation:?} is no store step"),
-        }
-    }
-
-    /// The object a named store writes: the operand `first` when the store names one, else the
-    /// running frame's `this`.
-    fn named_store_object(
-        &mut self,
-        p: &ResidualProgram,
-        site: CallSite,
-        names_object: bool,
-        first: Option<Value>,
-    ) -> Result<Value, JsError> {
-        if names_object {
-            return Ok(first.expect("a store names its object"));
-        }
-        let frame = self
-            .owner_frame(site.owner)
-            .expect("a store to this names its frame");
-        self.checked_this_binding(p, frame)
+        store: KeyedStore,
+    ) -> Result<(), JsError> {
+        let [object, index, value] =
+            [store.object, store.index, store.value].map(|register| self.owner_register(site.owner, register));
+        let strict = store.strict || p.function(site.function as usize).strict;
+        self.set_index_mode(p, object, index, value, strict)
     }
 
     /// The named read `lookup` of frame `frame` at resume PC `pc`: a nested chain's value, or the atom's value

@@ -10,9 +10,7 @@ use crate::staged::invoke::CallForm;
 use crate::staged::protocol_literals::LiteralStep;
 use crate::staged::protocol_values::ValueStep;
 use crate::staged::value::TypeofKind;
-use crate::staged::{
-    Allocation, CallOut, Concrete, Constant, Edge, GlobalName, Operation, Protocol, Step,
-};
+use crate::staged::{Allocation, Concrete, Constant, Edge, GlobalName, LocalStep, Operation, Protocol, Step};
 use crate::vm::call_out::{CallSite, Loaded};
 use crate::vm::var_owner::VarOwner;
 use crate::vm::{ProgramId, StepResult, Suspended, Vm};
@@ -71,9 +69,13 @@ impl<'a> InterpreterFrame<'a> {
         pc: usize,
         allow_inline_calls: bool,
         instruction: WideInstruction,
-        operation: Operation<u64, ()>,
+        (operation, own_locals): (Operation<u64, ()>, bool),
     ) -> RowRun {
         let mut interpreted = Self::over(vm, program, frame, pc, allow_inline_calls, instruction);
+        // Locals with binding rules of their own are the VM's to read and write (`HostStepFrame::local_step`).
+        if !own_locals {
+            interpreted.locals_len = 0;
+        }
         let step = crate::staged::step(
             &mut Concrete::new(std::ptr::null()),
             &mut interpreted,

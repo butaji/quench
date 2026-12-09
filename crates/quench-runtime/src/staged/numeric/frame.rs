@@ -1,8 +1,7 @@
 //! The frame a Number row runs over: the operand facts and the results' representations it proves and defines.
 
 use super::super::{
-    CallFrame, ElementFrame, EnvironmentFrame, GlobalFrame, HostStepFrame, IntOf, NumberOf,
-    NumericUpdate, PropertyFrame,
+    CallFrame, ElementFrame, EnvironmentFrame, GeneralBinary, HostStepFrame, GlobalFrame, IntOf, KeyedStore, NamedStore, NumberOf, NumericUpdate, PropertyFrame,
 };
 use super::*;
 
@@ -146,7 +145,7 @@ pub trait NumericFrame<S: Stage>:
         false
     }
 
-    /// Whether a Number row its words leave takes the VM's general operator in place (`CallOut::Binary`,
+    /// Whether a Number row its words leave takes the VM's general operator in place (`general_binary`,
     /// `general_unary`, `general_update`). A frame that keeps declining answers `false`, and the row stays unresolved.
     #[inline(always)]
     fn general_operators(&self) -> bool {
@@ -163,6 +162,22 @@ pub trait NumericFrame<S: Stage>:
         _operator: u32,
         _source: Register,
     ) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+
+    /// The VM's binary operator `binary` (`Vm::binary`), run in place where a row's words do not decide it: the
+    /// word it defines with the fact the frame keeps of it. `None` where the frame has no host, or the operator
+    /// raised, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn general_binary(&mut self, _stage: &mut S, _binary: GeneralBinary) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+
+    /// The truth of the VM's binary operator `binary` (ToBoolean of `Vm::binary`, `Vm::binary_truthy`), run in
+    /// place where a comparison's words do not decide it: the canonical boolean with the fact the frame keeps of
+    /// it. `None` where the frame has no host, or the operator raised, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn general_decision(&mut self, _stage: &mut S, _binary: GeneralBinary) -> Option<(S::Word, Self::Fact)> {
         None
     }
 
@@ -215,17 +230,57 @@ pub trait NumericFrame<S: Stage>:
         false
     }
 
-    /// Whether a store row its plan leaves takes the VM's store in place (`CallOut::StoreField`,
-    /// `StoreElement`). A frame that keeps declining answers `false`, and the row stays unresolved.
+    /// Whether a store row its plan leaves takes the VM's store in place (`field_store`, `element_store`). A frame
+    /// that keeps declining answers `false`, and the row stays unresolved.
     #[inline(always)]
     fn general_stores(&self) -> bool {
         false
     }
 
-    /// Whether a load row its plan leaves takes the VM's read in place (`CallOut::LoadField`, `LoadElement`).
-    /// A frame that keeps declining answers `false`, and the row stays unresolved.
+    /// Whether a load row its plan leaves takes the VM's read in place (`field_load`, `element_load`). A frame
+    /// that keeps declining answers `false`, and the row stays unresolved.
     #[inline(always)]
     fn general_loads(&self) -> bool {
         false
+    }
+
+    /// The VM's named read `lookup` (`Vm::load_field_step`) into `destination`: a site's nested chain, or an atom
+    /// read of its base through the cache, a getter running in place where the frame takes it. The word it defines
+    /// with the fact the frame keeps of it; `None` where the frame has no host, or the read raised or pushed its
+    /// getter, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn field_load(
+        &mut self,
+        _stage: &mut S,
+        _lookup: FieldLookup,
+        _destination: Register,
+    ) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+
+    /// The VM's indexed read of `base[key]` (`Vm::load_element_step`) into `destination`, a symbol key's getter in
+    /// place as `field_load`'s. `None` where the frame has no host, or the read raised or pushed its getter.
+    #[inline(always)]
+    fn element_load(
+        &mut self,
+        _stage: &mut S,
+        _operands: [Operand; 2],
+        _destination: Register,
+    ) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+
+    /// The VM's named store `store`: a placeholder word where it stored. `None` where the frame has no host, or the
+    /// store raised, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn field_store(&mut self, _stage: &mut S, _store: NamedStore) -> Option<S::Word> {
+        None
+    }
+
+    /// The VM's keyed store `store`: a placeholder word where it stored. `None` where the frame has no host, or the
+    /// store raised, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn element_store(&mut self, _stage: &mut S, _store: KeyedStore) -> Option<S::Word> {
+        None
     }
 }

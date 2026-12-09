@@ -1,7 +1,7 @@
 //! Value steps whose words decide them: `void`, a string's own property key, and equality of
 //! two words (`Operation::Void`, `PropertyKey`, `Equality`). A value these words do not decide
 //! is the VM's exact step (a conversion that allocates, a string or BigInt comparison, guest
-//! code), which the frame makes in place (`Frame::vm_step`) or declines, so every tier shares
+//! code), which the frame makes in place (`NumericFrame::general_binary`) or declines, so every tier shares
 //! the one rule and the one boundary.
 
 use super::value::is_direct_string;
@@ -12,6 +12,7 @@ use crate::Value;
 #[cfg(not(stencil_build))]
 use crate::bytecode::OperandKind;
 use crate::staged::numeric::IntCaseOperation;
+use crate::vm::operations::equality_binary_operator;
 #[cfg(not(stencil_build))]
 use crate::vm::operations::equality_operator;
 
@@ -222,7 +223,7 @@ fn callout_operator<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     }
 }
 
-/// The VM's `Binary` callout, as the `BINARY` row admits it.
+/// The VM's binary operator (`NumericFrame::general_binary`), as the `BINARY` row admits it.
 #[inline(always)]
 fn binary_row<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -231,13 +232,9 @@ fn binary_row<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     [left, right]: [Operand; 2],
     operator: u32,
 ) -> Step<S::Word, F::Control> {
-    let call = CallOut::Binary {
-        left,
-        right,
-        operator,
-    };
     admitted_row!(KIND, super::op_kind::BINARY, {
-        super::callout::calling(stage, frame, call, Some(destination))
+        let answer = frame.general_binary(stage, GeneralBinary { operator, left, right });
+        super::callout::defining(stage, frame, answer, Some(destination))
     })
 }
 
@@ -403,11 +400,10 @@ fn equality<S: NumericStage, F: NumericFrame<S>>(
     [left, right]: [Operand; 2],
     (strict, negated): (bool, bool),
 ) -> Step<S::Word, F::Control> {
-    let call = CallOut::Equality {
+    let call = GeneralBinary {
+        operator: equality_binary_operator(strict, negated),
         left,
         right,
-        strict,
-        negated,
     };
     let (Some(left_word), Some(right_word)) = (
         frame.operand_word(stage, left),
@@ -418,7 +414,7 @@ fn equality<S: NumericStage, F: NumericFrame<S>>(
     let (decided, equal) = decide(stage, [left_word, right_word], strict);
     let result = if negated { stage.not(equal) } else { equal };
     let (decision, fact) = frame.boolean(stage, result);
-    let Some(value) = decided_equality(stage, frame, destination, (decided, decision), call) else {
+    let Some(value) = decided_equality(stage, frame, (decided, decision), call) else {
         return Step::Unresolved;
     };
     frame.write(stage, destination, value, fact);
@@ -431,19 +427,14 @@ fn equality<S: NumericStage, F: NumericFrame<S>>(
 fn decided_equality<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    destination: Register,
     (decided, decision): (S::Cond, S::Word),
-    call: CallOut,
+    call: GeneralBinary,
 ) -> Option<S::Word> {
     stage.choose_leaving(
         decided,
         |_| Some(decision),
         #[inline(always)]
-        |stage| {
-            frame
-                .vm_step(stage, call, Some(destination))
-                .map(|(word, _)| word)
-        },
+        |stage| frame.general_binary(stage, call).map(|(word, _)| word),
     )
 }
 
@@ -454,10 +445,11 @@ fn equality_by_vm<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
-    call: CallOut,
+    call: GeneralBinary,
 ) -> Step<S::Word, F::Control> {
     if !frame.general_operators() {
         return Step::Unresolved;
     }
-    super::callout::calling(stage, frame, call, Some(destination))
+    let answer = frame.general_binary(stage, call);
+    super::callout::defining(stage, frame, answer, Some(destination))
 }

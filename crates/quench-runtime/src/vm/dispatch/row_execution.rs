@@ -34,9 +34,7 @@ impl Vm {
         allow_inline_calls: bool,
         operation: crate::staged::Operation<u64, ()>,
     ) -> RowRun {
-        if !self.row_admitted(p, f, operation) {
-            return RowRun::Declined;
-        }
+        let own_locals = self.owns_locals(p, f, operation);
         let run = InterpreterFrame::step_row(
             self as *mut Self,
             p,
@@ -44,7 +42,7 @@ impl Vm {
             *pc,
             allow_inline_calls,
             i,
-            operation,
+            (operation, own_locals),
         );
         self.follow_row_edge(p, f, i, pc, operation, run)
     }
@@ -92,10 +90,11 @@ impl Vm {
             .or_else(|| crate::staged::Operation::<u64, ()>::decode_lane(i))
     }
 
-    /// Whether the staged row `operation` may run on frame `f`: the checked local rows need the
-    /// frame's slots to be its own (`Function::has_plain_locals`); every other row is admitted.
+    /// Whether the staged row `operation` reads and writes frame `f`'s local slots as plain storage: a
+    /// checked local row does where the function's locals are plain (`Function::has_plain_locals`), and
+    /// otherwise takes their binding rules from the VM; every other row does.
     #[inline(always)]
-    pub(in crate::vm) fn row_admitted(
+    pub(in crate::vm) fn owns_locals(
         &self,
         p: &ResidualProgram,
         f: usize,
@@ -348,7 +347,7 @@ impl Vm {
 
     /// `Runner::RowThenGeneralBinary`: an arithmetic binary, its staged row first, then the record's general `Binary`
     /// on a miss. The Number relation of `==` or `===` leaves a pair that is no Number, and that relation names both
-    /// operators, so the general `Binary` of the record (`CallOut::Binary`) answers it.
+    /// operators, so the general `Binary` of the record (`NumericFrame::general_binary`) answers it.
     fn run_row_then_general_binary(
         &mut self,
         p: &ResidualProgram,

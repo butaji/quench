@@ -1,7 +1,7 @@
 //! Number x Number semantics over `Stage`/`Frame`, shared by the interpreter and native tiers.
 
 use super::{Frame, Stage, Step};
-use crate::bytecode::{Operand, Register};
+use crate::bytecode::{FieldLookup, Operand, Register};
 #[cfg(not(stencil_build))]
 use crate::vm::operations::binary_operator;
 use crate::vm::operations::{
@@ -173,8 +173,11 @@ pub fn step_of<const KIND: u8, S: NumericStage, F: NumericFrame<S>>(
     let step = binary_step::<KIND, S, F>(stage, frame, operation);
     match (general, step) {
         #[cfg(not(stencil_build))]
-        (Some(operation), Step::Unresolved) => match general_binary(&operation) {
-            Some((call, destination)) => super::callout::calling(stage, frame, call, destination),
+        (Some(operation), Step::Unresolved) => match binary_parts(&operation) {
+            Some((destination, left, right, operator)) => {
+                let answer = frame.general_binary(stage, super::GeneralBinary { operator, left, right });
+                super::callout::defining(stage, frame, answer, Some(destination))
+            }
             None => Step::Unresolved,
         },
         (_, step) => step,
@@ -254,26 +257,10 @@ fn unary_step<const KIND: u8, S: NumericStage, F: NumericFrame<S>>(
     }
 }
 
-/// The general binary operation a Number operation computes where its words do not decide it: the
-/// `Binary` of its operator over its operands (`CallOut::Binary`), with the register it defines. `None`
-/// for an operation that is no binary operator's. A relation's value is left out where it is `==` or `===`,
-/// which one relation names both of: the `Binary` row of that record asks the VM for it.
-#[cfg(not(stencil_build))]
-#[cold]
-#[inline(never)]
-fn general_binary(operation: &NumberOperation) -> Option<(super::CallOut, Option<Register>)> {
-    let (destination, left, right, operator) = binary_parts(operation)?;
-    Some((
-        super::CallOut::Binary {
-            left,
-            right,
-            operator,
-        },
-        Some(destination),
-    ))
-}
-
-/// The destination, operands and operator of the `Binary` a Number operation is (`general_binary`).
+/// The destination, operands and operator of the VM's binary operator a Number operation is, which a frame takes
+/// where the words do not decide it (`NumericFrame::general_binary`). `None` for an operation that is no binary
+/// operator's. A relation's value is left out where it is `==` or `===`, which one relation names both of: the
+/// `Binary` row of that record asks the VM for it.
 #[cfg(not(stencil_build))]
 #[cold]
 #[inline(never)]

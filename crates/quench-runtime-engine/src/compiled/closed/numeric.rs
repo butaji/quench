@@ -13,6 +13,16 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         self.plans.host
     }
 
+    /// The operator's value the caller computed at the program's edge (`ClosedPlans::host`).
+    fn general_binary(&mut self, _stage: &mut Emit<'_, '_>, _binary: staged::GeneralBinary) -> Option<(ir::Value, Rep)> {
+        self.plans.host
+    }
+
+    /// The decision the caller made at the program's edge (`ClosedPlans::host`).
+    fn general_decision(&mut self, _stage: &mut Emit<'_, '_>, _binary: staged::GeneralBinary) -> Option<(ir::Value, Rep)> {
+        self.plans.host
+    }
+
     /// An int32 register as itself; an int32-or-absent word (`closed_code::ABSENT_INT32`) as its low half, with the
     /// test that it is present.
     fn optional_int(

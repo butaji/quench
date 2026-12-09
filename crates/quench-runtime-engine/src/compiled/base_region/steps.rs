@@ -20,7 +20,7 @@
 //!    first (`Step::Fast`, `plan_fast`): its hit hops past the helper step to the next instruction,
 //!    and its miss enters the helper step laid out behind it, the slow arm, so the generic step is
 //!    only the operation's remainder.
-//!    A name store or `typeof` no row takes (`globals`) is the VM's own operation (`staged::CallOut`),
+//!    A name store or `typeof` no row takes (`globals`) is the VM's own step (`Operation::host_step`),
 //!    made in place by `LaneHelper::VmStep` in the same chain (`Step::CallOut`).
 //! 3. A throw: `Throw` is the helper step that always raises, whose row ends the run (`Step::Throw`):
 //!    the helper stashes the exception in `Vm::lane_raised` and misses, so the run leaves at the
@@ -73,7 +73,7 @@ pub(crate) enum Step {
     /// The heap row is the record's fast arm over its operand's frame slot, with `Helper` behind it
     /// as the slow arm.
     Fast(Heap),
-    /// `LaneHelper::VmStep` makes the record's call-out in place (`staged::CallOut`) and the region continues.
+    /// `LaneHelper::VmStep` makes the record's host step in place (`Operation::host_step`) and the region continues.
     CallOut,
     /// `LaneHelper::AllocateStep` makes the record's fixed-shape object in place (its destination written) and the region
     /// continues; a declined allocation leaves at the record.

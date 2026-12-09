@@ -9,9 +9,9 @@ use crate::ext_traits::*;
 use quench_runtime::bytecode::RegisterWindow;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::{
-    Allocation, CallOut, Comparison, Concrete, Constant, Edge, EnvironmentFrame, Float64, Form,
-    Frame, GlobalBinding, Int32, IntFact, LocalStep, NumberOperation, NumericFrame, Operation,
-    Protocol, Step, WasmFrame, WasmRep,
+    Allocation, Comparison, Concrete, Constant, Edge, EnvironmentFrame, Float64, Form, GeneralBinary,
+    Frame, GlobalBinding, Int32, IntFact, NumberOperation, NumericFrame, LocalStep, Operation, Protocol, Step,
+    WasmFrame, WasmRep,
 };
 use quench_runtime::typed_ir::Type;
 
@@ -245,8 +245,8 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     /// The global object's own data field a global-name store writes through the record's hint,
     /// where the row is a `StoreName` (`global_name_store`).
     global_store: Option<GlobalStore>,
-    /// The lane's pure binary operation (`binary_values`), which answers a `Binary` or an
-    /// `Equality` call-out a row makes where its words do not decide it (`vm_step`).
+    /// The lane's pure binary operation (`binary_values`), which answers the general binary operator a row
+    /// leaves where its words do not decide it (`NumericFrame::general_binary`).
     binary: Option<(
         *mut (),
         unsafe fn(*mut (), u32, Value, Value) -> Option<Value>,
