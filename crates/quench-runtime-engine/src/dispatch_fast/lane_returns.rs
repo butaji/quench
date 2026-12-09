@@ -79,7 +79,12 @@ return_handler! {
         if let Some(resumed) = complete_returning_in_lane(cx, following(ip), value) {
             resume!(cx, resumed)
         }
-        resume!(cx, general_step(cx, r, ip, view))
+        // The `LoadConst`, then its `Return` record (`specialize_constant_returns` pairs them on
+        // one register), which completes every other activation in the lane: a general step
+        // left the lane for the rest of the activation (semver-ranges: a constructor's
+        // implicit `return;`, 184K general steps; 1.7% of its steady instructions).
+        r.set(i.a, value);
+        next!(cx, r, following(ip), view)
     }
 }
 
