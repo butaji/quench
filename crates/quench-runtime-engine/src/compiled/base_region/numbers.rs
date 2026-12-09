@@ -411,12 +411,14 @@ pub(crate) fn entry_reads(
     let capacity = homes.orig.len().max(1);
     let slot = |web: Register| usize::from(homes.orig[usize::from(web)]);
     let mut live: Vec<Held> = vec![Held::with_capacity(capacity); count];
+    // One scratch set, swapped in where a row's set changed: a pass allocates nothing.
+    let mut before = Held::with_capacity(capacity);
     let mut changed = true;
     while changed {
         changed = false;
         for k in (0..count).rev() {
             let row = &decoded[k];
-            let mut before = Held::with_capacity(capacity);
+            before.clear();
             union_successors(&mut before, row, k, count, span, &live);
             for written in [row.dst, row.also].into_iter().flatten() {
                 before.remove(slot(written));
@@ -427,7 +429,7 @@ pub(crate) fn entry_reads(
                 }
             }
             if !before.iter().eq(live[k].iter()) {
-                live[k] = before;
+                std::mem::swap(&mut live[k], &mut before);
                 changed = true;
             }
         }
