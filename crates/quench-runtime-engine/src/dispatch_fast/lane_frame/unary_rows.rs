@@ -1,0 +1,47 @@
+//! The unary rows whose operator the record fixes (`+x`, `-x`, a template or `+` chain's string part), so
+//! the row neither decodes nor dispatches on it, and builds no general frame for an operand the VM's pure
+//! unary decides in place.
+
+use super::*;
+use quench_runtime::staged::numeric::UnaryOperation;
+use quench_runtime::vm::operations::NumberUnary;
+
+script_handler! {
+    /// A plain `Unary` of operator `OPERATOR` whose source is a register. A Number operator runs the
+    /// staged Number row with no general call-out, so its frame keeps to registers; an operand it leaves,
+    /// and every operand of a string-part operator, takes the VM's pure unary (`unary_values`) directly.
+    /// What that leaves too (a conversion that runs guest code) takes the record's generated row.
+    pub(crate) fn fixed_unary_row<OP: u16, OPERATOR: u8>(cx, r, ip, i, view) {
+        if let Some(operation) = NumberUnary::from_operator(OPERATOR as u32) {
+            let number = NumberOperation::Unary(UnaryOperation {
+                destination: i.a,
+                source: Operand::register(i.b),
+                operation,
+                domain: quench_runtime::staged::Domain::Int32,
+            });
+            let mut stage = Concrete::new(std::ptr::null());
+            let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
+            frame.binary = None;
+            let step = quench_runtime::staged::numeric::step_of::<{ quench_runtime::staged::numeric::kind::UNARY }, _, _>(&mut stage, &mut frame, number);
+            if let Step::Value(value) = step {
+                next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view })
+            }
+        }
+        // A string part is its operand where its ToString is pure (`Vm::pure_string_part`); a Number operator's
+        // leftover operand, the VM's pure unary.
+        let source = r.get(i.b);
+        // SAFETY: the running lane's context, live for the row.
+        let value = if NumberUnary::from_operator(OPERATOR as u32).is_none() {
+            unsafe { vm(cx) }.pure_string_part(source)
+        } else {
+            unsafe { crate::dispatch_fast::unary_values::unary_values(cx, OPERATOR as u32, source) }
+        };
+        match value {
+            Some(value) => {
+                r.set(i.a, value);
+                next!(cx, r, following(ip), Carried { acc: Slot::of(value), ..view })
+            }
+            None => sibling!(generated_row!(OP, ACC_NONE, FLAG_UNREAD), r, ip, view),
+        }
+    }
+}

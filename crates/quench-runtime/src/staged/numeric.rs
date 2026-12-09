@@ -149,7 +149,7 @@ pub mod kind {
     pub(crate) const INC_DEC: u8 = 6;
     pub(crate) const BITWISE_NOT: u8 = 7;
     pub(crate) const TO_NUMERIC: u8 = 8;
-    pub(crate) const UNARY: u8 = 9;
+    pub const UNARY: u8 = 9;
     pub(crate) const MATH: u8 = 10;
     pub(crate) const EXTREME: u8 = 11;
     pub(crate) const IMUL: u8 = 12;

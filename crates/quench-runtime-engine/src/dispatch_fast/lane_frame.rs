@@ -132,6 +132,9 @@ pub(crate) use call_forms::*;
 #[path = "lane_frame/operator_rows.rs"]
 mod operator_rows;
 pub(crate) use operator_rows::*;
+#[path = "lane_frame/unary_rows.rs"]
+mod unary_rows;
+pub(crate) use unary_rows::*;
 #[path = "lane_frame/lane_values.rs"]
 mod lane_values;
 pub(crate) use lane_values::*;

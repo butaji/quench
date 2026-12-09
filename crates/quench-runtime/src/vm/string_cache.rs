@@ -199,6 +199,13 @@ impl Vm {
         immediate || value.as_number().is_some() || self.heap.is_string(value)
     }
 
+    /// A string part's operand (`string_primitive`) that is its own part: one whose ToString runs no
+    /// guest code and raises nothing, which the concatenation converts.
+    #[inline]
+    pub fn pure_string_part(&self, value: Value) -> Option<Value> {
+        self.converts_to_string_purely(value).then_some(value)
+    }
+
     /// `UNARY_TO_STRING_PRIMITIVE` (or, for a `+` chain's operand, `UNARY_ADD_OPERAND_STRING`:
     /// the same, the object's ToPrimitive taken with the default hint) of `value`: itself
     /// where ToString of it runs no guest code and raises nothing, else that ToString, made now.
@@ -208,8 +215,8 @@ impl Vm {
         operator: u32,
         value: Value,
     ) -> Result<Value, JsError> {
-        if self.converts_to_string_purely(value) {
-            return Ok(value);
+        if let Some(part) = self.pure_string_part(value) {
+            return Ok(part);
         }
         let value = if operator == crate::bytecode::UNARY_ADD_OPERAND_STRING {
             self.to_primitive(p, value, "default")?
