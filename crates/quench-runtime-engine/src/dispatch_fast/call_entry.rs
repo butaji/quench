@@ -78,6 +78,13 @@ impl CallEntry {
         )
     }
 
+    /// Whether another program's call of this target takes a frame (the frame call row): it neither
+    /// activates across programs nor runs in an environment activation.
+    #[inline]
+    pub(crate) fn takes_frame_across(self) -> bool {
+        !self.activates_across() && self != Self::Environment
+    }
+
     /// A body a call answers by reading alone (`lane_call_leaf_read`).
     #[inline(always)]
     pub(crate) fn reads(self) -> bool {

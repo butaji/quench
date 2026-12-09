@@ -27,7 +27,7 @@ script_handler! {
         // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
         let target = unsafe { &*target };
         // A callee that needs a frame takes it by the frame call row.
-        if !target.entry.activates_across() && target.entry != CallEntry::Environment {
+        if target.entry.takes_frame_across() {
             let Some(row) = frame_call_form(cx, ip, i) else { return exit(ip) };
             sibling!(row, r, ip, Carried::script_in(cx, view))
         }
@@ -141,7 +141,7 @@ pub(super) fn resolved_call_form(
             .then_some(script_call_prove_miss::<ANY_ARGC, false> as Handler);
     }
     // Another program's callee that needs a frame takes it by the frame call row.
-    if !target.entry.activates() {
+    if target.entry.takes_frame_across() {
         return frame_call_form(cx, ip, i);
     }
     requicken(ip, cross);
