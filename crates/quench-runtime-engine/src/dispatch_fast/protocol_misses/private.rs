@@ -2,7 +2,7 @@
 
 /// `DefineField`'s miss (the general step).
 pub(crate) const DEFINE_FIELD: u8 = 0;
-/// `DefinePrivateField`'s miss (the general step).
+/// `DefinePrivateField`'s miss (`define_private_field_miss`).
 pub(crate) const DEFINE_PRIVATE_FIELD: u8 = 1;
 /// `MarkPrivateName`'s miss (`mark_private_name_miss`).
 pub(crate) const MARK_PRIVATE_NAME: u8 = 2;
@@ -27,6 +27,7 @@ pub(crate) const fn private_miss_of(parameters: u8) -> Handler {
     match parameters {
         CHECK_PRIVATE => check_private_miss as Handler,
         MARK_PRIVATE_NAME => mark_private_name_miss as Handler,
+        DEFINE_PRIVATE_FIELD => define_private_field_miss as Handler,
         _ => general_step_in_lane,
     }
 }
@@ -54,6 +55,19 @@ script_handler! {
     #[inline(never)]
     pub(super) fn mark_private_name_miss<>(cx, r, ip, i, view) {
         if unsafe { vm(cx) }.marked_private_name(r.get(i.b), r.get(i.c), i.imm()) {
+            next!(cx, r, following(ip), Carried::script_in(cx, view))
+        }
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+    }
+}
+
+script_handler! {
+    /// `DefinePrivateField` of the value in `a` on the object in `b` under the home in `c`
+    /// (`Vm::defined_private_field`), which defines it or writes nothing; a refused definition takes the general
+    /// step, which raises.
+    #[inline(never)]
+    pub(super) fn define_private_field_miss<>(cx, r, ip, i, view) {
+        if unsafe { vm(cx) }.defined_private_field(r.get(i.b), r.get(i.c), i.imm(), r.get(i.a)) {
             next!(cx, r, following(ip), Carried::script_in(cx, view))
         }
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
