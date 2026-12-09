@@ -76,26 +76,45 @@ pub(super) fn settle_static_name_scope(record: &mut [u8], enclosing: bool) -> bo
     facts & DerivedFact::StaticNameScope.bit() != 0
 }
 
+/// Whether a load encodes the functions it releases unlowered, so their first read lowers them
+/// as it lowers every other unlowered record (`ResidualProgram::archived_record`): only the
+/// functions that run pay for lowering. A `verify-replay` build lowers each at its load, to
+/// compare its replays with (`Compiler::settle_early`).
+pub(crate) const LOAD_RECORDS_UNLOWERED: bool = !cfg!(feature = "verify-replay");
+
 /// Each load-encoded function's record range in the region, by function id: the ids are the
-/// program's dense function indices, so the table is a flat array.
+/// program's dense function indices, so the table is a flat array. An unlowered record
+/// (`LOAD_RECORDS_UNLOWERED`) carries no derived facts, so the table holds whether its own names
+/// resolve statically.
 #[derive(Default)]
-pub(super) struct RecordRanges(Vec<Option<std::ops::Range<u32>>>);
+pub(super) struct RecordRanges {
+    ranges: Vec<Option<std::ops::Range<u32>>>,
+    own_names_static: crate::bitset::BitSet,
+}
 
 impl RecordRanges {
-    pub(super) fn insert(&mut self, id: u32, range: std::ops::Range<u32>) {
+    pub(super) fn insert(&mut self, id: u32, range: std::ops::Range<u32>, own_names_static: bool) {
         let slot = id as usize;
-        if self.0.len() <= slot {
-            self.0.resize(slot + 1, None);
+        if self.ranges.len() <= slot {
+            self.ranges.resize(slot + 1, None);
         }
-        self.0[slot] = Some(range);
+        self.ranges[slot] = Some(range);
+        if own_names_static {
+            self.own_names_static.insert_growing(slot);
+        }
     }
 
     pub(super) fn get(&self, id: u32) -> Option<&std::ops::Range<u32>> {
-        self.0.get(id as usize)?.as_ref()
+        self.ranges.get(id as usize)?.as_ref()
     }
 
     pub(super) fn contains(&self, id: u32) -> bool {
         self.get(id).is_some()
+    }
+
+    /// Whether names resolve statically in load record `id` itself, its enclosing functions aside.
+    pub(super) fn own_names_static(&self, id: u32) -> bool {
+        self.own_names_static.contains(id as usize)
     }
 }
 
@@ -145,13 +164,20 @@ impl LoadEncoding {
     /// function's own fact, which the program's encoding settles.
     pub(crate) fn add(&mut self, id: u32, function: &Function, tables: &impl FactTables) {
         let start = self.out.bytes.len();
-        let facts = function.derived_facts(tables, function.own_names_resolve_statically(tables));
+        let own_names_static = function.own_names_resolve_statically(tables);
+        let facts = if LOAD_RECORDS_UNLOWERED {
+            0
+        } else {
+            function.derived_facts(tables, own_names_static)
+        };
+        self.out.unlowered = LOAD_RECORDS_UNLOWERED;
         write_function(&mut self.out, function, tables.superinstructions(), facts);
+        self.out.unlowered = false;
         let range = u32::try_from(start)
             .ok()
             .zip(u32::try_from(self.out.bytes.len()).ok());
         let (start, end) = range.expect("encoded records fit u32 bytes");
-        self.records.insert(id, start..end);
+        self.records.insert(id, start..end, own_names_static);
     }
 
     /// Names function `id`'s record by `atom`, as its load names a function it released

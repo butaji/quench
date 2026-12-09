@@ -113,13 +113,13 @@ impl<'a> Compiler<'a> {
 
     /// Settles `function`, whose rewrites started as `rewrite`. The record is released after
     /// and only its header stays, so a load that drops it settles just the dispatch class the
-    /// header keeps. One that encodes it finishes it as a replay would, against tables whose
-    /// entries for it are final (`lower_settled`); `verify-replay` keeps the whole record to
-    /// compare each replay with.
+    /// header keeps, and one that encodes it writes it unlowered for its first read to lower
+    /// (`LOAD_RECORDS_UNLOWERED`). `verify-replay` lowers it here, against tables whose entries
+    /// for it are final (`lower_settled`), and keeps the whole record to compare each replay with.
     pub(super) fn settle_early(&mut self, rewrite: &Rewrite, function: &mut BcFunction) {
         if matches!(rewrite, Rewrite::Deferred) {
             // Its replay settles it after its rewrites.
-        } else if cfg!(feature = "verify-replay") || self.replays.load_encoding.is_some() {
+        } else if cfg!(feature = "verify-replay") {
             let undefined_constant = self.constant(Constant::Undefined);
             let solved = self.lower_function(function, undefined_constant);
             function.register_roots = liveness::register_roots_from(

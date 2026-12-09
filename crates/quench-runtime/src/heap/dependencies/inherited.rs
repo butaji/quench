@@ -17,7 +17,7 @@ pub const INHERITED_FIELD_CACHE_MAX_DEPTH: usize = 16;
 /// hierarchy names the same chain, and an inline array of `INHERITED_FIELD_CACHE_MAX_DEPTH`
 /// shapes was 64 of the entry's 120 bytes. An entry is now 56: holder, constant and watch
 /// (24), receiver, atom, chain, proved prototype, proved layout and next (24), answer (4),
-/// depth, function links and proved (3), padded.
+/// depth, function links, builtin answers and proved (4).
 #[derive(Clone)]
 pub struct InheritedFieldCache {
     pub receiver: u32,
@@ -28,6 +28,10 @@ pub struct InheritedFieldCache {
     pub depth: u8,
     /// Whether a function may stand on the chain (`Vm::function_links_answer` of the name).
     pub function_links: bool,
+    /// Whether a builtin receiver's own lookup of the entry's name is its shape's: the name is no
+    /// private, virtual-field, index or canonical numeric name (`Vm::inherited_entry_answers`). An
+    /// atom's class never changes, so it is decided once when the entry is recorded.
+    pub builtin_answers: bool,
     pub answer: InheritedFieldAnswer,
     /// Whether a walk proved the chain from `proved_prototype` up to `proved_holder`, its
     /// last recorded prototype: the table clears it when any prototype the walk read
