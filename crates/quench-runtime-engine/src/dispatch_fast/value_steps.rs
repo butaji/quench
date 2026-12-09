@@ -4,6 +4,7 @@
 use super::body_calls::left_at;
 use super::*;
 use crate::compiled::{LANE_CALL_BRANCHED, LANE_CALL_COMPLETED, LANE_CALL_MISSED};
+use super::vm_steps::raised_step_status;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::ValueStep;
@@ -62,8 +63,8 @@ fn make(
 /// The record at `call_pc` of the innermost activation, where it is a value step (a `Binary`, a `Unary` or a comparison
 /// jump that defines no local): `LANE_CALL_COMPLETED` with the result written, `LANE_CALL_BRANCHED` where the jump is
 /// taken, `LANE_CALL_LEFT` where guest code the step ran made the activations frames, which resume after it,
-/// `LANE_CALL_MISSED` where an operand is no register or constant or the step raised (the error stashed for the general
-/// path); `None` for any other record. A returning record is made as the step that writes its result register: the
+/// `LANE_CALL_MISSED` where an operand is no register or constant, `raised_step_status` where the step raised (the
+/// error stashed for the general path); `None` for any other record. A returning record is made as the step that writes its result register: the
 /// body's own `Return` row completes the activation with it.
 ///
 /// # Safety
@@ -112,7 +113,7 @@ unsafe fn value_step_in_lane(
     let Some(made) = in_place_in_lane(cx, ip, |vm, code| {
         make(vm, code, (step, instruction), values)
     }) else {
-        return LANE_CALL_MISSED;
+        return raised_step_status(cx, r, ip);
     };
     // Guest code the step ran may have made the activations frames, whose registers these are.
     let after = unsafe { (*cx).registers };
@@ -170,7 +171,7 @@ unsafe fn field_read_receiver(
 /// The named field read `instruction` at `call_pc` of the innermost activation (`GetField` of one atom off a register
 /// or the receiver, writing its result register alone), made by the interpreter's own cached read
 /// (`Vm::get_field_cached`) over the activation's registers: `LANE_CALL_COMPLETED` with the result written,
-/// `LANE_CALL_LEFT` where a getter it ran made the activations frames, `LANE_CALL_MISSED` where it raised; `None` for
+/// `LANE_CALL_LEFT` where a getter it ran made the activations frames, `raised_step_status` where it raised; `None` for
 /// any other record, or a receiver that is no object (a primitive's read is the frame step's).
 ///
 /// # Safety
@@ -200,7 +201,7 @@ unsafe fn activation_field_read(
     let Some(value) = in_place_in_lane(cx, ip, |vm, code| {
         vm.get_field_cached(code, object, atom, cache_site)
     }) else {
-        return Some(LANE_CALL_MISSED);
+        return Some(raised_step_status(cx, r, ip));
     };
     unsafe { (*cx).registers }.set(instruction.result_register(), value);
     Some(unsafe { settle_step(cx, ip, r, value) })
@@ -208,7 +209,7 @@ unsafe fn activation_field_read(
 
 /// The cached store `object.atom = value` of the record at `call_pc` of the innermost activation over the registers `r`
 /// (`Vm::set_field_cached`), an add or a setter included: `LANE_CALL_COMPLETED`, `LANE_CALL_LEFT` where a setter it ran
-/// made the activations frames, `LANE_CALL_MISSED` where it raised; `None` for a receiver that is no object (a
+/// made the activations frames, `raised_step_status` where it raised; `None` for a receiver that is no object (a
 /// primitive's store, an unbound `this`, is the frame step's).
 ///
 /// # Safety
@@ -235,7 +236,7 @@ unsafe fn set_field_in_lane(
     })
     .is_none()
     {
-        return Some(LANE_CALL_MISSED);
+        return Some(raised_step_status(cx, r, ip));
     }
     Some(unsafe { settle_step(cx, ip, r, Value::UNDEFINED) })
 }
@@ -243,7 +244,7 @@ unsafe fn set_field_in_lane(
 /// The named field store `instruction` at `call_pc` of the innermost activation (`SetField` off a register or
 /// `SetThisField`, the staged field store row), made by the interpreter's own cached store (`Vm::set_field_cached`) over the
 /// activation's registers, an add or a setter included: `LANE_CALL_COMPLETED`, `LANE_CALL_LEFT` where a setter it ran
-/// made the activations frames, `LANE_CALL_MISSED` where it raised; `None` for any other record, or a receiver that is
+/// made the activations frames, `raised_step_status` where it raised; `None` for any other record, or a receiver that is
 /// no object (a primitive's store, an unbound `this`, is the frame step's).
 ///
 /// # Safety
@@ -348,7 +349,7 @@ unsafe fn element_read_in_lane(
     }
     let key = operand_value_in_lane(cx, r, key)?;
     let Some(value) = in_place_in_lane(cx, ip, |vm, code| vm.get_index(code, object, key)) else {
-        return Some(LANE_CALL_MISSED);
+        return Some(raised_step_status(cx, r, ip));
     };
     unsafe { (*cx).registers }.set(destination, value);
     Some(unsafe { settle_step(cx, ip, r, value) })
@@ -356,7 +357,7 @@ unsafe fn element_read_in_lane(
 
 /// The indexed store `base[key] = value` over the registers `r` at `ip` (`Vm::set_index_mode`), strict or sloppy as
 /// the record says: `LANE_CALL_COMPLETED` with its effect made, `LANE_CALL_LEFT` where a setter it ran made the
-/// activations frames, `LANE_CALL_MISSED` where it raised; `None` for a base that is no object.
+/// activations frames, `raised_step_status` where it raised; `None` for a base that is no object.
 ///
 /// # Safety
 /// As `activation_value_step`.
@@ -379,7 +380,7 @@ unsafe fn element_write_in_lane(
     })
     .is_none()
     {
-        return Some(LANE_CALL_MISSED);
+        return Some(raised_step_status(cx, r, ip));
     }
     Some(unsafe { settle_step(cx, ip, r, Value::UNDEFINED) })
 }
@@ -388,7 +389,7 @@ unsafe fn element_write_in_lane(
 /// the staged element row's `ElementAccess`), made by the interpreter's own element access (`Vm::get_index`,
 /// `Vm::set_index_mode`) over the activation's registers: `LANE_CALL_COMPLETED` with its effect made,
 /// `LANE_CALL_LEFT` where guest code it ran (a getter, a setter, a key's conversion) made the activations frames,
-/// `LANE_CALL_MISSED` where it raised; `None` for any other record, or a base that is no object.
+/// `raised_step_status` where it raised; `None` for any other record, or a base that is no object.
 ///
 /// # Safety
 /// As `activation_value_step`.

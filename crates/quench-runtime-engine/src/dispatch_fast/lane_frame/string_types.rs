@@ -84,7 +84,7 @@ pub(super) unsafe fn iterator_push_in_lane(cx: *mut (), iterator: Register, done
     let cx = cx.cast::<LaneContext>();
     let vm = unsafe { vm(cx) };
     let iterator = quench_runtime::vm::ActiveIterator { iterator, done };
-    if let Some(depth) = vm.lane_stack.activations().len().checked_sub(1) {
+    if let Some(depth) = vm.lane_stack.activation_count().checked_sub(1) {
         vm.lane_stack.iterators.push((depth, iterator));
     } else {
         let frame = unsafe { (*cx).frame() };
@@ -100,7 +100,7 @@ pub(super) unsafe fn iterator_push_in_lane(cx: *mut (), iterator: Register, done
 pub(super) unsafe fn iterator_pop_in_lane(cx: *mut ()) -> bool {
     let cx = cx.cast::<LaneContext>();
     let vm = unsafe { vm(cx) };
-    match vm.lane_stack.activations().len().checked_sub(1) {
+    match vm.lane_stack.activation_count().checked_sub(1) {
         Some(depth) => vm
             .lane_stack
             .iterators

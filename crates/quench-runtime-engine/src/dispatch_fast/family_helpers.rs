@@ -94,7 +94,7 @@ fn frame_is_direct(cx: *mut LaneContext, vm: &Vm, instruction: WideInstruction) 
     // SAFETY: the running lane's context.
     let leaf_called = !unsafe { (*cx).leaf.call }.is_null();
     let binds = instruction.op().binds_this() || instruction.writes_current_this();
-    vm.lane_stack.activations().is_empty() && !leaf_called && !binds
+    !vm.lane_stack.has_frames() && !leaf_called && !binds
 }
 
 /// The running frame as the direct arms read and write it: the VM, the frame's index, the packed record that
