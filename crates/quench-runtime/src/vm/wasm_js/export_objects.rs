@@ -75,7 +75,7 @@ impl Vm {
         crate::vm::ProgramId,
         u32,
         Value,
-        smallvec::SmallVec<[Value; WASM_INLINE_ARGUMENTS]>,
+        smallvec::SmallVec<[Value; INLINE_ARGUMENTS]>,
         Option<WasmType>,
     )> {
         let call = match self.lane_stack.callees.wasm_export {
@@ -96,7 +96,7 @@ impl Vm {
         &mut self,
         call: WasmExportCall,
         args: &[Value],
-    ) -> Option<smallvec::SmallVec<[Value; WASM_INLINE_ARGUMENTS]>> {
+    ) -> Option<smallvec::SmallVec<[Value; INLINE_ARGUMENTS]>> {
         let mut encoded = smallvec::SmallVec::new();
         for position in 0..usize::from(call.params) {
             let number = args
@@ -217,13 +217,13 @@ impl Vm {
         args: &[Value],
         signature: &crate::WasmSignature,
         declarations: Option<&crate::WasmTypes>,
-    ) -> Result<smallvec::SmallVec<[Value; WASM_INLINE_ARGUMENTS]>, JsError> {
-        let mut encoded: smallvec::SmallVec<[Value; WASM_INLINE_ARGUMENTS]> =
+    ) -> Result<smallvec::SmallVec<[Value; INLINE_ARGUMENTS]>, JsError> {
+        let mut encoded: smallvec::SmallVec<[Value; INLINE_ARGUMENTS]> =
             smallvec::SmallVec::with_capacity(signature.params.len());
         if signature.params.iter().any(|ty| encoding_allocates(*ty)) {
             // Every argument converts before any encodes: a conversion can run JavaScript,
             // and an allocated encoding is not rooted.
-            let mut values: smallvec::SmallVec<[WasmValue; WASM_INLINE_ARGUMENTS]> =
+            let mut values: smallvec::SmallVec<[WasmValue; INLINE_ARGUMENTS]> =
                 smallvec::SmallVec::with_capacity(signature.params.len());
             for (position, &ty) in signature.params.iter().enumerate() {
                 let value = args.get(position).copied().unwrap_or(Value::UNDEFINED);
@@ -322,7 +322,7 @@ impl Vm {
                     .params
                     .iter()
                     .copied()
-                    .collect::<smallvec::SmallVec<[WasmType; WASM_INLINE_ARGUMENTS]>>(),
+                    .collect::<smallvec::SmallVec<[WasmType; INLINE_ARGUMENTS]>>(),
                 signature
                     .results
                     .iter()
@@ -330,13 +330,13 @@ impl Vm {
                     .collect::<smallvec::SmallVec<[WasmType; crate::wasm::SCALAR_RETURN_ARITY]>>(),
             )
         };
-        let mut values: smallvec::SmallVec<[WasmValue; WASM_INLINE_ARGUMENTS]> =
+        let mut values: smallvec::SmallVec<[WasmValue; INLINE_ARGUMENTS]> =
             smallvec::SmallVec::with_capacity(params.len());
         for (position, &ty) in params.iter().enumerate() {
             let value = args.get(position).copied().unwrap_or(Value::UNDEFINED);
             values.push(self.js_to_wasm_value(p, value, ty, None)?);
         }
-        let encoded: smallvec::SmallVec<[Value; WASM_INLINE_ARGUMENTS]> = values
+        let encoded: smallvec::SmallVec<[Value; INLINE_ARGUMENTS]> = values
             .into_iter()
             .map(|value| self.encode_wasm_value(value))
             .collect();

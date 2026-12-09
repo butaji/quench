@@ -1,6 +1,7 @@
 //! dispatch_fast: the bindings of forwarded calls of the callee a call site links, passed their values
 //! as a spread's or a forwarded call's (`passed_linked_binding_in_lane`); the handler runs the staged
 //! activation of the binding (`call_misses::linked_step`).
+use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 use super::*;
 
 /// The activation a linked call binds: a plain call's push of `.1` values (`step_entry_of`), or a
@@ -20,7 +21,7 @@ pub(in crate::dispatch_fast) fn spread_linked_binding_in_lane<'a>(
     (r, ip): (Registers, Ip),
     i: &LaneInstruction,
     (list, length): (Value, usize),
-    decoded: &'a mut [Value; FRAME_CALL_INLINE_ARGUMENTS],
+    decoded: &'a mut [Value; INLINE_ARGUMENTS],
     slot: &'a mut Option<ScriptCallTarget>,
 ) -> Option<LinkedCall<'a>> {
     let argc = u16::try_from(length).ok()?;

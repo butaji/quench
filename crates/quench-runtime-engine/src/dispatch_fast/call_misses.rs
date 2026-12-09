@@ -1,5 +1,6 @@
 //! Call misses: the slow paths of function, native and spread calls.
 
+use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::{step_activation_of, step_entry_of};
@@ -319,7 +320,7 @@ script_handler! {
             }
             return exit(ip);
         };
-        let (mut decoded, mut slot) = ([Value::UNDEFINED; FRAME_CALL_INLINE_ARGUMENTS], None);
+        let (mut decoded, mut slot) = ([Value::UNDEFINED; INLINE_ARGUMENTS], None);
         if let Some(call) = spread_linked_binding_in_lane(cx, (r, ip), i, (list, length), &mut decoded, &mut slot)
             && let Some((registers, base)) = linked_step(call)
         {
@@ -338,8 +339,6 @@ script_handler! {
     }
 }
 
-/// Values an applied frame call copies out without allocating their list.
-pub(super) const FRAME_CALL_INLINE_ARGUMENTS: usize = 8;
 
 script_handler! {
     /// `CallRest`: the spread of a rest parameter kept as a view. Its window holds the rest

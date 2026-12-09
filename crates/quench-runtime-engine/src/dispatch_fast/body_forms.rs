@@ -3,6 +3,7 @@
 //! the decode gave, so a register call, a known call, a method call and a construction run the
 //! same helper. The running activation's registers, `this` and function come from the running
 //! body, which a native callee's frame makes the innermost (`native_frames::in_innermost_frame`).
+use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
@@ -15,7 +16,7 @@ use quench_runtime::staged::{
 use quench_runtime::vm::field_cache::FieldCacheProbe;
 
 /// Values a call gathers from its register list, kept inline up to what a call usually passes.
-pub(crate) type Gathered = SmallVec<[Value; GATHERED_INLINE_VALUES]>;
+pub(crate) type Gathered = SmallVec<[Value; INLINE_ARGUMENTS]>;
 
 /// The values a call passes: a window's, in place, or a list's, gathered.
 pub(crate) enum Values<'a> {

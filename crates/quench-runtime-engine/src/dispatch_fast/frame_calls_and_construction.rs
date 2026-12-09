@@ -1,5 +1,6 @@
 //! dispatch_fast: frame calls and construction.
 #![allow(unused_imports)]
+use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 use super::*;
 
 /// Whether `args` lie in the running function's registers, as its call record's window does:
@@ -267,7 +268,7 @@ fn forwarded_arguments_in_lane(
     r: Registers,
     i: &LaneInstruction,
     forwarded: quench_runtime::bytecode::SuperForwarded,
-) -> smallvec::SmallVec<[Value; GATHERED_INLINE_VALUES]> {
+) -> smallvec::SmallVec<[Value; INLINE_ARGUMENTS]> {
     let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
     let count = match forwarded {
         quench_runtime::bytecode::SuperForwarded::Passed => argc,

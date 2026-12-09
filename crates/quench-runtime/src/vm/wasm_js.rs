@@ -81,8 +81,7 @@ impl Vm {
 #[path = "wasm_js/copy_shape.rs"]
 mod copy_shape;
 
-/// Arguments of a Wasm call that a JavaScript caller passes without a heap allocation.
-pub(super) const WASM_INLINE_ARGUMENTS: usize = 8;
+use super::call_arguments::INLINE_ARGUMENTS;
 
 /// Whether a value of `ty` may encode into a fresh heap cell (`Vm::encode_wasm_value`): 64-bit
 /// payloads outside the in-place range (`Vm::encode_bits64`) and vectors. 32-bit values encode

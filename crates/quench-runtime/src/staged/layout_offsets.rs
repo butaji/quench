@@ -70,7 +70,6 @@ pub(crate) const LENGTH_FROM_VALUES: i32 =
 pub(crate) const OTHERS_FROM_VALUES: i32 =
     core::mem::offset_of!(super::record_heads::ArrayHeaderHead, others) as i32
         - size_of::<super::record_heads::ArrayHeaderHead>() as i32;
-pub(crate) const INLINE_PROPERTIES: usize = 2;
 
 /// The value encoding's constants under the stencil's names (`words::*`), each the runtime's own
 /// `staged::value_encoding` item. `ValueLayout` and `NarrowLayout` are that file's structs.

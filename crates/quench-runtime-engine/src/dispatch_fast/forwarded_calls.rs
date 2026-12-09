@@ -1,5 +1,6 @@
 //! dispatch_fast: forwarded calls.
 #![allow(unused_imports)]
+use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_activation_of;
@@ -117,14 +118,14 @@ fn remembered_bound_call_in_lane(
 ) -> Option<(
     Value,
     Value,
-    smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]>,
+    smallvec::SmallVec<[Value; INLINE_ARGUMENTS]>,
 )> {
     match vm.lane_stack.callees.bound_call {
         Some((bound, target, this, list)) if bound == r.get(i.b) && !list.is_undefined() => {
             vm.heap_reads().array_elements(list).map(|elements| {
                 let bound = elements.as_slice();
                 let mut args =
-                    smallvec::SmallVec::<[Value; FRAME_CALL_INLINE_ARGUMENTS]>::with_capacity(
+                    smallvec::SmallVec::<[Value; INLINE_ARGUMENTS]>::with_capacity(
                         bound.len() + window.len(),
                     );
                 args.extend_from_slice(&bound);
@@ -147,12 +148,12 @@ fn walked_bound_call_in_lane(
 ) -> Option<(
     Value,
     Value,
-    smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]>,
+    smallvec::SmallVec<[Value; INLINE_ARGUMENTS]>,
 )> {
     let walked = vm.forwarded_call(
         r.get(i.b),
         r.get(i.c),
-        quench_runtime::vm::function::WindowArgs::<FRAME_CALL_INLINE_ARGUMENTS>::Window(window),
+        quench_runtime::vm::function::WindowArgs::<INLINE_ARGUMENTS>::Window(window),
     );
     let Some(quench_runtime::vm::function::Forwarded {
         callee,

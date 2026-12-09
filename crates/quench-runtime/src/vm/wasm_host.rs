@@ -1,6 +1,6 @@
 //! Typed embedding calls through ordinary native functions and VM root leases.
 
-use super::wasm_js::WASM_INLINE_ARGUMENTS;
+use super::call_arguments::INLINE_ARGUMENTS;
 use super::*;
 use crate::wasm::WasmHostSignature;
 use crate::{WasmHostValue, WasmSignature, WasmValue};
@@ -128,8 +128,8 @@ impl Vm {
         &mut self,
         args: &[WasmValue],
         signature: &WasmHostSignature,
-    ) -> Result<smallvec::SmallVec<[Value; WASM_INLINE_ARGUMENTS]>, JsError> {
-        let mut arguments: smallvec::SmallVec<[Value; WASM_INLINE_ARGUMENTS]> =
+    ) -> Result<smallvec::SmallVec<[Value; INLINE_ARGUMENTS]>, JsError> {
+        let mut arguments: smallvec::SmallVec<[Value; INLINE_ARGUMENTS]> =
             smallvec::SmallVec::with_capacity(args.len());
         for (&value, &ty) in args.iter().zip(&signature.params) {
             if !value.fits_type(ty) {

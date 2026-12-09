@@ -154,8 +154,6 @@ impl ScriptCallTarget {
     }
 }
 
-/// The rest values a gathering activation collects inline before its array is made.
-pub(super) const GATHERED_INLINE_VALUES: usize = 8;
 
 /// The size a script call cache entry keeps, one cache line, which each call reads.
 pub(super) const SCRIPT_CALL_TARGET_BYTES: usize = 64;

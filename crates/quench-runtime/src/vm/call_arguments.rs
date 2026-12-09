@@ -1,10 +1,12 @@
 use crate::Value;
 use smallvec::SmallVec;
 
-const INLINE_ARGUMENT_CAPACITY: usize = 8;
+/// Argument values a call's list holds inline before it spills to the heap: the one capacity
+/// every gathered, applied, spread, Wasm and frame call list takes.
+pub const INLINE_ARGUMENTS: usize = 8;
 
 pub struct CallArguments {
-    values: SmallVec<[Value; INLINE_ARGUMENT_CAPACITY]>,
+    values: SmallVec<[Value; INLINE_ARGUMENTS]>,
 }
 
 impl CallArguments {
@@ -21,10 +23,10 @@ impl CallArguments {
     /// capacity (a call's usual count), else the vector's.
     #[inline(always)]
     pub fn from_slice(values: &[Value]) -> Self {
-        if values.len() > INLINE_ARGUMENT_CAPACITY {
+        if values.len() > INLINE_ARGUMENTS {
             return Self::spilled(values);
         }
-        let mut buffer = [Value::UNDEFINED; INLINE_ARGUMENT_CAPACITY];
+        let mut buffer = [Value::UNDEFINED; INLINE_ARGUMENTS];
         for (slot, value) in buffer.iter_mut().zip(values) {
             *slot = *value;
         }

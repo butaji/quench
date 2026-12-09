@@ -2,11 +2,10 @@
 
 use super::*;
 
-/// The values an apply list keeps: a short list fits inline, as a frame call's window does.
-const APPLY_INLINE_VALUES: usize = 8;
+use crate::vm::call_arguments::INLINE_ARGUMENTS;
 
 /// The list an `apply` copies out of its array-like argument (`dense_apply_arguments`).
-pub(in crate::vm) type ApplyValues = smallvec::SmallVec<[Value; APPLY_INLINE_VALUES]>;
+pub(in crate::vm) type ApplyValues = smallvec::SmallVec<[Value; INLINE_ARGUMENTS]>;
 
 impl Vm {
     /// `CallForwardingArguments` whose argument is the caller's unmaterialized `arguments`:
