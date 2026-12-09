@@ -30,8 +30,9 @@ pub(super) unsafe fn environment_of(
     let vm = unsafe { vm(cx) };
     let frame = &vm.frames[unsafe { (*cx).frame() }];
     let function = unsafe { &*(*cx).code }.function(frame.function as usize);
-    if function.selective_capture_slots.is_some()
-        || aliases_arguments(function)
+    // A selective layout's environment records are its captured slots (`rewrite_local_ownership`), at their
+    // local indices in the same storage, so it reads as a whole-environment one does.
+    if aliases_arguments(function)
         || store.is_some_and(|slot| function.is_self_binding_slot(usize::from(slot)))
     {
         return None;
