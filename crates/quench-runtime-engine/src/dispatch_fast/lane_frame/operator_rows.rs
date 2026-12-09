@@ -125,7 +125,7 @@ pub(crate) const OPERANDS_PROVEN: u8 = 5;
 /// A register the view's int32 kinds prove an int32 and an int32 constant on the right.
 pub(crate) const OPERANDS_PROVEN_INT32: u8 = 6;
 /// Two registers the view did not prove: their int32 tags are tested once per execution, and a pair of
-/// int32s runs the `OPERANDS_PROVEN` instance; any other pair requickens the record to `OPERANDS_REGISTERS` for good.
+/// int32s runs the `OPERANDS_PROVEN` body in place; any other pair requickens the record to `OPERANDS_REGISTERS` for good.
 pub(crate) const OPERANDS_GUARDED: u8 = 7;
 
 script_handler! {
@@ -149,17 +149,16 @@ script_handler! {
             OperandKind::Register
         };
         let (left, right) = (Operand(i.b).payload(), Operand(i.c).payload());
-        if const { FORM == OPERANDS_GUARDED } {
-            if r.int(left).is_some() && r.int(right).is_some() {
-                sibling!(operator_row::<OP, ACC, OPERATOR, OPERANDS_PROVEN> as Handler, r, ip, view)
-            }
+        // A guarded pair of int32s runs the proven body here, its operands already decoded.
+        if const { FORM == OPERANDS_GUARDED } && (r.int(left).is_none() || r.int(right).is_none()) {
             sibling!(full, r, ip, view)
         }
         if const { FORM == OPERANDS_REGISTER_INT32 } && r.int(left).is_none() {
             sibling!(full, r, ip, view)
         }
         let (left, right) = (Operand::new(OperandKind::Register, left), Operand::new(right_kind, right));
-        let number = if const { FORM == OPERANDS_PROVEN } {
+        let proven = const { FORM == OPERANDS_PROVEN || FORM == OPERANDS_GUARDED };
+        let number = if proven {
             quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, i.a, left, right)
         } else {
             quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, i.a, left, right)
@@ -168,7 +167,7 @@ script_handler! {
         let mut stage = Concrete::new(std::ptr::null());
         let mut frame = row_frame::<OP, ACC, FLAG_UNREAD>(cx, r, ip, i, view);
         frame.binary = None;
-        if const { FORM != OPERANDS_PROVEN } {
+        if !proven {
             frame.reads = frame.reads.with_immediate(Value::integer(i.mode as u32 as i32));
         }
         frame.operands_int = true;
@@ -247,7 +246,8 @@ script_handler! {
         // A Number form completes a double, an int32 overflow and a `% 0` itself, so no miss sees them: it notes its
         // operand pair where the step left int32 (`note_unless_int32`), read before the step writes its register.
         // An int32 or proven form completes int32s only.
-        let notes = const { FORM == OPERANDS_REGISTERS || FORM == OPERANDS_REGISTER_CONSTANT || FORM == OPERANDS_ANY };
+        let notes = const { FORM == OPERANDS_REGISTERS || FORM == OPERANDS_REGISTER_CONSTANT || FORM == OPERANDS_ANY }
+            && crate::dispatch_fast::operand_feedback::recorded(cx);
         let operands = if notes { crate::dispatch_fast::operand_feedback::row_operands(cx, r, i) } else { (Value::integer(0), Value::integer(0)) };
         match quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::NUMBER }, _, _>(&mut stage, &mut frame, number.into()) {
             Step::Value(value) => {

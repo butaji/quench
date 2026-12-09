@@ -367,7 +367,8 @@ view_handler! {
         }
         // An arithmetic row completes a double, an int32 overflow and a `% 0` itself, so no miss sees them: it
         // notes its operand pair where the step left int32 (`note_unless_int32`), read before the step writes.
-        let notes = const { crate::dispatch_fast::operand_feedback::notes_number_operands(LaneFields::<OP, FLAG>::OPCODE) };
+        let notes = const { crate::dispatch_fast::operand_feedback::notes_number_operands(LaneFields::<OP, FLAG>::OPCODE) }
+            && crate::dispatch_fast::operand_feedback::recorded(cx);
         // A `FLAG_REGISTERS` record's operands are two registers, read without the operand-kind decode.
         let operands = if notes && FLAG == FLAG_REGISTERS {
             (r.get(i.b & quench_runtime::bytecode::Operand::PAYLOAD_MASK), r.get(i.c & quench_runtime::bytecode::Operand::PAYLOAD_MASK))

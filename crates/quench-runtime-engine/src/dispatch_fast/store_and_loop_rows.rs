@@ -123,7 +123,9 @@ script_handler! {
             return exit(ip);
         };
         // SAFETY: the record is a comparison record of the running view.
-        unsafe { note_operands(cx, ip, left, right) };
+        if crate::dispatch_fast::operand_feedback::recorded(cx) {
+            unsafe { note_operands(cx, ip, left, right) };
+        }
         let Some(holds) = unsafe { vm(cx) }.relation_without_guest(u32::from(i.a), left, right) else {
             return exit(ip);
         };
