@@ -16,9 +16,11 @@ impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
     fn general_binary(&mut self, stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, Boxing)> {
         self.out_of_line(|frame| frame.frame_general_binary(stage, binary))
     }
+    /// Run in place: its one caller, `staged::compare`'s out-of-line `vm_word`, already holds the frame by
+    /// reference, so a copy (`out_of_line`) would keep nothing in registers and cost two frame copies a call.
     #[inline(always)]
     fn general_decision(&mut self, stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, Boxing)> {
-        self.out_of_line(|frame| frame.frame_general_decision(stage, binary))
+        self.frame_general_decision(stage, binary)
     }
 
     const STEP_SHARD: u8 = ACC;

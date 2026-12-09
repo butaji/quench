@@ -278,6 +278,7 @@ impl Vm {
         atom: Atom,
     ) -> JsError {
         let name = self.atom_name(atom);
+        let name = crate::bytecode::private_identity_label(name).unwrap_or(name);
         let member = if name.starts_with('#') {
             name.to_owned()
         } else {
