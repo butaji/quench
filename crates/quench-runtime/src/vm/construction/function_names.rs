@@ -6,7 +6,7 @@ impl Vm {
     pub(in crate::vm) fn string_constructor_argument(&mut self, args: &[Value]) -> Value {
         args.first().copied().unwrap_or_else(|| {
             self.heap
-                .alloc_string(super::super::wtf16::JsString::from_str(""))
+                .alloc_string(super::super::wtf16::JsString::from_text(""))
         })
     }
 

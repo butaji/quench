@@ -3,6 +3,7 @@ pub mod engine_types;
 pub mod fact_edge;
 pub mod jit_backend;
 pub mod lazy_table;
+pub mod pinned;
 #[cfg(feature = "native-execution")]
 pub mod native_operands;
 pub mod tier_policy;
@@ -739,7 +740,7 @@ pub struct ProgramState {
     /// `new Function` makes programs alike, and each had appended ranges that never shrink.
     free_cache_layouts: FxHashMap<crate::bytecode::CacheSiteCounts, Vec<ProgramCacheLayout>>,
     /// Each program's context by its index (`program_context`), derived on its first use.
-    contexts: Vec<Box<ProgramContext>>,
+    contexts: Vec<crate::vm::pinned::Pinned<ProgramContext>>,
     /// The context active before any program is, which `active_context` names until then.
     idle_context: Box<ProgramContext>,
     /// The compiled chunk of each first-call stub, by its program and function, while both live.

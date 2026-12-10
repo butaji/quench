@@ -61,7 +61,7 @@ impl Vm {
         prototype: Value,
     ) -> Result<(), JsError> {
         if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
-            let tag = self.heap.alloc_string(JsString::from_str("Generator"));
+            let tag = self.heap.alloc_string(JsString::from_text("Generator"));
             self.set_symbol_property(prototype, symbol, tag)?;
             self.set_property_attributes(
                 prototype,

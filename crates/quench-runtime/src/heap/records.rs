@@ -206,9 +206,8 @@ const _: () = assert!(
         && WASM_GC_RECORD_CAPACITY.is_multiple_of(RECORDS_PER_BLOCK)
 );
 // Ids are `u32`, and the id after a space's last one must still fit.
-const _: () = assert!(
-    OBJECT_RECORD_CAPACITY < u32::MAX as usize && FUNCTION_RECORD_CAPACITY < u32::MAX as usize
-);
+const _: () = assert!(OBJECT_RECORD_CAPACITY < u32::MAX as usize);
+const _: () = assert!(FUNCTION_RECORD_CAPACITY < u32::MAX as usize);
 
 const _: () = assert!(RECORDS_PER_BLOCK.is_power_of_two());
 const _: () = assert!(OCCUPANCY_WORD_BITS.is_power_of_two());

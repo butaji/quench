@@ -66,7 +66,7 @@ impl Vm {
     /// `Symbol.prototype[@@toStringTag]`, the text `"Symbol"`.
     fn install_symbol_to_string_tag(&mut self, symbol_prototype: Value) -> Result<(), JsError> {
         let to_string_tag = self.well_known_symbols[WellKnownSymbol::ToStringTag];
-        let symbol_tag = self.heap.alloc_string(JsString::from_str("Symbol"));
+        let symbol_tag = self.heap.alloc_string(JsString::from_text("Symbol"));
         self.set_symbol_property(symbol_prototype, to_string_tag, symbol_tag)?;
         self.set_property_attributes(
             symbol_prototype,

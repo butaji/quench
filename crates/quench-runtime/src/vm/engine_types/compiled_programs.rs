@@ -169,7 +169,6 @@ pub struct CompiledFunction {
 
 impl CompiledJsFunction {
     #[inline]
-
     pub fn mapped_bytes(&self) -> usize {
         self.mapped_bytes
     }
@@ -187,13 +186,11 @@ impl CompiledProgram {
     }
 
     #[inline]
-
     pub fn mapped_bytes(&self) -> usize {
         self._code.length()
     }
 
     #[inline]
-
     pub fn has_function_or_note_fallback(&self, function: usize) -> bool {
         let available = self.has_function(function);
         if !available

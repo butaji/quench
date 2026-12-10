@@ -105,6 +105,24 @@ const NO_FIRST: FirstReaction = FirstReaction {
     next: Value::UNDEFINED,
 };
 
+/// The reactions of a promise past its first, boxed as one word in `PromiseRare`.
+#[derive(Clone, Debug, Default)]
+struct PendingReactions(Vec<PromiseReaction>);
+
+impl std::ops::Deref for PendingReactions {
+    type Target = Vec<PromiseReaction>;
+
+    fn deref(&self) -> &Vec<PromiseReaction> {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for PendingReactions {
+    fn deref_mut(&mut self) -> &mut Vec<PromiseReaction> {
+        &mut self.0
+    }
+}
+
 /// What few promises keep (`PromiseRecord::rare`).
 #[derive(Clone, Debug)]
 struct PromiseRare {
@@ -113,7 +131,7 @@ struct PromiseRare {
     first_context: StoredHostContext,
     /// Pending: the reactions after the first, in order. Boxed behind one word, `None` until
     /// the second reaction arrives: a `Vec` inline would take 24 bytes from every box.
-    more: Option<Box<Vec<PromiseReaction>>>,
+    more: Option<Box<PendingReactions>>,
 }
 
 const _: () = assert!(size_of::<PromiseRare>() == 24);

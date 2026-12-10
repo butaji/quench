@@ -1903,7 +1903,7 @@ fn int32_step(range: IntRange, decrement: bool) -> Option<IntRange> {
     let one = IntRange::singleton(1);
     match decrement {
         true => range.subtract(one),
-        false => range.add(one),
+        false => range.checked_add(one),
     }
 }
 

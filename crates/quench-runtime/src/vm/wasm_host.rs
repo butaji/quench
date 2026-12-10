@@ -52,7 +52,7 @@ impl Vm {
 
     /// Lowers the bootstrap program that hosts Wasm functions run in, when no program exists yet.
     fn ensure_wasm_host_bootstrap(&mut self) -> Result<(), JsError> {
-        if self.programs.len() == 0 {
+        if self.programs.is_empty() {
             type Empty = std::iter::Empty<
                 Result<wasmparser::Operator<'static>, wasmparser::BinaryReaderError>,
             >;

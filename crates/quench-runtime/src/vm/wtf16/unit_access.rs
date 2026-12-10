@@ -80,6 +80,11 @@ impl JsString {
         }
     }
 
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     pub(crate) fn capacity(&self) -> usize {
         if let Some(host) = self.unflattened_host() {
             return host.len();

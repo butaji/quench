@@ -138,6 +138,6 @@ impl Vm {
             }) => "StringIterator",
             _ => return None,
         };
-        Some(JsString::from_str(name))
+        Some(JsString::from_text(name))
     }
 }

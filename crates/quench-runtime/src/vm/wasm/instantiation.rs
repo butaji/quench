@@ -297,7 +297,7 @@ impl Vm {
         module: &crate::WasmModule,
     ) -> Result<ProgramId, JsError> {
         let program = &module.program;
-        if self.programs.len() == 0 {
+        if self.programs.is_empty() {
             self.initialize_shared(program, super::super::builtins::RealmScope::Core)?;
         }
         let found = self.programs.find_shared(program);

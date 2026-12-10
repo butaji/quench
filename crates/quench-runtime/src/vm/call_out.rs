@@ -13,7 +13,8 @@ pub(super) use host_frame::*;
 use super::*;
 use crate::bytecode::{FieldLookup, Operand, Register, WideInstruction};
 use crate::staged::{
-    Concrete, Constant, Edge, EnvironmentFrame, Frame, GatheredCall, GeneralBinary, GlobalFrame, KeyedStore, NamedStore, GlobalName, LocalStep, NoPlans, ArithFrame, NumericFrame,
+    ArithFrame, Concrete, Constant, Edge, EnvironmentFrame, Frame, GatheredCall, GeneralBinary,
+    GlobalFrame, GlobalName, KeyedStore, LocalStep, NamedStore, NoPlans, NumericFrame,
     OperandValues, Operation, PropertyFrame, Protocol, Step,
 };
 
@@ -187,7 +188,10 @@ impl Vm {
         owner: VarOwner,
         GeneralBinary { left, right, .. }: GeneralBinary,
     ) -> Result<[Value; 2], JsError> {
-        Ok([self.call_out_operand(p, owner, left)?, self.call_out_operand(p, owner, right)?])
+        Ok([
+            self.call_out_operand(p, owner, left)?,
+            self.call_out_operand(p, owner, right)?,
+        ])
     }
 
     /// An iteration or spread `step` of its operand values, or a receiver's constant fields

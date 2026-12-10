@@ -204,12 +204,13 @@ impl<'a> FunctionTable<'a> {
 
     pub(super) fn first_mut(&mut self) -> Option<&mut crate::bytecode::Function> {
         match self {
-            Self::Entries { program, entries } if program.is_empty() => {
-                match entries.first_mut()? {
-                    FunctionEntry::Compiled(function) => Some(function),
-                    _ => None,
-                }
-            }
+            Self::Entries {
+                program: [],
+                entries,
+            } => match entries.first_mut()? {
+                FunctionEntry::Compiled(function) => Some(function),
+                _ => None,
+            },
             _ => None,
         }
     }

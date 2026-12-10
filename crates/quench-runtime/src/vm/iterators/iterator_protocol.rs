@@ -307,7 +307,7 @@ impl Vm {
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
         self.with_call_roots([receiver, value], |vm| {
             let key = if name == "constructor" {
-                vm.heap.alloc_string(JsString::from_str(name))
+                vm.heap.alloc_string(JsString::from_text(name))
             } else {
                 vm.well_known_symbols
                     .get(WellKnownSymbol::ToStringTag)

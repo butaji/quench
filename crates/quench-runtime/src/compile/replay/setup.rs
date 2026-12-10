@@ -98,7 +98,7 @@ pub(super) fn configure_replay<'p>(
     // annotations and JSDoc declare what they declared at load (`typescript::declared_parameters`).
     if let Some(declared) = program.declared_types.as_deref() {
         compiler.script.declared_types = declared.within(start, end);
-        compiler.type_names = declared.type_names.clone();
+        compiler.type_names.clone_from(&declared.type_names);
     }
     compiler.source_type = replay.source_type;
     compiler.root_strict = replay.root_strict;

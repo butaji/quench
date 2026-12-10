@@ -84,7 +84,7 @@ impl Vm {
                     .any(|&(_, enumerable)| enumerable),
             };
             if chain.is_empty() {
-                receiver_slots = slots.clone();
+                receiver_slots.clone_from(&slots);
             }
             slots_known &= slots.is_some();
             if enumerable {

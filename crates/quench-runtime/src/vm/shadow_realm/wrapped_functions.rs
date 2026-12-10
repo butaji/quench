@@ -125,7 +125,7 @@ impl Vm {
         p: &ResidualProgram,
         target: Value,
     ) -> Result<Value, JsError> {
-        let length_key = self.heap.alloc_string(JsString::from_str("length"));
+        let length_key = self.heap.alloc_string(JsString::from_text("length"));
         let length_descriptor =
             self.object_get_own_property_descriptor(p, &[target, length_key])?;
         if length_descriptor.is_undefined() {
@@ -151,7 +151,7 @@ impl Vm {
         Ok(if self.heap.is_string(name) {
             name
         } else {
-            self.heap.alloc_string(JsString::from_str(""))
+            self.heap.alloc_string(JsString::from_text(""))
         })
     }
 
@@ -255,7 +255,7 @@ impl Vm {
     ) -> JsError {
         let constructor_atom = self.intern_atom(name);
         let constructor = self.get_property(p, realm, constructor_atom);
-        let message_value = self.heap.alloc_string(JsString::from_str(message));
+        let message_value = self.heap.alloc_string(JsString::from_text(message));
         let error = match constructor {
             Ok(constructor) if self.is_constructable(constructor) => self
                 .construct_value_with_new_target(p, constructor, constructor, &[message_value])

@@ -490,7 +490,7 @@ impl Vm {
         length: usize,
     ) -> Result<usize, JsError> {
         // An absent argument reads as undefined, whose ToNumber (NaN) resolves to 0.
-        value.map_or(Ok(0), |value| self.to_relative_index(p, *value, length))
+        value.map_or(Ok(0), |value| self.coerce_relative_index(p, *value, length))
     }
 
     pub(super) fn uint32_from_value(number: f64) -> u32 {

@@ -75,12 +75,12 @@ impl AwaitState {
             return None;
         };
         let role = match kind {
-            AwaitKind::AsyncFunction(_) => AwaitRole::AsyncFunction,
+            AwaitKind::AsyncFunction(_) => AwaitRole::Function,
             AwaitKind::AsyncGeneratorAwait { generator } => {
-                AwaitRole::AsyncGeneratorAwait(*generator)
+                AwaitRole::GeneratorAwait(*generator)
             }
             AwaitKind::AsyncGeneratorYield { generator } => {
-                AwaitRole::AsyncGeneratorYield(*generator)
+                AwaitRole::GeneratorYield(*generator)
             }
         };
         Some((role, *realm, *promise))
@@ -221,10 +221,10 @@ impl AwaitState {
 /// Which activation an await reaction resumes, as `AwaitKind` says without its frame.
 #[derive(Clone, Copy, Debug)]
 pub enum AwaitRole {
-    AsyncFunction,
-    AsyncGeneratorAwait(Value),
+    Function,
+    GeneratorAwait(Value),
     /// The await of an async generator's `yield`.
-    AsyncGeneratorYield(Value),
+    GeneratorYield(Value),
 }
 
 impl AwaitRole {
@@ -232,11 +232,11 @@ impl AwaitRole {
     /// state `state` or its generator's record keeps.
     pub(crate) fn job(self, state: Value) -> JobRoot {
         match self {
-            Self::AsyncFunction => JobRoot {
+            Self::Function => JobRoot {
                 object: state,
                 kind: SuspendKind::AsyncFunction,
             },
-            Self::AsyncGeneratorAwait(generator) | Self::AsyncGeneratorYield(generator) => {
+            Self::GeneratorAwait(generator) | Self::GeneratorYield(generator) => {
                 JobRoot {
                     object: generator,
                     kind: SuspendKind::AsyncGenerator,
@@ -248,8 +248,8 @@ impl AwaitRole {
     /// The async generator the awaiting activation belongs to, if it is one.
     pub(crate) fn generator(self) -> Option<Value> {
         match self {
-            Self::AsyncFunction => None,
-            Self::AsyncGeneratorAwait(generator) | Self::AsyncGeneratorYield(generator) => {
+            Self::Function => None,
+            Self::GeneratorAwait(generator) | Self::GeneratorYield(generator) => {
                 Some(generator)
             }
         }

@@ -1,6 +1,9 @@
 use super::*;
 use crate::bytecode::FieldLookup;
-use crate::staged::{ArithFrame, EdgeEvent, ElementFrame, FactEdge, GeneralBinary, KeyedStore, NamedStore, NumericFrame};
+use crate::staged::{
+    ArithFrame, EdgeEvent, ElementFrame, FactEdge, GeneralBinary, KeyedStore, NamedStore,
+    NumericFrame,
+};
 
 impl ArithFrame<Concrete> for InterpreterFrame<'_> {
     /// The VM's unary operator of the register `source` at the frame's site. A raise is stashed for the runner.
@@ -21,7 +24,11 @@ impl ArithFrame<Concrete> for InterpreterFrame<'_> {
 
     /// The VM's binary operator at the frame's site, its operands read there. A raise is stashed for the runner.
     #[inline(always)]
-    fn general_binary(&mut self, _stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, InterpreterFact)> {
+    fn general_binary(
+        &mut self,
+        _stage: &mut Concrete,
+        binary: GeneralBinary,
+    ) -> Option<(u64, InterpreterFact)> {
         let (program, owner) = (self.program, self.site.owner);
         let result = self.vm().general_binary(program, owner, binary);
         crate::vm::call_out::stash_raise(&mut self.raised, result)
@@ -31,7 +38,11 @@ impl ArithFrame<Concrete> for InterpreterFrame<'_> {
     /// The truth of the VM's binary operator at the frame's site, its operands read there. A raise is stashed for
     /// the runner.
     #[inline(always)]
-    fn general_decision(&mut self, _stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, InterpreterFact)> {
+    fn general_decision(
+        &mut self,
+        _stage: &mut Concrete,
+        binary: GeneralBinary,
+    ) -> Option<(u64, InterpreterFact)> {
         let (program, owner) = (self.program, self.site.owner);
         let result = self.vm().general_decision(program, owner, binary);
         crate::vm::call_out::stash_raise(&mut self.raised, result)

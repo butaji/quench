@@ -10,7 +10,9 @@ use crate::staged::invoke::CallForm;
 use crate::staged::protocol_literals::LiteralStep;
 use crate::staged::protocol_values::ValueStep;
 use crate::staged::value::TypeofKind;
-use crate::staged::{Allocation, Concrete, Constant, Edge, GlobalName, LocalStep, Operation, Protocol, Step};
+use crate::staged::{
+    Allocation, Concrete, Constant, Edge, GlobalName, LocalStep, Operation, Protocol, Step,
+};
 use crate::vm::call_out::{CallSite, Loaded};
 use crate::vm::var_owner::VarOwner;
 use crate::vm::{ProgramId, StepResult, Suspended, Vm};
@@ -389,7 +391,6 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         self.raised = Some(JsError("iterator cleanup stack underflow".into()));
         None
     }
-
 }
 
 impl crate::staged::AllocationFrame<Concrete> for InterpreterFrame<'_> {

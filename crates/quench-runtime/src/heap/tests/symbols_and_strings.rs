@@ -46,12 +46,12 @@ fn strong_root_keeps_cell_alive_until_release() {
 fn a_rope_flattened_and_freed_between_collections_leaves_the_payload_ledger_balanced() {
     use crate::vm::wtf16::JsString;
     let mut heap = Heap::new();
-    let kept = heap.alloc_string(JsString::from_str(&"k".repeat(4096)));
+    let kept = heap.alloc_string(JsString::from_text(&"k".repeat(4096)));
     collect_minor(&mut heap, [kept]);
     let before = heap.payload_bytes;
     assert!(before > 0);
     // Halves longer than a rope leaf join as a rope, which owns no units until read.
-    let half = JsString::from_str(&"a".repeat(1024));
+    let half = JsString::from_text(&"a".repeat(1024));
     let mut rope = half.clone();
     rope.push_js_string(&half);
     let value = heap.alloc_string(rope.clone());
@@ -78,15 +78,15 @@ fn alloc_string_round(
     dead: &mut Vec<Value>,
 ) {
     use crate::vm::wtf16::Parts;
-    let mut rope = JsString::from_str(&"r".repeat(1024));
+    let mut rope = JsString::from_text(&"r".repeat(1024));
     rope.push_js_string(shared);
     let strings = test_string_allocations(i, shared, wide, rope);
     push_string_allocations(heap, i, strings, kept, dead);
     // Parts are ASCII strings (`Vm::string_of_parts`).
     let mut parts = Parts::EMPTY;
     let (first, second) = (
-        heap.alloc_string(JsString::from_str("part one")),
-        heap.alloc_string(JsString::from_str(&"p".repeat(64))),
+        heap.alloc_string(JsString::from_text("part one")),
+        heap.alloc_string(JsString::from_text(&"p".repeat(64))),
     );
     kept.extend([first, second]);
     let Some(HeapReference::StringRecord(first)) = first.heap_reference() else {
@@ -111,8 +111,8 @@ fn test_string_allocations(
     rope: JsString,
 ) -> impl IntoIterator<Item = JsString> {
     [
-        JsString::from_str("ab"),
-        JsString::from_str(&"x".repeat(40 + i % 7)),
+        JsString::from_text("ab"),
+        JsString::from_text(&"x".repeat(40 + i % 7)),
         shared.clone(),
         shared.substring(3..150),
         wide.clone(),
@@ -145,7 +145,7 @@ fn string_sweep_run(on_worker: bool) -> (usize, usize) {
         heap.force_parallel_mark_for_test();
     }
     // Text shared with this frame: every dead heap copy and slice drops a clone of its `Rc`.
-    let shared = JsString::from_str(&"s".repeat(200));
+    let shared = JsString::from_text(&"s".repeat(200));
     let wide = JsString::from_units(&[0x3b1, 0x3b2, 0x3b3, 0x3b4]);
     let (mut kept, mut dead) = (Vec::new(), Vec::new());
     for i in 0..300_usize {

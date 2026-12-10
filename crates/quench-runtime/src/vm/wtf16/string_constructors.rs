@@ -45,7 +45,7 @@ impl JsString {
         }))
     }
 
-    pub fn from_str(text: &str) -> Self {
+    pub fn from_text(text: &str) -> Self {
         if text.is_ascii() {
             return Self::from_flat(FlatUnits::ascii(text));
         }

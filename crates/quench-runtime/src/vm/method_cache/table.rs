@@ -39,6 +39,12 @@ impl MethodCacheTable {
         self.slots.len()
     }
 
+    #[quench_macros::test_visible]
+    /// Whether the table covers no site.
+    pub(in crate::vm) fn is_empty(&self) -> bool {
+        self.slots.len() == 0
+    }
+
     /// A table of `len` sites, none recorded.
     #[quench_macros::test_visible]
     pub(in crate::vm) fn with_empty(len: usize) -> Self {

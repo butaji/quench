@@ -66,12 +66,12 @@ impl Vm {
         };
         let mut text = super::super::wtf16::JsStringBuilder::default();
         if record.is_constructor {
-            text.append(&JsString::from_str("new "));
+            text.append(&JsString::from_text("new "));
         }
         text.append(&name);
-        text.append(&JsString::from_str(" ("));
+        text.append(&JsString::from_text(" ("));
         text.append(&location);
-        text.append(&JsString::from_str(")"));
+        text.append(&JsString::from_text(")"));
         self.string_build_result(program, text.finish())
     }
 
@@ -90,14 +90,14 @@ impl Vm {
                 let mut text = super::super::wtf16::JsStringBuilder::default();
                 if let Some(origin) = &record.eval_origin {
                     text.append(origin);
-                    text.append(&JsString::from_str(", <anonymous>"));
+                    text.append(&JsString::from_text(", <anonymous>"));
                 } else {
-                    text.append(&JsString::from_str(file_name));
+                    text.append(&JsString::from_text(file_name));
                 }
-                text.append(&JsString::from_str(&format!(":{line}:{column}")));
+                text.append(&JsString::from_text(&format!(":{line}:{column}")));
                 text.finish()
             }
-            CallSiteLocation::Native => Ok(JsString::from_str("native")),
+            CallSiteLocation::Native => Ok(JsString::from_text("native")),
         };
         self.string_build_result(program, location)
     }
@@ -112,7 +112,7 @@ impl Vm {
         Ok(if let Some(name) = self.call_site_name(record) {
             Some(name)
         } else if record.is_constructor {
-            Some(JsString::from_str("<anonymous>"))
+            Some(JsString::from_text("<anonymous>"))
         } else if let Some(type_name) = self.call_site_type_name(record)? {
             // V8 displays an unnamed function called with an object receiver
             // as `Type.<anonymous>` (not just its source location). CommonJS
@@ -120,10 +120,10 @@ impl Vm {
             // stacks as `Object.<anonymous>`.
             let method_name = self
                 .call_site_method_name(record)?
-                .unwrap_or_else(|| JsString::from_str("<anonymous>"));
+                .unwrap_or_else(|| JsString::from_text("<anonymous>"));
             let mut text = super::super::wtf16::JsStringBuilder::default();
             text.append(&type_name);
-            text.append(&JsString::from_str("."));
+            text.append(&JsString::from_text("."));
             text.append(&method_name);
             Some(self.string_build_result(program, text.finish())?)
         } else {
@@ -135,7 +135,7 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<Value, JsError> {
-        let message = self.heap.alloc_string(JsString::from_str("Not supported"));
+        let message = self.heap.alloc_string(JsString::from_text("Not supported"));
         let error = self.construct_error_native(program, Native::Error, &[message])?;
         Err(JsError::thrown(error, "Error: Not supported".into()))
     }

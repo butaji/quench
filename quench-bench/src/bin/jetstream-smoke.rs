@@ -90,27 +90,23 @@ fn known(test: &str) -> bool {
 const STDERR_TAIL_LINES: usize = 5;
 
 /// Whether `test` exits successfully and prints its score, reporting the outcome either way.
-fn passes(quench: &str, prelude: &Path, jit: bool, test: &str) -> bool {
-    let file = jetstream::fixture_path(test);
+fn smoke_command(quench: &str, file: &Path, prelude: &Path, jit: bool) -> Command {
     let mut command = Command::new(quench);
     if !jit {
         command.arg("--no-jit");
     }
     command
-        .args(jetstream::arguments(&file, prelude))
+        .args(jetstream::arguments(file, prelude))
         .args(SMOKE_DRIVER_ARGUMENTS)
         .envs(COLD_ENVIRONMENT.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let started = Instant::now();
-    let mut child = match command.spawn() {
-        Ok(child) => child,
-        Err(error) => {
-            println!("FAIL {test}: cannot start {quench}: {error}");
-            return false;
-        }
-    };
+    command
+}
+
+/// Polls `child` until it exits, killing it once `TEST_TIMEOUT` has passed since `started`.
+fn wait_or_kill(child: &mut std::process::Child, started: Instant) {
     while child.try_wait().ok().flatten().is_none() {
         if started.elapsed() > TEST_TIMEOUT {
             let _ = child.kill();
@@ -118,6 +114,19 @@ fn passes(quench: &str, prelude: &Path, jit: bool, test: &str) -> bool {
         }
         thread::sleep(POLL_INTERVAL);
     }
+}
+
+fn passes(quench: &str, prelude: &Path, jit: bool, test: &str) -> bool {
+    let file = jetstream::fixture_path(test);
+    let started = Instant::now();
+    let mut child = match smoke_command(quench, &file, prelude, jit).spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            println!("FAIL {test}: cannot start {quench}: {error}");
+            return false;
+        }
+    };
+    wait_or_kill(&mut child, started);
     let output = match child.wait_with_output() {
         Ok(output) => output,
         Err(error) => {

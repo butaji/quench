@@ -24,8 +24,8 @@ impl FreeNames {
         };
     }
 
-    pub(in crate::compile) fn get(&self, start: &u32) -> Option<&Box<[Box<str>]>> {
-        self.names.get(start)
+    pub(in crate::compile) fn get(&self, start: &u32) -> Option<&[Box<str>]> {
+        self.names.get(start).map(|names| &**names)
     }
 
     pub(in crate::compile) fn contains_key(&self, start: &u32) -> bool {

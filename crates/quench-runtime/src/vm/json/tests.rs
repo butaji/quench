@@ -12,13 +12,13 @@ impl JsonBuilder for PrimitiveSpans {
     type Layout = ();
     const KEEPS_SOURCE: bool = true;
     fn literal(&mut self, _value: JsonLiteral) -> JsString {
-        JsString::from_str("")
+        JsString::from_text("")
     }
     fn number(&mut self, _value: f64) -> JsString {
-        JsString::from_str("")
+        JsString::from_text("")
     }
     fn integer(&mut self, _value: i32) -> JsString {
-        JsString::from_str("")
+        JsString::from_text("")
     }
     fn string(&mut self, units: JsonStringUnits<'_>) -> JsString {
         JsString::from_unit_run(units.units())
@@ -33,7 +33,7 @@ impl JsonBuilder for PrimitiveSpans {
     }
     fn key(&mut self, _layout: &mut (), _units: Units<'_>) {}
     fn array(&mut self, _values: std::vec::Drain<'_, JsString>) -> JsString {
-        JsString::from_str("")
+        JsString::from_text("")
     }
     fn object(
         &mut self,
@@ -41,7 +41,7 @@ impl JsonBuilder for PrimitiveSpans {
         _keys: std::vec::Drain<'_, ()>,
         _values: std::vec::Drain<'_, JsString>,
     ) -> JsString {
-        JsString::from_str("")
+        JsString::from_text("")
     }
     fn primitive(&mut self, value: JsString, source: Range<usize>) -> JsString {
         self.0 = Some(source);

@@ -115,10 +115,12 @@ pub(super) struct ExecProofs {
 const EXEC_PROOFS: usize = 4;
 
 impl ExecProofs {
-    pub(super) const EMPTY: Self = Self {
-        entries: [const { std::cell::Cell::new(None) }; EXEC_PROOFS],
-        next: std::cell::Cell::new(0),
-    };
+    pub(super) fn empty() -> Self {
+        Self {
+            entries: [const { std::cell::Cell::new(None) }; EXEC_PROOFS],
+            next: std::cell::Cell::new(0),
+        }
+    }
 
     /// The proof for RegExps of `shape` whose cell still holds.
     #[inline(always)]
@@ -201,7 +203,7 @@ impl RegExpIntrinsics {
             prototype,
             legacy: LegacyStatics::EMPTY,
             result_template: None,
-            exec_proof: ExecProofs::EMPTY,
+            exec_proof: ExecProofs::empty(),
             builtin_exec: std::cell::Cell::new(None),
         }
     }
@@ -286,7 +288,7 @@ impl Vm {
             && self.regexp_builtin_layout_proof(receiver).is_some()
             && let Some(Cell::RegExp { meta, .. }) = self.heap.get(receiver)
         {
-            return Ok(JsString::from_str(&meta.flags.text()));
+            return Ok(JsString::from_text(&meta.flags.text()));
         }
         let atom = self.intern_atom("flags");
         let value = self.get_property(p, receiver, atom)?;

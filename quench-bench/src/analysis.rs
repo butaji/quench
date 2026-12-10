@@ -1,13 +1,22 @@
-use serde::{Deserialize, Serialize};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fs,
-    path::{Path, PathBuf},
-};
+mod diagnostic;
+mod fixture;
+mod input;
+mod jit;
+mod report;
+mod rounds;
+mod stats;
+mod validate;
 
-use crate::jetstream::SubScores;
-use crate::sub_scores::{classify, PeerKind};
-use crate::{now_ns, sha256, NON_RELEASE_WARNING};
+use input::{ArtifactInput, EngineInput, SuiteInput};
+use report::{AnalysisReport, BootstrapMethod, FixtureAnalysis};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::{NON_RELEASE_WARNING, now_ns, sha256};
+use diagnostic::run_diagnostic_ab_analysis;
+use fixture::analyze_fixture;
+use validate::{validate_diagnostic_ab, validate_suite};
 
 pub(crate) const MIN_QUALIFYING_ROUNDS: usize = 11;
 const MIN_DIAGNOSTIC_SCREEN_ROUNDS: usize = 3;
@@ -45,276 +54,9 @@ fn diagnostic_ab_engines(config: DiagnosticAbConfig) -> [&'static str; 4] {
     [config.off_engine, config.on_engine, "bun", "node"]
 }
 
-#[derive(Deserialize)]
-struct SuiteInput {
-    schema: u32,
-    #[serde(default)]
-    suite: crate::Suite,
-    #[serde(default)]
-    jit_mode: crate::JitMode,
-    #[serde(default)]
-    jit_diagnostics: bool,
-    #[serde(default)]
-    jit_wasm_root: Option<u32>,
-    #[serde(default)]
-    jit_wasm_root_only: bool,
-    #[serde(default)]
-    jit_wasm_root_first: bool,
-    #[serde(default)]
-    jit_wasm_selective: bool,
-    #[serde(default)]
-    jit_wasm_selective_ab: bool,
-    rounds_requested: usize,
-    timeout_ms: u64,
-    source_revision: String,
-    source_dirty: bool,
-    host: HostInput,
-    corpus: CorpusInput,
-    engines: Vec<EngineInput>,
-    suite_inputs: Vec<ArtifactInput>,
-    fixtures: BTreeMap<String, FixtureInput>,
-    complete: bool,
-    qualification_ready: bool,
-    #[serde(default)]
-    quench_release_build: bool,
-}
-
-#[derive(Clone, Deserialize, Serialize)]
-struct HostInput {
-    uname: String,
-    rustc: String,
-    model: Option<String>,
-    memory_bytes: Option<u64>,
-    memory_limit_bytes: Option<u64>,
-    cpu_quota: Option<String>,
-    process_metrics_backend: String,
-}
-
-#[derive(Deserialize)]
-struct CorpusInput {
-    pinned_revision: Option<String>,
-    checkout_revision: Option<String>,
-    checkout_clean: bool,
-    fixture_set_matches: bool,
-}
-
-#[derive(Clone, Deserialize, Serialize)]
-struct EngineInput {
-    name: String,
-    executable: String,
-    executable_sha256: String,
-    version: String,
-    argv: Vec<String>,
-    environment: BTreeMap<String, String>,
-    inherits_environment: bool,
-    jit_mode: String,
-    jit_proof_command: Vec<String>,
-    jit_proof: String,
-}
-
-#[derive(Deserialize)]
-struct FixtureInput {
-    source: ArtifactInput,
-    valid: bool,
-    output_equal: bool,
-    /// Engines that cannot run the fixture; they are neither measured nor bars on it.
-    #[serde(default)]
-    unsupported_engines: BTreeMap<String, String>,
-    rounds: Vec<RoundInput>,
-}
-
-#[derive(Clone, Deserialize, Serialize)]
-struct ArtifactInput {
-    path: String,
-    size_bytes: Option<u64>,
-    modified_unix_ns: Option<u128>,
-    sha256: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct RoundInput {
-    round: usize,
-    execution_order: Vec<String>,
-    samples: BTreeMap<String, SampleInput>,
-}
-
-#[derive(Deserialize)]
-struct SampleInput {
-    status: i32,
-    timed_out: bool,
-    wall_ns: u128,
-    peak_rss_bytes: Option<u64>,
-    score: Option<f64>,
-    #[serde(default)]
-    stdout: String,
-}
-
-#[derive(Serialize)]
-struct AnalysisReport {
-    schema: u32,
-    created_unix_ns: u128,
-    input_report_path: String,
-    input_report_sha256: String,
-    suite: crate::Suite,
-    jit_mode: crate::JitMode,
-    quench_bench_binary: ArtifactInput,
-    source_revision: String,
-    source_dirty: bool,
-    corpus_revision: String,
-    timeout_ms: u64,
-    host: HostInput,
-    engine_provenance: Vec<EngineInput>,
-    rounds_per_fixture: usize,
-    analysis_runtime: String,
-    minimum_score_ratio: f64,
-    maximum_rss_ratio: f64,
-    suite_inputs: Vec<ArtifactInput>,
-    bootstrap: BootstrapMethod,
-    quench_release_build: bool,
-    fixtures: BTreeMap<String, FixtureAnalysis>,
-    qualified: bool,
-}
-
-#[derive(Serialize)]
-struct DiagnosticAnalysisReport {
-    schema: u32,
-    report_kind: &'static str,
-    created_unix_ns: u128,
-    input_report_path: String,
-    input_report_sha256: String,
-    suite: crate::Suite,
-    jit_mode: crate::JitMode,
-    quench_bench_binary: ArtifactInput,
-    source_revision: String,
-    source_dirty: bool,
-    corpus_revision: String,
-    timeout_ms: u64,
-    host: HostInput,
-    engine_provenance: Vec<EngineInput>,
-    rounds_per_fixture: usize,
-    analysis_runtime: String,
-    suite_inputs: Vec<ArtifactInput>,
-    bootstrap: BootstrapMethod,
-    fixtures: BTreeMap<String, DiagnosticFixtureAnalysis>,
-    /// This experiment is diagnostic and can never qualify a runtime.
-    qualified: bool,
-}
-
-#[derive(Serialize)]
-struct BootstrapMethod {
-    name: &'static str,
-    interval_level: f64,
-    replicates: usize,
-    base_seed: String,
-    resampling: &'static str,
-    statistic: &'static str,
-    interval: &'static str,
-}
-
-#[derive(Serialize)]
-struct FixtureAnalysis {
-    input_sha256: String,
-    paired_rounds: usize,
-    raw_rounds: Vec<RoundEvidence>,
-    engine_medians: BTreeMap<String, EngineMedians>,
-    comparisons: BTreeMap<String, PairAnalysis>,
-    qualified: bool,
-    /// Quench's sub-score kind against the best peer; absent when sub-scores are not printed.
-    kind: Option<PeerKind>,
-}
-
-#[derive(Serialize)]
-struct DiagnosticFixtureAnalysis {
-    input_sha256: String,
-    paired_rounds: usize,
-    raw_rounds: Vec<RoundEvidence>,
-    engine_medians: BTreeMap<String, EngineMedians>,
-    comparisons: BTreeMap<String, DiagnosticPairAnalysis>,
-    qualified: bool,
-}
-
-#[derive(Serialize)]
-struct DiagnosticPairAnalysis {
-    candidate_engine: String,
-    reference_engine: String,
-    score: DiagnosticMetricAnalysis,
-    max_rss: DiagnosticMetricAnalysis,
-}
-
-#[derive(Serialize)]
-struct DiagnosticMetricAnalysis {
-    candidate_median: f64,
-    reference_median: f64,
-    median_ratio: f64,
-    paired_ratio_interval_95: [f64; 2],
-    interval_excludes_tie: bool,
-    seed: String,
-}
-
-#[derive(Serialize)]
-struct RoundEvidence {
-    round: usize,
-    execution_order: Vec<String>,
-    samples: BTreeMap<String, RawSample>,
-}
-
-#[derive(Serialize)]
-struct RawSample {
-    status: i32,
-    timed_out: bool,
-    wall_ns: u128,
-    score: f64,
-    sub_scores: Option<SubScores>,
-    peak_rss_bytes: u64,
-}
-
-impl RawSample {
-    fn of(path: &str, sample: &SampleInput, score: f64, peak_rss_bytes: u64) -> Self {
-        Self {
-            status: sample.status,
-            timed_out: sample.timed_out,
-            wall_ns: sample.wall_ns,
-            score,
-            sub_scores: crate::jetstream::sub_scores(Path::new(path), &sample.stdout),
-            peak_rss_bytes,
-        }
-    }
-}
-
-#[derive(Serialize)]
-struct EngineMedians {
-    score: f64,
-    max_rss_bytes: f64,
-}
-
-#[derive(Serialize)]
-struct PairAnalysis {
-    score: MetricAnalysis,
-    max_rss: MetricAnalysis,
-    qualified: bool,
-}
-
-#[derive(Serialize)]
-struct MetricAnalysis {
-    quench_median: f64,
-    comparator_median: f64,
-    median_ratio: f64,
-    paired_ratio_interval_95: [f64; 2],
-    interval_excludes_tie: bool,
-    seed: String,
-}
-
-struct EngineSamples {
-    scores: Vec<f64>,
-    rss_bytes: Vec<f64>,
-}
-
 pub(crate) fn run(args: &[String]) -> Result<(), String> {
     let (input_path, output_path) = parse_args(args)?;
-    let input_bytes = fs::read(&input_path)
-        .map_err(|error| format!("cannot read {}: {error}", input_path.display()))?;
-    let input: SuiteInput = serde_json::from_slice(&input_bytes)
-        .map_err(|error| format!("invalid benchmark report: {error}"))?;
+    let input = read_input(&input_path)?;
     warn_if_non_release(&input);
     if input.jit_wasm_selective_ab {
         let config = SELECTIVE_HANDOFF_CONFIG;
@@ -322,14 +64,75 @@ pub(crate) fn run(args: &[String]) -> Result<(), String> {
         return run_diagnostic_ab_analysis(&input, &input_path, output_path.as_deref(), config);
     }
     validate_suite(&input)?;
+    let report = suite_report(input, &input_path)?;
+    let bytes = serde_json::to_vec_pretty(&report)
+        .map_err(|error| format!("cannot encode analysis report: {error}"))?;
+    emit(&bytes, output_path.as_deref())?;
+    if !report.qualified {
+        eprintln!("qualification: failed; see per-fixture comparisons");
+        std::process::exit(1);
+    }
+    let comparison_count = report
+        .fixtures
+        .values()
+        .map(|fixture| fixture.comparisons.len())
+        .sum::<usize>();
+    eprintln!(
+        "qualification: passed all {} selected fixtures and {comparison_count} fixture-engine comparisons for {:?}",
+        report.fixtures.len(),
+        report.suite
+    );
+    Ok(())
+}
 
-    let input_report_sha256 = sha256(&input_path)
-        .ok_or_else(|| format!("cannot hash {} with shasum", input_path.display()))?;
-    let binary_path = std::env::current_exe()
-        .map_err(|error| format!("cannot resolve analyzer executable: {error}"))?;
-    let quench_bench_binary = artifact_input(&binary_path)?;
-    let mut fixtures = BTreeMap::new();
+fn read_input(path: &Path) -> Result<SuiteInput, String> {
+    let bytes =
+        fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    serde_json::from_slice(&bytes).map_err(|error| format!("invalid benchmark report: {error}"))
+}
+
+fn suite_report(input: SuiteInput, input_path: &Path) -> Result<AnalysisReport, String> {
+    let (input_report_sha256, quench_bench_binary) = analyzed_input(input_path)?;
     let engines = input.suite.engine_names();
+    let fixtures = suite_fixtures(&input, engines)?;
+    let qualified = fixtures.values().all(|fixture| fixture.qualified);
+    let corpus_revision = corpus_revision(&input)?;
+    let engine_provenance = engine_provenance(&input, engines);
+    let analysis_runtime = format!("quench-bench Rust analyzer; {}", input.host.rustc);
+    Ok(AnalysisReport {
+        schema: 4,
+        created_unix_ns: now_ns(),
+        input_report_path: input_path.display().to_string(),
+        input_report_sha256,
+        suite: input.suite,
+        jit_mode: input.jit_mode,
+        quench_bench_binary,
+        source_revision: input.source_revision,
+        source_dirty: input.source_dirty,
+        corpus_revision,
+        timeout_ms: input.timeout_ms,
+        host: input.host,
+        engine_provenance,
+        rounds_per_fixture: input.rounds_requested,
+        analysis_runtime,
+        quench_release_build: input.quench_release_build,
+        minimum_score_ratio: MINIMUM_SCORE_RATIO,
+        maximum_rss_ratio: maximum_rss_ratio(input.suite),
+        suite_inputs: input.suite_inputs,
+        bootstrap: BootstrapMethod::new(
+            "resample round indices jointly for Quench and comparator",
+            "exp(median(log(Quench / comparator)))",
+        ),
+        fixtures,
+        qualified,
+    })
+}
+
+fn suite_fixtures(
+    input: &SuiteInput,
+    engines: &[&str],
+) -> Result<BTreeMap<String, FixtureAnalysis>, String> {
+    let mut fixtures = BTreeMap::new();
     for (fixture_path, fixture) in &input.fixtures {
         let name = Path::new(fixture_path)
             .file_name()
@@ -351,82 +154,12 @@ pub(crate) fn run(args: &[String]) -> Result<(), String> {
             )?,
         );
     }
-    let qualified = fixtures.values().all(|fixture| fixture.qualified);
-    let corpus_revision = input
-        .corpus
-        .pinned_revision
-        .clone()
-        .ok_or_else(|| "benchmark corpus has no pinned revision".to_string())?;
-    let engine_provenance = engine_inputs(&input, engines);
-    let host = input.host;
-    let analysis_runtime = format!("quench-bench Rust analyzer; {}", host.rustc);
-    let report = AnalysisReport {
-        schema: 4,
-        created_unix_ns: now_ns(),
-        input_report_path: input_path.display().to_string(),
-        input_report_sha256,
-        suite: input.suite,
-        jit_mode: input.jit_mode,
-        quench_bench_binary,
-        source_revision: input.source_revision,
-        source_dirty: input.source_dirty,
-        corpus_revision,
-        timeout_ms: input.timeout_ms,
-        host,
-        engine_provenance,
-        rounds_per_fixture: input.rounds_requested,
-        analysis_runtime,
-        quench_release_build: input.quench_release_build,
-        minimum_score_ratio: MINIMUM_SCORE_RATIO,
-        maximum_rss_ratio: maximum_rss_ratio(input.suite),
-        suite_inputs: input.suite_inputs,
-        bootstrap: BootstrapMethod {
-            name: "paired percentile bootstrap of median log-ratios, reported as ratios",
-            interval_level: BOOTSTRAP_INTERVAL_LEVEL,
-            replicates: BOOTSTRAP_REPLICATES,
-            base_seed: format!("0x{BOOTSTRAP_BASE_SEED:016x}"),
-            resampling: "resample round indices jointly for Quench and comparator",
-            statistic: "exp(median(log(Quench / comparator)))",
-            interval: "exponentiated linear-interpolated log-ratio percentiles",
-        },
-        fixtures,
-        qualified,
-    };
-    let bytes = serde_json::to_vec_pretty(&report)
-        .map_err(|error| format!("cannot encode analysis report: {error}"))?;
-    if let Some(path) = output_path {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(|error| format!("cannot create {}: {error}", path.display()))?;
-        use std::io::Write;
-        file.write_all(&bytes)
-            .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
-        println!("wrote {}", path.display());
-    } else {
-        println!("{}", String::from_utf8(bytes).expect("JSON is UTF-8"));
-    }
-    if !qualified {
-        eprintln!("qualification: failed; see per-fixture comparisons");
-        std::process::exit(1);
-    }
-    let comparison_count = report
-        .fixtures
-        .values()
-        .map(|fixture| fixture.comparisons.len())
-        .sum::<usize>();
-    eprintln!(
-        "qualification: passed all {} selected fixtures and {comparison_count} fixture-engine comparisons for {:?}",
-        report.fixtures.len(),
-        report.suite
-    );
-    Ok(())
+    Ok(fixtures)
 }
 
-/// The provenance of each selected engine, in suite order.
-fn engine_inputs(input: &SuiteInput, engines: &[&str]) -> Vec<EngineInput> {
-    engines
+/// The provenance of each named engine, in the order given.
+fn engine_provenance(input: &SuiteInput, names: &[&str]) -> Vec<EngineInput> {
+    names
         .iter()
         .map(|name| {
             input
@@ -434,20 +167,43 @@ fn engine_inputs(input: &SuiteInput, engines: &[&str]) -> Vec<EngineInput> {
                 .iter()
                 .find(|engine| engine.name == *name)
                 .expect("validated engine provenance")
-        })
-        .map(|engine| EngineInput {
-            name: engine.name.clone(),
-            executable: engine.executable.clone(),
-            executable_sha256: engine.executable_sha256.clone(),
-            version: engine.version.clone(),
-            argv: engine.argv.clone(),
-            environment: engine.environment.clone(),
-            inherits_environment: engine.inherits_environment,
-            jit_mode: engine.jit_mode.clone(),
-            jit_proof_command: engine.jit_proof_command.clone(),
-            jit_proof: engine.jit_proof.clone(),
+                .clone()
         })
         .collect()
+}
+
+fn corpus_revision(input: &SuiteInput) -> Result<String, String> {
+    input
+        .corpus
+        .pinned_revision
+        .clone()
+        .ok_or_else(|| "benchmark corpus has no pinned revision".to_string())
+}
+
+/// The analysed report's hash and the analyzer binary's identity.
+fn analyzed_input(input_path: &Path) -> Result<(String, ArtifactInput), String> {
+    let input_report_sha256 = sha256(input_path)
+        .ok_or_else(|| format!("cannot hash {} with shasum", input_path.display()))?;
+    let binary_path = std::env::current_exe()
+        .map_err(|error| format!("cannot resolve analyzer executable: {error}"))?;
+    Ok((input_report_sha256, artifact_input(&binary_path)?))
+}
+
+fn emit(bytes: &[u8], output_path: Option<&Path>) -> Result<(), String> {
+    let Some(path) = output_path else {
+        println!("{}", std::str::from_utf8(bytes).expect("JSON is UTF-8"));
+        return Ok(());
+    };
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|error| format!("cannot create {}: {error}", path.display()))?;
+    use std::io::Write;
+    file.write_all(bytes)
+        .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
+    println!("wrote {}", path.display());
+    Ok(())
 }
 
 fn warn_if_non_release(input: &SuiteInput) {
@@ -476,679 +232,6 @@ fn parse_args(args: &[String]) -> Result<(PathBuf, Option<PathBuf>), String> {
     Ok((input, output))
 }
 
-fn run_diagnostic_ab_analysis(
-    input: &SuiteInput,
-    input_path: &Path,
-    output_path: Option<&Path>,
-    config: DiagnosticAbConfig,
-) -> Result<(), String> {
-    let input_report_sha256 = sha256(input_path)
-        .ok_or_else(|| format!("cannot hash {} with shasum", input_path.display()))?;
-    let binary_path = std::env::current_exe()
-        .map_err(|error| format!("cannot resolve analyzer executable: {error}"))?;
-    let quench_bench_binary = artifact_input(&binary_path)?;
-    let fixture_path = input.fixtures.keys().next().expect("validated one fixture");
-    let fixture = input
-        .fixtures
-        .get(fixture_path)
-        .expect("validated fixture key");
-    let fixture_name = Path::new(fixture_path)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .expect("validated fixture name");
-    let fixture_analysis =
-        analyze_diagnostic_ab_fixture(fixture_path, fixture, input.rounds_requested, config)?;
-    let corpus_revision = input
-        .corpus
-        .pinned_revision
-        .clone()
-        .ok_or_else(|| "benchmark corpus has no pinned revision".to_string())?;
-    let engine_provenance = diagnostic_ab_engines(config)
-        .iter()
-        .map(|name| {
-            input
-                .engines
-                .iter()
-                .find(|engine| engine.name == *name)
-                .expect("validated diagnostic engine")
-                .clone()
-        })
-        .collect();
-    let host = input.host.clone();
-    let report = DiagnosticAnalysisReport {
-        schema: 1,
-        report_kind: config.report_kind,
-        created_unix_ns: now_ns(),
-        input_report_path: input_path.display().to_string(),
-        input_report_sha256,
-        suite: input.suite,
-        jit_mode: input.jit_mode,
-        quench_bench_binary,
-        source_revision: input.source_revision.clone(),
-        source_dirty: input.source_dirty,
-        corpus_revision,
-        timeout_ms: input.timeout_ms,
-        host,
-        engine_provenance,
-        rounds_per_fixture: input.rounds_requested,
-        analysis_runtime: format!("quench-bench Rust analyzer; {}", input.host.rustc),
-        suite_inputs: input
-            .suite_inputs
-            .iter()
-            .map(clone_artifact_input)
-            .collect(),
-        bootstrap: BootstrapMethod {
-            name: "paired percentile bootstrap of median log-ratios, reported as ratios",
-            interval_level: BOOTSTRAP_INTERVAL_LEVEL,
-            replicates: BOOTSTRAP_REPLICATES,
-            base_seed: format!("0x{BOOTSTRAP_BASE_SEED:016x}"),
-            resampling: "resample matching round indices jointly for candidate and reference",
-            statistic: "exp(median(log(candidate / reference)))",
-            interval: "exponentiated linear-interpolated log-ratio percentiles",
-        },
-        fixtures: BTreeMap::from([(fixture_name.to_string(), fixture_analysis)]),
-        qualified: false,
-    };
-    let bytes = serde_json::to_vec_pretty(&report)
-        .map_err(|error| format!("cannot encode diagnostic analysis report: {error}"))?;
-    if let Some(path) = output_path {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)
-            .map_err(|error| format!("cannot create {}: {error}", path.display()))?;
-        use std::io::Write;
-        file.write_all(&bytes)
-            .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
-        println!("wrote {}", path.display());
-    } else {
-        println!("{}", String::from_utf8(bytes).expect("JSON is UTF-8"));
-    }
-    eprintln!("diagnostic A/B analysis emitted; qualification is always false");
-    Ok(())
-}
-
-fn clone_artifact_input(input: &ArtifactInput) -> ArtifactInput {
-    ArtifactInput {
-        path: input.path.clone(),
-        size_bytes: input.size_bytes,
-        modified_unix_ns: input.modified_unix_ns,
-        sha256: input.sha256.clone(),
-    }
-}
-
-fn validate_diagnostic_ab(input: &SuiteInput, config: DiagnosticAbConfig) -> Result<(), String> {
-    if !matches!(input.schema, 5 | 6 | 7 | 9 | 10 | 11 | 12 | 14)
-        && input.schema != crate::SUITE_REPORT_SCHEMA
-    {
-        return Err(format!(
-            "unsupported benchmark report schema {}",
-            input.schema
-        ));
-    }
-    if input.suite != crate::Suite::JetStream3 || input.jit_mode != crate::JitMode::Jit {
-        return Err(format!(
-            "{} requires JetStream3 default JIT mode",
-            config.report_kind
-        ));
-    }
-    if !input.jit_wasm_selective_ab
-        || input.jit_diagnostics
-        || input.jit_wasm_root.is_some()
-        || input.jit_wasm_root_only
-        || input.jit_wasm_root_first
-        || input.jit_wasm_selective
-    {
-        return Err(format!(
-            "{} report contains conflicting diagnostic modes",
-            config.report_kind
-        ));
-    }
-    if !input.complete || input.qualification_ready {
-        return Err(format!(
-            "{} requires a complete diagnostic report with qualification_ready=false",
-            config.report_kind
-        ));
-    }
-    if input.rounds_requested < config.minimum_rounds {
-        return Err(format!(
-            "{} has {} rounds; at least {} are required",
-            config.report_kind, input.rounds_requested, config.minimum_rounds,
-        ));
-    }
-    if input.timeout_ms == 0
-        || input.host.uname.trim().is_empty()
-        || input.host.rustc.trim().is_empty()
-        || input.host.process_metrics_backend.trim().is_empty()
-    {
-        return Err(format!(
-            "{} report is missing timeout or host/toolchain provenance",
-            config.report_kind
-        ));
-    }
-    if !input.corpus.checkout_clean
-        || input.corpus.pinned_revision != input.corpus.checkout_revision
-        || input.corpus.fixture_set_matches
-    {
-        return Err(format!(
-            "{} corpus is dirty, unpinned, or has a mismatched fixture-set claim",
-            config.report_kind
-        ));
-    }
-    if input.source_revision.len() != 40 || !is_hex(&input.source_revision) {
-        return Err(format!(
-            "{} report has an invalid source revision",
-            config.report_kind
-        ));
-    }
-    let suite_input_paths = input
-        .suite_inputs
-        .iter()
-        .map(|artifact| artifact.path.as_str())
-        .collect::<BTreeSet<_>>();
-    if suite_input_paths.len() != input.suite_inputs.len()
-        || input.suite_inputs.is_empty()
-        || input.suite_inputs.iter().any(|artifact| {
-            artifact.path.is_empty()
-                || !artifact
-                    .sha256
-                    .as_deref()
-                    .is_some_and(|hash| hash.len() == 64 && is_hex(hash))
-        })
-    {
-        return Err(format!(
-            "{} report has incomplete suite input provenance",
-            config.report_kind
-        ));
-    }
-
-    let engine_names = input
-        .engines
-        .iter()
-        .map(|engine| engine.name.as_str())
-        .collect::<BTreeSet<_>>();
-    let expected_engines = diagnostic_ab_engines(config);
-    if engine_names.len() != expected_engines.len()
-        || input.engines.len() != expected_engines.len()
-        || expected_engines
-            .iter()
-            .any(|name| !engine_names.contains(*name))
-    {
-        return Err(format!(
-            "{} report must contain exactly the two Quench arms, Bun, and Node",
-            config.report_kind
-        ));
-    }
-    let engine = |name: &str| {
-        input
-            .engines
-            .iter()
-            .find(|engine| engine.name == name)
-            .expect("validated diagnostic engine set")
-    };
-    let off_engine = engine(config.off_engine);
-    let on_engine = engine(config.on_engine);
-    for quench in [off_engine, on_engine] {
-        if quench.executable.is_empty()
-            || quench.version.trim().is_empty()
-            || quench.executable_sha256.len() != 64
-            || !is_hex(&quench.executable_sha256)
-            || quench.jit_proof_command.is_empty()
-            || quench.inherits_environment
-            || quench.jit_mode != "enabled-by-default"
-            || !quench.argv.is_empty()
-            || quench.jit_proof_command.len() != 1
-            || quench.jit_proof_command[0] != quench.executable
-            || !quench.jit_proof.contains("default JIT")
-        {
-            return Err(format!(
-                "{} has invalid default-JIT provenance",
-                quench.name
-            ));
-        }
-    }
-    if off_engine.executable != on_engine.executable
-        || off_engine.executable_sha256 != on_engine.executable_sha256
-        || off_engine.version != on_engine.version
-        || off_engine.argv != on_engine.argv
-        || off_engine.jit_mode != on_engine.jit_mode
-        || off_engine.jit_proof_command != on_engine.jit_proof_command
-    {
-        return Err(format!(
-            "{} Quench arms must use the same executable and default-JIT arguments",
-            config.report_kind
-        ));
-    }
-    if off_engine
-        .environment
-        .get(config.switch_env)
-        .is_none_or(|value| value != config.off_value)
-        || on_engine
-            .environment
-            .get(config.switch_env)
-            .is_none_or(|value| value != config.on_value)
-    {
-        return Err(format!(
-            "{} must explicitly set its experiment switch off and on",
-            config.report_kind
-        ));
-    }
-    let mut off_environment = off_engine.environment.clone();
-    let mut on_environment = on_engine.environment.clone();
-    off_environment.remove(config.switch_env);
-    on_environment.remove(config.switch_env);
-    if off_environment != on_environment {
-        return Err(format!(
-            "{} Quench environments differ beyond the experiment switch",
-            config.report_kind
-        ));
-    }
-    validate_engine(engine("bun"), input.suite, input.jit_mode)?;
-    validate_engine(engine("node"), input.suite, input.jit_mode)?;
-
-    if input.fixtures.len() != 1 {
-        return Err(format!(
-            "{} report must contain only {}",
-            config.report_kind, config.fixture_name
-        ));
-    }
-    let (fixture_path, fixture) = input.fixtures.iter().next().expect("one fixture");
-    let expected_fixture_path = crate::Suite::JetStream3
-        .fixture(config.fixture_name)
-        .display()
-        .to_string();
-    let fixture_name = Path::new(fixture_path)
-        .file_name()
-        .and_then(|name| name.to_str());
-    if fixture_path != &expected_fixture_path
-        || fixture_name != Some(config.fixture_name)
-        || fixture.source.path != *fixture_path
-    {
-        return Err(format!(
-            "{} report is pinned to the {} fixture",
-            config.report_kind, config.fixture_name
-        ));
-    }
-    if !fixture.valid || !fixture.output_equal || !fixture.unsupported_engines.is_empty() {
-        return Err(format!(
-            "{} requires valid, output-equal samples from all four engines",
-            config.report_kind
-        ));
-    }
-    if fixture.rounds.len() != input.rounds_requested {
-        return Err(format!(
-            "{} contains {} rounds; report requested {}",
-            config.fixture_name,
-            fixture.rounds.len(),
-            input.rounds_requested
-        ));
-    }
-    Ok(())
-}
-
-fn analyze_diagnostic_ab_fixture(
-    path: &str,
-    fixture: &FixtureInput,
-    requested_rounds: usize,
-    config: DiagnosticAbConfig,
-) -> Result<DiagnosticFixtureAnalysis, String> {
-    if !fixture.valid || !fixture.output_equal || !fixture.unsupported_engines.is_empty() {
-        return Err(format!("{path} is invalid or engine outputs differ"));
-    }
-    let input_sha256 = fixture
-        .source
-        .sha256
-        .clone()
-        .filter(|hash| hash.len() == 64 && is_hex(hash))
-        .ok_or_else(|| format!("{path} has no valid fixture SHA-256"))?;
-    if requested_rounds < config.minimum_rounds || fixture.rounds.len() != requested_rounds {
-        return Err(format!(
-            "{path} must contain all requested matching rounds (at least {})",
-            config.minimum_rounds
-        ));
-    }
-
-    let engines = diagnostic_ab_engines(config);
-    let mut samples = engines
-        .iter()
-        .map(|engine| {
-            (
-                (*engine).to_string(),
-                EngineSamples {
-                    scores: Vec::with_capacity(requested_rounds),
-                    rss_bytes: Vec::with_capacity(requested_rounds),
-                },
-            )
-        })
-        .collect::<BTreeMap<_, _>>();
-    let mut raw_rounds = Vec::with_capacity(requested_rounds);
-    let mut expected_semantic_output: Option<String> = None;
-    for (index, round) in fixture.rounds.iter().enumerate() {
-        if round.round != index {
-            return Err(format!("{path} has noncontiguous round identities"));
-        }
-        let expected_order = engines
-            .iter()
-            .cycle()
-            .skip(index % engines.len())
-            .take(engines.len())
-            .map(|engine| (*engine).to_string())
-            .collect::<Vec<_>>();
-        if round.execution_order != expected_order {
-            return Err(format!(
-                "{path} round {index} did not use the recorded rotating order"
-            ));
-        }
-        if round.samples.len() != engines.len() {
-            return Err(format!("{path} round {index} is missing an engine sample"));
-        }
-        let mut raw_samples = BTreeMap::new();
-        for engine in engines {
-            let sample = round
-                .samples
-                .get(engine)
-                .ok_or_else(|| format!("{path} round {index} is missing the {engine} sample"))?;
-            if sample.status != 0 || sample.timed_out {
-                return Err(format!("{path} round {index} has an invalid {engine} exit"));
-            }
-            if sample.stdout.is_empty() {
-                return Err(format!(
-                    "{path} round {index} is missing {engine} output for equality checking"
-                ));
-            }
-            let semantic_output = crate::jetstream::semantic_output(&sample.stdout);
-            if expected_semantic_output
-                .as_ref()
-                .is_some_and(|expected| expected != &semantic_output)
-            {
-                return Err(format!("{path} round {index} has differing engine outputs"));
-            }
-            expected_semantic_output.get_or_insert(semantic_output);
-            let score = sample
-                .score
-                .filter(|score| score.is_finite() && *score > 0.0)
-                .ok_or_else(|| format!("{path} round {index} has an invalid {engine} score"))?;
-            if crate::jetstream::score(Path::new(path), &sample.stdout) != Some(score) {
-                return Err(format!(
-                    "{path} round {index} has a score/output mismatch for {engine}"
-                ));
-            }
-            let rss = sample
-                .peak_rss_bytes
-                .filter(|rss| *rss > 0)
-                .ok_or_else(|| format!("{path} round {index} has invalid {engine} RSS"))?;
-            let engine_samples = samples
-                .get_mut(engine)
-                .expect("all diagnostic engines initialized");
-            engine_samples.scores.push(score);
-            engine_samples.rss_bytes.push(rss as f64);
-            raw_samples.insert(
-                (*engine).to_string(),
-                RawSample::of(path, sample, score, rss),
-            );
-        }
-        raw_rounds.push(RoundEvidence {
-            round: round.round,
-            execution_order: round.execution_order.clone(),
-            samples: raw_samples,
-        });
-    }
-    let engine_medians = samples
-        .iter()
-        .map(|(name, sample)| {
-            (
-                name.clone(),
-                EngineMedians {
-                    score: median(&sample.scores),
-                    max_rss_bytes: median(&sample.rss_bytes),
-                },
-            )
-        })
-        .collect::<BTreeMap<_, _>>();
-    let comparisons_to_run = [
-        (config.on_engine, config.off_engine),
-        (config.on_engine, "bun"),
-        (config.on_engine, "node"),
-    ];
-    let mut comparisons = BTreeMap::new();
-    for (candidate, reference) in comparisons_to_run {
-        let candidate_samples = samples.get(candidate).expect("known candidate");
-        let reference_samples = samples.get(reference).expect("known reference");
-        let score = analyze_diagnostic_metric(
-            path,
-            candidate,
-            reference,
-            "score",
-            &candidate_samples.scores,
-            &reference_samples.scores,
-        );
-        let max_rss = analyze_diagnostic_metric(
-            path,
-            candidate,
-            reference,
-            "max_rss",
-            &candidate_samples.rss_bytes,
-            &reference_samples.rss_bytes,
-        );
-        comparisons.insert(
-            format!("{candidate}_vs_{reference}"),
-            DiagnosticPairAnalysis {
-                candidate_engine: candidate.into(),
-                reference_engine: reference.into(),
-                score,
-                max_rss,
-            },
-        );
-    }
-    Ok(DiagnosticFixtureAnalysis {
-        input_sha256,
-        paired_rounds: requested_rounds,
-        raw_rounds,
-        engine_medians,
-        comparisons,
-        qualified: false,
-    })
-}
-
-fn analyze_diagnostic_metric(
-    path: &str,
-    candidate_name: &str,
-    reference_name: &str,
-    metric: &str,
-    candidate: &[f64],
-    reference: &[f64],
-) -> DiagnosticMetricAnalysis {
-    let candidate_median = median(candidate);
-    let reference_median = median(reference);
-    let pair_name = format!("{candidate_name}_vs_{reference_name}");
-    let seed = derive_seed(path, &pair_name, metric);
-    let paired_ratio_interval_95 =
-        paired_bootstrap_log_ratio_interval(candidate, reference, BOOTSTRAP_REPLICATES, seed);
-    DiagnosticMetricAnalysis {
-        candidate_median,
-        reference_median,
-        median_ratio: median_log_ratio(candidate, reference).exp(),
-        interval_excludes_tie: paired_ratio_interval_95[0] > 1.0
-            || paired_ratio_interval_95[1] < 1.0,
-        paired_ratio_interval_95,
-        seed: format!("0x{seed:016x}"),
-    }
-}
-
-fn validate_suite(input: &SuiteInput) -> Result<(), String> {
-    if !matches!(input.schema, 5 | 6 | 7 | 9 | 10 | 11 | 12 | 14)
-        && input.schema != crate::SUITE_REPORT_SCHEMA
-    {
-        return Err(format!(
-            "unsupported benchmark report schema {}",
-            input.schema
-        ));
-    }
-    if input.jit_diagnostics {
-        return Err("JIT-diagnostic reports cannot be used for qualification analysis".into());
-    }
-    if input.jit_wasm_root_only {
-        return Err("root-only JIT reports cannot be used for qualification analysis".into());
-    }
-    if input.jit_wasm_root_first {
-        return Err("root-first JIT reports cannot be used for qualification analysis".into());
-    }
-    if input.jit_wasm_root.is_some() || input.jit_wasm_selective {
-        return Err(
-            "experimental Wasm tiering reports cannot be used for qualification analysis".into(),
-        );
-    }
-    if input.jit_wasm_selective_ab {
-        return Err(
-            "Wasm JIT A/B diagnostic reports cannot be used for qualification analysis".into(),
-        );
-    }
-    if !input.qualification_ready || !input.complete {
-        return Err("benchmark report is incomplete or not qualification_ready".to_string());
-    }
-    if input.rounds_requested < MIN_QUALIFYING_ROUNDS {
-        return Err(format!(
-            "benchmark report has {} rounds; at least {MIN_QUALIFYING_ROUNDS} are required",
-            input.rounds_requested
-        ));
-    }
-    if input.source_dirty {
-        return Err("benchmark source tree was dirty".to_string());
-    }
-    if input.timeout_ms == 0
-        || input.host.uname.trim().is_empty()
-        || input.host.rustc.trim().is_empty()
-        || input.host.process_metrics_backend.trim().is_empty()
-    {
-        return Err("benchmark report is missing timeout or host/toolchain provenance".to_string());
-    }
-    if !input.corpus.checkout_clean
-        || input.corpus.pinned_revision != input.corpus.checkout_revision
-    {
-        return Err("benchmark corpus is dirty or unpinned".to_string());
-    }
-    let engines = input
-        .engines
-        .iter()
-        .map(|engine| engine.name.as_str())
-        .collect::<BTreeSet<_>>();
-    let required = input.suite.engine_names();
-    let expected = required.iter().copied().collect::<BTreeSet<_>>();
-    if engines != expected || input.engines.len() != required.len() {
-        return Err(format!(
-            "benchmark report does not contain exactly the required engines: {}",
-            required.join(", ")
-        ));
-    }
-    for engine in &input.engines {
-        validate_engine(engine, input.suite, input.jit_mode)?;
-    }
-    if input.fixtures.is_empty()
-        || input
-            .fixtures
-            .iter()
-            .any(|(path, fixture)| fixture.source.path != *path)
-        || !crate::fixture_selection_is_valid(
-            input.suite,
-            &input.fixtures.keys().map(PathBuf::from).collect::<Vec<_>>(),
-        )
-    {
-        return Err("benchmark report contains an invalid fixture selection".to_string());
-    }
-    let complete_fixture_set = input.fixtures.len() == input.suite.fixture_names().len();
-    if input.corpus.fixture_set_matches != complete_fixture_set {
-        return Err(
-            "benchmark corpus fixture-set proof does not match the selected fixtures".into(),
-        );
-    }
-    let suite_input_paths = input
-        .suite_inputs
-        .iter()
-        .map(|artifact| artifact.path.as_str())
-        .collect::<BTreeSet<_>>();
-    if suite_input_paths.len() != input.suite_inputs.len()
-        || input.suite_inputs.is_empty()
-        || input.suite_inputs.iter().any(|artifact| {
-            artifact.path.is_empty()
-                || !artifact
-                    .sha256
-                    .as_deref()
-                    .is_some_and(|hash| hash.len() == 64 && is_hex(hash))
-        })
-    {
-        return Err(
-            "benchmark report has incomplete or duplicate suite input provenance".to_string(),
-        );
-    }
-    if input.source_revision.len() != 40 || !is_hex(&input.source_revision) {
-        return Err("benchmark report has an invalid source revision".to_string());
-    }
-    Ok(())
-}
-
-fn validate_engine(
-    engine: &EngineInput,
-    suite: crate::Suite,
-    jit_mode: crate::JitMode,
-) -> Result<(), String> {
-    if engine.executable.is_empty()
-        || engine.version.trim().is_empty()
-        || engine.executable_sha256.len() != 64
-        || !is_hex(&engine.executable_sha256)
-        || engine.jit_proof_command.is_empty()
-        || engine.inherits_environment
-    {
-        return Err(format!("{} is missing executable provenance", engine.name));
-    }
-    let proof_valid = match (engine.name.as_str(), suite, jit_mode) {
-        ("quench", _, crate::JitMode::NoJit) => {
-            engine.jit_mode == "interpreter" && engine.jit_proof.contains("no guest JIT path")
-        }
-        ("quickjs", _, crate::JitMode::NoJit) => {
-            engine.jit_mode == "interpreter" && engine.jit_proof.contains("interpreter")
-        }
-        ("bun", _, crate::JitMode::NoJit) => {
-            engine.jit_mode == "disabled-and-probed"
-                && engine
-                    .environment
-                    .get("BUN_JSC_useJIT")
-                    .is_some_and(|v| v == "0")
-                && engine.jit_proof.contains("useJIT=false")
-        }
-        ("node", _, crate::JitMode::NoJit) => {
-            engine.jit_mode == "disabled-and-probed"
-                && engine.argv.iter().any(|arg| arg == "--jitless")
-                && engine.jit_proof.contains("true")
-        }
-        ("quench", _, crate::JitMode::Jit) => {
-            engine.jit_mode == "enabled-by-default"
-                && engine.argv.is_empty()
-                && engine.jit_proof.contains("default JIT")
-        }
-        ("bun", _, crate::JitMode::Jit) => {
-            engine.jit_mode == "enabled-and-probed"
-                && engine
-                    .environment
-                    .get("BUN_JSC_useJIT")
-                    .is_some_and(|value| value == "1")
-                && engine.jit_proof.contains("useJIT=true")
-        }
-        ("node", _, crate::JitMode::Jit) => {
-            engine.jit_mode == "enabled-and-probed"
-                && !engine.argv.iter().any(|arg| arg == "--jitless")
-                && engine.jit_proof.contains("completed compiling")
-        }
-        _ => false,
-    };
-    if !proof_valid {
-        return Err(format!(
-            "{} lacks valid JIT-mode proof for this suite",
-            engine.name
-        ));
-    }
-    Ok(())
-}
-
 fn artifact_input(path: &Path) -> Result<ArtifactInput, String> {
     let metadata =
         fs::metadata(path).map_err(|error| format!("cannot stat {}: {error}", path.display()))?;
@@ -1166,321 +249,10 @@ fn artifact_input(path: &Path) -> Result<ArtifactInput, String> {
     })
 }
 
-fn analyze_fixture(
-    path: &str,
-    fixture: &FixtureInput,
-    requested_rounds: usize,
-    engines: &[&str],
-    suite: crate::Suite,
-) -> Result<FixtureAnalysis, String> {
-    if !fixture.valid || !fixture.output_equal {
-        return Err(format!("{path} is invalid or its engine outputs differ"));
-    }
-    let input_sha256 = fixture
-        .source
-        .sha256
-        .clone()
-        .filter(|hash| hash.len() == 64 && is_hex(hash))
-        .ok_or_else(|| format!("{path} has no valid fixture SHA-256"))?;
-    if fixture.rounds.len() != requested_rounds {
-        return Err(format!(
-            "{path} contains {} rounds; report requested {requested_rounds}",
-            fixture.rounds.len()
-        ));
-    }
-
-    let mut samples = engines
-        .iter()
-        .map(|engine| {
-            (
-                (*engine).to_string(),
-                EngineSamples {
-                    scores: Vec::with_capacity(requested_rounds),
-                    rss_bytes: Vec::with_capacity(requested_rounds),
-                },
-            )
-        })
-        .collect::<BTreeMap<_, _>>();
-    let mut raw_rounds = Vec::with_capacity(requested_rounds);
-    for (index, round) in fixture.rounds.iter().enumerate() {
-        if round.round != index {
-            return Err(format!("{path} has noncontiguous round identities"));
-        }
-        let expected_order = engines
-            .iter()
-            .cycle()
-            .skip(index % engines.len())
-            .take(engines.len())
-            .copied()
-            .map(str::to_string)
-            .collect::<Vec<_>>();
-        if round.execution_order != expected_order {
-            return Err(format!(
-                "{path} round {index} did not use the recorded rotating order"
-            ));
-        }
-        if round.samples.len() != engines.len() {
-            return Err(format!("{path} round {index} is missing an engine sample"));
-        }
-        let mut raw_samples = BTreeMap::new();
-        for engine in engines {
-            let sample = round
-                .samples
-                .get(*engine)
-                .ok_or_else(|| format!("{path} round {index} is missing the {engine} sample"))?;
-            if sample.status != 0 || sample.timed_out {
-                return Err(format!("{path} round {index} has an invalid {engine} exit"));
-            }
-            let score = sample
-                .score
-                .filter(|score| score.is_finite())
-                .ok_or_else(|| format!("{path} round {index} has an invalid {engine} score"))?;
-            let rss = sample
-                .peak_rss_bytes
-                .filter(|rss| *rss > 0)
-                .ok_or_else(|| format!("{path} round {index} has invalid {engine} RSS"))?;
-            let engine_samples = samples.get_mut(*engine).expect("all engines initialized");
-            engine_samples.scores.push(score);
-            engine_samples.rss_bytes.push(rss as f64);
-            raw_samples.insert(
-                (*engine).to_string(),
-                RawSample::of(path, sample, score, rss),
-            );
-        }
-        raw_rounds.push(RoundEvidence {
-            round: round.round,
-            execution_order: round.execution_order.clone(),
-            samples: raw_samples,
-        });
-    }
-
-    let engine_medians = samples
-        .iter()
-        .map(|(name, sample)| {
-            (
-                name.clone(),
-                EngineMedians {
-                    score: median(&sample.scores),
-                    max_rss_bytes: median(&sample.rss_bytes),
-                },
-            )
-        })
-        .collect::<BTreeMap<_, _>>();
-    let quench = samples.get(QUENCH).expect("quench samples");
-    let mut comparisons = BTreeMap::new();
-    for comparator in engines.iter().filter(|engine| **engine != QUENCH) {
-        let reference = samples.get(*comparator).expect("comparator samples");
-        let score = analyze_metric(path, comparator, "score", &quench.scores, &reference.scores);
-        let max_rss = analyze_metric(
-            path,
-            comparator,
-            "max_rss",
-            &quench.rss_bytes,
-            &reference.rss_bytes,
-        );
-        let qualified = score_ratio_qualifies(
-            score.median_ratio,
-            score.paired_ratio_interval_95[0],
-            MINIMUM_SCORE_RATIO,
-        ) && rss_ratio_qualifies(
-            max_rss.median_ratio,
-            max_rss.paired_ratio_interval_95[1],
-            maximum_rss_ratio(suite),
-        );
-        comparisons.insert(
-            (*comparator).to_string(),
-            PairAnalysis {
-                score,
-                max_rss,
-                qualified,
-            },
-        );
-    }
-    let qualified = comparisons.values().all(|comparison| comparison.qualified);
-    let kind = board_kind(&raw_rounds, &engine_medians, requested_rounds);
-    Ok(FixtureAnalysis {
-        input_sha256,
-        paired_rounds: requested_rounds,
-        raw_rounds,
-        engine_medians,
-        comparisons,
-        qualified,
-        kind,
-    })
-}
-
-/// Quench's median sub-scores against the best peer's, the peer with the highest median score.
-fn board_kind(
-    rounds: &[RoundEvidence],
-    medians: &BTreeMap<String, EngineMedians>,
-    requested_rounds: usize,
-) -> Option<PeerKind> {
-    let quench = median_sub_scores(&engine_sub_scores(rounds, QUENCH), requested_rounds)?;
-    let (peer, _) = medians
-        .iter()
-        .filter(|(name, _)| name.as_str() != QUENCH)
-        .max_by(|left, right| left.1.score.total_cmp(&right.1.score))?;
-    let peer_scores = median_sub_scores(&engine_sub_scores(rounds, peer), requested_rounds)?;
-    Some(PeerKind {
-        peer: peer.clone(),
-        kind: classify(quench, peer_scores),
-    })
-}
-
-fn engine_sub_scores(rounds: &[RoundEvidence], engine: &str) -> Vec<SubScores> {
-    rounds
-        .iter()
-        .filter_map(|round| round.samples.get(engine)?.sub_scores)
-        .collect()
-}
-
-/// The field-wise median of one engine's sub-scores, when every round recorded them.
-fn median_sub_scores(sub_scores: &[SubScores], requested_rounds: usize) -> Option<SubScores> {
-    if sub_scores.len() != requested_rounds {
-        return None;
-    }
-    let median_of =
-        |select: fn(&SubScores) -> f64| median(&sub_scores.iter().map(select).collect::<Vec<_>>());
-    Some(SubScores {
-        first: median_of(|scores| scores.first),
-        worst: median_of(|scores| scores.worst),
-        average: median_of(|scores| scores.average),
-    })
-}
-
 fn maximum_rss_ratio(suite: crate::Suite) -> f64 {
     match suite {
         crate::Suite::JetStream3 => 1.0,
         crate::Suite::V8V7 => V8_V7_MAXIMUM_RSS_RATIO,
-    }
-}
-
-fn rss_ratio_qualifies(median_ratio: f64, upper_bound: f64, maximum_ratio: f64) -> bool {
-    median_ratio <= maximum_ratio && upper_bound < maximum_ratio
-}
-
-fn score_ratio_qualifies(median_ratio: f64, lower_bound: f64, minimum_ratio: f64) -> bool {
-    median_ratio >= minimum_ratio && lower_bound > minimum_ratio
-}
-
-fn analyze_metric(
-    path: &str,
-    comparator: &str,
-    metric: &str,
-    quench: &[f64],
-    reference: &[f64],
-) -> MetricAnalysis {
-    let quench_median = median(quench);
-    let comparator_median = median(reference);
-    let seed = derive_seed(path, comparator, metric);
-    let median_ratio = median_log_ratio(quench, reference).exp();
-    let paired_ratio_interval_95 =
-        paired_bootstrap_log_ratio_interval(quench, reference, BOOTSTRAP_REPLICATES, seed);
-    MetricAnalysis {
-        quench_median,
-        comparator_median,
-        median_ratio,
-        interval_excludes_tie: paired_ratio_interval_95[0] > 1.0
-            || paired_ratio_interval_95[1] < 1.0,
-        paired_ratio_interval_95,
-        seed: format!("0x{seed:016x}"),
-    }
-}
-
-fn median_log_ratio(quench: &[f64], reference: &[f64]) -> f64 {
-    median(
-        &quench
-            .iter()
-            .zip(reference)
-            .map(|(quench, reference)| (quench / reference).ln())
-            .collect::<Vec<_>>(),
-    )
-}
-
-fn paired_bootstrap_log_ratio_interval(
-    quench: &[f64],
-    reference: &[f64],
-    replicates: usize,
-    seed: u64,
-) -> [f64; 2] {
-    let mut random = XorShift64::new(seed);
-    let mut log_ratios = vec![0.0; quench.len()];
-    let mut log_ratios_by_replicate = Vec::with_capacity(replicates);
-    for _ in 0..replicates {
-        for slot in &mut log_ratios {
-            let round = random.index(quench.len());
-            *slot = (quench[round] / reference[round]).ln();
-        }
-        log_ratios_by_replicate.push(median(&log_ratios));
-    }
-    log_ratios_by_replicate.sort_by(f64::total_cmp);
-    let tail = (1.0 - BOOTSTRAP_INTERVAL_LEVEL) / 2.0;
-    [
-        quantile(&log_ratios_by_replicate, tail).exp(),
-        quantile(&log_ratios_by_replicate, 1.0 - tail).exp(),
-    ]
-}
-
-fn median(values: &[f64]) -> f64 {
-    let mut sorted = values.to_vec();
-    sorted.sort_by(f64::total_cmp);
-    let middle = sorted.len() / 2;
-    if sorted.len().is_multiple_of(2) {
-        (sorted[middle - 1] + sorted[middle]) / 2.0
-    } else {
-        sorted[middle]
-    }
-}
-
-fn quantile(sorted: &[f64], probability: f64) -> f64 {
-    let position = probability * (sorted.len() - 1) as f64;
-    let lower = position.floor() as usize;
-    let upper = position.ceil() as usize;
-    let fraction = position - lower as f64;
-    sorted[lower] + (sorted[upper] - sorted[lower]) * fraction
-}
-
-fn derive_seed(path: &str, comparator: &str, metric: &str) -> u64 {
-    let mut hash = BOOTSTRAP_BASE_SEED ^ 0xcbf2_9ce4_8422_2325;
-    for byte in path
-        .bytes()
-        .chain([0])
-        .chain(comparator.bytes())
-        .chain([0])
-        .chain(metric.bytes())
-    {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    hash
-}
-
-fn is_hex(value: &str) -> bool {
-    value.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
-
-struct XorShift64 {
-    state: u64,
-}
-
-impl XorShift64 {
-    fn new(seed: u64) -> Self {
-        Self {
-            state: if seed == 0 { BOOTSTRAP_BASE_SEED } else { seed },
-        }
-    }
-
-    fn next(&mut self) -> u64 {
-        let mut value = self.state;
-        value ^= value >> 12;
-        value ^= value << 25;
-        value ^= value >> 27;
-        self.state = value;
-        value.wrapping_mul(0x2545_f491_4f6c_dd1d)
-    }
-
-    fn index(&mut self, length: usize) -> usize {
-        (self.next() % length as u64) as usize
     }
 }
 

@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 const OFFSET_HOUR_DIGITS: usize = 2;
 const OFFSET_MINUTE_DIGITS: usize = 2;
 const OFFSET_SECOND_DIGITS: usize = 2;
@@ -27,29 +29,10 @@ pub fn valid_string_offset(value: &str) -> bool {
     let [hour, minute, second] = parts.as_slice() else {
         return false;
     };
-    let (second, fraction) = second
-        .split_once(['.', ','])
-        .map_or((*second, None), |(second, fraction)| {
-            (second, Some(fraction))
-        });
-    hour.len() == OFFSET_HOUR_DIGITS
-        && minute.len() == OFFSET_MINUTE_DIGITS
-        && second.len() == OFFSET_SECOND_DIGITS
-        && hour.bytes().all(|byte| byte.is_ascii_digit())
-        && minute.bytes().all(|byte| byte.is_ascii_digit())
-        && second.bytes().all(|byte| byte.is_ascii_digit())
-        && hour.parse::<u8>().is_ok_and(|hour| hour <= OFFSET_MAX_HOUR)
-        && minute
-            .parse::<u8>()
-            .is_ok_and(|minute| minute <= OFFSET_MAX_MINUTE)
-        && second
-            .parse::<u8>()
-            .is_ok_and(|second| second <= OFFSET_MAX_SECOND)
-        && fraction.is_none_or(|fraction| {
-            !fraction.is_empty()
-                && fraction.len() <= FRACTIONAL_OFFSET_DIGIT_LIMIT
-                && fraction.bytes().all(|byte| byte.is_ascii_digit())
-        })
+    let (second, fraction) = split_fraction(second);
+    valid_hour_minute_fields(hour, minute)
+        && valid_second_field(second)
+        && fraction.is_none_or(valid_fraction)
 }
 
 pub fn valid_date_time_offset(value: &str) -> bool {
@@ -59,34 +42,14 @@ pub fn valid_date_time_offset(value: &str) -> bool {
     let Some(unsigned) = value.strip_prefix(['+', '-']) else {
         return false;
     };
-    let (clock, fraction) = unsigned
-        .split_once(['.', ','])
-        .map_or((unsigned, None), |(clock, fraction)| {
-            (clock, Some(fraction))
-        });
+    let (clock, fraction) = split_fraction(unsigned);
     if clock.len() == COMPACT_HOUR_DIGITS {
-        return fraction.is_none() && clock.bytes().all(|byte| byte.is_ascii_digit());
+        return fraction.is_none() && all_digits(clock);
     }
-    if clock.len() != COMPACT_SECOND_DIGITS
-        || !clock.bytes().all(|byte| byte.is_ascii_digit())
-        || fraction.is_some_and(|fraction| {
-            fraction.is_empty()
-                || fraction.len() > FRACTIONAL_OFFSET_DIGIT_LIMIT
-                || !fraction.bytes().all(|byte| byte.is_ascii_digit())
-        })
-    {
-        return false;
-    }
-    let hour = clock[..COMPACT_HOUR_DIGITS].parse::<u8>().ok();
-    let minute = clock[COMPACT_HOUR_DIGITS..COMPACT_MINUTE_DIGITS]
-        .parse::<u8>()
-        .ok();
-    let second = clock[COMPACT_MINUTE_DIGITS..COMPACT_SECOND_DIGITS]
-        .parse::<u8>()
-        .ok();
-    hour.is_some_and(|hour| hour <= OFFSET_MAX_HOUR)
-        && minute.is_some_and(|minute| minute <= OFFSET_MAX_MINUTE)
-        && second.is_some_and(|second| second <= OFFSET_MAX_SECOND)
+    clock.len() == COMPACT_SECOND_DIGITS
+        && all_digits(clock)
+        && fraction.is_none_or(valid_fraction)
+        && valid_compact_clock(clock)
 }
 
 pub fn offset_seconds(value: &str) -> i32 {
@@ -143,43 +106,33 @@ fn valid_offset(value: &str) -> bool {
     };
     let parts = value.split(':').collect::<Vec<_>>();
     match parts.as_slice() {
-        [compact] => {
-            compact.len() == COMPACT_MINUTE_DIGITS
-                && compact.bytes().all(|byte| byte.is_ascii_digit())
-                && valid_hour_minute(
-                    &compact[..OFFSET_HOUR_DIGITS],
-                    &compact[OFFSET_HOUR_DIGITS..],
-                )
-        }
-        [hour, minute] => {
-            hour.len() == OFFSET_HOUR_DIGITS
-                && minute.len() == OFFSET_MINUTE_DIGITS
-                && hour.bytes().all(|byte| byte.is_ascii_digit())
-                && minute.bytes().all(|byte| byte.is_ascii_digit())
-                && valid_hour_minute(hour, minute)
-        }
-        [hour, minute, second] => {
-            let (seconds, fraction) = second
-                .split_once('.')
-                .map_or((*second, None), |(seconds, fraction)| {
-                    (seconds, Some(fraction))
-                });
-            hour.len() == OFFSET_HOUR_DIGITS
-                && minute.len() == OFFSET_MINUTE_DIGITS
-                && hour.bytes().all(|byte| byte.is_ascii_digit())
-                && minute.bytes().all(|byte| byte.is_ascii_digit())
-                && valid_hour_minute(hour, minute)
-                && seconds.len() == OFFSET_SECOND_DIGITS
-                && seconds.bytes().all(|byte| byte.is_ascii_digit())
-                && seconds
-                    .parse::<u8>()
-                    .is_ok_and(|second| second <= OFFSET_MAX_SECOND)
-                && fraction.is_none_or(|fraction| {
-                    !fraction.is_empty() && fraction.bytes().all(|byte| byte == b'0')
-                })
-        }
+        [compact] => valid_compact_offset(compact),
+        [hour, minute] => valid_hour_minute_fields(hour, minute),
+        [hour, minute, second] => valid_hms_offset(hour, minute, second),
         _ => false,
     }
+}
+
+fn valid_compact_offset(compact: &str) -> bool {
+    compact.len() == COMPACT_MINUTE_DIGITS
+        && all_digits(compact)
+        && valid_hour_minute(
+            &compact[..OFFSET_HOUR_DIGITS],
+            &compact[OFFSET_HOUR_DIGITS..],
+        )
+}
+
+fn valid_hms_offset(hour: &str, minute: &str, second: &str) -> bool {
+    let (seconds, fraction) = second
+        .split_once('.')
+        .map_or((second, None), |(seconds, fraction)| {
+            (seconds, Some(fraction))
+        });
+    valid_hour_minute_fields(hour, minute)
+        && valid_second_field(seconds)
+        && fraction.is_none_or(|fraction| {
+            !fraction.is_empty() && fraction.bytes().all(|byte| byte == b'0')
+        })
 }
 
 fn valid_hour_only_offset(value: &str) -> bool {
@@ -187,8 +140,55 @@ fn valid_hour_only_offset(value: &str) -> bool {
         return false;
     };
     hour.len() == OFFSET_HOUR_DIGITS
-        && hour.bytes().all(|byte| byte.is_ascii_digit())
+        && all_digits(hour)
         && hour.parse::<u8>().is_ok_and(|hour| hour <= OFFSET_MAX_HOUR)
+}
+
+fn valid_compact_clock(clock: &str) -> bool {
+    compact_field_within(clock, 0..COMPACT_HOUR_DIGITS, OFFSET_MAX_HOUR)
+        && compact_field_within(
+            clock,
+            COMPACT_HOUR_DIGITS..COMPACT_MINUTE_DIGITS,
+            OFFSET_MAX_MINUTE,
+        )
+        && compact_field_within(
+            clock,
+            COMPACT_MINUTE_DIGITS..COMPACT_SECOND_DIGITS,
+            OFFSET_MAX_SECOND,
+        )
+}
+
+fn compact_field_within(clock: &str, range: Range<usize>, max: u8) -> bool {
+    clock[range].parse::<u8>().is_ok_and(|field| field <= max)
+}
+
+fn valid_hour_minute_fields(hour: &str, minute: &str) -> bool {
+    hour.len() == OFFSET_HOUR_DIGITS
+        && minute.len() == OFFSET_MINUTE_DIGITS
+        && all_digits(hour)
+        && all_digits(minute)
+        && valid_hour_minute(hour, minute)
+}
+
+fn valid_second_field(second: &str) -> bool {
+    second.len() == OFFSET_SECOND_DIGITS
+        && all_digits(second)
+        && second
+            .parse::<u8>()
+            .is_ok_and(|second| second <= OFFSET_MAX_SECOND)
+}
+
+fn valid_fraction(fraction: &str) -> bool {
+    !fraction.is_empty() && fraction.len() <= FRACTIONAL_OFFSET_DIGIT_LIMIT && all_digits(fraction)
+}
+
+fn split_fraction(text: &str) -> (&str, Option<&str>) {
+    text.split_once(['.', ','])
+        .map_or((text, None), |(whole, fraction)| (whole, Some(fraction)))
+}
+
+fn all_digits(text: &str) -> bool {
+    text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 fn valid_hour_minute(hour: &str, minute: &str) -> bool {

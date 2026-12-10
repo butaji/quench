@@ -99,7 +99,7 @@ impl Vm {
     pub(super) fn atom_value(&self, atom: Atom) -> JsString {
         let index = atom as usize;
         if index < self.atom.text.len() {
-            JsString::from_str(&self.atom.text[index])
+            JsString::from_text(&self.atom.text[index])
         } else {
             self.dynamic_atom(index).clone()
         }
@@ -184,7 +184,7 @@ mod tests {
             .unwrap();
         let mut comparisons = 0;
         for index in 0..256 {
-            let name = super::JsString::from_str(&format!("d{index}"));
+            let name = super::JsString::from_text(&format!("d{index}"));
             let hash = super::Vm::atom_hash_units(name.units());
             let found = vm.find_atom(hash, |atom| {
                 comparisons += 1;

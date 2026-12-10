@@ -33,7 +33,7 @@ impl JsString {
         if text.is_ascii() && text.len() > SHORT_ASCII_CAPACITY {
             return Self::from_flat(FlatUnits::Ascii(Rc::clone(text)));
         }
-        Self::from_str(text)
+        Self::from_text(text)
     }
 
     /// The shared storage of this flat ASCII string's text: its own, or a copy of inline text.

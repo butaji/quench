@@ -92,7 +92,7 @@ impl ProgramStore {
             CompilationOrigin::Eval { caller } => Some(
                 caller
                     .clone()
-                    .unwrap_or_else(|| JsString::from_str(ANONYMOUS_EVAL_ORIGIN)),
+                    .unwrap_or_else(|| JsString::from_text(ANONYMOUS_EVAL_ORIGIN)),
             ),
             CompilationOrigin::FunctionConstructor { caller } => Some(caller.clone()),
         }

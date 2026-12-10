@@ -135,6 +135,7 @@ pub const FUSED_WINDOW: u8 = 3;
 ///   (`lone_copy_target_form`). The copy runs its register write as its own row does, so the test reads
 ///   the copied value from its register; the form is taken only where the test names the copy's
 ///   destination. Subsumes `lane_jump_back_update_small`'s copy-then-test variant.
+///
 /// The back edge's fuel check runs before the prefix, as the jump's own does (`take_jump`).
 pub const FUSED_TARGET: u8 = 4;
 

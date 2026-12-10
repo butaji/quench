@@ -188,7 +188,7 @@ impl Vm {
     ) -> Result<(JsString, String), JsError> {
         self.with_call_roots([pattern, flags], |vm| {
             let source = if pattern.is_undefined() {
-                JsString::from_str("")
+                JsString::from_text("")
             } else {
                 vm.coerce_js_string(p, pattern)?
             };

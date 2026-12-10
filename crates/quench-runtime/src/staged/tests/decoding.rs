@@ -194,7 +194,7 @@ fn the_key_and_iterator_fast_arms_decide_from_the_word_alone() {
     let mut heap = Heap::new();
     let mut stage = Concrete::new(std::ptr::null());
     let object = heap.alloc_object(Object::new(Value::NULL));
-    let string = heap.alloc_string(crate::vm::wtf16::JsString::from_str("key"));
+    let string = heap.alloc_string(crate::vm::wtf16::JsString::from_text("key"));
     for (value, passes) in [
         (object, true),
         (string, false),

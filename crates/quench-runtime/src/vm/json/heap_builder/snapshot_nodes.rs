@@ -65,7 +65,7 @@ impl JsonSnapshot {
     /// reviver that is handed the source makes this string.
     pub(in crate::vm::json) fn source_text(&self, source: Range<usize>) -> JsString {
         match self.text.unflattened_host() {
-            Some(host) => JsString::from_str(&host[source]),
+            Some(host) => JsString::from_text(&host[source]),
             None => JsString::from_unit_run(self.text.units().slice(source)),
         }
     }

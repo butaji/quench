@@ -239,7 +239,7 @@ impl Vm {
                 None => {
                     let mut buffer = itoa::Buffer::new();
                     self.heap
-                        .alloc_string(JsString::from_str(buffer.format(index)))
+                        .alloc_string(JsString::from_text(buffer.format(index)))
                 }
             },
             JsonKey::Name(atom) => {

@@ -25,6 +25,7 @@ use super::*;
 ///   collections do not pay (v2-cloud-jet, x86_64 4 vCPU, 2026-10-22, median of 3-5 against
 ///   no back-off: source-map-wtb 6.58 -> 7.46 at max RSS 56 -> 58 MB, chai-wtb 14.6 -> 15.8,
 ///   web-ssr 18.9 -> 19.6 at 103 -> 110 MB, Bun 119.5; three doublings took web-ssr to 154 MB).
+///
 /// The arena growth floor (`GenerationalPacing::minimum_arena_growth`): 8 MB of values, so a
 /// small heap's arena never paces its collections.
 const MINIMUM_ARENA_GROWTH: usize = 1 << 20;

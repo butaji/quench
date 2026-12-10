@@ -195,9 +195,7 @@ impl<'heap> ParallelMarkView<'heap> {
         visit: &mut Visit<'_>,
     ) -> Option<CellKind> {
         let index = index as usize;
-        let Some(cell) = self.cell(index) else {
-            return None;
-        };
+        let cell = self.cell(index)?;
         if !self.mark_slot_if_new(index) {
             return None;
         }

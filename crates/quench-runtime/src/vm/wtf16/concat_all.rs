@@ -142,7 +142,7 @@ impl JsString {
             .iter()
             .try_fold(0, |length, part| checked_string_length(length, part.len()))?;
         if !Self::copies_whole(length) {
-            let mut joined = Self::from_str("");
+            let mut joined = Self::from_text("");
             for part in parts {
                 joined.push_js_string(part);
             }

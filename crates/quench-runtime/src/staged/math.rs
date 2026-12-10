@@ -70,7 +70,7 @@ mod machine {
     }
     #[inline(always)]
     pub(super) fn floor(value: f64) -> f64 {
-        if !(value.abs() < INTEGRAL) {
+        if value.abs().partial_cmp(&INTEGRAL) != Some(core::cmp::Ordering::Less) {
             return value;
         }
         let truncated = truncated(value);
@@ -83,7 +83,7 @@ mod machine {
     }
     #[inline(always)]
     pub(super) fn ceil(value: f64) -> f64 {
-        if !(value.abs() < INTEGRAL) {
+        if value.abs().partial_cmp(&INTEGRAL) != Some(core::cmp::Ordering::Less) {
             return value;
         }
         let truncated = truncated(value);
@@ -96,7 +96,7 @@ mod machine {
     }
     #[inline(always)]
     pub(super) fn trunc(value: f64) -> f64 {
-        if !(value.abs() < INTEGRAL) {
+        if value.abs().partial_cmp(&INTEGRAL) != Some(core::cmp::Ordering::Less) {
             return value;
         }
         truncated(value).copysign(value)
@@ -228,7 +228,7 @@ const ROUNDING_BIAS: f64 = 4_503_599_627_370_496.0;
 #[inline(always)]
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub(crate) fn clamp_u8(number: f64) -> u8 {
-    if !(number > machine::constant(0.0)) {
+    if number.partial_cmp(&machine::constant(0.0)) != Some(core::cmp::Ordering::Greater) {
         return 0;
     }
     if number >= machine::constant(f64::from(u8::MAX)) {

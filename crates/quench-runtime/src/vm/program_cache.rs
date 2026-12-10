@@ -145,7 +145,8 @@ impl Vm {
     #[inline(always)]
     pub fn set_active_program(&mut self, program: ProgramId) {
         let context = self.program_context(program);
-        self.activate_context(program, context);
+        // SAFETY: `program_context` of this VM.
+        unsafe { self.activate_context(program, context) };
     }
 
     /// `program`'s context (`ProgramContext`), derived again where something it comes from
@@ -165,7 +166,9 @@ impl Vm {
     fn derive_program_context(&mut self, program: ProgramId, epoch: u64) -> *const ProgramContext {
         let index = program.raw() as usize;
         while self.program.contexts.len() <= index {
-            self.program.contexts.push(Box::new(ProgramContext::idle()));
+            self.program
+                .contexts
+                .push(crate::vm::pinned::Pinned::new(ProgramContext::idle()));
         }
         let (code, views, constants) = match self.programs.residual(program) {
             Some(code) => (
@@ -242,12 +245,15 @@ impl Vm {
     }
 
     /// `set_active_program` with `program`'s context (`program_context`) in hand.
+    ///
+    /// # Safety
+    /// `context` is `program_context(program)` of this VM, whose box outlives the VM's run.
     #[inline(always)]
-    pub fn activate_context(&mut self, program: ProgramId, context: *const ProgramContext) {
+    pub unsafe fn activate_context(&mut self, program: ProgramId, context: *const ProgramContext) {
         self.active.program = program;
         self.lane_stack.enter_program(program);
         self.active.context = context;
-        // SAFETY: a context stays in its box while the VM lives.
+        // SAFETY: the caller's contract.
         self.active.field_entries = unsafe { (*context).field_entries };
     }
 

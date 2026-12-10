@@ -62,7 +62,7 @@ impl Vm {
         p: &ResidualProgram,
         object: Value,
         visited_objects: &mut FxHashMap<Value, crate::heap::RootId>,
-        visited_names: &mut FxHashSet<crate::vm::wtf16::JsString>,
+        visited_names: &mut FxHashSet<Atom>,
         keys: &mut Vec<crate::heap::RootId>,
         own_keys: &mut Vec<crate::heap::RootId>,
     ) -> Result<(), JsError> {
@@ -90,21 +90,16 @@ impl Vm {
     fn collect_ordinary_for_in_names(
         &mut self,
         object: Value,
-        visited_names: &mut FxHashSet<crate::vm::wtf16::JsString>,
+        visited_names: &mut FxHashSet<Atom>,
         keys: &mut Vec<RootId>,
     ) {
         // No guest code runs for an ordinary object, so its names are held unrooted
         // until each is rooted as a key.
         for (atom, enumerable) in self.for_in_ordinary_names(object) {
             let name = self.atom_string(atom);
-            let Some(text) = self.heap.string(name) else {
-                continue;
-            };
-            let text = text.clone();
-            if visited_names.contains(&text) {
+            if !self.heap.is_string(name) || !visited_names.insert(atom) {
                 continue;
             }
-            visited_names.insert(text);
             if enumerable {
                 keys.push(self.heap.root(name));
             }
@@ -118,7 +113,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         current_root: RootId,
-        visited_names: &mut FxHashSet<crate::vm::wtf16::JsString>,
+        visited_names: &mut FxHashSet<Atom>,
         keys: &mut Vec<RootId>,
         own_keys: &mut Vec<RootId>,
     ) -> Result<(), JsError> {
@@ -129,10 +124,9 @@ impl Vm {
             .map(|key| self.heap.root(key))
             .collect();
         for key in own_keys.iter() {
-            let Some(name) = self.heap.string(self.heap.root_value(*key).unwrap()) else {
+            let Some(name) = self.string_key_atom(self.heap.root_value(*key).unwrap()) else {
                 continue;
             };
-            let name = name.clone();
             if visited_names.contains(&name) {
                 continue;
             }

@@ -108,7 +108,10 @@ fn configure_compiler(
     compiler.script.declared_types = std::mem::take(&mut parsing.declared_types);
     compiler.type_names = parsing.type_names.take();
     compiler.eval_context = eval_context;
-    compiler.script.provided_text = request.provided_text.clone();
+    compiler
+        .script
+        .provided_text
+        .clone_from(&request.provided_text);
     compiler.source_type = request.source_type;
     compiler.replays.replayable_source = request.expected_shape.replayable(
         request.private_name_overrides,

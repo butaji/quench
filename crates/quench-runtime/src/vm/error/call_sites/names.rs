@@ -107,7 +107,7 @@ impl Vm {
         }
         let receiver = self.box_object(receiver)?;
         if self.proxy_parts(receiver).is_some() {
-            return Ok(Some(JsString::from_str("Proxy")));
+            return Ok(Some(JsString::from_text("Proxy")));
         }
         if matches!(self.heap.function(receiver), Some(FunctionRecord { kind, .. }) if !matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)))
             && let Some(name) = self.debug_function_name(receiver)
@@ -128,7 +128,7 @@ impl Vm {
             record
                 .eval_origin
                 .as_ref()
-                .map(|_| JsString::from_str("eval"))
+                .map(|_| JsString::from_text("eval"))
         })
     }
 }

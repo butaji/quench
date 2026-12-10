@@ -382,7 +382,6 @@ impl AheadImages {}
 
 impl AheadImages {
     #[inline]
-
     pub fn of(image: AotImage) -> Self {
         Self {
             image,

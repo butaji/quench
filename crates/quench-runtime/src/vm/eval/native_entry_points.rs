@@ -13,7 +13,7 @@ impl Vm {
             // code generation from strings is disallowed, as under Node's
             // `--disallow-code-generation-from-strings`.
             let message = "Code generation from strings disallowed for this context";
-            let text = self.heap.alloc_string(JsString::from_str(message));
+            let text = self.heap.alloc_string(JsString::from_text(message));
             let error = self
                 .construct_error_native(p, Native::EvalError, &[text])
                 .unwrap_or(Value::UNDEFINED);

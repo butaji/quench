@@ -139,19 +139,21 @@ pub(super) fn measure(options: &Options, cases: &[Case]) -> Result<Vec<Sample>, 
     let watch = spawn_watchdog(&watchdog, &done);
     thread::scope(|scope| {
         for _ in 0..options.jobs {
-            scope.spawn(|| loop {
-                let index = next.fetch_add(1, Ordering::Relaxed);
-                if index >= total {
-                    break;
-                }
-                let round = index / per_round;
-                let (case, engine) = (index % per_round / ENGINES.len(), index % ENGINES.len());
-                let mut sample = run_one(options, &cases[case], case, engine, &watchdog);
-                sample.round = round;
-                let mut samples = samples.lock().unwrap();
-                samples.push(sample);
-                if samples.len() % PROGRESS_INTERVAL == 0 {
-                    eprintln!("progress={}/{total}", samples.len());
+            scope.spawn(|| {
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    if index >= total {
+                        break;
+                    }
+                    let round = index / per_round;
+                    let (case, engine) = (index % per_round / ENGINES.len(), index % ENGINES.len());
+                    let mut sample = run_one(options, &cases[case], case, engine, &watchdog);
+                    sample.round = round;
+                    let mut samples = samples.lock().unwrap();
+                    samples.push(sample);
+                    if samples.len() % PROGRESS_INTERVAL == 0 {
+                        eprintln!("progress={}/{total}", samples.len());
+                    }
                 }
             });
         }

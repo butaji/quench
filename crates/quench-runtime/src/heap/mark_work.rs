@@ -40,7 +40,6 @@ impl Heap {
     }
 
     #[cfg(debug_assertions)]
-
     #[inline]
     pub(super) fn snapshot_record_marks(&self) -> Vec<Vec<u64>> {
         self.record_families()

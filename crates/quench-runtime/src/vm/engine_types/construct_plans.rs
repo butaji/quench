@@ -351,7 +351,6 @@ impl InheritedConstant {
 
 impl InheritedConstant {
     #[inline]
-
     pub fn values(&self) -> &[(u32, Value)] {
         &self.values[..usize::from(self.count)]
     }

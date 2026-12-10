@@ -113,11 +113,11 @@ impl Vm {
                 self.module_namespace_default(value)
             }
             "text" => {
-                let source = self.heap.alloc_string(JsString::from_str(&module.source));
+                let source = self.heap.alloc_string(JsString::from_text(&module.source));
                 self.module_namespace_default(source)
             }
             "json" => {
-                let source = self.heap.alloc_string(JsString::from_str(&module.source));
+                let source = self.heap.alloc_string(JsString::from_text(&module.source));
                 let value = self.json_parse(p, &[source])?;
                 self.module_namespace_default(value)
             }

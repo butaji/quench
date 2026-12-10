@@ -90,19 +90,19 @@ impl Vm {
     ) -> Result<(usize, usize, usize), JsError> {
         let target = args
             .first()
-            .map(|value| self.to_relative_index(p, *value, length))
+            .map(|value| self.coerce_relative_index(p, *value, length))
             .transpose()?
             .unwrap_or(0);
         let source = args
             .get(1)
-            .map(|value| self.to_relative_index(p, *value, length))
+            .map(|value| self.coerce_relative_index(p, *value, length))
             .transpose()?
             .unwrap_or(0);
         let end = args
             .get(END_ARGUMENT)
             .copied()
             .filter(|value| !value.is_undefined())
-            .map(|value| self.to_relative_index(p, value, length))
+            .map(|value| self.coerce_relative_index(p, value, length))
             .transpose()?
             .unwrap_or(length);
         let count = end

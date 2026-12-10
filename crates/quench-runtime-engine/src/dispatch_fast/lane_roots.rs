@@ -12,6 +12,7 @@ use job_run::DispatchFastJobRunVm;
 use quench_runtime::bytecode::ProgramKind;
 use quench_runtime::vm::activation::{FrameRecord, JobResume, JobRoot};
 use quench_runtime::vm::dispatch_frame::ExecutingProgram;
+use quench_runtime::vm::pinned::Pinned;
 
 /// The frame index of no frame: reads that look a frame up find none, and any other is a state
 /// a job's lane excludes while its activations run.
@@ -173,7 +174,11 @@ impl Vm {
     /// one that admits calls of the active program (`nested_lane_run`).
     fn park_live_lane(&mut self, innermost: [Value; 2]) {
         // The stacks swap boxes, as a stack is large to move.
-        let mut stack = self.lane.spare_stacks.pop().unwrap_or_default();
+        let mut stack = self
+            .lane
+            .spare_stacks
+            .pop()
+            .map_or_else(Box::default, Pinned::into_box);
         // Its cached targets admit calls of the program that runs (`LaneStack::enter_program`).
         stack.enter_program(self.active.program);
         std::mem::swap(&mut self.lane_stack, &mut stack);
@@ -192,7 +197,7 @@ impl Vm {
             .stack;
         std::mem::swap(&mut self.lane_stack, &mut stack);
         if !stack.has_frames() {
-            self.lane.spare_stacks.push(stack);
+            self.lane.spare_stacks.push(Pinned::from(stack));
         }
         self.lane_stack
             .enter_generation((self.cache_epochs.gc, self.realm.globals));

@@ -138,7 +138,7 @@ impl Vm {
         let header = self.coerce_js_string(program, header)?;
         let mut stack = super::super::wtf16::JsStringBuilder::default();
         stack.append(&header);
-        let prefix = JsString::from_str("\n    at ");
+        let prefix = JsString::from_text("\n    at ");
         for record in records {
             stack.append(&prefix);
             stack.append(&self.format_call_site(program, record)?);

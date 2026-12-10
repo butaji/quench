@@ -138,7 +138,12 @@ impl FieldAddCacheSet {
         let proved = |cache: &&FieldAddCache| {
             cache.source_shape == source_shape && cache.atom == atom && cache.proof_holds(link)
         };
-        Some(self.rest().iter().find(proved).map_or((first, false), |cache| (cache, true)))
+        Some(
+            self.rest()
+                .iter()
+                .find(proved)
+                .map_or((first, false), |cache| (cache, true)),
+        )
     }
     /// The indexes of the entries for receivers of `source_shape` adding `atom`, one per
     /// prototype chain the site recorded.

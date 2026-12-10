@@ -1,7 +1,7 @@
 //! embedding API: property inspection.
 
-use crate::api::DescriptorFields;
 use super::*;
+use crate::api::DescriptorFields;
 
 impl Vm {
     pub(crate) fn embedding_prototype(&mut self, root: RootId) -> Result<Value, JsError> {

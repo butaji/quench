@@ -65,7 +65,7 @@ impl Vm {
     /// `Symbol.prototype[@@toStringTag]` of a realm, the text `"Symbol"`, when the symbol exists.
     fn install_realm_symbol_to_string_tag(&mut self, prototype: Value) -> Result<(), JsError> {
         if let Some(to_string_tag) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
-            let tag = self.heap.alloc_string(JsString::from_str("Symbol"));
+            let tag = self.heap.alloc_string(JsString::from_text("Symbol"));
             self.set_symbol_property(prototype, to_string_tag, tag)?;
             self.set_property_attributes(
                 prototype,
@@ -176,7 +176,7 @@ impl Vm {
             Some(crate::heap::SymbolData {
                 description: Some(description),
                 ..
-            }) => Ok(self.heap.alloc_string(JsString::from_str(description))),
+            }) => Ok(self.heap.alloc_string(JsString::from_text(description))),
             Some(crate::heap::SymbolData {
                 description: None, ..
             }) => Ok(Value::UNDEFINED),

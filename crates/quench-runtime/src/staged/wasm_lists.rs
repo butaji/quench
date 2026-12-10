@@ -7,9 +7,9 @@
 //! the selector lists of `wasm/integer.rs`, `wasm/float.rs` and `wasm/conversion.rs`, which expand
 //! them; `wasm_families.rs` counts them and derives the comparison bounds from their entries.
 //!
-//! This file is pure `macro_rules!`: no `use`, no items. It is included with `#[path]` by
-//! `staged/wasm_simd_lanes.rs`, `wasm/memory.rs`, `wasm/integer.rs`, `wasm/float.rs` and
-//! `wasm/conversion.rs` (the runtime), and by `quench-bjit`'s
+//! This file is pure `macro_rules!` and their re-exports: no other items. The runtime mounts it
+//! once, as `staged::wasm_simd_lanes::wasm_lists`, which `wasm/memory.rs`, `wasm/integer.rs`,
+//! `wasm/float.rs` and `wasm/conversion.rs` import from; it is included with `#[path]` by `quench-bjit`'s
 //! `stencils/wasm_kinds.rs`, `wasm_families.rs`, `wasm_layout.rs` and `wasm_runtime_codes.rs`, each context
 //! including the files it reads. A
 //! callback that needs only names (the b-jit's codes) ignores each row's body, which names runtime
@@ -479,6 +479,12 @@ macro_rules! wasm_page_bits {
     };
 }
 
+pub(crate) use float_binary_list;
+pub(crate) use float_unary_list;
+pub(crate) use i64_binary_list;
+pub(crate) use i64_unary_list;
 pub(crate) use memory_load_list;
 pub(crate) use scalar_access_list;
+pub(crate) use scalar_conversion_list;
 pub(crate) use simd_operator_list;
+pub(crate) use wasm_page_bits;

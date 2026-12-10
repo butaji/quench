@@ -114,7 +114,7 @@ mod tests {
         let long = "x".repeat(crate::vm::wtf16::SHORT_ASCII_CAPACITY + 9);
         let wide = JsString::from_units(&[0x61, 0x20ac, 0xd800]);
         for text in ["", "a", "short text", long.as_str()] {
-            let string = JsString::from_str(text);
+            let string = JsString::from_text(text);
             let expected: Vec<u16> = text.bytes().map(u16::from).collect();
             assert_eq!(through_layout(&string), Some((false, expected)), "{text:?}");
         }
@@ -124,7 +124,7 @@ mod tests {
 
     #[test]
     fn a_slice_is_none_of_the_forms_a_row_reads() {
-        let long = JsString::from_str(&"y".repeat(crate::vm::wtf16::SHORT_ASCII_CAPACITY * 3));
+        let long = JsString::from_text(&"y".repeat(crate::vm::wtf16::SHORT_ASCII_CAPACITY * 3));
         assert_eq!(through_layout(&long.substring(1..40)), None);
     }
 }

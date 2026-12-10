@@ -145,7 +145,12 @@ impl Engine {
         let (mut parsed, type_only_imports) =
             match checked_module_parse(&allocator, &normalized, typescript) {
                 Ok(checked) => checked,
-                Err(analysis) => return analysis,
+                Err(early_error) => {
+                    return StaticModuleAnalysis {
+                        early_error,
+                        plan: None,
+                    };
+                }
             };
         Self::admit_typescript(&allocator, &mut parsed.program);
         typescript::elide_type_only_imports(
@@ -390,14 +395,14 @@ fn push_specifier_exports(specifiers: &[ExportSpecifier<'_>], exports: &mut Vec<
     }
 }
 
-/// The module's parse, checked as its analysis needs: an `Err` analysis when the tree exhausts
-/// the stack or the parse or semantic check reports an error, else the parse with the spans of
-/// its type-only imports.
+/// The module's parse, checked as its analysis needs: an `Err` with the early error (none when
+/// the tree exhausts the stack) when the parse or semantic check reports an error, else the parse
+/// with the spans of its type-only imports.
 fn checked_module_parse<'a>(
     allocator: &'a Allocator,
     normalized: &'a str,
     typescript: bool,
-) -> Result<(oxc_parser::ParserReturn<'a>, Vec<Span>), StaticModuleAnalysis> {
+) -> Result<(oxc_parser::ParserReturn<'a>, Vec<Span>), Option<String>> {
     let parsed = Parser::new(
         allocator,
         normalized,
@@ -405,25 +410,16 @@ fn checked_module_parse<'a>(
     )
     .parse();
     if stack::validate_parsed(&parsed).is_err() {
-        return Err(StaticModuleAnalysis {
-            early_error: None,
-            plan: None,
-        });
+        return Err(None);
     }
     if let Some(error) = parsed.diagnostics.first() {
-        return Err(StaticModuleAnalysis {
-            early_error: Some(syntax_message::parse_failure(normalized, error)),
-            plan: None,
-        });
+        return Err(Some(syntax_message::parse_failure(normalized, error)));
     }
     let semantic = oxc_semantic::SemanticBuilder::new()
         .with_check_syntax_error(true)
         .build(&parsed.program);
     if let Some(error) = semantic.diagnostics.first() {
-        return Err(StaticModuleAnalysis {
-            early_error: Some(error.message.to_string()),
-            plan: None,
-        });
+        return Err(Some(error.message.to_string()));
     }
     let type_only_imports =
         typescript::type_only_imports(&parsed.program, semantic.semantic.scoping(), &|_| false);

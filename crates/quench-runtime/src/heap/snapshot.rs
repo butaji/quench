@@ -372,8 +372,8 @@ mod tests {
     /// A heap with `small` (prefix, Number, suffix) and `templated` (the pair, another Number).
     fn parts_heap() -> (Heap, Value, Value, Value, Value) {
         let mut heap = Heap::new();
-        let prefix = heap.alloc_string(JsString::from_str("a prefix long enough "));
-        let suffix = heap.alloc_string(JsString::from_str(" and a suffix"));
+        let prefix = heap.alloc_string(JsString::from_text("a prefix long enough "));
+        let suffix = heap.alloc_string(JsString::from_text(" and a suffix"));
         let (prefix_id, suffix_id) = (
             prefix.direct_string_index().unwrap(),
             suffix.direct_string_index().unwrap(),

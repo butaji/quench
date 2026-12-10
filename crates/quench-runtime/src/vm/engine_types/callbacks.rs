@@ -251,6 +251,12 @@ impl CallbackTrampoline {
     }
 }
 
+impl Default for CallbackTrampoline {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The register of the trampoline's window (`CallbackTrampoline::result`) a callback's return
 /// writes: its call record's `a`, a result register (no `RETURN_REGISTER`), so the plain return
 /// takes it as any call's.
@@ -258,7 +264,6 @@ pub const CALLBACK_RESULT: u16 = 0;
 
 impl JsEntryFacts {
     #[inline]
-
     pub fn of(program: &ResidualProgram, function: &Function, priced: bool) -> Self {
         let has_calls = function.instructions().any(|instruction| {
             instruction.op().control_flow_layout() == crate::bytecode::ControlFlowLayout::Call
@@ -303,7 +308,6 @@ impl EntryCell {
     }
 
     #[inline]
-
     pub fn scalar_stub() -> usize {
         scalar_entry_stub as ScalarEntry as usize
     }
@@ -372,7 +376,6 @@ impl EntryCell {
     }
 
     #[inline]
-
     pub fn withdraw(&self) {
         self.unpublish();
     }

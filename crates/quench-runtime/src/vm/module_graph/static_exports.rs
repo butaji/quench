@@ -50,7 +50,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         module: &ModuleSource,
-        source: &String,
+        source: &str,
         nodes: &mut StaticModuleNodes,
         visited: &mut FxHashSet<ModuleIdentity>,
     ) -> Result<Option<Vec<String>>, JsError> {
@@ -267,7 +267,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         module: &ModuleSource,
-        source: &String,
+        source: &str,
         nodes: &mut StaticModuleNodes,
     ) -> Result<StaticModuleResolution, JsError> {
         let Some(dependency) = self.static_node_dependency(p, module, source, nodes)? else {

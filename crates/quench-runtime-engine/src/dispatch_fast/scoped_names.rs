@@ -84,7 +84,9 @@ pub(crate) fn running_environment(cx: *mut LaneContext) -> (Value, bool) {
         // SAFETY: the context's program outlives the lane run.
         Some(_) => capture_environment(
             r,
-            unsafe { &*(*cx).code }.function(activation.function() as usize).registers,
+            unsafe { &*(*cx).code }
+                .function(activation.function() as usize)
+                .registers,
         ),
         None => (r.env(), false),
     }
@@ -193,9 +195,9 @@ fn window_closure_environment(
     cx: *mut LaneContext,
     r: Registers,
     registers: u16,
-    scope: &WindowScope,
+    scope: &mut WindowScope,
 ) -> Value {
-    let bindings = scope.record_bindings().map(std::mem::take);
+    let bindings = scope.record_bindings_mut().map(std::mem::take);
     // SAFETY: the running window activation's entries start at `registers`, and its
     // environment's parent is the context's.
     unsafe {
@@ -244,11 +246,11 @@ fn scoped_closure_value(
     function: u32,
     registers: u16,
 ) -> Option<Value> {
-    let scope = window_scope(cx, r, ip, true)?;
+    let mut scope = window_scope(cx, r, ip, true)?;
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    let environment = window_closure_environment(vm, code, cx, r, registers, &scope);
+    let environment = window_closure_environment(vm, code, cx, r, registers, &mut scope);
     let value = closure_in_scope(vm, code, function, environment, &scope);
     note_allocation(vm);
     value

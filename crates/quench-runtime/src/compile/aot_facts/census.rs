@@ -132,9 +132,7 @@ impl Census {
         self.writes
             .iter()
             .filter_map(|(&key, &(count, fact))| {
-                let Some(function) = fact.ty.body_index() else {
-                    return None;
-                };
+                let function = fact.ty.body_index()?;
                 (count == 1 && self.single(key) == Some(function)).then_some((key, function))
             })
             .collect()

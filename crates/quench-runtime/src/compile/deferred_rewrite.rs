@@ -24,7 +24,11 @@ impl<'a> Compiler<'a> {
     /// Starts the rewrites of function `id`, which the load finished early. A load that
     /// encodes it writes it unlowered (`LOAD_RECORDS_UNLOWERED`), so its rewrites wait for its
     /// first read as a kept record's do (`defers_kept_rewrites`); only one that runs pays them.
-    pub(super) fn start_early_rewrite(&mut self, id: u32, function: &mut BcFunction) -> replay::Rewrite {
+    pub(super) fn start_early_rewrite(
+        &mut self,
+        id: u32,
+        function: &mut BcFunction,
+    ) -> replay::Rewrite {
         if !cfg!(feature = "verify-replay")
             && self.replays.load_encoding.is_some()
             && self.defers_kept_rewrites(id as usize, function)

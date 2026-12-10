@@ -116,7 +116,7 @@ impl ParsedChunk<'_> {
         typescript: bool,
     ) {
         compiler.script.declared_types = declared;
-        compiler.type_names = self.admitted.type_names.clone();
+        compiler.type_names.clone_from(&self.admitted.type_names);
         compiler.prototype_unobservable = prototype_unobservable;
         compiler.script.source_comments = self
             .parsed

@@ -19,8 +19,9 @@ impl ShortAscii {
             let mut padded = [0; COMPARED_WORDS * COMPARED_WORD];
             padded[..SHORT_ASCII_CAPACITY].copy_from_slice(&text.bytes);
             let mut words = [0u64; COMPARED_WORDS];
-            for (word, chunk) in words.iter_mut().zip(padded.chunks_exact(COMPARED_WORD)) {
-                *word = u64::from_be_bytes(chunk.try_into().unwrap_or_default());
+            let (chunks, _) = padded.as_chunks::<COMPARED_WORD>();
+            for (word, chunk) in words.iter_mut().zip(chunks) {
+                *word = u64::from_be_bytes(*chunk);
             }
             words
         };

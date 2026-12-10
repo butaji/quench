@@ -1077,7 +1077,6 @@ impl<'a> From<&'a Constant> for ConstantKey<'a> {
 
 /// Whether a load lowers every record it keeps instead of leaving it to the record's first
 /// read: under `verify-replay`, and in tests that compare the two (`LOWER_AT_LOAD`).
-
 fn lowers_at_load() -> bool {
     #[cfg(test)]
     if LOWER_AT_LOAD.with(std::cell::Cell::get) {

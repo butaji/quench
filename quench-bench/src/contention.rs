@@ -219,20 +219,25 @@ fn annotate_maps(
     }
 }
 
+type CohortValues = BTreeMap<(String, FixedWorkSampleKind), Vec<f64>>;
+
+#[derive(Default)]
+struct ReferenceValues {
+    ipc: CohortValues,
+    cycle_rate: CohortValues,
+    switch_rate: CohortValues,
+}
+
 fn build_references(
     rounds: &[FixedWorkRound],
     engines: &[EngineSpec],
     plan: FixedWorkPlan,
 ) -> References {
-    let mut ipc_values: BTreeMap<(String, FixedWorkSampleKind), Vec<f64>> = BTreeMap::new();
-    let mut cycle_rate_values: BTreeMap<(String, FixedWorkSampleKind), Vec<f64>> = BTreeMap::new();
-    let mut switch_rate_values: BTreeMap<(String, FixedWorkSampleKind), Vec<f64>> = BTreeMap::new();
+    let mut values = ReferenceValues::default();
     for round in rounds {
         for engine in engines {
             add_references(
-                &mut ipc_values,
-                &mut cycle_rate_values,
-                &mut switch_rate_values,
+                &mut values,
                 engine,
                 FixedWorkSampleKind::Work,
                 round.samples.get(engine.name),
@@ -240,9 +245,7 @@ fn build_references(
                 plan.iterations_per_benchmark,
             );
             add_references(
-                &mut ipc_values,
-                &mut cycle_rate_values,
-                &mut switch_rate_values,
+                &mut values,
                 engine,
                 FixedWorkSampleKind::SetupOnly,
                 round.setup_only_samples.get(engine.name),
@@ -251,29 +254,33 @@ fn build_references(
             );
         }
     }
-    References {
-        ipc: percentile_references(
-            ipc_values,
-            MIN_RATE_REFERENCE_SAMPLES,
-            RATE_REFERENCE_PERCENTILE,
-        ),
-        effective_cycle_rate: percentile_references(
-            cycle_rate_values,
-            MIN_RATE_REFERENCE_SAMPLES,
-            RATE_REFERENCE_PERCENTILE,
-        ),
-        involuntary_switch_rate: percentile_references(
-            switch_rate_values,
-            MIN_INVOLUNTARY_SWITCH_REFERENCE_SAMPLES,
-            INVOLUNTARY_SWITCH_REFERENCE_PERCENTILE,
-        ),
+    values.into_references()
+}
+
+impl ReferenceValues {
+    fn into_references(self) -> References {
+        References {
+            ipc: percentile_references(
+                self.ipc,
+                MIN_RATE_REFERENCE_SAMPLES,
+                RATE_REFERENCE_PERCENTILE,
+            ),
+            effective_cycle_rate: percentile_references(
+                self.cycle_rate,
+                MIN_RATE_REFERENCE_SAMPLES,
+                RATE_REFERENCE_PERCENTILE,
+            ),
+            involuntary_switch_rate: percentile_references(
+                self.switch_rate,
+                MIN_INVOLUNTARY_SWITCH_REFERENCE_SAMPLES,
+                INVOLUNTARY_SWITCH_REFERENCE_PERCENTILE,
+            ),
+        }
     }
 }
 
 fn add_references(
-    ipc_values: &mut BTreeMap<(String, FixedWorkSampleKind), Vec<f64>>,
-    cycle_rate_values: &mut BTreeMap<(String, FixedWorkSampleKind), Vec<f64>>,
-    switch_rate_values: &mut BTreeMap<(String, FixedWorkSampleKind), Vec<f64>>,
+    values: &mut ReferenceValues,
     engine: &EngineSpec,
     kind: FixedWorkSampleKind,
     sample: Option<&Sample>,
@@ -285,25 +292,26 @@ fn add_references(
     };
     let cohort = (engine.executable_sha256.clone(), kind);
     if let Some(ipc) = sample_ipc(sample) {
-        ipc_values.entry(cohort.clone()).or_default().push(ipc);
+        values.ipc.entry(cohort.clone()).or_default().push(ipc);
     }
     let cycle_rate = match kind {
         FixedWorkSampleKind::Work => sample_effective_cycle_rate(sample),
         FixedWorkSampleKind::SetupOnly => None,
     };
     if let Some(cycle_rate) = cycle_rate {
-        cycle_rate_values
+        values
+            .cycle_rate
             .entry(cohort.clone())
             .or_default()
             .push(cycle_rate);
     }
     if let Some(rate) = sample_involuntary_switch_rate(sample) {
-        switch_rate_values.entry(cohort).or_default().push(rate);
+        values.switch_rate.entry(cohort).or_default().push(rate);
     }
 }
 
 fn percentile_references(
-    values: BTreeMap<(String, FixedWorkSampleKind), Vec<f64>>,
+    values: CohortValues,
     minimum_samples: usize,
     percentile_value: usize,
 ) -> BTreeMap<(String, FixedWorkSampleKind), MetricReference> {
@@ -328,6 +336,53 @@ fn percentile_references(
         .collect()
 }
 
+/// A sample's observed value beside its cohort reference.
+struct Compared {
+    value: Option<f64>,
+    reference: Option<f64>,
+    reference_samples: Option<usize>,
+}
+
+impl Compared {
+    fn new(value: Option<f64>, reference: Option<&MetricReference>) -> Self {
+        Self {
+            value,
+            reference: reference.map(|reference| reference.value),
+            reference_samples: reference.map(|reference| reference.samples),
+        }
+    }
+
+    fn checked(&self) -> bool {
+        self.value.is_some() && self.reference.is_some()
+    }
+}
+
+struct Comparisons {
+    ipc: Compared,
+    cycle_rate: Compared,
+    switch_rate: Compared,
+}
+
+fn compare_sample(
+    sample: &Sample,
+    references: &References,
+    cohort: &(String, FixedWorkSampleKind),
+    kind: FixedWorkSampleKind,
+) -> Comparisons {
+    let cycle_rate = match kind {
+        FixedWorkSampleKind::Work => sample_effective_cycle_rate(sample),
+        FixedWorkSampleKind::SetupOnly => None,
+    };
+    Comparisons {
+        ipc: Compared::new(sample_ipc(sample), references.ipc.get(cohort)),
+        cycle_rate: Compared::new(cycle_rate, references.effective_cycle_rate.get(cohort)),
+        switch_rate: Compared::new(
+            sample_involuntary_switch_rate(sample),
+            references.involuntary_switch_rate.get(cohort),
+        ),
+    }
+}
+
 fn assess_sample(
     sample: &Sample,
     references: &References,
@@ -335,93 +390,76 @@ fn assess_sample(
     kind: FixedWorkSampleKind,
     logical_cpus: Option<usize>,
 ) -> Assessment {
-    let ipc = sample_ipc(sample);
-    let ipc_reference = references.ipc.get(cohort);
-    let reference_ipc = ipc_reference.map(|reference| reference.value);
-    let ipc_reference_samples = ipc_reference.map(|reference| reference.samples);
-    let (cycle_rate_required, effective_cycle_rate_hz) = match kind {
-        FixedWorkSampleKind::Work => (true, sample_effective_cycle_rate(sample)),
-        FixedWorkSampleKind::SetupOnly => (false, None),
-    };
-    let cycle_rate_reference = references.effective_cycle_rate.get(cohort);
-    let reference_effective_cycle_rate_hz = cycle_rate_reference.map(|reference| reference.value);
-    let cycle_rate_reference_samples = cycle_rate_reference.map(|reference| reference.samples);
-    let involuntary_switches_per_second = sample_involuntary_switch_rate(sample);
-    let switch_rate_reference = references.involuntary_switch_rate.get(cohort);
-    let reference_involuntary_switches_per_second =
-        switch_rate_reference.map(|reference| reference.value);
-    let involuntary_switch_reference_samples =
-        switch_rate_reference.map(|reference| reference.samples);
-    let load_per_logical_cpu = sample_load(sample)
+    let cmp = compare_sample(sample, references, cohort, kind);
+    let load = sample_load(sample)
         .zip(logical_cpus)
         .and_then(|(load, cpus)| (cpus > 0).then_some(load / cpus as f64));
-    let mut reasons = Vec::new();
-    if let (Some(ipc), Some(reference)) = (ipc, reference_ipc) {
-        let ratio = ipc / reference;
-        if ratio < MIN_IPC_REFERENCE_RATIO {
-            reasons.push(Reason::IpcBelowReference {
-                ratio,
-                minimum_ratio: MIN_IPC_REFERENCE_RATIO,
-            });
-        }
-    }
-    if let (Some(rate), Some(reference)) =
-        (effective_cycle_rate_hz, reference_effective_cycle_rate_hz)
-    {
-        let ratio = rate / reference;
-        if ratio < MIN_CYCLE_RATE_REFERENCE_RATIO {
-            reasons.push(Reason::EffectiveCycleRateBelowReference {
-                ratio,
-                minimum_ratio: MIN_CYCLE_RATE_REFERENCE_RATIO,
-            });
-        }
-    }
-    if let Some(reference) = reference_involuntary_switches_per_second {
-        if reference > 0.0 {
-            if let Some(rate) = involuntary_switches_per_second {
-                let ratio = rate / reference;
-                if ratio > MAX_INVOLUNTARY_SWITCH_RATE_RATIO {
-                    reasons.push(Reason::InvoluntarySwitchRateAboveReference {
-                        ratio,
-                        maximum_ratio: MAX_INVOLUNTARY_SWITCH_RATE_RATIO,
-                    });
-                }
-            }
-        }
-    }
-    if let Some(load) = load_per_logical_cpu {
-        if load >= MAX_LOAD_PER_LOGICAL_CPU {
-            reasons.push(Reason::LoadAtCapacity {
-                load_per_logical_cpu: load,
-            });
-        }
-    }
+    let reasons = contention_reasons(&cmp, load);
+    let cycle_rate_required = matches!(kind, FixedWorkSampleKind::Work);
+    let checks_complete = cmp.ipc.checked()
+        && (!cycle_rate_required || cmp.cycle_rate.checked())
+        && cmp.switch_rate.checked()
+        && load.is_some();
     Assessment {
         clean: reasons.is_empty(),
-        checks_complete: ipc.is_some()
-            && reference_ipc.is_some()
-            && (!cycle_rate_required
-                || (effective_cycle_rate_hz.is_some()
-                    && reference_effective_cycle_rate_hz.is_some()))
-            && involuntary_switches_per_second.is_some()
-            && reference_involuntary_switches_per_second.is_some()
-            && load_per_logical_cpu.is_some(),
-        ipc_checked: ipc.is_some() && reference_ipc.is_some(),
-        involuntary_switch_rate_checked: involuntary_switches_per_second.is_some()
-            && reference_involuntary_switches_per_second.is_some(),
-        load_checked: load_per_logical_cpu.is_some(),
-        ipc,
-        reference_ipc,
-        ipc_reference_samples,
-        effective_cycle_rate_hz,
-        reference_effective_cycle_rate_hz,
-        cycle_rate_reference_samples,
-        involuntary_switches_per_second,
-        reference_involuntary_switches_per_second,
-        involuntary_switch_reference_samples,
-        load_per_logical_cpu,
+        checks_complete,
+        ipc_checked: cmp.ipc.checked(),
+        involuntary_switch_rate_checked: cmp.switch_rate.checked(),
+        load_checked: load.is_some(),
+        ipc: cmp.ipc.value,
+        reference_ipc: cmp.ipc.reference,
+        ipc_reference_samples: cmp.ipc.reference_samples,
+        effective_cycle_rate_hz: cmp.cycle_rate.value,
+        reference_effective_cycle_rate_hz: cmp.cycle_rate.reference,
+        cycle_rate_reference_samples: cmp.cycle_rate.reference_samples,
+        involuntary_switches_per_second: cmp.switch_rate.value,
+        reference_involuntary_switches_per_second: cmp.switch_rate.reference,
+        involuntary_switch_reference_samples: cmp.switch_rate.reference_samples,
+        load_per_logical_cpu: load,
         reasons,
     }
+}
+
+fn contention_reasons(cmp: &Comparisons, load: Option<f64>) -> Vec<Reason> {
+    [
+        ipc_reason(&cmp.ipc),
+        cycle_rate_reason(&cmp.cycle_rate),
+        switch_rate_reason(&cmp.switch_rate),
+        load.filter(|load| *load >= MAX_LOAD_PER_LOGICAL_CPU)
+            .map(|load_per_logical_cpu| Reason::LoadAtCapacity {
+                load_per_logical_cpu,
+            }),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+fn ipc_reason(compared: &Compared) -> Option<Reason> {
+    let ratio = compared.value? / compared.reference?;
+    (ratio < MIN_IPC_REFERENCE_RATIO).then_some(Reason::IpcBelowReference {
+        ratio,
+        minimum_ratio: MIN_IPC_REFERENCE_RATIO,
+    })
+}
+
+fn cycle_rate_reason(compared: &Compared) -> Option<Reason> {
+    let ratio = compared.value? / compared.reference?;
+    (ratio < MIN_CYCLE_RATE_REFERENCE_RATIO).then_some(Reason::EffectiveCycleRateBelowReference {
+        ratio,
+        minimum_ratio: MIN_CYCLE_RATE_REFERENCE_RATIO,
+    })
+}
+
+fn switch_rate_reason(compared: &Compared) -> Option<Reason> {
+    let reference = compared.reference.filter(|reference| *reference > 0.0)?;
+    let ratio = compared.value? / reference;
+    (ratio > MAX_INVOLUNTARY_SWITCH_RATE_RATIO).then_some(
+        Reason::InvoluntarySwitchRateAboveReference {
+            ratio,
+            maximum_ratio: MAX_INVOLUNTARY_SWITCH_RATE_RATIO,
+        },
+    )
 }
 
 fn sample_ipc(sample: &Sample) -> Option<f64> {

@@ -92,7 +92,12 @@ impl Vm {
     /// Brands `object`, which `has_private_name` found without `brand`, with private method or accessor `brand`.
     pub(super) fn add_private_name(&mut self, object: Value, brand: PrivateBrand) {
         if let Some(data) = self.object_data(object) {
-            self.append_private_slot(object, data.shape(), private_brand_key(brand), Value::UNDEFINED);
+            self.append_private_slot(
+                object,
+                data.shape(),
+                private_brand_key(brand),
+                Value::UNDEFINED,
+            );
         }
     }
 

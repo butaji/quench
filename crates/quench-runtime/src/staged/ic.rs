@@ -178,14 +178,9 @@ pub(crate) fn run_unrolled<S: Stage>(
     const UNROLLED: usize = 4;
     macro_rules! step {
         ($index:expr) => {
-            if let Some(op) = ops.get($index) {
-                if let core::ops::ControlFlow::Break(read) =
-                    run_op(stage, op, &mut at, records, miss)
-                {
-                    return read;
-                }
-            } else {
-                return None;
+            let op = ops.get($index)?;
+            if let core::ops::ControlFlow::Break(read) = run_op(stage, op, &mut at, records, miss) {
+                return read;
             }
         };
     }
@@ -244,7 +239,8 @@ pub(crate) fn own_field<S: Stage>(
             };
             Some(read_slot(stage, layout, slot, Representation::Tagged))
         },
-        #[inline(always)] |stage| own_field_miss(stage, record, word, expected, slot, miss),
+        #[inline(always)]
+        |stage| own_field_miss(stage, record, word, expected, slot, miss),
     )
 }
 

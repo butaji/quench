@@ -910,6 +910,10 @@ impl ProgramStore {
         self.programs.len()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.programs.is_empty()
+    }
+
     #[inline(always)]
     fn entry(&self, id: ProgramId) -> Option<&ProgramEntry> {
         self.programs.get(id.index())?.as_deref()

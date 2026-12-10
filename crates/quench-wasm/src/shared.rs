@@ -72,48 +72,56 @@ impl Module<'_> {
     ) -> Result<(WasmModule, Option<u32>), Error> {
         let sections = SharedSections::scan(self.bytes(), export)?;
         let name = export.unwrap_or("wasm-instance");
-        // The interpreter lowers a large module's functions on their first calls, from one
-        // kept copy of its code section: most of a toolchain's output never runs.
-        let lowered = match sections.lazy_range(export, mode) {
-            Some(range) => Engine::lower_wasm_module_lazily(
-                name,
-                sections.lazy_code(self.bytes(), range),
-                &sections.types,
-                &sections.globals,
-                &sections.memories,
-                &sections.data,
-                &sections.tables,
-                &sections.elements,
-                &sections.function_imports,
-                &sections.tags,
-            ),
-            None => Engine::lower_wasm_module_for(
-                mode,
-                name,
-                sections.function_inputs()?,
-                &sections.types,
-                &sections.globals,
-                &sections.memories,
-                &sections.data,
-                &sections.tables,
-                &sections.elements,
-                &sections.function_imports,
-                &sections.tags,
-            ),
-        };
-        lowered
-            .and_then(|module| match sections.start {
-                Some(index) => module.with_start(index),
-                None => Ok(module),
-            })
-            .map(|module| {
-                module
-                    .with_exports(sections.exports)
-                    .with_custom_sections(sections.custom_sections)
-            })
-            .map(|module| (module, sections.selected))
-            .map_err(|error| Error::Unsupported(error.to_string()))
+        let lowered = lower_functions(self.bytes(), &sections, name, export, mode)?;
+        let module = match sections.start {
+            Some(index) => lowered.with_start(index),
+            None => Ok(lowered),
+        }
+        .map_err(|error| Error::Unsupported(error.to_string()))?;
+        let module = module
+            .with_exports(sections.exports)
+            .with_custom_sections(sections.custom_sections);
+        Ok((module, sections.selected))
     }
+}
+
+/// Lowers the functions of `sections`. A large module's functions are lowered on their first
+/// calls, from one kept copy of its code section: most of a toolchain's output never runs.
+fn lower_functions(
+    bytes: &[u8],
+    sections: &SharedSections<'_>,
+    name: &str,
+    export: Option<&str>,
+    mode: quench_runtime::ExecutionMode,
+) -> Result<WasmModule, Error> {
+    let lowered = match sections.lazy_range(export, mode) {
+        Some(range) => Engine::lower_wasm_module_lazily(
+            name,
+            sections.lazy_code(bytes, range),
+            &sections.types,
+            &sections.globals,
+            &sections.memories,
+            &sections.data,
+            &sections.tables,
+            &sections.elements,
+            &sections.function_imports,
+            &sections.tags,
+        ),
+        None => Engine::lower_wasm_module_for(
+            mode,
+            name,
+            sections.function_inputs()?,
+            &sections.types,
+            &sections.globals,
+            &sections.memories,
+            &sections.data,
+            &sections.tables,
+            &sections.elements,
+            &sections.function_imports,
+            &sections.tags,
+        ),
+    };
+    lowered.map_err(|error| Error::Unsupported(error.to_string()))
 }
 
 /// Decodes the import section: the function, tag, table, memory and global imports.
