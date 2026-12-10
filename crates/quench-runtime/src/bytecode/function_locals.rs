@@ -7,10 +7,12 @@ impl Function {
     /// Reusing an activation is observable while its call is protected by a handler.
     /// A terminal return may skip its following Return instruction without being a
     /// proper tail call: the caller must still catch the callee's abrupt completion.
+    #[inline]
     pub(crate) fn permits_js_tail_call_at(&self, pc: u32) -> bool {
         self.strict && !self.class_initializer && self.handler_at(pc).is_none()
     }
 
+    #[inline]
     pub fn handler_at(&self, pc: u32) -> Option<Handler> {
         self.handlers
             .iter()
@@ -18,6 +20,7 @@ impl Function {
             .copied()
     }
 
+    #[inline]
     pub fn promoted_register(&self, local: u16) -> Option<Register> {
         self.local_registers
             .binary_search_by_key(&local, |entry| entry.local)
@@ -68,21 +71,25 @@ impl Function {
             })
     }
 
+    #[inline]
     pub(crate) fn has_restricted_legacy_caller_access(&self) -> bool {
         self.strict || !self.constructible || self.is_class_constructor
     }
 
+    #[inline]
     pub(crate) fn arguments_are_mapped(&self) -> bool {
         !self.is_arrow && !self.strict && self.simple_parameters
     }
 
     /// Whether the `arguments` object's indices alias the parameters: a mapped object
     /// whose mapping some write could observe (`unaliased_arguments`).
+    #[inline]
     pub fn arguments_alias_parameters(&self) -> bool {
         self.arguments_are_mapped() && !self.unaliased_arguments
     }
 
     /// Parameters an activation binds into frame locals.
+    #[inline]
     pub(crate) const fn local_parameter_count(&self) -> u16 {
         if self.parameter_registers.is_some() {
             0
@@ -91,6 +98,7 @@ impl Function {
         }
     }
 
+    #[inline]
     pub(crate) fn plain_local_context_is_safe(&self) -> bool {
         self.plain_local_context_ineligibility().is_none()
     }
@@ -136,6 +144,7 @@ impl Function {
     /// temporal dead zone (`initialization`). Compilation specializes these slots'
     /// operations, validation re-derives the same proof, and the interpreter memoizes it in
     /// `plain_locals` to read plain local operands directly.
+    #[inline]
     pub(crate) fn plain_local_slots(
         &self,
         superinstructions: &[Superinstruction],
@@ -240,6 +249,7 @@ impl Function {
     }
 
     /// Whether `atom` is among `global_lexical_atoms`.
+    #[inline]
     pub(crate) fn declares_global_lexical(&self, atom: Atom) -> bool {
         let atoms: &[Atom] = self.global_lexical_atoms();
         if atoms.len() <= LOCAL_SLOT_SCAN {
@@ -249,6 +259,7 @@ impl Function {
     }
 
     /// Whether `atom` is among `global_var_atoms`.
+    #[inline]
     pub(crate) fn declares_global_var(&self, atom: Atom) -> bool {
         let atoms: &[Atom] = self.global_var_atoms();
         if atoms.len() <= LOCAL_SLOT_SCAN {
@@ -258,6 +269,7 @@ impl Function {
     }
 
     /// Whether `atom` is among `global_immutable_atoms`.
+    #[inline]
     pub(crate) fn declares_global_immutable(&self, atom: Atom) -> bool {
         let atoms: &[Atom] = self.global_immutable_atoms();
         if atoms.len() <= LOCAL_SLOT_SCAN {
@@ -267,6 +279,7 @@ impl Function {
     }
 
     /// Whether `atom` is among `environment_atoms`.
+    #[inline]
     pub(crate) fn declares_environment_atom(&self, atom: Atom) -> bool {
         let atoms: &[Atom] = &self.environment_atoms[..];
         if atoms.len() <= LOCAL_SLOT_SCAN {
@@ -286,6 +299,7 @@ impl Function {
     /// its own name lookups (`activation_binding_reads`) or by an arrow function it makes,
     /// which inherits them. Any other closure has its own. `functions` is the owning
     /// program's table.
+    #[inline]
     pub fn activation_bindings_observable(&self, tables: &impl FactTables) -> bool {
         self.lazy_flag(LazyFlag::ActivationBindings, || {
             self.derive_activation_bindings_observable(tables)
@@ -297,6 +311,7 @@ impl Function {
     /// none (`arrow_chain_reads_implicit_bindings`), as `xs.map(x => x * 2)` does, needs no
     /// `this` kept for it.
     /// `arrow_chain_reads_implicit_bindings` of this function, `id` of `code`, cached.
+    #[inline]
     pub fn arrow_reads_implicit_bindings(&self, code: &ResidualProgram, id: u32) -> bool {
         self.lazy_flag(LazyFlag::ArrowReads, || {
             arrow_chain_reads_implicit_bindings(code, id)
@@ -352,6 +367,7 @@ impl Function {
 
     /// Whether the activation itself may read its implicit bindings through a name or scope
     /// operation, or must keep them for its kind of activation.
+    #[inline]
     pub(super) fn activation_binding_reads(&self, tables: &impl FactTables) -> bool {
         self.is_class_constructor || self.binding_reads_beside_class(tables)
     }
@@ -359,6 +375,7 @@ impl Function {
     /// `activation_binding_reads` but for a class constructor's own kind: a base class
     /// constructor's body that reaches none of its implicit bindings (`new.target`, `super`
     /// and the like read hidden names) needs none to run frameless when constructed.
+    #[inline]
     pub(super) fn binding_reads_beside_class(&self, tables: &impl FactTables) -> bool {
         self.is_async || self.is_generator || self.body_binding_reads(tables)
     }
@@ -366,6 +383,7 @@ impl Function {
     /// `binding_reads_beside_class` but for a suspendable kind's own: what the body itself
     /// reads. A non-suspending async body reaching none runs as an ordinary one would
     /// (`CallPlan::settles_in_loop`), its promise held by its call.
+    #[inline]
     pub(super) fn body_binding_reads(&self, tables: &impl FactTables) -> bool {
         self.body_binding_reads_beside_clones(tables)
             || self
@@ -378,6 +396,7 @@ impl Function {
     /// which share the implicit bindings the environment holds rather than read them: an
     /// environment activation's window keeps those its closures may observe in the
     /// environment it makes (`window_environment`), which a copy shares as a frame's does.
+    #[inline]
     pub(super) fn body_binding_reads_beside_clones(&self, tables: &impl FactTables) -> bool {
         self.evals_in_scope() || self.reads_implicit_bindings(tables)
     }
@@ -385,10 +404,12 @@ impl Function {
     /// Whether the function runs a direct eval, which declares `var`s in its variable
     /// environment and reads its scope by name, or records binding sites, the lexical scope
     /// its closures and evals resolve names in.
+    #[inline]
     pub(crate) fn evals_in_scope(&self) -> bool {
         self.lazy_flag(LazyFlag::EvalsInScope, || self.derive_evals_in_scope())
     }
 
+    #[inline]
     pub(super) fn derive_evals_in_scope(&self) -> bool {
         !self.binding_sites.is_empty()
             || self

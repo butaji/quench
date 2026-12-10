@@ -3,6 +3,7 @@
 
 use super::*;
 
+#[inline]
 pub(super) fn write_optional_string(out: &mut BinaryWriter, value: Option<&str>) {
     match value {
         Some(value) => {
@@ -58,6 +59,7 @@ pub(super) fn read_module_request(input: &mut BinaryReader<'_>) -> Result<Module
     })
 }
 
+#[inline]
 pub(super) fn read_module_requests(
     input: &mut BinaryReader<'_>,
 ) -> Result<Vec<ModuleRequest>, String> {

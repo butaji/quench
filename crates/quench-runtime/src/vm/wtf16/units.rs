@@ -15,6 +15,7 @@ pub enum Units<'a> {
 }
 
 impl<'a> Units<'a> {
+    #[inline]
     pub fn len(self) -> usize {
         match self {
             Self::Ascii(bytes) | Self::Latin1(bytes) => bytes.len(),
@@ -22,10 +23,12 @@ impl<'a> Units<'a> {
         }
     }
 
+    #[inline]
     pub(crate) fn is_empty(self) -> bool {
         self.len() == 0
     }
 
+    #[inline]
     pub(crate) fn get(self, index: usize) -> Option<u16> {
         match self {
             Self::Ascii(bytes) | Self::Latin1(bytes) => {
@@ -36,6 +39,7 @@ impl<'a> Units<'a> {
     }
 
     /// The unit at `index`; panics past the end, as slice indexing does.
+    #[inline]
     pub(crate) fn at(self, index: usize) -> u16 {
         match self {
             Self::Ascii(bytes) | Self::Latin1(bytes) => u16::from(bytes[index]),
@@ -43,6 +47,7 @@ impl<'a> Units<'a> {
         }
     }
 
+    #[inline]
     pub fn iter(self) -> UnitsIter<'a> {
         match self {
             Self::Ascii(bytes) => UnitsIter::Ascii(bytes.iter()),
@@ -52,6 +57,7 @@ impl<'a> Units<'a> {
     }
 
     /// The units in `range`; panics on an out-of-bounds range, as slice indexing does.
+    #[inline]
     pub(crate) fn slice(self, range: Range<usize>) -> Self {
         match self {
             Self::Ascii(bytes) => Self::Ascii(&bytes[range]),
@@ -60,6 +66,7 @@ impl<'a> Units<'a> {
         }
     }
 
+    #[inline]
     pub fn get_range(self, range: Range<usize>) -> Option<Self> {
         match self {
             Self::Ascii(bytes) => bytes.get(range).map(Self::Ascii),
@@ -68,12 +75,14 @@ impl<'a> Units<'a> {
         }
     }
 
+    #[inline]
     pub(crate) fn to_vec(self) -> Vec<u16> {
         self.iter().collect()
     }
 
     /// These units' UTF-8 encoding, each lone surrogate encoded as the replacement character
     /// (`utf8_len` counts it): an ASCII run's bytes as they are stored.
+    #[inline]
     pub(crate) fn to_utf8(self) -> Vec<u8> {
         match self {
             Self::Ascii(bytes) => bytes.to_vec(),
@@ -85,6 +94,7 @@ impl<'a> Units<'a> {
     /// The length of these units' UTF-8 encoding, each lone surrogate encoded as the
     /// replacement character, as V8's `String::Utf8Length` counts it: an ASCII run's length,
     /// or a wide run's code points summed without copying the units.
+    #[inline]
     pub(crate) fn utf8_len(self) -> usize {
         match self {
             Self::Ascii(bytes) => bytes.len(),
@@ -106,6 +116,7 @@ impl<'a> Units<'a> {
         }
     }
 
+    #[inline]
     pub(crate) fn extend_into(self, output: &mut Vec<u16>) {
         match self {
             Self::Ascii(bytes) | Self::Latin1(bytes) => {
@@ -115,6 +126,7 @@ impl<'a> Units<'a> {
         }
     }
 
+    #[inline]
     pub(crate) fn starts_with(self, prefix: Units<'_>) -> bool {
         prefix.len() <= self.len() && self.slice(0..prefix.len()) == prefix
     }

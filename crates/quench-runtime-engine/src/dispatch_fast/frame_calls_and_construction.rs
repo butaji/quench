@@ -264,6 +264,7 @@ pub(super) fn construct_forwarded_parent_in_lane(
 
 /// The values a forwarding `super(...)` passes on from the constructor's call record `i`: every
 /// value passed to the constructor, or its parameters with the missing ones `undefined`.
+#[inline(always)]
 fn forwarded_arguments_in_lane(
     r: Registers,
     i: &LaneInstruction,

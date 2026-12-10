@@ -53,6 +53,7 @@ pub(in crate::dispatch_fast) fn window_closure_value_in_lane(
 
 /// The closure of `function` over the window `window` makes, from its recorded template where it has one
 /// (`window_closure_value_in_lane`); the `parent` environment and `owner` are the activation's.
+#[inline(always)]
 fn closure_over_window(
     vm: &mut Vm,
     cx: *mut LaneContext,
@@ -87,6 +88,7 @@ fn closure_over_window(
 /// The closure of `function` that makes no window, `Some` of its value: none for a module's hoisted
 /// declaration, which the interpreter returns, and the closure over no environment for a function that
 /// reads nothing of its environment. `None` for any closure that takes its window.
+#[inline(always)]
 fn unwindowed_closure(
     vm: &mut Vm,
     cx: *mut LaneContext,

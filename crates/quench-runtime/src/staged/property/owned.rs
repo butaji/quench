@@ -38,7 +38,7 @@ pub(super) fn own_slot<S: Stage, F: PropertyFrame<S>>(
     frame: &mut F,
     owned: (Owner, bool),
     at: &Reached<S::Word, S::Cond>,
-    (layout, slot): (u32, u16),
+    (layout, slot, form): (u32, u16, Option<u32>),
     miss: S::Miss,
 ) -> Option<S::Word> {
     // `run_owned`'s arm of the same two ops.
@@ -47,7 +47,7 @@ pub(super) fn own_slot<S: Stage, F: PropertyFrame<S>>(
         frame,
         owned,
         at,
-        layout,
+        (layout, form),
         (slot, Representation::Tagged, usize::from(slot) + 1),
         miss,
     )
@@ -111,7 +111,7 @@ fn layout_guarded_run<S: Stage, F: PropertyFrame<S>>(
                 frame,
                 (owner, direct),
                 &at,
-                *word,
+                (*word, None),
                 (slot, rep, storage_len),
                 miss,
             ),

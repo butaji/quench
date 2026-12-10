@@ -5,6 +5,7 @@ use super::*;
 impl<'a> Admit<'a, '_> {
     /// Whether a whole import or export is type-only (`import type`, `export type`): it is
     /// declared as a module type and leaves no statement.
+    #[inline]
     pub(super) fn type_only(&mut self, kind: ImportOrExportKind, span: Span) -> bool {
         if kind.is_type() {
             self.declare(DeclaredKind::ModuleType, None, span);

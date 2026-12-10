@@ -25,11 +25,13 @@ impl Function {
     }
 
     /// Every instruction in fixed-width form.
+    #[inline]
     pub fn instructions(&self) -> impl Iterator<Item = WideInstruction> + '_ {
         self.code.iter().map(|&packed| self.widened(packed))
     }
 
     /// The instruction at `pc` in fixed-width form.
+    #[inline]
     pub fn instruction_at(&self, pc: usize) -> WideInstruction {
         self.widened(self.code[pc])
     }
@@ -89,6 +91,7 @@ impl Function {
     /// does for parameters that live only in the frame: no code or closure uses an `arguments`
     /// binding, the parameters are simple, and each is a plain or register-promoted local.
     /// Otherwise the arguments are reflected as passed.
+    #[inline]
     pub(crate) fn reflects_live_parameters(&self, tables: &impl FactTables) -> bool {
         self.lazy_flag(LazyFlag::LiveParameters, || {
             self.derive_reflects_live_parameters(tables)
@@ -124,6 +127,7 @@ impl Function {
     /// `with` scope or observable implicit bindings. Such a frame needs only its storage sized
     /// (cleared when no root map lets the collector skip stale registers), its parameters
     /// placed and its scalar state set; see `activate_plain_frame`.
+    #[inline]
     pub fn plain_activation(&self, program: &ResidualProgram) -> bool {
         self.call_plan(program).plain
     }
@@ -152,6 +156,7 @@ impl Function {
     /// binds directly (`parameters_bind_directly`). Selective capture layouts, environment
     /// activations and promoted locals all require it, and the compiler and the validator
     /// read this one rule.
+    #[inline]
     pub(crate) fn parameters_own_their_slots<'n>(
         &self,
         name: impl Fn(usize) -> Option<&'n str>,
@@ -180,11 +185,13 @@ impl Function {
     }
 
     /// The body's back edges, as (source pc, target pc), in source order (`back_edges_of`).
+    #[inline]
     pub(crate) fn back_edges(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
         back_edges_of(self.instructions())
     }
 
     /// Whether some jump of the body targets its own or an earlier instruction: a loop.
+    #[inline]
     pub fn loops(&self) -> bool {
         self.back_edges().next().is_some()
     }
@@ -204,6 +211,7 @@ impl Function {
     /// Whether a suspension of the function parks its frame in a record a lane resumes from: a
     /// generator or an async function. An arrow's `this` is its environment's, which each
     /// resumption reads again (`Vm::window_this`).
+    #[inline]
     pub(super) fn suspends_in_record(&self) -> bool {
         self.is_generator || self.is_async
     }
@@ -273,6 +281,7 @@ impl Function {
 
     /// Whether every name of the function resolves by slot, which an environment window answers: none
     /// goes through a `with` object, a binding site or a dynamic binding (`has_dynamic_scope_access`).
+    #[inline]
     pub(super) fn names_resolve_in_window(&self) -> bool {
         !self.inherited_with_scope
             && self.binding_sites.is_empty()
@@ -283,6 +292,7 @@ impl Function {
     /// objects, binding sites or dynamic bindings, which its activation's scope chain and, for a
     /// function that suspends, its record carry: one that makes no iteration copy of its environment
     /// (`CloneEnv`), which would have to share them (`Vm::iteration_environment`).
+    #[inline]
     pub(super) fn holds_scope(&self) -> bool {
         self.instructions_of(|op| op == Op::CloneEnv)
             .next()
@@ -298,6 +308,7 @@ impl Function {
     /// (`ParameterHome`): the window's parameter reads and writes go through the object
     /// whose element writes reach the binding
     /// (`LaneStack::window_parameter`).
+    #[inline]
     pub fn arguments_ride_window(&self) -> bool {
         self.arguments_slot.is_some() && self.suspends_in_record()
     }

@@ -9,16 +9,65 @@ pub(crate) fn proved_row(handler: *const ()) -> Option<Handler> {
     if plain_row::<ELEMENT_READ>(handler) {
         return Some(generated_row!(ELEMENT_READ, ACC_NONE, FLAG_SET));
     }
-    // A store keeps its generic record (the general step on a miss) until a proof names it: the keyed store
-    // has no row of its own in the lane, so this is the one place a store's row is installed.
-    if handler
-        == protocol_row!(ELEMENT_WRITE, ACC_NONE, {
-            protocol_family::ELEMENT | protocol_misses::element::SET_INDEX as u16
-        }) as Handler as *const ()
-    {
-        return Some(generated_row!(ELEMENT_WRITE, ACC_NONE, FLAG_SET));
+    // A keyed record keeps its protocol row (its miss the general step) until a proof names it: neither
+    // the read nor the store has a plain row of its own in the lane, so this is where their proved rows
+    // are installed.
+    let proved: [(Handler, Handler); 2] = [
+        (element_protocol_row(true), generated_row!(ELEMENT_READ, ACC_NONE, FLAG_SET)),
+        (element_protocol_row(false), generated_row!(ELEMENT_WRITE, ACC_NONE, FLAG_SET)),
+    ];
+    proved
+        .into_iter()
+        .find_map(|(protocol, row)| (protocol as *const () == handler).then_some(row))
+}
+
+/// The span a proved element row reads or stores through (`ElementFrame::proved_view`): the proof in
+/// `register`'s slot, made on the access where the slot does not yet prove `base` (`proved_span`);
+/// `None` where `base` is no array the lane proves, or one the run settled as a double backing
+/// (`ArrayStorageProofs::declines`), which proves nothing again.
+///
+/// # Safety
+/// `context` is the running lane context, live for the row.
+#[inline(always)]
+pub(crate) unsafe fn proof_span(
+    context: *mut u8,
+    register: u16,
+    base: Value,
+    writable: bool,
+) -> Option<(std::ptr::NonNull<Value>, usize)> {
+    // SAFETY: the context's proofs are the running lane's, live for the run.
+    let proofs = unsafe { &(*context.cast::<LaneContext>()).proofs };
+    if let Some(span) = proofs.span(register, base, writable) {
+        return Some(span);
     }
-    None
+    if proofs.declines(register, base) {
+        return None;
+    }
+    // SAFETY: as above.
+    unsafe { proved_span(context, register, base, writable) }
+}
+
+/// `proof_span` where the slot does not prove `base`: proves it (`Vm::prove_array_storage`), out of
+/// line, as a loop's first access to an array does once per run.
+///
+/// # Safety
+/// As `proof_span`.
+#[cold]
+#[inline(never)]
+unsafe fn proved_span(
+    context: *mut u8,
+    register: u16,
+    base: Value,
+    writable: bool,
+) -> Option<(std::ptr::NonNull<Value>, usize)> {
+    let cx = context.cast::<LaneContext>();
+    // SAFETY: the context's proofs and its VM are distinct, both live for the run.
+    let (proofs, vm) = unsafe { (&mut (*cx).proofs, vm(cx)) };
+    // A slot that proves `base` already proves no in-place store of it: nothing to prove again.
+    if proofs.holds(register, base) || !vm.prove_array_storage(proofs, register, base) {
+        return None;
+    }
+    proofs.span(register, base, writable)
 }
 
 /// Gives each element read and store whose register base its innermost loop does not

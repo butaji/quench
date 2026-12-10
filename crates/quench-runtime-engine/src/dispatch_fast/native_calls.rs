@@ -49,7 +49,7 @@ macro_rules! builtin_rows {
 builtin_rows!(
     0 => MapGet, 1 => MapHas, 2 => MapSet, 3 => SetHas, 4 => WeakMapGet, 5 => WeakMapHas,
     6 => WeakSetHas, 7 => StringCharAt, 8 => ArrayIsArray, 9 => StringCharCodeAt, 10 => ArrayPush, 11 => ArrayPop,
-    12 => JsonStringify, 13 => DateNow, 14 => RegExpTest, 15 => RegExpExec,
+    12 => JsonStringify, 13 => DateNow, 14 => RegExpTest, 15 => RegExpExec, 16 => StringCodePointAt,
 );
 
 use quench_runtime::vm::engine_types::MAX_IN_PLACE_ROWS;

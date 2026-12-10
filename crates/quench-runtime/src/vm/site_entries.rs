@@ -211,9 +211,6 @@ pub const NO_FIELD_ADD_SET: u32 = u32::MAX;
 
 pub(in crate::vm) const NO_MEGAMORPHIC_FIELD: u32 = u32::MAX;
 
-/// `object_shapes` entry of an object literal site that has recorded no shape.
-pub(in crate::vm) const NO_OBJECT_SHAPE: u32 = u32::MAX;
-
 /// The share of all cache sites, as a divisor, up to which an invalidation resets the
 /// written sites one by one: each costs four scattered stores against a sequential fill of
 /// every site's entries (Node's library wires prototypes hundreds of times at load, each an

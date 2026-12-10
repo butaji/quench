@@ -67,6 +67,20 @@ pub(super) unsafe fn arguments_count<const KEPT: bool>(
     None
 }
 
+/// The count of an environment window's `arguments` binding (`FLAG_WINDOW`), whose function reads only the
+/// values passed (`Function::reads_passed_arguments_only`): its activation keeps every one (`arguments_local`), so
+/// the count is the activation's. `None` in a frame run, whose binding the general step reads.
+///
+/// # Safety
+/// `cx` is the running lane's context.
+pub(super) unsafe fn window_arguments_count(cx: *mut LaneContext) -> Option<Value> {
+    if unsafe { (*cx).registers }.env().is_deleted() {
+        return None;
+    }
+    let script = unsafe { vm(cx) }.lane_stack.top_frame()?.script()?;
+    Some(Value::integer(i32::from(script.argc)))
+}
+
 /// The keeping activation's `arguments` binding a local read of its slot takes (`EnvironmentFrame::arguments_binding`): a
 /// frame run reads its own binding as the general path does (`Vm::read_validated_local`, which materializes it);
 /// a frameless activation's is the unmaterialized marker a forwarding read passes on (`OBJECT` false), or the

@@ -239,6 +239,7 @@ pub(super) fn json_escape_bytes(word: u64) -> u64 {
 pub(super) const LAST_CONTROL_CHARACTER: u8 = 0x1f;
 
 /// Whether QuoteJSONString writes the ASCII `byte` as an escape rather than as itself.
+#[inline]
 pub(super) fn json_escape_needed(byte: u8) -> bool {
     matches!(byte, b'"' | b'\\') || byte <= LAST_CONTROL_CHARACTER
 }

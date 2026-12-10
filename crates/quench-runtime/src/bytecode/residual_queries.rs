@@ -5,6 +5,7 @@ use super::*;
 
 impl ResidualProgram {
     /// Compiles every released record again. // AUDIT(TOD-2540 #70) open work order (do it, then delete this comment; never delete it unfixed): Remove this recompile pass; released records load from their stored header and are not compiled again in validation.
+    #[inline]
     pub fn compile_released(&self) {
         for index in 0..self.functions.len() {
             self.function(index);
@@ -28,6 +29,7 @@ impl ResidualProgram {
 
     /// The registers live at `pc` in `function`, when liveness covers it.
     #[allow(dead_code)]
+    #[inline]
     pub(crate) fn register_root_mask(
         &self,
         function: u32,
@@ -55,6 +57,7 @@ impl ResidualProgram {
 
     /// `function`'s live register masks by pc, one past its last instruction included, when
     /// liveness covers it.
+    #[inline]
     pub fn register_root_masks(
         &self,
         function: u32,
@@ -89,6 +92,7 @@ impl ResidualProgram {
     }
 
     /// The byte offset in the kept source text of the entry in effect at `pc` of `function`.
+    #[inline]
     pub(crate) fn source_offset(&self, function: u32, pc: u32) -> Option<u32> {
         let offset = self
             .function_get(function as usize)?
@@ -98,6 +102,7 @@ impl ResidualProgram {
     }
 
     /// The line and column of the entry in effect at `pc` of `function`.
+    #[inline]
     pub(crate) fn source_position(&self, function: u32, pc: u32) -> Option<SourcePosition> {
         let offset = self
             .function_get(function as usize)?
@@ -107,21 +112,25 @@ impl ResidualProgram {
     }
 
     /// The line and column of compiled-source byte `offset`, which the kept source text maps.
+    #[inline]
     pub(crate) fn offset_position(&self, offset: u32) -> Option<SourcePosition> {
         self.source.as_ref()?.position(offset)
     }
 
     /// Whether the entry uses module semantics, including an import-only bootstrap.
+    #[inline]
     pub fn is_module(&self) -> bool {
         self.kind == ProgramKind::Module
     }
 
     /// Declared module requests in source order, before execution. Hosts can
     /// resolve and compile a static graph from the compiler's syntax result.
+    #[inline]
     pub fn module_requests(&self) -> &[ModuleRequest] {
         &self.module_requests
     }
 
+    #[inline]
     pub(crate) fn root_variables_are_local(&self) -> bool {
         self.is_module()
             || (self.kind == ProgramKind::Eval
@@ -161,24 +170,29 @@ impl ResidualProgram {
         (0..self.function_count()).map(|index| self.function(index))
     }
 
+    #[inline]
     pub fn function_count(&self) -> usize {
         self.functions.len()
     }
+    #[inline]
     pub fn write_binary(&self, path: &std::path::Path) -> Result<(), String> {
         binary::write_program(self, path)
     }
 
+    #[inline]
     pub fn read_binary(path: &std::path::Path) -> Result<Self, String> {
         binary::read_program(path)
     }
 
     /// Read the same validated metadata from an embedded native image asset.
+    #[inline]
     pub fn from_binary_bytes(bytes: KeptBytes) -> Result<Self, String> {
         binary::read_program_bytes(bytes)
     }
 
     /// The compile-cache form of this program (`binary::encode_compact_program`) and the atom
     /// ids its table names, in order.
+    #[inline]
     pub(crate) fn encode_compact(&self) -> (Vec<u8>, Vec<u32>) {
         binary::encode_compact_program(self)
     }
@@ -193,6 +207,7 @@ impl ResidualProgram {
     /// Decodes `encode_trusted`'s bytes into a program proven valid: this build's compiler
     /// output, which the host keys by build and whose checksum held.
     /// `decode_trusted`, with the program's atoms named by `intern`'s ids.
+    #[inline]
     pub(crate) fn decode_trusted_interned(
         bytes: KeptBytes,
         intern: &mut dyn FnMut(&str) -> u32,
@@ -209,6 +224,7 @@ impl ResidualProgram {
 
     /// This program as a snapshot keeps it (`crate::snapshot`): its own atom ids, which the
     /// snapshot's atom table keeps, and its source written apart (`SourceText`).
+    #[inline]
     pub(crate) fn encode_snapshot(&self) -> Vec<u8> {
         binary::encode_snapshot_program(self)
     }
@@ -235,6 +251,7 @@ impl ResidualProgram {
     }
 
     /// Checks `encode_snapshot`'s bytes as `decode_snapshot` would before decoding them.
+    #[inline]
     pub(crate) fn verify_snapshot(bytes: &[u8]) -> Result<(), String> {
         binary::verify_snapshot_program(bytes)
     }
@@ -255,6 +272,7 @@ impl ResidualProgram {
 
     /// Decodes `encode_compact`'s bytes with `intern`'s ids and `text` as the source; the
     /// caller sets the atom table and validates.
+    #[inline]
     pub(crate) fn decode_compact(
         bytes: KeptBytes,
         intern: &mut dyn FnMut(&str) -> u32,

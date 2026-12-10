@@ -17,6 +17,7 @@ impl Function {
     /// suspends runs to completion there, and one whose suspension keeps only its registers
     /// (`suspended_registers`) leaves its caller the promise at its first `await`, its
     /// registers becoming the continuation the reaction resumes.
+    #[inline]
     pub(super) fn settles_in_loop(&self, suspended_registers: bool) -> bool {
         self.is_async
             && !self.is_generator
@@ -108,6 +109,7 @@ impl Function {
 
     /// Whether a base class constructor laid out as an ordinary function is one that runs
     /// frameless when constructed: it has no rest parameter and reads no binding beside its class.
+    #[inline]
     pub(super) fn constructs_frameless(&self, tables: &impl FactTables) -> bool {
         self.is_class_constructor && !self.rest && !self.binding_reads_beside_class(tables)
     }
@@ -181,6 +183,7 @@ impl Function {
     /// record and activation carry. An async module's body is a program's root, which no function
     /// encloses: its slots that stand for imports and global bindings are read through the
     /// activation (`Vm::root_binding`).
+    #[inline]
     pub(super) fn suspended_environment(&self, tables: &impl FactTables, suspended: bool) -> bool {
         suspended && (self.parent.is_some() || self.is_async) && self.locals_ride_window(tables)
     }
@@ -284,6 +287,7 @@ impl Function {
     /// Whether the body's whole effect is storing parameters into fields of `this`, each as
     /// passed or a Number in its place where it is falsy, then returning `undefined`
     /// (`initializer_stores`). `constants` is the owning program's table.
+    #[inline]
     pub fn only_initializes_this_fields(&self, constants: &[Constant]) -> bool {
         self.initializer_stores(constants).is_some()
     }

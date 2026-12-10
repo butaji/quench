@@ -253,6 +253,7 @@ impl PrivateSiteHomes {
         );
     }
 
+    #[inline]
     pub fn clear(&self) {
         self.entries.clear();
     }

@@ -39,6 +39,7 @@ impl HotDecoding {
 
     /// Makes a function whose code loops expand on its first entry. Priming at installation
     /// leaves the entry path itself unchanged.
+    #[inline]
     pub(crate) fn prime_loop(&self, code: &[Instr], wide: &[WideInstruction]) {
         if self.entries.get() == 0
             && back_edges_of(code.iter().map(|&packed| widen(packed, wide)))
@@ -66,6 +67,7 @@ impl HotDecoding {
 /// The back edges of a sequence of fixed-width instructions, in source order: each jump whose
 /// target is its own or an earlier instruction, as (source pc, target pc). The one definition
 /// of a loop's back edge; handler edges are not jumps and are not listed here.
+#[inline]
 pub fn back_edges_of(
     instructions: impl Iterator<Item = WideInstruction>,
 ) -> impl Iterator<Item = (usize, usize)> {
@@ -165,6 +167,7 @@ impl GlobalDeclarations {
     }
 
     /// The declarations, boxed only when there are any.
+    #[inline]
     pub fn boxed(self) -> Option<Box<Self>> {
         let empty = self.lexical.is_empty()
             && self.var.is_empty()

@@ -383,7 +383,7 @@ fn last_link(
 }
 
 /// A chunk word as its Number: unsigned for a zero-fill shift.
-#[inline]
+#[inline(always)]
 fn word_number(value: i32, unsigned: bool) -> f64 {
     if unsigned {
         f64::from(value as u32)

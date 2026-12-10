@@ -78,6 +78,7 @@ pub(super) struct LiveCensus {
 }
 
 impl LiveCensus {
+    #[inline]
     pub(super) fn new() -> Self {
         Self {
             composition: HeapMemoryComposition::EMPTY,

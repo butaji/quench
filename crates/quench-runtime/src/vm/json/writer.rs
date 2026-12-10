@@ -86,6 +86,7 @@ pub(super) enum JsonMembers {
 }
 
 impl JsonMembers {
+    #[inline]
     pub(super) fn len(&self) -> usize {
         match self {
             Self::Planned { plan, .. } => plan.len(),
@@ -132,18 +133,21 @@ impl JsonWriter {
     }
 
     /// Forgets every proof, keeping the plans being written their key text.
+    #[inline]
     pub(super) fn forget_proofs(&mut self) {
         self.array_lacks_to_json = None;
         self.plans.clear();
     }
 
     /// Forgets every plan and its key text, between runs.
+    #[inline]
     pub(super) fn forget_plans(&mut self) {
         self.forget_proofs();
         self.key_text.clear();
     }
 
     /// Starts a run under `epoch`: plans proved under another collection epoch are forgotten.
+    #[inline]
     pub(super) fn prove(&mut self, epoch: u64) {
         if self.epoch != epoch {
             self.forget_plans();
@@ -153,6 +157,7 @@ impl JsonWriter {
 
     /// Records that guest code may have run, leaving `epoch`: no planned slot or dense element
     /// proved before is read again, and plans proved under another collection epoch are dropped.
+    #[inline]
     pub(super) fn after_guest_code(&mut self, epoch: u64) {
         self.steps += 1;
         if self.epoch != epoch {
@@ -163,6 +168,7 @@ impl JsonWriter {
 
     /// Starts a member of the innermost container, which already holds `written` members:
     /// the separator, then the line break and indentation a gap asks for.
+    #[inline]
     pub(super) fn begin_member(&mut self, written: usize) {
         if written != 0 {
             self.output.push(b',');
@@ -188,6 +194,7 @@ impl JsonWriter {
     }
 
     /// The text between a member's key and its value.
+    #[inline]
     pub(super) fn write_colon(&mut self) {
         self.output
             .extend_from_slice(if self.options.gap.is_empty() {

@@ -20,6 +20,7 @@ impl DeclaredTypes {
         not(test),
         expect(dead_code, reason = "the fact store's enum folding reads it next")
     )]
+    #[inline]
     pub(crate) fn enum_constant(&self, enumeration: &str, member: &str) -> Option<&EnumConstant> {
         self.enum_constants
             .iter()
@@ -29,6 +30,7 @@ impl DeclaredTypes {
     }
 
     /// The declared signature of the function whose source span starts at `start`, when declared.
+    #[inline]
     pub fn declared_signature(&self, start: u32) -> Option<&DeclaredSignature> {
         self.signatures
             .iter()
@@ -125,6 +127,7 @@ impl DeclaredTypes {
         not(test),
         allow(dead_code, reason = "the fact store reads parameter classes next")
     )]
+    #[inline]
     pub fn declared_parameter_class(&self, function: u32, parameter: u16) -> Option<u32> {
         self.parameter_classes
             .iter()
@@ -164,6 +167,7 @@ impl DeclaredTypes {
             reason = "the parameter table is read by the tests and the function's declared_parameters"
         )
     )]
+    #[inline]
     pub(crate) fn declared_parameter(&self, function: u32, parameter: u16) -> Option<u16> {
         self.parameters
             .iter()

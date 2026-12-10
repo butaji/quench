@@ -70,6 +70,7 @@ impl UniqueElements {
     /// Reverses the values and returns `true`, unless one is a hole (`Value::DELETED`): then nothing
     /// changes and this returns `false`. The count of other values is unchanged. A hole counts as
     /// other, so an exact count of zero proves there is none and the scan is skipped.
+    #[inline]
     pub(crate) fn reverse_unless_holed(&mut self) -> bool {
         // SAFETY: a unique backing is wide; its first `len` values are initialized.
         let values = unsafe { std::slice::from_raw_parts_mut(self.0.values(), self.0.len()) };
@@ -95,6 +96,7 @@ impl UniqueElements {
 
     /// The first value, for native code that writes the backing and keeps its count of
     /// other values (`OTHERS_FROM_VALUES`).
+    #[inline]
     pub fn as_mut_ptr(&mut self) -> *mut Value {
         self.0.values()
     }

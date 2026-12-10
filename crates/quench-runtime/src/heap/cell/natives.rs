@@ -19,6 +19,7 @@ macro_rules! natives {
 
             /// Whether this native is a shared function object, which `Vm::native_value` builds on
             /// first read and every realm shares.
+            #[inline]
             pub(crate) const fn has_shared_function(self) -> bool {
                 /// Each native's `unshared` flag, by discriminant.
                 const UNSHARED: [bool; Native::COUNT as usize] = [$(natives!(@unshared $($flag)?)),*];

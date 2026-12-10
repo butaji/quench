@@ -36,7 +36,7 @@ pub(crate) unsafe fn allocation_in_lane(
 }
 
 /// The object, closure, template and concatenation allocations of `allocation_in_lane`'s other arms.
-#[inline]
+#[inline(always)]
 unsafe fn lane_object_allocation(
     cx: *mut LaneContext,
     r: Registers,
@@ -60,7 +60,7 @@ unsafe fn lane_object_allocation(
 
 /// A regexp literal of `site`: its fresh object, or, with a `callee` register, the argument form that
 /// `regexp_argument_value_in_lane` reads from the callee's value.
-#[inline]
+#[inline(always)]
 fn regexp_allocation(
     cx: *mut LaneContext,
     r: Registers,

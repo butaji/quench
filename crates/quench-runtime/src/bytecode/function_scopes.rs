@@ -125,6 +125,7 @@ impl Function {
     /// calls direct eval (also from a parameter scope).
     /// Derived once per function: lane views, capture layouts and name resolution each ask,
     /// and the instruction scan had cost 1.3% of the axios npm scenario's instructions.
+    #[inline]
     pub fn has_dynamic_scope_access(&self) -> bool {
         self.lazy_flag(LazyFlag::DynamicScopeAccess, || {
             self.derive_dynamic_scope_access()
@@ -134,6 +135,7 @@ impl Function {
     // HAND-WRITTEN [dispatches per opcode or row]
     // Why: selects ResolveName and call-with-eval ops by hand to decide whether the body resolves a dynamic scope.
     // Delete by: a reads query on the staged row (staged/effects.rs) answers the dynamic scope question instead.
+    #[inline]
     pub(super) fn derive_dynamic_scope_access(&self) -> bool {
         // Only these ops resolve a dynamic scope: the scan decodes no other.
         dynamic_scope_access_in(
@@ -145,6 +147,7 @@ impl Function {
     /// Whether the body enters a `with` statement, whose by-name loads may denote
     /// any enclosing function's binding. `is_with_enter` recognizes the atom id of
     /// [`WITH_ENTER_BINDING`] in the owning program's atom table.
+    #[inline]
     pub(crate) fn contains_with_statement(&self, is_with_enter: impl Fn(usize) -> bool) -> bool {
         self.instructions_of(Op::is_throwing_name_load)
             .any(|instruction| usize::try_from(instruction.atom_index()).is_ok_and(&is_with_enter))
@@ -155,12 +158,14 @@ impl Function {
     /// names, so a by-name load in it can only denote a global binding.
     /// `program` holds this function; an enclosing function whose record it has not read yet
     /// is read here.
+    #[inline]
     pub fn names_resolve_statically(&self, program: &ResidualProgram) -> bool {
         self.lazy_flag(LazyFlag::StaticNameScope, || {
             self.derive_names_resolve_statically(program)
         })
     }
 
+    #[inline]
     pub(super) fn derive_names_resolve_statically(&self, program: &ResidualProgram) -> bool {
         self.own_names_resolve_statically(program)
             && self.parent.is_none_or(|parent| {
@@ -172,6 +177,7 @@ impl Function {
 
     /// `names_resolve_statically` but for the enclosing functions: this function itself has
     /// no dynamic scope access and contains no `with` statement.
+    #[inline]
     pub fn own_names_resolve_statically(&self, tables: &impl FactTables) -> bool {
         !self.has_dynamic_scope_access()
             && !self
@@ -190,6 +196,7 @@ impl Function {
         crate::bitset::words_contain(words, slot)
     }
 
+    #[inline]
     pub fn plain_local_slot_is_safe(&self, slot: usize) -> bool {
         self.plain_local_slot_ineligibility(slot).is_none()
     }
@@ -222,6 +229,7 @@ impl Function {
         None
     }
 
+    #[inline]
     pub fn is_self_binding_slot(&self, slot: usize) -> bool {
         self.self_binding_slot
             .is_some_and(|self_slot| usize::from(self_slot) == slot)
@@ -230,10 +238,12 @@ impl Function {
     /// Whether the interpreter's checked local rows answer this function's slots directly: the root
     /// body's bindings are the VM's (`root`), and so are a self-binding slot and mapped arguments,
     /// whose stores the owner step writes through. A function without them keeps its slots in its frame.
+    #[inline]
     pub(crate) fn has_plain_locals(&self, root: bool) -> bool {
         !root && self.self_binding_slot.is_none() && !self.arguments_alias_parameters()
     }
 
+    #[inline]
     pub fn local_slot_uses_environment(&self, slot: usize) -> bool {
         match self.selective_capture_slots.as_ref() {
             Some(captured) => {

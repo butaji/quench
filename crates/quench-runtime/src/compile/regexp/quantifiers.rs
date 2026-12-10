@@ -33,10 +33,12 @@ pub(super) fn is_decimal_quantifier(suffix: &str) -> bool {
     matches!(bytes.get(cursor), Some(b'}') | None)
 }
 
+#[inline]
 pub(super) fn is_atom_terminator(byte: u8) -> bool {
     matches!(byte, b'^' | b'$' | b'|' | b'(' | b'\\')
 }
 
+#[inline]
 pub(super) fn is_closed_decimal_quantifier(suffix: &str) -> bool {
     is_decimal_quantifier(suffix) && suffix.as_bytes().contains(&b'}')
 }

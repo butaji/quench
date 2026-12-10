@@ -32,16 +32,19 @@ pub const CHAIN_RAW_OUT: u8 = 3;
 /// Number operator's last link takes it.
 pub const MODE_RAW_OUT: u64 = raw_bit(CHAIN_RAW_OUT);
 /// The raw mask of a chain record, the bits of its `mode` from `RAW_SHIFT`, for links `raw` (bit `k`).
+#[inline]
 pub const fn raw_mask_word(raw: u8) -> u64 {
     (raw as u64) << RAW_SHIFT
 }
 /// The row of a chain's last link (its last entry that is not `NO_LINK`).
+#[inline]
 pub const fn chain_last_row(chain: [u16; 4]) -> u16 {
     let [.., penultimate, last] = chain;
     if last == NO_LINK { penultimate } else { last }
 }
 /// The raw-mask bits `fuse_chains` may set for `chain`: `chain_raw_links`, plus `CHAIN_RAW_OUT` where the
 /// chain's last link is a Number operator (its raw result may feed the record after the chain).
+#[inline]
 pub const fn chain_raw_eligible(chain: [u16; 4]) -> u8 {
     chain_raw_links(chain)
         | (if number_operator(row_op(chain_last_row(chain))) {
@@ -81,6 +84,7 @@ pub(crate) const fn chain_raw_links(chain: [u16; 4]) -> u8 {
 
 /// The bits of `chain_raw_links` whose next link is a keyed element access, which take the key
 /// rule: none, as no keyed link keeps a raw key (`raw_result_link`).
+#[inline]
 pub const fn chain_keyed_links(_chain: [u16; 4]) -> u8 {
     0
 }
@@ -88,6 +92,7 @@ pub const fn chain_keyed_links(_chain: [u16; 4]) -> u8 {
 /// Whether `producer`'s result may stay raw in `consumer`, judged by meaning alone.
 /// A keyed consumer is not one: its key guard wants an int32, which an integral raw double is not,
 /// so a raw key would take the row's miss every time.
+#[inline]
 pub(super) const fn raw_result_link(producer: Op, consumer: Op) -> bool {
     number_operator(producer) && number_operator(consumer)
 }

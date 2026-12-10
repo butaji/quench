@@ -46,6 +46,18 @@ impl<'a> NativeContext<'a> {
         Ok(roots)
     }
 
+    /// `Array.prototype.includes` as the intrinsic runs it (the `ArrayPrototypeIncludes`
+    /// primordial Node's loader calls): SameValueZero over the elements of `array`, read as
+    /// guest code reads them, with the dense walk where the array is dense.
+    pub fn array_includes_rooted(
+        &mut self,
+        array: RootId,
+        value: RootId,
+    ) -> Result<bool, RootedError> {
+        let result = self.vm.embedding_array_includes(array, value);
+        result.map_err(|error| self.error(error))
+    }
+
     /// Reflect all own keys through the object's internal method.
     pub fn own_keys_rooted(&mut self, root: RootId) -> Result<Vec<RootId>, RootedError> {
         let result = self.vm.embedding_own_keys(root);

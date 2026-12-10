@@ -325,6 +325,7 @@ impl Vm {
 
     /// Whether the site's primary entry names a prototype holder (`primary_holder_field_hit`).
     /// Whether the site cached no entry yet: its first read has not recorded one.
+    #[inline]
     pub fn field_site_empty(&self, site: u16) -> bool {
         let entry = self.field.caches.get(self.field_cache_index(site));
         entry.receiver == EMPTY_CACHE.receiver && entry.holder == EMPTY_CACHE.holder

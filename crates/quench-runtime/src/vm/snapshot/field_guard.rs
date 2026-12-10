@@ -108,6 +108,7 @@ macro_rules! vm_field_guard {
             execution: ExecutionState {
                 host_statics: _,
                 runs_lane: _,
+                proper_tail_calls: _,
                 mode: _,
                 interrupt: _,
             },
@@ -290,6 +291,7 @@ macro_rules! vm_field_guard {
 impl Vm {
     /// Names every VM field through `vm_field_guard!`, so a field added to `Vm` must be decided
     /// in the snapshot. The pattern binds nothing and compiles to nothing.
+    #[inline]
     pub(super) fn snapshot_field_guard(&self) {
         vm_field_guard!(self);
     }

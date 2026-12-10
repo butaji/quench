@@ -94,6 +94,7 @@ pub(super) const STRING_HTML_METHODS: &[StringHtmlMethod] = &[
 pub(super) const HTML_ATTRIBUTE_QUOTE: u16 = b'"' as u16;
 pub(super) const HTML_QUOTE_ENTITY: &str = "&quot;";
 
+#[inline]
 pub(super) fn string_html_method(native: Native) -> Option<&'static StringHtmlMethod> {
     STRING_HTML_METHODS
         .iter()

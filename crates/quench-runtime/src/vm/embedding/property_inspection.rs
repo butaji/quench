@@ -24,6 +24,18 @@ impl Vm {
         Ok(values.into_iter().map(|value| self.root(value)).collect())
     }
 
+    pub(crate) fn embedding_array_includes(
+        &mut self,
+        array: RootId,
+        value: RootId,
+    ) -> Result<bool, JsError> {
+        let array = self.embedding_value(array)?;
+        let value = self.embedding_value(value)?;
+        let program = self.embedding_program()?;
+        let found = self.array_includes_native(&program, array, &[value])?;
+        Ok(found.as_bool() == Some(true))
+    }
+
     pub(crate) fn embedding_own_keys(&mut self, root: RootId) -> Result<Vec<RootId>, JsError> {
         let value = self.embedding_value(root)?;
         let program = self.embedding_program()?;

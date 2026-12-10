@@ -4,6 +4,7 @@ use super::*;
 
 impl Heap {
     /// Whether the arena keeps slot representations, which observe every store (`ValueArena::tracks`).
+    #[inline]
     pub fn tracks_slot_representations(&self) -> bool {
         self.properties.tracks()
     }

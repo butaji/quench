@@ -131,6 +131,7 @@ pub(crate) struct FunctionRare {
 
 impl FunctionRare {
     /// The rare parts, boxed only when one is set.
+    #[inline]
     pub(crate) fn boxed(self) -> Option<Box<Self>> {
         let empty = self.declared_parameters.is_empty()
             && self.global_declarations.is_none()

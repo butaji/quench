@@ -9,6 +9,7 @@ pub(super) enum NumericLowering {
     Selector(SelectorFamily, u32),
 }
 
+#[inline]
 pub(super) fn numeric_operator(operator: &Operator<'_>) -> Option<NumericLowering> {
     I32BinaryOperator::from_wasm(operator)
         .map(NumericLowering::I32Binary)

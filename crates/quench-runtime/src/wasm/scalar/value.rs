@@ -66,11 +66,13 @@ impl WasmValue {
         }
     }
 
+    #[inline]
     pub fn is_canonical_nan(self) -> bool {
         self.nan_bits()
             .is_some_and(|(bits, canonical, sign)| bits & !sign == canonical)
     }
 
+    #[inline]
     pub fn is_arithmetic_nan(self) -> bool {
         self.nan_bits()
             .is_some_and(|(bits, canonical, _)| bits & canonical == canonical)

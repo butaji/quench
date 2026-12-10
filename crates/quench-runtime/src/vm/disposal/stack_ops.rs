@@ -169,6 +169,7 @@ impl Vm {
         self.alloc_disposal_stack(prototype, moved, async_stack)
     }
 
+    #[inline]
     pub(super) fn stack_dispose(
         &mut self,
         p: &ResidualProgram,
@@ -177,6 +178,7 @@ impl Vm {
         self.stack_dispose_resources(p, stack, None)
     }
 
+    #[inline]
     pub(super) fn stack_dispose_with_completion(
         &mut self,
         p: &ResidualProgram,

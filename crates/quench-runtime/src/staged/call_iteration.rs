@@ -14,8 +14,9 @@
 //! - the step's delivery (`step_yielded`, `step_finished`): the `done` word, and the value of a
 //!   step that yielded one, into those registers, with no result object.
 //!
-//! The interpreter runs them on `Concrete` (`generator_windows::lane_resume_generator`); a
-//! step the lane does not resume takes the general step.
+//! The interpreter runs them on `Concrete` (`generator_windows::lane_resume_generator`, and
+//! `step_iteration_reads_of` from the lane's for-of and destructuring steps); a step the lane
+//! neither makes in place nor resumes takes the general step.
 
 use super::call::admit_room;
 use super::region::Region;

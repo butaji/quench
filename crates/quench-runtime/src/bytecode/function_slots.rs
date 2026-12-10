@@ -12,6 +12,7 @@ impl PackedHeader {
     pub(super) const PROTOTYPE_UNOBSERVABLE: u8 = 1 << 5;
     pub(super) const INHERITED_WITH_SCOPE: u8 = 1 << 6;
 
+    #[inline]
     pub(super) fn word(value: Option<u32>) -> u32 {
         let word = value.unwrap_or(NO_WORD);
         assert!(
@@ -113,6 +114,7 @@ pub(super) enum Unlowered {
 }
 
 impl Unlowered {
+    #[inline]
     pub(super) fn function(&self, header: FunctionHeader) -> Function {
         match self {
             Self::Record(function) => Function::clone(function),
@@ -123,6 +125,7 @@ impl Unlowered {
         }
     }
 
+    #[inline]
     pub(super) fn into_function(self, header: FunctionHeader) -> Function {
         match self {
             Self::Record(function) => std::rc::Rc::unwrap_or_clone(function),
@@ -137,11 +140,13 @@ impl Unlowered {
 pub(super) struct UnlowerCell(pub(super) std::cell::Cell<Option<Unlowered>>);
 
 impl UnlowerCell {
+    #[inline]
     pub(super) fn new(unlowered: Option<Unlowered>) -> Self {
         Self(std::cell::Cell::new(unlowered))
     }
 
     /// `read` over the record, which stays in the slot.
+    #[inline]
     pub(super) fn with<R>(&self, read: impl FnOnce(Option<&Unlowered>) -> R) -> R {
         let unlowered = self.0.take();
         let result = read(unlowered.as_ref());
@@ -149,18 +154,22 @@ impl UnlowerCell {
         result
     }
 
+    #[inline]
     pub(super) fn set(&self, unlowered: Option<Unlowered>) {
         self.0.set(unlowered);
     }
 
+    #[inline]
     pub(super) fn take(&self) -> Option<Unlowered> {
         self.0.take()
     }
 
+    #[inline]
     pub(super) fn is_none(&self) -> bool {
         self.with(|unlowered| unlowered.is_none())
     }
 
+    #[inline]
     pub(super) fn get_mut(&mut self) -> &mut Option<Unlowered> {
         self.0.get_mut()
     }
@@ -195,17 +204,20 @@ impl FunctionSlot {
         }
     }
 
+    #[inline]
     pub(crate) fn compiled(function: Function) -> Self {
         Self::new(FunctionHeader::of(&function), Some(function), None)
     }
 
     /// A function whose record its program compiles again on the function's first read.
+    #[inline]
     pub(crate) fn released(header: FunctionHeader) -> Self {
         Self::new(header, None, None)
     }
 
     /// A function whose load settled its dispatch class, the header's last fact, and left
     /// the rest of its lowering to its first read.
+    #[inline]
     pub(crate) fn unlowered(function: Function) -> Self {
         Self::new(
             FunctionHeader::of(&function),
@@ -215,6 +227,7 @@ impl FunctionSlot {
     }
 
     /// An unlowered function its load leaves unread: its record kept packed until its first read.
+    #[inline]
     pub(crate) fn unlowered_packed(function: Function) -> Self {
         Self::new(
             FunctionHeader::of(&function),
@@ -269,6 +282,7 @@ impl FunctionSlot {
     }
 
     /// Drops the record, which its program compiles again on the function's next read.
+    #[inline]
     pub(super) fn release(&mut self) {
         self.record.take();
         self.unlowered.take();

@@ -331,6 +331,7 @@ impl Vm {
     /// allocating nothing: a typed array's geometry and buffer, or a DataView's, Map's or
     /// Set's size accessors. `None`
     /// for any other getter or receiver, whose call the general path makes.
+    #[inline]
     pub fn pure_native_getter_value(&self, getter: Value, this: Value) -> Option<Value> {
         self.pure_native_value(self.pure_native_getter(getter)?, this)
     }

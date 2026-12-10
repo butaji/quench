@@ -13,11 +13,13 @@ pub(super) const OWNER_KEY_HALF_BITS: u32 = u32::BITS;
 #[cfg(test)]
 pub(super) const OFFSET_RADIX_PASSES: u32 = OWNER_KEY_HALF_BITS / OFFSET_RADIX_BITS;
 
+#[inline]
 pub(super) fn pack_offset_owner(offset: usize, owner: usize) -> u64 {
     debug_assert!(offset <= u32::MAX as usize && owner <= u32::MAX as usize);
     ((offset as u64) << OWNER_KEY_HALF_BITS) | owner as u64
 }
 
+#[inline]
 pub(super) fn owner_of_packed(key: u64) -> usize {
     (key & u64::from(u32::MAX)) as usize
 }

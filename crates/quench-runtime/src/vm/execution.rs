@@ -15,6 +15,7 @@ impl Vm {
         self.execution.interrupt.clone()
     }
 
+    #[inline]
     pub fn check_execution_interrupt(&self) -> Result<(), JsError> {
         if self.execution.interrupt.is_termination_requested() {
             Err(JsError::execution_terminated())
@@ -28,6 +29,7 @@ impl Vm {
         self.heap.root(value)
     }
 
+    #[inline]
     pub(crate) fn update_root(&mut self, root: RootId, value: Value) -> bool {
         self.heap.update_root(root, value)
     }
@@ -51,18 +53,22 @@ impl Vm {
         self.heap.release_root(root)
     }
 
+    #[inline]
     pub(crate) fn root_scoped(&mut self, value: Value) -> RootId {
         self.heap.root_scoped(value)
     }
 
+    #[inline]
     pub(crate) fn scoped_root_height(&self) -> usize {
         self.heap.scoped_root_height()
     }
 
+    #[inline]
     pub(crate) fn release_root_scope(&mut self, height: usize) {
         self.heap.release_root_scope(height);
     }
 
+    #[inline]
     pub(crate) fn release_root_scope_keeping(&mut self, height: usize, keep: &[RootId]) {
         self.heap.release_root_scope_keeping(height, keep);
     }
@@ -70,6 +76,7 @@ impl Vm {
     /// Whether a global name read of `atom` may keep the global object's own data property as
     /// its hint: no realm, active or not, declares a global lexical binding of it, so a realm
     /// switch keeps every hint. A later declaration drops them (`note_global_lexical_names`).
+    #[inline]
     pub fn global_name_hintable(&self, atom: Atom) -> bool {
         !self.realm.shadows_global_name(atom)
     }
@@ -80,6 +87,7 @@ impl Vm {
     }
 
     /// Evaluate host-supplied global scripts, then `program`, in one realm.
+    #[inline]
     pub(crate) fn execute_after_scripts(
         &mut self,
         scripts: &[(&str, &str)],
@@ -88,6 +96,7 @@ impl Vm {
         self.execute_with_job_drain(program, scripts, true)
     }
 
+    #[inline]
     pub(crate) fn execute_deferred_jobs(
         &mut self,
         program: &ResidualProgram,
@@ -128,6 +137,7 @@ impl Vm {
 
     /// `execute_deferred_jobs` in a VM `restore_snapshot` restored, whose main program is
     /// `program`: the host resumes its installation where the snapshot left it.
+    #[inline]
     pub(crate) fn execute_restored(&mut self, program: &ResidualProgram) -> Result<Value, JsError> {
         self.resume_restored()?;
         self.run_main(program, false)
@@ -135,6 +145,7 @@ impl Vm {
 
     /// Resumes the host of a VM restored from a run saved at rest (`snapshot_at_rest`), whose
     /// main program has already run: the run continues from the host's own sources.
+    #[inline]
     pub(crate) fn resume_restored(&mut self) -> Result<(), JsError> {
         self.check_execution_interrupt()?;
         self.resume_host()
@@ -172,6 +183,7 @@ impl Vm {
         result
     }
 
+    #[inline]
     pub(crate) fn finish_deferred_execution(&mut self, program: &ResidualProgram) {
         self.report_execution(program);
     }

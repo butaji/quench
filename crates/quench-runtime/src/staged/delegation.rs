@@ -122,7 +122,7 @@ fn delegate_iterator<S: Stage, F: CallFrame<S>>(
             frame.write(stage, delegation.iterator, iterator, fact);
             Some(iterator)
         },
-        |_| Some(held),
+        #[inline(always)] |_| Some(held),
     )
 }
 
@@ -145,7 +145,7 @@ fn next_method<S: Stage, F: CallFrame<S>>(
             frame.write(stage, delegation.next, method, fact);
             Some(method)
         },
-        |_| Some(held),
+        #[inline(always)] |_| Some(held),
     )
 }
 

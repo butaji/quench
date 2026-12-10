@@ -21,6 +21,7 @@ impl ArrayElements {
     }
 
     /// A double backing's words that hold no hole (`ElementViews::Double`); `None` otherwise.
+    #[inline]
     pub fn packed_double_values(&self) -> Option<&[f64]> {
         self.double_values().filter(|_| self.holds_no_hole())
     }

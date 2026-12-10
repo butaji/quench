@@ -4,6 +4,7 @@ use super::*;
 
 impl WasmModule {
     /// Source type-index facts, shared by every entry and instance of this module.
+    #[inline]
     pub fn types(&self) -> &WasmTypes {
         &self.signatures.declarations
     }
@@ -25,6 +26,7 @@ impl WasmModule {
     }
 
     /// Imports in table-index order, derived from the table declarations.
+    #[inline]
     pub fn table_imports(&self) -> impl Iterator<Item = &WasmImportName> {
         self.tables
             .iter()
@@ -35,6 +37,7 @@ impl WasmModule {
     }
 
     /// Import order is derived from declaration indices, independent of resource kind.
+    #[inline]
     pub fn imports(&self) -> Vec<&WasmImportName> {
         self.import_kinds()
             .into_iter()
@@ -57,18 +60,21 @@ impl WasmModule {
     }
 
     /// Attach the export section's entries in declaration order.
+    #[inline]
     pub fn with_exports(mut self, exports: Vec<WasmExport>) -> Self {
         self.exports = exports.into();
         self
     }
 
     /// Attach the module's custom sections in module order.
+    #[inline]
     pub fn with_custom_sections(mut self, sections: Vec<WasmCustomSection>) -> Self {
         self.custom_sections = sections.into();
         self
     }
 
     /// The contents of the custom sections named `name`, in module order.
+    #[inline]
     pub fn custom_sections_named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a [u8]> {
         self.custom_sections
             .iter()
@@ -76,14 +82,17 @@ impl WasmModule {
             .map(|section| &*section.bytes)
     }
 
+    #[inline]
     pub fn exports(&self) -> &[WasmExport] {
         &self.exports
     }
 
+    #[inline]
     pub fn residual(&self) -> &ResidualProgram {
         &self.program
     }
 
+    #[inline]
     pub fn function(&self, index: u32) -> Option<WasmFunction> {
         self.signatures.get(index as usize)?;
         Some(WasmFunction {

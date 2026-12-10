@@ -13,27 +13,28 @@ pub(in crate::vm::regexp) struct ExecStart {
     pub(in crate::vm::regexp) start: usize,
 }
 
-/// `exec_start` of an integer `lastIndex`: the same meaning, with the conversion of an int32
-/// made as the Number's (`ToLength` of a negative is 0).
+/// `exec_start` of an integer `lastIndex`: the same meaning, with `ToLength` of an int32 its
+/// value clamped at 0, no conversion through a Number.
 #[inline(always)]
 pub(in crate::vm::regexp) fn exec_start_int(flags: RegExpFlags, last_index: i32) -> ExecStart {
-    exec_start(flags, f64::from(last_index))
+    exec_start_from(flags, || usize::try_from(last_index).unwrap_or(0))
 }
 
 /// The search start of a RegExp of `flags` from its `lastIndex` Number `last_index`: `ToLength`
 /// of it where stateful, else 0 (steps 2-12 of RegExpBuiltinExec).
 #[inline(always)]
 pub(in crate::vm::regexp) fn exec_start(flags: RegExpFlags, last_index: f64) -> ExecStart {
+    exec_start_from(flags, || crate::units::to_length(last_index))
+}
+
+/// `exec_start` with `to_length`, the `ToLength` of `lastIndex`, read only where stateful.
+#[inline(always)]
+fn exec_start_from(flags: RegExpFlags, to_length: impl FnOnce() -> usize) -> ExecStart {
     let stateful = flags.intersects(RegExpFlags::GLOBAL.with(RegExpFlags::STICKY));
-    let start = if stateful {
-        crate::units::to_length(last_index)
-    } else {
-        0
-    };
     ExecStart {
         stateful,
         sticky: flags.contains(RegExpFlags::STICKY),
-        start,
+        start: if stateful { to_length() } else { 0 },
     }
 }
 

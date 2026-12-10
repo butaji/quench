@@ -27,6 +27,7 @@ pub struct EnvironmentScope {
 
 impl EnvironmentScope {
     /// Whether this scope names its program and nothing else, as a function activation's does.
+    #[inline]
     pub(super) fn is_program_only(&self) -> bool {
         !self.root_eval_scope
             && self.binding_site_pc.is_none()
@@ -49,6 +50,7 @@ pub(super) const INLINE_PROGRAM_SHIFT: u32 = INLINE_SCOPE_TAG.trailing_ones();
 pub(super) static NO_DYNAMIC_BINDINGS: EnvironmentBindings = EnvironmentBindings::Owned(Vec::new());
 
 impl EnvironmentScopeRef {
+    #[inline]
     pub fn new(scope: EnvironmentScope) -> Self {
         if scope.is_program_only()
             && let Some(inline) = Self::inline(scope.program)
@@ -84,6 +86,7 @@ impl EnvironmentScopeRef {
         })
     }
 
+    #[inline]
     pub(super) fn boxed(scope: EnvironmentScope) -> Self {
         let pointer = Box::into_raw(Box::new(scope));
         Self(std::num::NonZeroUsize::new(pointer as usize).expect("a box is never null"))
@@ -106,19 +109,23 @@ impl EnvironmentScopeRef {
         }
     }
 
+    #[inline]
     pub(crate) fn root_eval_scope(&self) -> bool {
         self.scope().is_some_and(|scope| scope.root_eval_scope)
     }
 
+    #[inline]
     pub(crate) fn binding_site_pc(&self) -> Option<u32> {
         self.scope().and_then(|scope| scope.binding_site_pc)
     }
 
+    #[inline]
     pub(crate) fn dynamic_bindings(&self) -> &EnvironmentBindings {
         self.scope()
             .map_or(&NO_DYNAMIC_BINDINGS, |scope| &scope.dynamic_bindings)
     }
 
+    #[inline]
     pub(crate) fn with_objects(&self) -> &[Value] {
         self.scope().map_or(&[], |scope| &scope.with_objects)
     }
@@ -132,6 +139,7 @@ impl EnvironmentScopeRef {
         unsafe { &mut *(self.0.get() as *mut EnvironmentScope) }
     }
 
+    #[inline]
     pub(crate) fn to_scope(&self) -> EnvironmentScope {
         self.scope().cloned().unwrap_or_else(|| EnvironmentScope {
             program: self.program(),

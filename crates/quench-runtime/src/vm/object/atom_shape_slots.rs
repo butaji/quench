@@ -270,6 +270,7 @@ impl Vm {
         self.shape.attribute_memo.record(shape, key, attributes);
         attributes
     }
+    #[inline]
     pub fn shape_keys(&self, shape: u32) -> Vec<PropertyKey> {
         self.shape_entries(shape).map(|(key, _)| key).collect()
     }

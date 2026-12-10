@@ -105,7 +105,7 @@ pub(crate) struct LanePlans {
     pub(super) nested: Option<[(quench_runtime::staged::ic::IcOp<'static>, u16, Form); 2]>,
     pub(super) host: Option<quench_runtime::staged::property::FieldPlan<'static>>,
     pub(super) entry: Option<quench_runtime::staged::property::EntryKind>,
-    pub(super) own: Option<(u32, u16)>,
+    pub(super) own: Option<(u32, u16, Option<u32>)>,
 }
 
 impl quench_runtime::staged::property::PlanSource for LanePlans {
@@ -118,8 +118,8 @@ impl quench_runtime::staged::property::PlanSource for LanePlans {
             return Some(host);
         }
         use quench_runtime::staged::property::FieldPlan;
-        if let Some((layout, slot)) = self.own {
-            return Some(FieldPlan::Own { layout, slot });
+        if let Some((layout, slot, form)) = self.own {
+            return Some(FieldPlan::Own { layout, slot, form });
         }
         match (self.read.as_ref(), self.entry) {
             (Some((ops, len)), Some(entry)) if *len > 0 => Some(FieldPlan::Hinted {

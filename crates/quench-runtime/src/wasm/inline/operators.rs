@@ -16,6 +16,7 @@ pub(super) fn nesting_after(nesting: usize, operator: &Operator<'_>) -> usize {
     }
 }
 
+#[inline]
 pub(super) fn numeric_value_type(ty: &WasmType) -> Option<ValType> {
     Some(match ty {
         WasmType::I32 => ValType::I32,
@@ -26,6 +27,7 @@ pub(super) fn numeric_value_type(ty: &WasmType) -> Option<ValType> {
     })
 }
 
+#[inline]
 pub(super) fn numeric(ty: &ValType) -> bool {
     matches!(
         ty,
@@ -53,6 +55,7 @@ pub(super) fn disqualifies(operator: &Operator<'_>) -> bool {
     )
 }
 
+#[inline]
 pub(super) fn calls(operator: &Operator<'_>) -> bool {
     matches!(
         operator,
@@ -75,6 +78,7 @@ pub(super) fn default_value<'a>(ty: ValType) -> Operator<'a> {
 }
 
 /// Adds the ascending indices of `from` to the ascending `into`.
+#[inline]
 pub(super) fn union(into: &mut Vec<u32>, from: &[u32]) {
     if from.iter().all(|index| into.binary_search(index).is_ok()) {
         return;

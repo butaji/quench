@@ -135,6 +135,7 @@ impl Fuses {
 
     /// Notes that a cached value relies on `fuse` never changing: dropping every proof
     /// (`forget_all`) counts as a change of it.
+    #[inline]
     pub(crate) fn guard(&mut self, fuse: IntactFuse) {
         self.guarded |= 1 << fuse as usize;
     }
@@ -177,6 +178,7 @@ impl Fuses {
 
     /// A change of watched prototype `subject`'s layout or elements: the slots its fuses name
     /// may move, so each is proved again on its next use.
+    #[inline]
     pub(crate) fn note_layout_change(&mut self, subject: u32) {
         for (fuse, record) in self.records.iter_mut().enumerate() {
             if record.subject == subject && record.state == FuseState::Intact {
@@ -199,6 +201,7 @@ impl Fuses {
     }
 
     /// Every proof is made again: no subject names the change (a restored heap).
+    #[inline]
     pub(crate) fn forget_all(&mut self) {
         let changed = self.changed | self.guarded;
         *self = Self {

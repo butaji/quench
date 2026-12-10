@@ -38,6 +38,7 @@ pub(crate) struct RegExpMeta {
 pub(crate) struct RegExpMatcher(pub(crate) std::cell::OnceCell<Rc<quench_regexp::Regex>>);
 
 impl RegExpMatcher {
+    #[inline]
     pub(crate) fn compiled(matcher: Rc<quench_regexp::Regex>) -> Self {
         Self(std::cell::OnceCell::from(matcher))
     }
@@ -61,6 +62,7 @@ pub(crate) enum RegExpLegacyOwner {
 }
 
 impl RegExpLegacyOwner {
+    #[inline]
     pub(crate) fn constructor(self) -> Value {
         match self {
             Self::Enabled(owner) | Self::Disabled(owner) => owner,
@@ -86,12 +88,14 @@ pub(crate) enum SymbolKind {
 }
 
 impl SymbolData {
+    #[inline]
     pub fn public(description: Option<String>) -> Self {
         Self {
             description: description.map(String::into_boxed_str),
             kind: SymbolKind::Public,
         }
     }
+    #[inline]
     pub(crate) fn host_private(description: Option<String>) -> Self {
         Self {
             description: description.map(String::into_boxed_str),

@@ -23,6 +23,7 @@ const EXPONENT_BIAS: u64 = (f64::MAX_EXP - 1) as u64;
 const MANTISSA_BITS: u32 = f64::MANTISSA_DIGITS - 1;
 
 /// `2^exponent` as f64 bits.
+#[inline]
 pub(crate) const fn pow2_bits(exponent: u32) -> u64 {
     (EXPONENT_BIAS + exponent as u64) << MANTISSA_BITS
 }

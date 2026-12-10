@@ -70,6 +70,7 @@ impl Vm {
         }
     }
     /// Notes that `site`'s per-site cache entries change (`field_cache_writes`).
+    #[inline]
     pub fn note_field_cache_write(&mut self, site: usize) {
         if let Some(sites) = &mut self.field.cache_writes {
             if sites.len() < self.field.caches.len() / FIELD_CACHE_SPARSE_RESET_SHARE {

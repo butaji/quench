@@ -59,6 +59,7 @@ impl ArrayElements {
     /// An empty double backing of one owner with room for its first appends, where backings
     /// take the double kind (`double_elements`); the shared empty header where they do not.
     /// A TypeScript `number[]` binding's empty literal starts with it (`Vm::make_array`).
+    #[inline]
     pub(crate) fn double_with_room() -> Self {
         if !double_elements() {
             return Self::new();

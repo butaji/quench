@@ -101,6 +101,7 @@ pub enum ValueType {
 
 impl ValueType {
     /// Whether the type is `undefined` or `null`.
+    #[inline]
     pub fn is_nullish(self) -> bool {
         matches!(self, ValueType::Undefined | ValueType::Null)
     }

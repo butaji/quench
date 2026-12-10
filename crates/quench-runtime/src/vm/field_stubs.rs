@@ -107,7 +107,7 @@ impl Vm {
             return Some(hit);
         }
         let (value, hit) = self.polymorphic_field_entry_hit(p, object, site)?;
-        if let PolymorphicHit::Own(entry) | PolymorphicHit::Holder(entry) = hit
+        if let PolymorphicHit::Own { entry, .. } | PolymorphicHit::Holder(entry) = hit
             && !self.is_private_name(atom)
         {
             self.field.stubs.insert(atom, entry);
@@ -146,7 +146,7 @@ impl Vm {
                     .property_get_flat(receiver, usize::from(entry.slot))
             };
             self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
-            return Some((value, PolymorphicHit::Own(entry)));
+            return Some((value, PolymorphicHit::own(receiver, entry.slot)));
         }
         let holder = self.heap.record_prototype(receiver)?;
         if holder.exact_shape() != entry.holder {

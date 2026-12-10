@@ -180,9 +180,9 @@ impl LaneStack {
 impl LaneStack {
     /// Every frame, innermost first, where it is (`walk_innermost`). A reader calls no
     /// `activations` while it walks.
-    #[inline]
+    #[inline(always)]
     pub fn frames_innermost(&self) -> impl Iterator<Item = ActivationView> + '_ {
-        self.walk_innermost().map(|(frame, _)| frame)
+        walk::Frames(self.walk_innermost())
     }
 
     /// The activation `depth` above the outermost, as `activations()[depth]` would read it once
@@ -249,7 +249,7 @@ impl LaneStack {
     /// Every frame innermost first, where it is (`Walk`). The side records, seals and
     /// records change only through `&mut self` and `spill_plain`, which no walk calls: a reader
     /// calls no `activations` while it walks.
-    #[inline]
+    #[inline(always)]
     pub fn walk_innermost(&self) -> Walk<'_> {
         // SAFETY: the walk's contract above.
         let (records, sides, segments) = unsafe {

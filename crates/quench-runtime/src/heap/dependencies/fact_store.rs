@@ -17,10 +17,12 @@ pub(crate) struct FactStore {
 impl FactStore {
     /// The store whose `count` entries start at `entries`, which stay mapped for as long as
     /// the heap does.
+    #[inline]
     pub(crate) fn new(entries: NonNull<[std::cell::Cell<u64>; 2]>, count: u32) -> Self {
         Self { entries, count }
     }
 
+    #[inline]
     pub(super) fn clear(self, entry: u32) {
         if entry < self.count {
             // SAFETY: `entry` is below the mapping's entry count (`new`).

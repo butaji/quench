@@ -18,6 +18,7 @@ pub(super) struct Header {
     pub(super) constants: Vec<Constant>,
 }
 
+#[inline]
 pub(super) fn read_magic_and_abi(input: &mut BinaryReader<'_>) -> Result<(), String> {
     input.magic(RESIDUAL_MAGIC)?;
     if input.u64()? != crate::bytecode::ResidualProgram::RUNTIME_ABI_FINGERPRINT {

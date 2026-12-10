@@ -42,12 +42,14 @@ pub(super) fn parent_construction_check<'a>(
 }
 
 /// Whether `record` addresses local `slot` as one of its operands.
+#[inline]
 pub(super) fn addresses_local_slot(record: &WideInstruction, slot: u16) -> bool {
     record
         .addressed_local_slots()
         .any(|addressed| addressed == slot)
 }
 
+#[inline]
 pub(super) fn has_plain_result(record: &WideInstruction) -> bool {
     record.result_flags() == 0
 }
@@ -73,11 +75,13 @@ pub(super) fn rest_super_construct(
 }
 
 /// Whether `binds` binds `this` to the result of `construct`.
+#[inline]
 pub(super) fn binds_this(binds: &WideInstruction, construct: &WideInstruction) -> bool {
     binds.op() == Op::InitializeThis && binds.a() == construct.result_register()
 }
 
 /// Whether `load` loads `undefined` from the constant pool, with no result flags.
+#[inline]
 pub(super) fn undefined_const_load(load: &WideInstruction, constants: &[Constant]) -> bool {
     load.op() == Op::LoadConst
         && load.result_flags() == 0
@@ -138,6 +142,7 @@ pub(super) fn forwards_this_method(
 }
 
 /// Whether the records `method` and `apply` read `this.<method>`, then `apply` from it.
+#[inline]
 pub(super) fn reads_method_and_apply(method: &WideInstruction, apply: &WideInstruction) -> bool {
     method.op() == Op::GetField
         && method.b() == FieldBase::THIS.0
@@ -166,6 +171,7 @@ pub(super) fn loads_this_and_arguments(
 }
 
 /// Whether the records `undefined` and `completion` load `undefined` and return it.
+#[inline]
 pub(super) fn returns_undefined(
     undefined: &WideInstruction,
     completion: &WideInstruction,

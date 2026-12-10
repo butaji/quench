@@ -85,6 +85,7 @@ mod env_frames;
 mod frame_trait;
 pub(crate) use env_frames::open_environment_slot;
 use env_frames::*;
+pub(crate) use env_frames::aliases_arguments;
 #[path = "lane_frame/fields.rs"]
 mod fields;
 #[macro_use]

@@ -443,7 +443,7 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
 
 impl<const ACC: u8> LaneFrame<ACC> {
     /// The function record of `object` a plan that starts from functions reads first (`function_receiver`).
-    #[inline]
+    #[inline(always)]
     fn function_receiver_of(
         heap: *const Vm,
         object: u64,
@@ -460,8 +460,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     /// The receiver of a row whose plan divides no objects: a trusted `this`'s direct record, else the
-    /// property stage's own receiver (`property::receiver`). On every property row's path: an out-of-line call here
-    /// tripled the field rows' Ir when an unrelated change moved LLVM's inlining budget.
+    /// property stage's own receiver (`property::receiver`).
     #[inline(always)]
     fn undivided_receiver(
         &mut self,

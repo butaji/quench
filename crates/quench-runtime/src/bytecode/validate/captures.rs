@@ -96,6 +96,7 @@ pub(super) fn selective_capture_layout_is_eligible(
 }
 
 /// Whether any instruction of `function`, wide or not, makes a closure. // AUDIT(TOD-2540 #16) open work order (do it, then delete this comment; never delete it unfixed): Delete this twin of any_makes_closure; use the shared lazy Function::makes_closure() instead of rescanning code and wide.
+#[inline]
 pub(super) fn makes_any_closure(function: &super::super::Function) -> bool {
     function
         .code

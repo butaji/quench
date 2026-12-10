@@ -103,7 +103,7 @@ impl Vm {
         quench_runtime::vm::engine_types::LaneView,
         Option<&quench_runtime::vm::engine_types::LaneView>,
     )> {
-        let proper_tail_calls = self.host.proper_tail_calls();
+        let proper_tail_calls = self.execution.proper_tail_calls;
         self.programs
             .plan_lane_view(id, function, |code, constants, kind, live, sites| {
                 derive_lane_view(
