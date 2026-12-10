@@ -2135,6 +2135,7 @@ dependencies = [
  "quench-alloc",
  "quench-js-check",
  "quench-layers",
+ "quench-lua",
  "quench-regexp",
  "quench-runtime",
  "quench-stack",
@@ -2239,6 +2240,16 @@ dependencies = [
  "quench-tier-corpus",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "quench-lua"
+version = "0.1.0"
+dependencies = [
+ "quench-alloc",
+ "quench-layers",
+ "quench-runtime",
+ "rustc-hash",
 ]
 
 [[package]]

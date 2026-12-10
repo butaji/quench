@@ -96,6 +96,8 @@ quench::install_process_start!();
 const ARGUMENT_PAIR: usize = 2;
 /// The status of a run whose result file could not be written.
 const RESULT_WRITE_FAILURE_STATUS: u8 = 2;
+/// File extension routed directly to the Lua front-end (`route_lua`).
+const LUA_EXTENSION: &str = ".lua";
 
 /// The C runtime's entry, in place of the Rust runtime's start, which reads `/proc/self/maps`
 /// for the main thread's stack guard (115K instructions and ten system calls of a P0 start's
@@ -127,9 +129,12 @@ fn run() -> std::process::ExitCode {
     record_test_case_result(status)
 }
 
-/// Runs the command the arguments name: a `qimg` route, the AOT compile command, or the CLI.
+/// Runs the command the arguments name: a `qimg` route, a `.lua` script, the AOT compile command, or the CLI.
 fn dispatch(arguments: Vec<String>) -> Result<std::process::ExitCode, String> {
     if let Some(result) = quench::qimg::route(&arguments) {
+        return result;
+    }
+    if let Some(result) = route_lua(&arguments) {
         return result;
     }
     if arguments
@@ -139,6 +144,16 @@ fn dispatch(arguments: Vec<String>) -> Result<std::process::ExitCode, String> {
         return compile_command(arguments);
     }
     quench::shared_run::run_shared_cli(arguments)
+}
+
+/// Routes `.lua` invocations (with optional leading JIT mode flags) to `quench-lua`.
+fn route_lua(arguments: &[String]) -> Option<Result<std::process::ExitCode, String>> {
+    let first = arguments
+        .iter()
+        .find(|arg| !quench_runtime::JitMode::is_flag(arg))?;
+    first
+        .ends_with(LUA_EXTENSION)
+        .then(|| quench_lua::run_cli(arguments))
 }
 
 /// `compile` is the AOT compile command; `--build-aot` is an alias of it.

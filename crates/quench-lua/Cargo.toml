@@ -1,0 +1,31 @@
+[package]
+name = "quench-lua"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "MIT"
+description = "Minimal Lua 5.4 front-end on Quench Runtime"
+
+[lib]
+doctest = false
+
+[[bin]]
+name = "quench-lua"
+path = "src/bin/quench_lua.rs"
+
+[features]
+default = ["lane", "native-execution"]
+lane = ["quench-runtime/lane", "quench-layers/lane"]
+native-execution = ["quench-runtime/native-execution", "quench-layers/native-execution"]
+jit = ["lane", "quench-runtime/jit", "quench-layers/jit"]
+
+[dependencies]
+quench-runtime = { path = "../quench-runtime", default-features = false }
+quench-layers = { path = "../quench-layers", default-features = false }
+rustc-hash = "2.1"
+
+[target.'cfg(unix)'.dependencies]
+quench-alloc = { path = "../quench-alloc" }
+
+[lints]
+workspace = true
