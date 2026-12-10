@@ -1,6 +1,7 @@
 //! object descriptor builtins: typed array definition.
 
 use super::*;
+use crate::api::DescriptorFields;
 
 impl Vm {
     pub(in crate::vm) fn typed_array_index_key(key: &str) -> TypedArrayIndexKey {
@@ -40,7 +41,7 @@ impl Vm {
         p: &ResidualProgram,
         target: Value,
         index: usize,
-        descriptor: PropertyDescriptorRecord,
+        descriptor: DescriptorFields<Value>,
     ) -> Result<bool, JsError> {
         let invalid_kind = descriptor.has_accessor_fields();
         let invalid_attributes = descriptor.writable == Some(false)

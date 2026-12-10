@@ -21,6 +21,24 @@ pub(super) fn admits_window_in_lane(vm: &Vm, target: &ScriptCallTarget, argc: u1
         && activation_room_in_lane(vm, target)
 }
 
+/// The values a leaf call of `target` passed `argc` copies into its window, where the stack holds
+/// it: all of them where its parameters take them, else its parameters' worth where the values
+/// past them are unobservable. A leaf reads no `arguments` (`call_body_forms::keeps_frame_state`),
+/// so only a sloppy function's legacy `f.arguments` reflects them, as `() => {}` called with a
+/// logger's arguments shows.
+#[inline(always)]
+pub(super) fn leaf_window_argc(vm: &Vm, target: &ScriptCallTarget, argc: u16) -> Option<u16> {
+    let copied =
+        if quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(argc)) {
+            argc
+        } else if target.this_binding != ThisBinding::Sloppy {
+            target.params
+        } else {
+            return None;
+        };
+    activation_room_in_lane(vm, target).then_some(copied)
+}
+
 /// Where the lane continues after a frameless activation's tier prologue (the tier prologue row (`PrologueFrame::tier_prologue`)): at the record
 /// a compiled body's result completes (`Vm::js_tier_activation_entry`), result in its register, else at its first
 /// record. Shared by the prologue's staged row (`EntryHost`) and its hand body.

@@ -1,6 +1,7 @@
 //! Ordinary [[Set]] for named properties: the receiver walk, data and accessor creation, and proxy and typed-array receivers.
 
 use super::*;
+use crate::vm::private_slots::refusals::PrivateAccess;
 
 #[path = "property_set/receiver_proxy.rs"]
 mod receiver_proxy;
@@ -58,7 +59,7 @@ impl Vm {
         }
         let _stack = self.enter_stack()?;
         if self.is_private_name(atom) {
-            self.check_private_brand(p, target, atom)?;
+            self.check_private_brand(p, target, atom, PrivateAccess::Write)?;
             if self.set_private_field_value(p, target, atom, value) {
                 return Ok(true);
             }

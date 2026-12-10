@@ -21,6 +21,19 @@ impl<'a> Compiler<'a> {
         self.rewrite_now(function)
     }
 
+    /// Starts the rewrites of function `id`, which the load finished early. A load that
+    /// encodes it writes it unlowered (`LOAD_RECORDS_UNLOWERED`), so its rewrites wait for its
+    /// first read as a kept record's do (`defers_kept_rewrites`); only one that runs pays them.
+    pub(super) fn start_early_rewrite(&mut self, id: u32, function: &mut BcFunction) -> replay::Rewrite {
+        if !cfg!(feature = "verify-replay")
+            && self.replays.load_encoding.is_some()
+            && self.defers_kept_rewrites(id as usize, function)
+        {
+            return replay::Rewrite::Deferred;
+        }
+        self.start_rewrite(function)
+    }
+
     /// Runs the rewrites of `function` at the load, and says where the sites they add start.
     fn rewrite_now(&mut self, function: &mut BcFunction) -> replay::Rewrite {
         let start = replay::RewriteStart {
@@ -113,13 +126,13 @@ impl<'a> Compiler<'a> {
 
     /// Settles `function`, whose rewrites started as `rewrite`. The record is released after
     /// and only its header stays, so a load that drops it settles just the dispatch class the
-    /// header keeps. One that encodes it finishes it as a replay would, against tables whose
-    /// entries for it are final (`lower_settled`); `verify-replay` keeps the whole record to
-    /// compare each replay with.
+    /// header keeps, and one that encodes it writes it unlowered for its first read to lower
+    /// (`LOAD_RECORDS_UNLOWERED`). `verify-replay` lowers it here, against tables whose entries
+    /// for it are final (`lower_settled`), and keeps the whole record to compare each replay with.
     pub(super) fn settle_early(&mut self, rewrite: &Rewrite, function: &mut BcFunction) {
-        if matches!(rewrite, Rewrite::Deferred) {
+        if matches!(rewrite, Rewrite::Deferred) && self.replays.load_encoding.is_none() {
             // Its replay settles it after its rewrites.
-        } else if cfg!(feature = "verify-replay") || self.replays.load_encoding.is_some() {
+        } else if cfg!(feature = "verify-replay") {
             let undefined_constant = self.constant(Constant::Undefined);
             let solved = self.lower_function(function, undefined_constant);
             function.register_roots = liveness::register_roots_from(

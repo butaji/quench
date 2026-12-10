@@ -156,7 +156,8 @@ impl Function {
         }
     }
 
-    /// Whether an ordinary call's activation rides an environment window. An ordinary call places
+    /// Whether an ordinary call's activation, or a base class constructor's construction
+    /// (`constructs_frameless`), rides an environment window. An ordinary call places
     /// its arguments in the window's locals and fills the registers with `undefined`, but for the
     /// parameters promoted in place, parameter `k` in register `k` (`parameters_promoted_in_place`),
     /// which it places in their registers as a plain activation's call does: a function that makes
@@ -167,7 +168,7 @@ impl Function {
         tables: &impl FactTables,
         shape: &ActivationShape,
     ) -> bool {
-        shape.in_loop
+        (shape.in_loop || self.constructs_frameless(tables))
             && self.parent.is_some()
             && (self.local_registers.is_empty() || self.parameters_promoted_in_place() != 0)
             && self.initial_register == InitialRegister::Undefined

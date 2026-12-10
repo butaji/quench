@@ -64,12 +64,13 @@ pub(crate) fn window_local_handler(
     // its window (`Vm::root_binding`).
     let plain = function.parent.is_some() && plain_frame_local(function, own);
     if !plain {
-        // The record leaves for the general store, load or initialization (`row_miss`), which takes the
-        // binding rules of the activation it runs in. An environment slot keeps its own row.
+        // The record takes its hand handler (`checked_local_hand`): an environment slot's dead zone opens
+        // in place, any other access leaves for the general step, which takes the binding rules of the
+        // activation it runs in. An environment slot's load or store keeps its own row.
         return if environment_slot {
             None
         } else {
-            Some(row_miss::<FLAG_UNREAD>(op))
+            Some(super::lane_frame::checked_local_hand(op))
         };
     }
     plain_local_row(op)

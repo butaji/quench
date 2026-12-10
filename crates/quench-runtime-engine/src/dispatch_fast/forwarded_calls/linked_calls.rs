@@ -1,6 +1,7 @@
 //! dispatch_fast: the bindings of forwarded calls of the callee a call site links, passed their values
 //! as a spread's or a forwarded call's (`passed_linked_binding_in_lane`); the handler runs the staged
 //! activation of the binding (`call_misses::linked_step`).
+use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 use super::*;
 
 /// The activation a linked call binds: a plain call's push of `.1` values (`step_entry_of`), or a
@@ -20,7 +21,7 @@ pub(in crate::dispatch_fast) fn spread_linked_binding_in_lane<'a>(
     (r, ip): (Registers, Ip),
     i: &LaneInstruction,
     (list, length): (Value, usize),
-    decoded: &'a mut [Value; FRAME_CALL_INLINE_ARGUMENTS],
+    decoded: &'a mut [Value; INLINE_ARGUMENTS],
     slot: &'a mut Option<ScriptCallTarget>,
 ) -> Option<LinkedCall<'a>> {
     let argc = u16::try_from(length).ok()?;
@@ -66,7 +67,14 @@ pub(in crate::dispatch_fast) fn passed_linked_binding_in_lane<'a>(
         .linked_script_call_entry(callee, &i.call_link)
         .map(|target| unsafe { &*target })?;
     if target.entry == CallEntry::Gathers && target.forms & TARGET_GATHERS_KEEPING == 0 {
-        return gathering_linked_binding_in_lane(cx, (r, ip), i, target, (passed, argc, valid), slot);
+        return gathering_linked_binding_in_lane(
+            cx,
+            (r, ip),
+            i,
+            target,
+            (passed, argc, valid),
+            slot,
+        );
     }
     plain_linked_binding_in_lane(cx, (r, ip), i, target, (passed, argc, valid))
 }
@@ -89,12 +97,24 @@ fn gathering_linked_binding_in_lane<'a>(
     }
     // Refused here, not by the activation: without room it makes the lane's activations
     // frames (`script_call_frame_in_lane`), after which the caller may not go on in the lane.
-    if plain_activation_refused(cx, vm, ip) || !admits_room_in_lane(vm, gathering_room(target, argc)) {
+    if plain_activation_refused(cx, vm, ip)
+        || !admits_room_in_lane(vm, gathering_room(target, argc))
+    {
         return None;
     }
     let this = call_this_in_lane(vm, target, r.get(i.c))?;
-    let target = if target.forms & TARGET_REST_VIEW != 0 { target } else { &*slot.insert(*target) };
-    Some(LinkedCall::Window(LaneWindowCall::gathering(cx, (r, ip), target, (passed, argc), this)))
+    let target = if target.forms & TARGET_REST_VIEW != 0 {
+        target
+    } else {
+        &*slot.insert(*target)
+    };
+    Some(LinkedCall::Window(LaneWindowCall::gathering(
+        cx,
+        (r, ip),
+        target,
+        (passed, argc),
+        this,
+    )))
 }
 
 /// The room a gathering activation of `target` takes for `argc` values: its own, plus the values
@@ -128,7 +148,18 @@ fn plain_linked_binding_in_lane<'a>(
     if valid < argc {
         return None;
     }
-    Some(LinkedCall::Plain(LanePlainEntry::<true, false> { cx, r, ip, target, passed, this, constructs: false }, argc))
+    Some(LinkedCall::Plain(
+        LanePlainEntry::<true, false> {
+            cx,
+            r,
+            ip,
+            target,
+            passed,
+            this,
+            constructs: false,
+        },
+        argc,
+    ))
 }
 
 /// Whether `target` takes the `argc` values of the linked call `i` as a plain call's push: it keeps

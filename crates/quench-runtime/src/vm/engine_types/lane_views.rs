@@ -105,7 +105,6 @@ impl LaneView {
         // SAFETY: as `lane_body`.
         match unsafe { &*self.tier().tier_lane.get() } {
             LaneBody::Unspecialized { .. } => "unspecialized",
-            LaneBody::Compiling { .. } => "compiling",
             LaneBody::Specialized { .. } => "specialized",
             LaneBody::Declined => "declined",
         }
@@ -269,7 +268,7 @@ impl LaneView {
         matches!(
             unsafe { &*self.tier().tier_lane.get() },
             LaneBody::Unspecialized { .. }
-        ) || self.compiling()
+        )
     }
 
     #[inline]
@@ -369,17 +368,5 @@ impl LaneView {
             runs: history.runs.saturating_add(runs),
             ..history
         });
-    }
-}
-
-impl LaneView {
-    /// Whether its body's code is compiling (`LaneBody::Compiling`).
-    #[inline]
-    pub fn compiling(&self) -> bool {
-        // SAFETY: as `lane_body`.
-        matches!(
-            unsafe { &*self.tier().tier_lane.get() },
-            LaneBody::Compiling { .. }
-        )
     }
 }

@@ -9,8 +9,8 @@
 //! attributes, so the snapshot costs one value per property, and a holder still in that shape
 //! with those values compares without lookups.
 
-use super::object_descriptors::PropertyDescriptorRecord;
 use super::*;
+use crate::api::DescriptorFields;
 
 /// A shape-held property's state: the slot value (unused by an accessor) and its attributes.
 #[derive(Clone, Copy, PartialEq)]
@@ -378,7 +378,8 @@ impl Vm {
                 .set_extensible(true);
         }
         let key = self.property_key_value(key);
-        let record = PropertyDescriptorRecord::from_attributes(property.value, property.attributes);
+        let record =
+            DescriptorFields::<Value>::from_attributes(property.value, property.attributes);
         let result = self.with_call_roots([key], |vm| {
             vm.define_own_property_record(p, holder, key, record)
         });

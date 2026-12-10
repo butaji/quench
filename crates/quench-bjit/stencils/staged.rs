@@ -24,7 +24,7 @@ pub(crate) use crate::typed_ir::Type;
 pub(crate) use object::Form;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) use register_frame::{
-    Constant, EnvironmentFrame, Frame, HostStepFrame, Step, jump_if, load_this, logical_not,
+    AllocationFrame, Constant, EnvironmentFrame, Frame, HostStepFrame, Step, jump_if, load_this, logical_not,
     read_arguments_binding, read_initialized_local, read_local, write_initialized_local,
     write_local,
 };
@@ -60,7 +60,7 @@ pub(crate) mod call_native;
 pub(crate) mod strings;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) use numeric::{
-    Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage, Overflow,
+    ArithFrame, Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage, Overflow,
 };
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/add.rs"]
@@ -312,3 +312,8 @@ mod wasm_simd;
 mod edge;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) use edge::Edge;
+#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
+#[path = "../../quench-runtime/src/staged/fact_edge.rs"]
+mod fact_edge;
+#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
+pub(crate) use fact_edge::{EdgeEvent, FactEdge};

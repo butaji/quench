@@ -14,7 +14,6 @@ use std::{
 };
 
 mod dumps;
-pub(crate) use dumps::finish_dumps;
 pub(super) use dumps::*;
 mod graph_queries;
 use graph_queries::*;

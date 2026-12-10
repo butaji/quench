@@ -186,19 +186,29 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
         let mut stage = Concrete::new(std::ptr::null());
         // A loop's exit writes its result register, so no producer's accumulator carries past it.
         let carried = if const { LaneFields::<OP>::RESULT_A } { Carried::past_result(view) } else { view };
-        let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
-        // A register-constant form reads its constant from the record (`mode`, set where the record took
-        // this instance), not from the program's constants behind a bounds test.
-        if const { matches!(compare_operands(FLAG), Some(true)) } {
-            frame.reads = frame.reads.with_immediate(Value::from_bits(i.mode));
-        }
-        // A proven instance's operands are int32s the view's kinds prove (`proven_compare_jump`), which the staged
-        // comparison reads untagged, as `operator_row`'s proven forms do.
-        if const { proven_compare_flag(FLAG) } { frame.operands_int = true; }
-        let step = row_step!(LaneFields::<OP>::OPCODE, &mut stage, &mut frame, operation);
+        // A comparison jump steps over its operator frame (`operator_frame_row`), any other jump over the lane frame.
+        macro_rules! compare_form { ($frame:ident) => {
+            // A register-constant form reads its constant from the record (`mode`, set where the record took
+            // this instance), not from the program's constants behind a bounds test.
+            if const { matches!(compare_operands(FLAG), Some(true)) } {
+                $frame.reads = $frame.reads.with_immediate(Value::from_bits(i.mode));
+            }
+            // A proven instance's operands are int32s the view's kinds prove (`proven_compare_jump`), which the
+            // staged comparison reads untagged, as `operator_row`'s proven forms do.
+            if const { proven_compare_flag(FLAG) } { $frame.operands_int = true; }
+        } }
+        let step = if const { operator_frame_row(LaneFields::<OP>::OPCODE) } {
+            let mut operator = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
+            compare_form!(operator);
+            operator.step::<OP>(operation)
+        } else {
+            let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
+            compare_form!(frame);
+            row_step!(LaneFields::<OP>::OPCODE, &mut stage, &mut frame, operation)
+        };
         // A Number relation decides a double itself, so no miss sees it: it notes its operand pair where
         // either is no int32 (`note_unless_int32`). A proven, nullish or Boolean instance tests none.
-        if const { notes_compare_operands(OP, FLAG) } && !matches!(step, Step::Unresolved) {
+        if const { notes_compare_operands(OP, FLAG) } && !matches!(step, Step::Unresolved) && crate::dispatch_fast::operand_feedback::recorded(cx) {
             let operands = compare_jump_operands::<FLAG>(cx, r, i);
             // SAFETY: the record is this comparison record of the running view.
             unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, operands, operands.0) };

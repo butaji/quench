@@ -22,3 +22,18 @@ pub fn observe_node_source(source: &str) -> std::process::Output {
         .output()
         .unwrap()
 }
+
+/// Asserts that Quench prints what Node prints for `source`, and passes.
+#[allow(dead_code, reason = "each regression suite compiles its own copy of this module")]
+pub fn matches_node(source: &str) {
+    let node = observe_node_source(source);
+    assert!(node.status.success(), "Node oracle failed: {node:?}");
+    let quench = observe_source(source);
+    assert_eq!(
+        quench.outcome(),
+        quench_node_test::case_process::RunResult::Pass,
+        "{:?}",
+        quench.worker
+    );
+    assert_eq!(quench.stdout, node.stdout, "Node and Quench output differ");
+}

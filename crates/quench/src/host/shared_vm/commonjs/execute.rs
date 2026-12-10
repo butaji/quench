@@ -226,14 +226,6 @@ fn compile_wrapper(
                 source.key,
             )
             .map(Some),
-        // A text an earlier run detected as a module loads as one, without the CommonJS compile
-        // that would fail again (a failed compile is not cached).
-        None if source.declared.is_none()
-            && cached_source_kind(script_body(&file_text))
-                == Some(quench_runtime::SourceKind::Module) =>
-        {
-            Ok(None)
-        }
         None => compile_owned_wrapper(context, source, file_text),
     }
 }

@@ -1,9 +1,7 @@
 //! Object spread of a plain source into an empty literal: the target adopts the source's shape.
 use super::property_key::PropertyKey;
 use super::*;
-
-/// Properties an adopted shape gathers without allocating.
-const ADOPT_INLINE_PROPERTIES: usize = 16;
+use super::object_symbols::PLAIN_COPY_INLINE_PROPERTIES;
 
 impl Vm {
     /// `copy_plain_data_properties` for `{...source}` into an empty ordinary target. Holds when
@@ -109,9 +107,9 @@ impl Vm {
         &self,
         source: Value,
         count: usize,
-    ) -> Option<smallvec::SmallVec<[Value; ADOPT_INLINE_PROPERTIES]>> {
+    ) -> Option<smallvec::SmallVec<[Value; PLAIN_COPY_INLINE_PROPERTIES]>> {
         let source_data = self.object_data(source)?;
-        let mut values = smallvec::SmallVec::<[Value; ADOPT_INLINE_PROPERTIES]>::new();
+        let mut values = smallvec::SmallVec::<[Value; PLAIN_COPY_INLINE_PROPERTIES]>::new();
         for slot in 0..count {
             values.push(self.heap.property_get(source_data, slot)?);
         }
@@ -141,7 +139,7 @@ impl Vm {
         let Some(source_data) = self.object_data(source) else {
             return false;
         };
-        let mut values = smallvec::SmallVec::<[Value; ADOPT_INLINE_PROPERTIES]>::from_elem(
+        let mut values = smallvec::SmallVec::<[Value; PLAIN_COPY_INLINE_PROPERTIES]>::from_elem(
             Value::UNDEFINED,
             slots.len(),
         );
@@ -162,8 +160,8 @@ impl Vm {
     fn add_chain_atoms(
         &self,
         source_shape: u32,
-    ) -> Option<smallvec::SmallVec<[Atom; ADOPT_INLINE_PROPERTIES]>> {
-        let mut atoms = smallvec::SmallVec::<[Atom; ADOPT_INLINE_PROPERTIES]>::new();
+    ) -> Option<smallvec::SmallVec<[Atom; PLAIN_COPY_INLINE_PROPERTIES]>> {
+        let mut atoms = smallvec::SmallVec::<[Atom; PLAIN_COPY_INLINE_PROPERTIES]>::new();
         let mut current = source_shape;
         while let Some(parent) = self.shapes[current as usize].parent() {
             match self.shapes[current as usize].transition {

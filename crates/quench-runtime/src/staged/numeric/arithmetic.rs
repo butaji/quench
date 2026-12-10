@@ -9,7 +9,7 @@ const NOT_INT32: u64 = 1 << u32::BITS;
 
 /// Arithmetic of two operands in `domain`; the result in `domain` or widened to binary64.
 #[inline(always)]
-pub(super) fn arithmetic<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn arithmetic<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     op: ArithmeticOperation,
@@ -51,7 +51,7 @@ pub(super) fn arithmetic<S: NumericStage, F: NumericFrame<S>>(
 /// keeps Numbers tagged takes the int32 fast path where both operands are int32 at run time (`packed_int`).
 /// `None` where an operand is no Number, which leaves the row.
 #[inline(always)]
-pub(super) fn number_arithmetic<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -84,7 +84,7 @@ pub(super) fn number_arithmetic<S: NumericStage, F: NumericFrame<S>>(
 
 /// The int32 words of both operands with their tag tests (`fast_int`), `None` where either has no int32 word.
 #[inline(always)]
-fn fast_int_pair<S: NumericStage, F: NumericFrame<S>>(
+fn fast_int_pair<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     left: Operand,
@@ -100,7 +100,7 @@ fn fast_int_pair<S: NumericStage, F: NumericFrame<S>>(
 
 /// The binary64 result of `operation` over the two Numbers, defining `destination` with it (`number_fact`).
 #[inline(always)]
-fn float_into<S: NumericStage, F: NumericFrame<S>>(
+fn float_into<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -156,7 +156,7 @@ fn int_fast_result<S: NumericStage>(
 
 /// `left operation right` of two Number operands as binary64 (`float_word`); `None` where an operand is no Number.
 #[inline(always)]
-fn float_operation<S: NumericStage, F: NumericFrame<S>>(
+fn float_operation<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (left, right): (Operand, Operand),

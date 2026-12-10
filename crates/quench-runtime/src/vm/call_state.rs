@@ -39,6 +39,11 @@ pub struct CallState {
         preshaped_receiver::LearnedReceiver,
         { preshaped_receiver::LEARNED_RECEIVER_ENTRIES },
     >,
+    /// Per learned entry, the watch its allocation edge holds (`Vm::edge_receiver`); forgotten
+    /// by every collection.
+    pub(super) receiver_edges: Box<
+        [Option<crate::heap::PrototypeValueWatch>; preshaped_receiver::LEARNED_RECEIVER_ENTRIES],
+    >,
     // Weak identities; captured environments remain authoritative in function cells.
     pub(super) function_values: function_cache::FunctionValues,
     pub construct_target: Option<ConstructionTarget>,
@@ -62,6 +67,9 @@ impl CallState {
             ),
             learned_receivers: lazy_table::LazyEntries::new(
                 preshaped_receiver::LearnedReceiver::EMPTY,
+            ),
+            receiver_edges: Box::new(
+                [const { None }; preshaped_receiver::LEARNED_RECEIVER_ENTRIES],
             ),
             function_values: Default::default(),
             construct_target: None,

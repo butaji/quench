@@ -259,70 +259,7 @@ pub(crate) fn source_text(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
 }
 
 pub(super) fn detect_source_kind(text: &str) -> quench_runtime::SourceKind {
-    let text = script_body(text);
-    // The goal follows from the text alone, which parsing it (twice, for a module) costs a
-    // whole compilation of: typescript.js (9 MB) was parsed on every load. It is kept in the
-    // compile cache, keyed by the exact text, as a compiled program is.
-    let entry = text_facts_cache().entry(DETECTED_KIND_NAME, &[text]);
-    if let Some(kind) = entry.as_ref().and_then(detected_kind_in) {
-        return kind;
-    }
-    let kind = detect_text_kind(text);
-    if let Some(entry) = entry {
-        entry.store(&[detected_kind_byte(kind)]);
-    }
-    kind
-}
-
-/// The parse goal an earlier detection of `text` kept in the compile cache, computing none.
-pub(super) fn cached_source_kind(text: &str) -> Option<quench_runtime::SourceKind> {
-    text_facts_cache()
-        .entry(DETECTED_KIND_NAME, &[script_body(text)])
-        .as_ref()
-        .and_then(detected_kind_in)
-}
-
-pub(super) fn detected_kind_in(
-    entry: &crate::host::compile_cache::CacheEntry,
-) -> Option<quench_runtime::SourceKind> {
-    entry
-        .load()
-        .and_then(|bytes| detected_kind_of(bytes.as_ref().as_ref()))
-}
-
-/// The compile-cache name a detected parse goal is kept under.
-pub(super) const DETECTED_KIND_NAME: &str = "\0quench:detected-source-kind";
-
-/// The cache facts derived from a file's text alone are kept in (its detected parse goal,
-/// its static CommonJS exports): this build's compile cache, read from the environment as
-/// the host's own is, since they are derived where no host is reachable.
-pub(in crate::host::shared_vm) fn text_facts_cache(
-) -> &'static crate::host::compile_cache::CompileCache {
-    static CACHE: std::sync::OnceLock<crate::host::compile_cache::CompileCache> =
-        std::sync::OnceLock::new();
-    CACHE.get_or_init(crate::host::compile_cache::CompileCache::from_environment)
-}
-
-/// Each parse goal's one-byte cache record.
-pub(super) const DETECTED_KIND_BYTES: [(quench_runtime::SourceKind, u8); 2] = [
-    (quench_runtime::SourceKind::Script, 0),
-    (quench_runtime::SourceKind::Module, 1),
-];
-
-pub(super) fn detected_kind_byte(kind: quench_runtime::SourceKind) -> u8 {
-    DETECTED_KIND_BYTES
-        .iter()
-        .find(|(known, _)| *known == kind)
-        .map(|(_, byte)| *byte)
-        .expect("every parse goal has a record")
-}
-
-pub(super) fn detected_kind_of(bytes: &[u8]) -> Option<quench_runtime::SourceKind> {
-    let [byte] = bytes else { return None };
-    DETECTED_KIND_BYTES
-        .iter()
-        .find(|(_, known)| known == byte)
-        .map(|(kind, _)| *kind)
+    detect_text_kind(script_body(text))
 }
 
 /// Node's syntax detection of `text`: the CommonJS wrapper first, then ES module syntax.
@@ -391,11 +328,7 @@ pub(super) fn goal_after_wrapper_syntax_error(
                 Some(_) => quench_runtime::SourceKind::Module,
             };
         }
-        let kind = module_syntax_kind(text);
-        if let Some(entry) = text_facts_cache().entry(DETECTED_KIND_NAME, &[text]) {
-            entry.store(&[detected_kind_byte(kind)]);
-        }
-        kind
+        module_syntax_kind(text)
     }
 }
 

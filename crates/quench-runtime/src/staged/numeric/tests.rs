@@ -95,7 +95,9 @@ impl crate::staged::PropertyFrame<Concrete> for NumberFrame {
 
 impl crate::staged::ElementFrame<Concrete> for NumberFrame {}
 
-impl NumericFrame<Concrete> for NumberFrame {
+impl crate::staged::AllocationFrame<Concrete> for NumberFrame {}
+
+impl ArithFrame<Concrete> for NumberFrame {
     fn int_operand(
         &mut self,
         _stage: &mut Concrete,
@@ -140,6 +142,8 @@ impl NumericFrame<Concrete> for NumberFrame {
         Domain::Float64
     }
 }
+
+impl NumericFrame<Concrete> for NumberFrame {}
 
 fn number_frame(left: NumberWord, right: NumberWord) -> NumberFrame {
     NumberFrame {

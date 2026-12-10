@@ -46,21 +46,30 @@ pub(crate) fn leave(
         let call = &frames[index];
         let (target, at, passed, this) = inlined_binding(cx, &frames, index, registers, records);
         let mut entry = LanePlainEntry::<false, false>::new(cx, at, &target, passed, this);
-        (registers, _) = step_entry_of(&mut Concrete::new(std::ptr::null()), &mut entry, (call.arguments, ()));
+        (registers, _) = step_entry_of(
+            &mut Concrete::new(std::ptr::null()),
+            &mut entry,
+            (call.arguments, ()),
+        );
         copy_inlined_values(registers, r, call);
         // SAFETY: the running lane's context, whose base the push made the callee's records.
         (records, view) = (unsafe { (*cx).base }, target.view);
     }
     // SAFETY: the innermost activation's view holds a record for each of its function's PCs.
-    (registers, unsafe { records.add(pc as usize) }, super::carried_at_in_lane(cx, view, registers, pc))
+    (
+        registers,
+        unsafe { records.add(pc as usize) },
+        super::carried_at_in_lane(cx, view, registers, pc),
+    )
 }
 
 /// The inlined record at `ip`'s origin: its PC in the innermost function, its view's frames, the
 /// frames around the record, innermost first (none at a caller origin), and the function's own view.
 fn left_at(ip: Ip) -> (u32, Box<[InlinedCall]>, Vec<usize>, *const LaneView) {
-    let (origin, original, frames) =
-        with_inlined(ip, |view, index| (view.origins[index], view.original, view.frames.clone()))
-            .expect("a leave is of an inlined record");
+    let (origin, original, frames) = with_inlined(ip, |view, index| {
+        (view.origins[index], view.original, view.frames.clone())
+    })
+    .expect("a leave is of an inlined record");
     let (pc, mut chain) = match origin {
         Origin::Caller(pc) => (pc, Vec::new()),
         Origin::Inlined { frame, pc } => (pc, vec![frame]),
@@ -79,7 +88,12 @@ fn inlined_binding(
     index: usize,
     registers: super::Registers,
     records: Ip,
-) -> (ScriptCallTarget, (super::Registers, Ip), *const Value, (Value, bool)) {
+) -> (
+    ScriptCallTarget,
+    (super::Registers, Ip),
+    *const Value,
+    (Value, bool),
+) {
     let call = frames[index];
     let vm = unsafe { super::vm(cx) };
     // SAFETY: the context's program outlives the lane run.
@@ -90,8 +104,16 @@ fn inlined_binding(
     // SAFETY: the record is the call's in its parent's records; the call's window of `registers`
     // holds its values.
     unsafe {
-        let passed = registers.0.add(usize::from(call.window - parent)).cast_const();
-        (target, (registers, records.add(call.call as usize)), passed, (this, false))
+        let passed = registers
+            .0
+            .add(usize::from(call.window - parent))
+            .cast_const();
+        (
+            target,
+            (registers, records.add(call.call as usize)),
+            passed,
+            (this, false),
+        )
     }
 }
 

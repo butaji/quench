@@ -35,7 +35,13 @@ pub(super) fn allocated_element_in_lane(
 /// (`row_typed_element`). Out of line, as `row_index_write`.
 #[inline(never)]
 pub(super) fn row_index_read(context: *mut (), ip: Ip, base: Value, key: Value) -> Option<Value> {
-    index_read(unsafe { vm(context.cast::<LaneContext>()) }, ip, base, key, row_typed_element)
+    index_read(
+        unsafe { vm(context.cast::<LaneContext>()) },
+        ip,
+        base,
+        key,
+        row_typed_element,
+    )
 }
 
 /// `base[key]` at site `ip` past the element row's dense arm, where no lookup runs guest code: a

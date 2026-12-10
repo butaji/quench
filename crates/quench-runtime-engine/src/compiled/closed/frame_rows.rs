@@ -99,40 +99,6 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     fn iterator_pop(&mut self, _stage: &mut Emit<'_, '_>) -> Option<()> {
         self.plans.cleanup.then_some(())
     }
-    /// An array literal is the word the caller placed it at (`ClosedPlans::allocated`).
-    fn allocate_value(
-        &mut self,
-        stage: &mut Emit<'_, '_>,
-        destination: Register,
-        _allocation: staged::Allocation,
-        _proof: EmitProof,
-    ) -> Option<ir::Value> {
-        let word = self.plans.allocated?;
-        self.homes
-            .write(stage.builder, destination, word, Rep::Word);
-        Some(word)
-    }
-    /// An element definition is one store at its sealed place (`ClosedPlans::element_write`), and the
-    /// caller's variable for it where it keeps one.
-    fn define_element(
-        &mut self,
-        stage: &mut Emit<'_, '_>,
-        array: ir::Value,
-        _index: u32,
-        value: ir::Value,
-    ) -> Option<()> {
-        let write = self.plans.element_write?;
-        let value = if write.widen {
-            widened(stage, value, write.place.held)
-        } else {
-            value
-        };
-        staged::sealed::write_element(stage, array, write.place, value);
-        if let Some(kept) = write.kept {
-            stage.builder.def_var(kept, value)
-        }
-        Some(())
-    }
     /// A capture is its environment slot (`ClosedPlans::slot`); a root binding is no closed function's.
     fn capture_slot(
         &mut self,
@@ -257,15 +223,22 @@ impl<H: Homes> quench_runtime::staged::HostStepFrame<Emit<'_, '_>> for ClosedFra
         self.plans.host
     }
     /// The key the caller stepped at the program's edge (`ClosedPlans::host`).
-    fn for_in_next(&mut self, _stage: &mut Emit<'_, '_>, _state: Register) -> Option<(ir::Value, Rep)> {
+    fn for_in_next(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        _state: Register,
+    ) -> Option<(ir::Value, Rep)> {
         self.plans.host
     }
     /// The key the caller converted at the program's edge (`ClosedPlans::host`).
-    fn property_key(&mut self, _stage: &mut Emit<'_, '_>, _source: Register) -> Option<(ir::Value, Rep)> {
+    fn property_key(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        _source: Register,
+    ) -> Option<(ir::Value, Rep)> {
         self.plans.host
     }
 }
-
 
 impl<H: Homes> staged::EnvironmentFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     fn environment_copy(
@@ -288,5 +261,43 @@ impl<H: Homes> staged::EnvironmentFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         self.homes
             .local_store(stage.builder, slot, source)
             .map(|_| ())
+    }
+}
+
+impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+    /// An array literal is the word the caller placed it at (`ClosedPlans::allocated`).
+    fn allocate_value(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        destination: Register,
+        _allocation: staged::Allocation,
+        _proof: EmitProof,
+    ) -> Option<ir::Value> {
+        let word = self.plans.allocated?;
+        self.homes
+            .write(stage.builder, destination, word, Rep::Word);
+        Some(word)
+    }
+
+    /// An element definition is one store at its sealed place (`ClosedPlans::element_write`), and the
+    /// caller's variable for it where it keeps one.
+    fn define_element(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        array: ir::Value,
+        _index: u32,
+        value: ir::Value,
+    ) -> Option<()> {
+        let write = self.plans.element_write?;
+        let value = if write.widen {
+            widened(stage, value, write.place.held)
+        } else {
+            value
+        };
+        staged::sealed::write_element(stage, array, write.place, value);
+        if let Some(kept) = write.kept {
+            stage.builder.def_var(kept, value)
+        }
+        Some(())
     }
 }

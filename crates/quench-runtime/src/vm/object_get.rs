@@ -1,6 +1,7 @@
 use super::property_key::PropertyKey;
 use super::*;
 use crate::heap::PrivateBrand;
+use crate::vm::private_slots::refusals::PrivateAccess;
 use std::ops::ControlFlow;
 
 mod chain_steps;
@@ -160,7 +161,7 @@ impl Vm {
             ControlFlow::Continue(holder) => holder,
         };
         if private_name {
-            self.check_private_brand_for_read(p, private_target, atom)?;
+            self.check_private_brand(p, private_target, atom, PrivateAccess::Read)?;
             if let Some(value) = self.private_field_value(p, private_target, atom) {
                 return Ok(value);
             }
@@ -226,9 +227,11 @@ impl Vm {
         // Proxy. Forwarding here would incorrectly let the target's
         // hidden storage satisfy a private access on the Proxy.
         if private_name {
-            return Some(Err(self.type_error(
+            return Some(Err(self.private_access_error(
                 p,
-                "private member is not present on this object".into(),
+                object,
+                atom,
+                PrivateAccess::Read,
             )));
         }
         Some(self.proxy_get(p, target, handler, receiver, PropertyKey::string(atom)))
@@ -289,9 +292,7 @@ impl Vm {
             return None;
         }
         if private_name && attributes.getter.is_none() {
-            return Some(Err(
-                self.type_error(p, "private accessor does not have a getter".into())
-            ));
+            return Some(Err(self.private_missing_getter_error(p, atom)));
         }
         Some(match attributes.getter {
             Some(getter) => self.call_value(p, getter, receiver, &[]),
@@ -360,13 +361,13 @@ impl Vm {
                 if let Some(getter) = attributes.getter {
                     return self.call_value(p, getter, receiver, &[]);
                 }
-                return Err(self.type_error(p, "private accessor does not have a getter".into()));
+                return Err(self.private_missing_getter_error(p, atom));
             }
             if let Some(value) = self.own_property(home, atom) {
                 return Ok(value);
             }
         }
-        Err(self.type_error(p, "private member is not present on this object".into()))
+        Err(self.private_access_error(p, private_target, atom, PrivateAccess::Read))
     }
 }
 

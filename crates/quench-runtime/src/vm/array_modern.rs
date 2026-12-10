@@ -1,5 +1,6 @@
 use super::promise::ThenCapability;
 use super::*;
+use crate::api::DescriptorFields;
 use crate::heap::{ArrayFromAsyncAwait, ArrayFromAsyncState};
 
 mod array_from;
@@ -195,7 +196,7 @@ impl Vm {
             return Ok(());
         }
         let key = self.to_property_key(p, Value::number(index as f64))?;
-        let record = super::object_descriptors::PropertyDescriptorRecord::data(value);
+        let record = DescriptorFields::<Value>::data(value);
         if self.define_own_property_record(p, target, key, record)? {
             Ok(())
         } else {

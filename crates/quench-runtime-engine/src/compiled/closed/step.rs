@@ -30,7 +30,9 @@ pub fn step(
         return Ok(None);
     }
     // A caller's trap block may be reached: no instruction since counts as a residue (`has_predecessor`).
-    let miss = plans.trap.map_or_else(|| miss_block(builder), |trap| (trap, usize::MAX));
+    let miss = plans
+        .trap
+        .map_or_else(|| miss_block(builder), |trap| (trap, usize::MAX));
     let Some(operation) = decoded_operation(plans, instruction, context) else {
         return Ok(None);
     };

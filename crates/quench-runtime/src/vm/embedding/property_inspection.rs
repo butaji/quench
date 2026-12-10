@@ -1,5 +1,6 @@
 //! embedding API: property inspection.
 
+use crate::api::DescriptorFields;
 use super::*;
 
 impl Vm {
@@ -51,8 +52,8 @@ impl Vm {
             Ok(record.map(|record| crate::api::DescriptorFields {
                 value: record.value,
                 writable: record.writable,
-                get: record.getter,
-                set: record.setter,
+                get: record.get,
+                set: record.set,
                 enumerable: record.enumerable,
                 configurable: record.configurable,
             }))
@@ -70,7 +71,7 @@ impl Vm {
         program: &ResidualProgram,
         target: Value,
         key: Value,
-    ) -> Result<Option<super::super::object_descriptors::PropertyDescriptorRecord>, JsError> {
+    ) -> Result<Option<DescriptorFields<Value>>, JsError> {
         if matches!(self.heap.get(target), Some(Cell::Proxy { .. })) {
             let descriptor = self.object_get_own_property_descriptor(program, &[target, key])?;
             if descriptor.is_undefined() {
@@ -82,9 +83,7 @@ impl Vm {
             Ok(self
                 .ordinary_get_own_property(program, target, key)?
                 .map(|(value, attributes)| {
-                    super::super::object_descriptors::PropertyDescriptorRecord::from_attributes(
-                        value, attributes,
-                    )
+                    DescriptorFields::<Value>::from_attributes(value, attributes)
                 }))
         }
     }

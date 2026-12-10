@@ -1,9 +1,9 @@
 //! Read memo rows: the memoized read handlers and the lane handler table entries.
 
+use super::native_calls::in_place_site;
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_native::{InPlaceCall, step_in_place_call_of};
-use super::native_calls::in_place_site;
 
 /// Slots of the read memo table (`LaneStack::resolved.read_memos`): it bounds the table's memory, and a
 /// table that fills starts again empty, so the sites that read since make their memos again.

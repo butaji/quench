@@ -42,17 +42,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         value: u64,
         fact: Boxing,
     ) {
-        let value = match fact {
-            Boxing::Value => Value::from_bits(value),
-            // A raw result stores its double bits as they are: the next Number row of its raw pair
-            // reads them as a double, and nothing else reads the register. A NaN keeps its canonical
-            // form: its raw bits could fall in the boxed values' tag space.
-            Boxing::Double if self.raw_result && !f64::from_bits(value).is_nan() => {
-                Value::from_bits(value)
-            }
-            Boxing::Double => Value::number(f64::from_bits(value)),
-        };
-        self.registers.set(register, value);
+        self.registers.set(register, fact.boxed(value, self.raw_result));
     }
 
     #[inline]
@@ -86,11 +76,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
 
     #[inline]
     pub(super) fn frame_branch(&mut self, _stage: &mut Concrete, condition: bool) -> LaneControl {
-        LaneControl::Edge(if condition {
-            Edge::Target
-        } else {
-            Edge::Following
-        })
+        LaneControl::branch(condition)
     }
 
     #[inline]
@@ -140,20 +126,8 @@ impl<const ACC: u8> LaneFrame<ACC> {
         _proof: (),
     ) -> Option<u64> {
         let host = self.host?;
-        // SAFETY: the maker was made for the lane context this frame runs in; a window's closure is
-        // made over the window's scope, at the record's ip (`ScopeReads::closure`).
-        let value = match (self.scope, &allocation) {
-            (Some(scope), Allocation::Closure { .. }) => unsafe {
-                (scope.closure)(
-                    scope.context,
-                    self.registers,
-                    scope.ip,
-                    scope.function,
-                    scope.window,
-                )
-            }?,
-            _ => unsafe { (host.allocate)(host.cx, self.registers, allocation) }?,
-        };
+        // SAFETY: the maker was made for the lane context this frame runs in.
+        let value = unsafe { (host.allocate)(host.cx, self.registers, allocation) }?;
         self.registers.set(destination, value);
         Some(value.to_bits())
     }
@@ -276,13 +250,6 @@ impl<const ACC: u8> LaneFrame<ACC> {
         value: u64,
         constructor: u64,
     ) -> Option<bool> {
-        let Decisions {
-            context, instance, ..
-        } = self.decisions?;
-        instance(
-            context,
-            Value::from_bits(value),
-            Value::from_bits(constructor),
-        )
+        self.decisions?.instance(Value::from_bits(value), Value::from_bits(constructor))
     }
 }

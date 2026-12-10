@@ -50,6 +50,8 @@ macro_rules! vm_field_guard {
                 preshaped_receivers: _,
                 // Names constructors and layouts of the running heap; a restored heap learns its own.
                 learned_receivers: _,
+                // Watches on constructors of the running heap; a restored heap learns its own.
+                receiver_edges: _,
                 function_values: _,
                 construct_target: _,
             },
@@ -278,8 +280,6 @@ macro_rules! vm_field_guard {
                 direct_var_program: _,
                 parameter: _,
                 script_context: _,
-                // Each process keeps its own budget.
-                dynamic_functions_to_keep: _,
                 // A snapshot is taken between runs, with no lane activation's eval running.
                 callers: _,
             },

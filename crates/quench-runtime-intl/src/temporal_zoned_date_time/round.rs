@@ -61,13 +61,13 @@ impl Vm {
             return Err(self.type_error(p, "Invalid rounding options".into()));
         }
         let increment = self.read_round_increment(p, options)?;
-        let mode_value = self.get_option_property(p, options, "roundingMode")?;
+        let mode_value = read_option(self, p, options, "roundingMode")?;
         let rounding_mode = if mode_value.is_undefined() {
             "halfExpand".to_owned()
         } else {
             self.to_string(p, mode_value)?
         };
-        let unit = self.get_option_property(p, options, "smallestUnit")?;
+        let unit = read_option(self, p, options, "smallestUnit")?;
         if unit.is_undefined() {
             return Err(self.range_error(p, "smallestUnit required".into()));
         }
@@ -80,7 +80,7 @@ impl Vm {
         p: &ResidualProgram,
         options: Value,
     ) -> Result<i128, JsError> {
-        let increment_value = self.get_option_property(p, options, "roundingIncrement")?;
+        let increment_value = read_option(self, p, options, "roundingIncrement")?;
         if increment_value.is_undefined() {
             return Ok(MIN_ROUNDING_INCREMENT);
         }

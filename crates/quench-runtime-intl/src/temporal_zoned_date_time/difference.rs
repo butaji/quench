@@ -39,7 +39,7 @@ impl Vm {
         native: Native,
         left: &ZonedDateTimeRecord,
         right: &ZonedDateTimeRecord,
-        options: &ZonedDateTimeDifferenceOptions,
+        options: &DifferenceOptions,
     ) -> Result<Value, JsError> {
         if elapsed_time_is_authoritative(native, left, right, options) {
             // No calendar boundary is crossed before or after rounding;
@@ -76,7 +76,7 @@ impl Vm {
     /// delegates to: the unit, mode, and increment of the zoned difference.
     fn zoned_local_difference_options(
         &mut self,
-        options: &ZonedDateTimeDifferenceOptions,
+        options: &DifferenceOptions,
     ) -> Result<Value, JsError> {
         let internal_options = self.object();
         for (name, value) in [
@@ -117,7 +117,7 @@ impl Vm {
         native: Native,
         left: &ZonedDateTimeRecord,
         right: &ZonedDateTimeRecord,
-        options: &ZonedDateTimeDifferenceOptions,
+        options: &DifferenceOptions,
     ) -> Result<Value, JsError> {
         let (start, target) = (left, right);
         let operation_sign = if native == Native::TemporalZonedDateTimeSince {
@@ -157,7 +157,7 @@ impl Vm {
         p: &ResidualProgram,
         start: &ZonedDateTimeRecord,
         target: &ZonedDateTimeRecord,
-        options: &ZonedDateTimeDifferenceOptions,
+        options: &DifferenceOptions,
     ) -> Result<([f64; TEMPORAL_DURATION_FIELDS], i128), JsError> {
         let (start_date, start_time) =
             self.difference_endpoint(p, start.epoch_nanoseconds, &start.time_zone)?;
@@ -212,7 +212,7 @@ impl Vm {
         start: &ZonedDateTimeRecord,
         start_date: crate::temporal_date::IsoDate,
         intermediate: quench_temporal::IsoDate,
-        options: &ZonedDateTimeDifferenceOptions,
+        options: &DifferenceOptions,
     ) -> Result<[f64; TEMPORAL_DURATION_FIELDS], JsError> {
         let days = quench_temporal::days_from_civil(intermediate)
             - quench_temporal::days_from_civil(start_date.into());
@@ -238,7 +238,7 @@ impl Vm {
         start_date: crate::temporal_date::IsoDate,
         intermediate: quench_temporal::IsoDate,
         days: i64,
-        options: &ZonedDateTimeDifferenceOptions,
+        options: &DifferenceOptions,
     ) -> Result<(i64, i64, i64, i64), JsError> {
         Ok(match options.largest {
             "year" | "month" => quench_intl::calendar_date_difference(
@@ -271,7 +271,7 @@ fn elapsed_time_is_authoritative(
     native: Native,
     left: &ZonedDateTimeRecord,
     right: &ZonedDateTimeRecord,
-    options: &ZonedDateTimeDifferenceOptions,
+    options: &DifferenceOptions,
 ) -> bool {
     if zoned_date_time_unit_rank(options.smallest) < zoned_date_time_unit_rank("hour") {
         return false;

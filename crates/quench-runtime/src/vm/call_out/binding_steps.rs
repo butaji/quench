@@ -30,12 +30,44 @@ impl Vm {
                 .owner_arguments_read(p, owner, slot, Some(value))
                 .map(Some),
             LocalStep::Clone { plan } => self.clone_environment(p, owner, plan).map(|()| None),
+            rest => self.local_slot_step(p, owner, rest, value),
+        }
+    }
+
+    /// The steps over a local slot wherever the activation keeps it: its frame's slots, or the
+    /// environment of a captured one.
+    fn local_slot_step(
+        &mut self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        step: LocalStep,
+        value: Value,
+    ) -> Result<Option<Value>, JsError> {
+        match step {
+            LocalStep::Read { slot } => self
+                .load_local_binding(p, owner, usize::from(slot), None)
+                .map(Some),
+            LocalStep::Assign { slot, initialize } => self
+                .store_local_value(p, owner, usize::from(slot), Some(initialize), value)
+                .map(|()| Some(value)),
+            LocalStep::Open { slot } => {
+                *self
+                    .owner_binding_mut(p, owner, usize::from(slot))
+                    .ok_or_else(|| JsError("invalid local slot".into()))? = Value::DELETED;
+                Ok(None)
+            }
+            _ => unreachable!("local_step answers the environment and arguments steps"),
         }
     }
 
     /// The frame's own clone of its environment by plan `plan`, as the environment-clone row makes it and the
     /// lane's clone did: the frame's environment becomes its iteration copy where a closure captured it.
-    fn clone_environment(&mut self, p: &ResidualProgram, owner: VarOwner, plan: u32) -> Result<(), JsError> {
+    fn clone_environment(
+        &mut self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        plan: u32,
+    ) -> Result<(), JsError> {
         let frame = self.owner_frame(owner).expect("a clone names its frame");
         let body = p.function(self.frames[frame].function as usize);
         let clones = &body.environment_clones;
@@ -114,7 +146,9 @@ impl Vm {
         }
         match name {
             GlobalName::Typeof { atom, site } => self
-                .at_binding_site(owner, resume, |vm| vm.load_name_typeof(p, owner, atom, site))
+                .at_binding_site(owner, resume, |vm| {
+                    vm.load_name_typeof(p, owner, atom, site)
+                })
                 .map(Some),
             GlobalName::Load { atom, site } => self
                 .at_binding_site(owner, resume, |vm| vm.load_name(p, owner, atom, Some(site)))
@@ -126,6 +160,17 @@ impl Vm {
         }
     }
 
+    /// A call's read of the name `atom` through cache `cache` at `site`, by the binding rules of the
+    /// running activation: the callee and its `this`.
+    pub fn name_call_step(
+        &mut self,
+        p: &ResidualProgram,
+        CallSite { owner, resume, .. }: CallSite,
+        (atom, cache): (u32, u16),
+    ) -> Result<(Value, Value), JsError> {
+        self.at_binding_site(owner, resume, |vm| vm.load_name_call(p, owner, atom, Some(cache), false))
+    }
+
     /// `global_name_step` of the stores: of `value` to a global name, or to a script-top-level lexical binding.
     fn global_name_store(
         &mut self,
@@ -135,9 +180,18 @@ impl Vm {
         value: Value,
     ) -> Result<(), JsError> {
         match name {
-            GlobalName::Write { atom, site, initialize } => self
-                .at_binding_site(owner, resume, |vm| vm.store_name(p, owner, atom, value, site, initialize)),
-            GlobalName::LexicalStore { declaration, site, initialize } => {
+            GlobalName::Write {
+                atom,
+                site,
+                initialize,
+            } => self.at_binding_site(owner, resume, |vm| {
+                vm.store_name(p, owner, atom, value, site, initialize)
+            }),
+            GlobalName::LexicalStore {
+                declaration,
+                site,
+                initialize,
+            } => {
                 self.global_lexical_store(p, owner, (declaration, site, initialize), value, resume)
             }
             _ => unreachable!("{name:?} is no global name store"),

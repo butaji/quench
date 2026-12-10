@@ -10,6 +10,10 @@ use super::property_key::PropertyKey;
 use super::{Atom, DataAttributes, FieldCache, ResidualProgram, Value, Vm};
 use crate::heap::PrivateBrand;
 
+/// The TypeErrors of invalid private-name access over the slots this module stores.
+#[path = "private_refusals.rs"]
+pub(in crate::vm) mod refusals;
+
 /// The bit of a private key's name that marks a brand-only entry (a private method or
 /// accessor the object carries); atoms stay below it.
 const BRAND_ONLY: u32 = 1 << 31;
@@ -85,10 +89,10 @@ impl Vm {
         self.add_private_slot(object, private_field_key(brand), value)
     }
 
-    /// Brands `object` with private method or accessor `brand`, once.
+    /// Brands `object`, which `has_private_name` found without `brand`, with private method or accessor `brand`.
     pub(super) fn add_private_name(&mut self, object: Value, brand: PrivateBrand) {
-        if !self.has_private_name(object, brand) {
-            self.add_private_slot(object, private_brand_key(brand), Value::UNDEFINED);
+        if let Some(data) = self.object_data(object) {
+            self.append_private_slot(object, data.shape(), private_brand_key(brand), Value::UNDEFINED);
         }
     }
 
@@ -99,9 +103,14 @@ impl Vm {
         if self.property_shape_slot(shape, key).is_some() {
             return false;
         }
+        self.append_private_slot(object, shape, key, value);
+        true
+    }
+
+    /// Adds private `key` with `value` to `object` of `shape`, which lacks it.
+    fn append_private_slot(&mut self, object: Value, shape: u32, key: PropertyKey, value: Value) {
         let next = self.transition_data_property_shape(shape, key, PRIVATE_ATTRIBUTES);
         self.heap.property_add(object, value, next);
-        true
     }
 
     /// The slot of `object`'s private field `atom` at private-name site `site` of `function`,

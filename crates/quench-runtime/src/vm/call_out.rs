@@ -7,13 +7,13 @@ mod access_steps;
 mod binding_steps;
 mod getter_reads;
 mod host_frame;
-pub(super) use host_frame::*;
 pub use host_frame::HostRegisters;
+pub(super) use host_frame::*;
 
 use super::*;
 use crate::bytecode::{FieldLookup, Operand, Register, WideInstruction};
 use crate::staged::{
-    Concrete, Constant, Edge, EnvironmentFrame, Frame, GatheredCall, GeneralBinary, GlobalFrame, KeyedStore, NamedStore, GlobalName, LocalStep, NoPlans, NumericFrame,
+    Concrete, Constant, Edge, EnvironmentFrame, Frame, GatheredCall, GeneralBinary, GlobalFrame, KeyedStore, NamedStore, GlobalName, LocalStep, NoPlans, ArithFrame, NumericFrame,
     OperandValues, Operation, PropertyFrame, Protocol, Step,
 };
 
@@ -110,7 +110,9 @@ impl Vm {
     ) -> Result<Value, JsError> {
         match update {
             crate::staged::NumericUpdate::ToNumeric => self.to_numeric(p, value),
-            crate::staged::NumericUpdate::Step { decrement } => self.inc_dec_value(p, value, decrement),
+            crate::staged::NumericUpdate::Step { decrement } => {
+                self.inc_dec_value(p, value, decrement)
+            }
         }
     }
 
@@ -314,7 +316,9 @@ impl Vm {
     ) -> Result<(), JsError> {
         self.host_row(p, site, row, OwnerRegisters)
             .map(drop)
-            .map_err(|raised| raised.unwrap_or_else(|| panic!("a step left to the VM raised: {op:?}")))
+            .map_err(|raised| {
+                raised.unwrap_or_else(|| panic!("a step left to the VM raised: {op:?}"))
+            })
     }
 
     /// The call-out row `instruction` of `function`, whose next record is `resume`, made in place

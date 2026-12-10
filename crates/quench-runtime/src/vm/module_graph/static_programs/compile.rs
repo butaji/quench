@@ -4,40 +4,6 @@
 use super::*;
 
 impl Vm {
-    /// A static module's program kept by the host's compile cache
-    /// (`Host::kept_compiled_program`) for its exact text: compiled as this VM specializes,
-    /// after its early errors were ruled out, so neither repeats.
-    fn kept_static_module_program(&mut self, module: &ModuleSource) -> Option<ResidualProgram> {
-        let bytes = self.host.kept_compiled_program(
-            &module.name,
-            &[
-                self.specialization_part(),
-                module.compilation_goal(),
-                &module.source,
-            ],
-        )?;
-        let text = crate::bytecode::SourceText::Shared(module.source.clone());
-        let specialized = self.specialized;
-        self.decode_cached_program(bytes, text, 0, &module.name, specialized)
-            .ok()
-    }
-
-    /// Offers the host the compiled program of a static module (`kept_static_module_program`),
-    /// before its store releases its records, which encoding would compile again.
-    fn keep_static_module_program(&mut self, module: &ModuleSource, residual: &ResidualProgram) {
-        if let Some(bytes) = self.encode_cached_program(residual) {
-            self.host.keep_compiled_program(
-                &module.name,
-                &[
-                    self.specialization_part(),
-                    module.compilation_goal(),
-                    &module.source,
-                ],
-                &bytes,
-            );
-        }
-    }
-
     /// The program a static module is linked with: the one given, else the one the host kept for
     /// its text, else one compiled now. `None` when compiling it hit a syntax error.
     pub(super) fn static_module_program(
@@ -48,12 +14,6 @@ impl Vm {
     ) -> Result<Option<ProgramId>, JsError> {
         match precompiled {
             Some(program) => Ok(Some(program)),
-            None if let Some(program) = self.kept_static_module_program(module) => {
-                let program = self
-                    .store_module_program(program)
-                    .ok_or_else(|| self.type_error(p, "module program store is full".into()))?;
-                Ok(Some(program))
-            }
             None => self.compile_static_module_program(p, module),
         }
     }
@@ -82,14 +42,12 @@ impl Vm {
             &module.name,
             module.typescript,
             &*self,
-            self.released_records(true),
+            crate::compile::ReleasedRecords::Dropped,
         ) {
             Ok(residual) => residual,
             Err(diagnostics) => return self.reject_static_module_compile(p, module, diagnostics),
         };
-        // Encoded with this VM's atoms, which storing it then finds interned.
         let residual = self.intern_program_atoms(residual);
-        self.keep_static_module_program(module, &residual);
         let program = self
             .store_module_program(residual)
             .ok_or_else(|| self.type_error(p, "module program store is full".into()))?;

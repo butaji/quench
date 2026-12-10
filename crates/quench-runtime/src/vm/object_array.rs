@@ -1,6 +1,6 @@
-use super::object_descriptors::PropertyDescriptorRecord;
 use super::property_key::PropertyKey;
 use super::*;
+use crate::api::DescriptorFields;
 
 mod arguments;
 mod array_length;
@@ -124,7 +124,7 @@ impl Vm {
         target: Value,
         value: Value,
     ) -> Result<bool, JsError> {
-        self.define_array_length(p, target, PropertyDescriptorRecord::value(value))
+        self.define_array_length(p, target, DescriptorFields::<Value>::value(value))
     }
 
     /// Descriptor entries of `target` at indices from `from` up to `length`. A short tail is probed
@@ -303,7 +303,7 @@ impl Vm {
         &mut self,
         target: Value,
         atom: Atom,
-        descriptor: &PropertyDescriptorRecord,
+        descriptor: &DescriptorFields<Value>,
         existing: Option<Value>,
         is_new: bool,
     ) -> Option<PropertyAttributes> {
@@ -314,7 +314,10 @@ impl Vm {
             .unwrap_or(DEFAULT_PROPERTY_ATTRIBUTES);
         let attributes = descriptor.fold_attributes(current, is_new);
         let current_record = (!is_new).then(|| {
-            PropertyDescriptorRecord::from_attributes(existing.unwrap_or(Value::UNDEFINED), current)
+            DescriptorFields::<Value>::from_attributes(
+                existing.unwrap_or(Value::UNDEFINED),
+                current,
+            )
         });
         let extensible = self.object_data(target).is_some_and(Object::is_extensible);
         if !descriptor.compatible_with(current_record, extensible, |a, b| self.same_value(a, b)) {
@@ -343,7 +346,7 @@ impl Vm {
         &mut self,
         target: Value,
         index: usize,
-        descriptor: PropertyDescriptorRecord,
+        descriptor: DescriptorFields<Value>,
     ) -> Result<bool, JsError> {
         let atom = self.index_key_atom(index);
         let existing = self.array_existing_element(target, index);

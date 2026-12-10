@@ -38,7 +38,13 @@ const fn script_call_form(parameters: u8) -> Option<CallForm> {
     let returns = parameters & code::RETURNS != 0;
     if parameters & !code::RETURNS == code::FRAME {
         let (leaf, argc, plain, frame) = (NOT_LEAF, ANY_ARGC, false, true);
-        return Some(CallForm { leaf, argc, plain, returns, frame });
+        return Some(CallForm {
+            leaf,
+            argc,
+            plain,
+            returns,
+            frame,
+        });
     }
     if parameters & !(code::PLAIN | code::RETURNS) > code::ARGC_ANY {
         return None;
@@ -135,8 +141,8 @@ const fn plain_activation(argc: u16) -> CallActivation {
 /// # Safety
 /// `context` is the running lane's context and `record` the call record at `ip` of the caller's
 /// registers `r`; `target` is the entry the frame admitted for it (one admission compare, its
-/// callee, its parameters taking the arguments, a plain activation's room at `depth`), of an
-/// unpublished entry cell (its proof), and `this` the receiver it binds.
+/// callee, its parameters taking the arguments, a plain activation's room at `depth`), of a proved
+/// entry cell (`entered_body_of` enters a published body first), and `this` the receiver it binds.
 #[inline(always)]
 pub(super) unsafe fn plain_call_activation<const ARGC: u16>(
     context: *mut (),
@@ -166,16 +172,11 @@ pub(super) unsafe fn plain_call_activation<const ARGC: u16>(
     plain_window_entry(cx, vm, r, ip, target, passed, argc, depth, this)
 }
 
-/// The entry of a plain call's target activates and does not settle; a leaf entry's own call form proves it
-/// published or not (`script_call_leaf_prove_miss`).
+/// The entry of a plain call's target activates and does not settle. Its view may have published a body
+/// since the entry was proved again (`script_call_prove_miss`): `entered_body_of` enters that body first.
 #[inline]
 fn debug_plain_target(target: &ScriptCallTarget) {
     debug_assert!(target.entry.activates() && !target.settles());
-    debug_assert!(
-        target.entry != super::super::CallEntry::Activates
-            || !unsafe { (*target.view).entry_published() },
-        "publishing unproves the view's entries"
-    );
 }
 
 /// The plain activation of `target` over its argument window `passed`: the callee's registers filled from it,
@@ -263,13 +264,14 @@ pub(super) unsafe fn leaf_call_activation<const LEAF: u8, const ARGC: u16>(
 ) -> Resumed {
     // SAFETY: the function's contract.
     let (registers, base) = unsafe {
-        super::super::leaf_calls::lane_run_leaf::<LEAF, ARGC>(
+        super::super::leaf_calls::lane_run_leaf::<LEAF>(
             context.cast(),
             r,
             ip,
             &*record,
             &*target,
             this,
+            ARGC,
         )
     };
     Resumed::At(registers, base, Carried::script(context.cast()))

@@ -132,7 +132,7 @@ macro_rules! number_unary_operators {
     ($($operation:ident => $operator:ident, $stage_method:ident;)+) => {
         impl NumberUnary {
             #[inline(always)]
-            pub(super) fn from_operator(operator: u32) -> Option<Self> {
+            pub fn from_operator(operator: u32) -> Option<Self> {
                 $(
                     if operator == UnaryOperator::$operator as u32 {
                         return Some(Self::$operation);

@@ -42,17 +42,12 @@ pub(crate) fn window_scope(
     let body = code.function(activation.function() as usize);
     // SAFETY: the activation's window follows its registers (`activate_environment_in_lane`).
     let entries = unsafe { r.0.add(usize::from(body.registers)) };
-    let own = r.get(body.registers + WINDOW_ENVIRONMENT);
-    let captured = !own.is_deleted();
+    let (env, captured) = capture_environment(r, body.registers);
     Some(WindowScope {
         function: activation.function(),
         program: unsafe { (*cx).program },
         this: unsafe { (*cx).registers }.this(),
-        env: if captured {
-            own
-        } else {
-            unsafe { (*cx).registers }.env()
-        },
+        env,
         captured,
         record: script.record,
         site: at_site.then_some(pc as u32 + 1),
@@ -62,6 +57,37 @@ pub(crate) fn window_scope(
         local_count: usize::from(body.locals),
         kept: script.argc,
     })
+}
+
+/// The environment an environment window's captures read from, and whether it is the window's own (made
+/// when a closure captured its locals) rather than its closure's: registers `r` of a function of `registers`.
+fn capture_environment(r: Registers, registers: u16) -> (Value, bool) {
+    let own = r.get(registers + WINDOW_ENVIRONMENT);
+    match own.is_deleted() {
+        false => (own, true),
+        true => (r.env(), false),
+    }
+}
+
+/// The environment the captures of the running activation read from and whether it is its own, as the scope
+/// its owner steps take finds it (`Vm::running_owner`: `window_scope`, `plain_scope`, else the running
+/// frame), read without building that scope. `cx` holds the innermost body's state
+/// (`native_frames::in_innermost_frame`).
+pub(crate) fn running_environment(cx: *mut LaneContext) -> (Value, bool) {
+    let vm = unsafe { vm(cx) };
+    let r = unsafe { (*cx).registers };
+    let Some(activation) = vm.lane_stack.top_frame() else {
+        let frame = &vm.frames[unsafe { (*cx).frame() }];
+        return (frame.env, frame.captured);
+    };
+    match activation.script().filter(|script| script.environment) {
+        // SAFETY: the context's program outlives the lane run.
+        Some(_) => capture_environment(
+            r,
+            unsafe { &*(*cx).code }.function(activation.function() as usize).registers,
+        ),
+        None => (r.env(), false),
+    }
 }
 
 /// The innermost activation as the owner of its steps where it is a plain one (registers only, no locals window): its

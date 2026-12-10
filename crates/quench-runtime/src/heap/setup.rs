@@ -274,7 +274,12 @@ impl Heap {
                 access::widen_narrow_run(object, &mut self.properties);
                 Some(object)
             }
-            None => self.object_mut(prototype),
+            // A cell's object (a function marked as a constructor's dependency) widens as well.
+            None => {
+                let (object, properties) = self.object_and_arena_mut(prototype)?;
+                access::widen_narrow_run(object, properties);
+                Some(object)
+            }
         }
     }
 

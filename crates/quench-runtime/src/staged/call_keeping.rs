@@ -157,7 +157,14 @@ pub struct KeepingFill<W> {
 impl<S: Stage> super::call_activation::EntersWindow<S> for KeepingFill<S::Word> {
     #[inline(always)]
     fn enter(self, stage: &mut S, registers: S::Word) {
-        fill_keeping(stage, registers, self.arguments, self.argc, self.shape, self.rest);
+        fill_keeping(
+            stage,
+            registers,
+            self.arguments,
+            self.argc,
+            self.shape,
+            self.rest,
+        );
     }
 }
 

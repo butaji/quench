@@ -11,6 +11,8 @@
 
 use super::buffer_bytes::buffer_relocations;
 use super::cell::{TYPED_ARRAYS, TypedArrayKind};
+use crate::staged::layout_offsets as L;
+pub use crate::staged::layout_offsets::NATIVE_TYPED_ARRAY_LAYOUT;
 use crate::staged::record_heads::NativeViewHead;
 
 /// The kind byte of a view that is no typed array (a DataView): no native element has it.
@@ -164,50 +166,6 @@ impl TypedViewTable {
     }
 }
 
-/// The native reader's view of a typed array's record: the table entry holds the record's
-/// address (`entry_size` bytes), a slot's page is `slot >> page_shift` of the directory and its
-/// entry `slot & page_mask` of that page, and these are the byte offsets of the prefix's fields
-/// from the record. A consumer resolves a typed array's value to its entry by the slot index, proves the
-/// record's kind, that its `stamp` is the current `buffer_relocations` and that it is not
-/// `detached`, and reads `data` and `length`; a store also requires the bytes `unshared`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NativeTypedArrayLayout {
-    pub entry_size: usize,
-    pub page_shift: u32,
-    pub page_mask: usize,
-    pub kind_offset: usize,
-    pub detached_offset: usize,
-    pub unshared_offset: usize,
-    pub data_offset: usize,
-    pub length_offset: usize,
-    pub stamp_offset: usize,
-}
-
-/// Layout facts for code generators which read a typed array's elements in place.
-pub const NATIVE_TYPED_ARRAY_LAYOUT: NativeTypedArrayLayout = NativeTypedArrayLayout {
-    entry_size: std::mem::size_of::<usize>(),
-    page_shift: PAGE_SHIFT,
-    page_mask: PAGE_ENTRIES - 1,
-    kind_offset: super::cell::NATIVE_VIEW_OFFSET
-        + std::mem::offset_of!(NativeView, head)
-        + std::mem::offset_of!(NativeViewHead, kind),
-    detached_offset: super::cell::NATIVE_VIEW_OFFSET
-        + std::mem::offset_of!(NativeView, head)
-        + std::mem::offset_of!(NativeViewHead, detached),
-    unshared_offset: super::cell::NATIVE_VIEW_OFFSET
-        + std::mem::offset_of!(NativeView, head)
-        + std::mem::offset_of!(NativeViewHead, unshared),
-    data_offset: super::cell::NATIVE_VIEW_OFFSET
-        + std::mem::offset_of!(NativeView, head)
-        + std::mem::offset_of!(NativeViewHead, data),
-    length_offset: super::cell::NATIVE_VIEW_OFFSET
-        + std::mem::offset_of!(NativeView, head)
-        + std::mem::offset_of!(NativeViewHead, length),
-    stamp_offset: super::cell::NATIVE_VIEW_OFFSET
-        + std::mem::offset_of!(NativeView, head)
-        + std::mem::offset_of!(NativeViewHead, stamp),
-};
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -289,3 +247,44 @@ mod tests {
         assert_eq!(view.detached, 1);
     }
 }
+
+// The shared layout numbers (`staged::layout_offsets`) are this build's own.
+const _: () = assert!(L::NATIVE_TYPED_ARRAY_LAYOUT.entry_size == std::mem::size_of::<usize>());
+const _: () = assert!(L::NATIVE_TYPED_ARRAY_LAYOUT.page_shift == PAGE_SHIFT);
+const _: () = assert!(L::NATIVE_TYPED_ARRAY_LAYOUT.page_mask == PAGE_ENTRIES - 1);
+const _: () = assert!(
+    L::NATIVE_TYPED_ARRAY_LAYOUT.kind_offset
+        == super::cell::NATIVE_VIEW_OFFSET
+            + std::mem::offset_of!(NativeView, head)
+            + std::mem::offset_of!(NativeViewHead, kind)
+);
+const _: () = assert!(
+    L::NATIVE_TYPED_ARRAY_LAYOUT.detached_offset
+        == super::cell::NATIVE_VIEW_OFFSET
+            + std::mem::offset_of!(NativeView, head)
+            + std::mem::offset_of!(NativeViewHead, detached)
+);
+const _: () = assert!(
+    L::NATIVE_TYPED_ARRAY_LAYOUT.unshared_offset
+        == super::cell::NATIVE_VIEW_OFFSET
+            + std::mem::offset_of!(NativeView, head)
+            + std::mem::offset_of!(NativeViewHead, unshared)
+);
+const _: () = assert!(
+    L::NATIVE_TYPED_ARRAY_LAYOUT.data_offset
+        == super::cell::NATIVE_VIEW_OFFSET
+            + std::mem::offset_of!(NativeView, head)
+            + std::mem::offset_of!(NativeViewHead, data)
+);
+const _: () = assert!(
+    L::NATIVE_TYPED_ARRAY_LAYOUT.length_offset
+        == super::cell::NATIVE_VIEW_OFFSET
+            + std::mem::offset_of!(NativeView, head)
+            + std::mem::offset_of!(NativeViewHead, length)
+);
+const _: () = assert!(
+    L::NATIVE_TYPED_ARRAY_LAYOUT.stamp_offset
+        == super::cell::NATIVE_VIEW_OFFSET
+            + std::mem::offset_of!(NativeView, head)
+            + std::mem::offset_of!(NativeViewHead, stamp)
+);

@@ -27,7 +27,8 @@ impl Vm {
         let converts = numeric_unary(op)
             || matches!(
                 op,
-                crate::bytecode::UNARY_TO_STRING_PRIMITIVE | crate::bytecode::UNARY_ADD_OPERAND_STRING
+                crate::bytecode::UNARY_TO_STRING_PRIMITIVE
+                    | crate::bytecode::UNARY_ADD_OPERAND_STRING
             );
         !converts || self.converts_to_string_purely(operand)
     }

@@ -261,6 +261,15 @@ impl ResidualProgram {
         function
     }
 
+    /// Function `index`'s encoded record where it is encoded unlowered: the form its first runs
+    /// may execute (`tier0_record`). Its pending rewrites wait for its lowering, as a program
+    /// run without specialization runs unrewritten code.
+    pub(super) fn encoded_unlowered(&self, index: usize) -> Option<Function> {
+        let records = self.encoded_records.as_deref()?;
+        let entry = records.ranges.get(index).copied().flatten()?;
+        entry.unlowered().then(|| binary::decode_deferred_function(records, index)?.ok())?
+    }
+
     /// A record with no archived bytes: compiled again from the source, which only a build
     /// with `jit` carries.
     pub(super) fn recompile_record(&self, index: usize) -> Function {

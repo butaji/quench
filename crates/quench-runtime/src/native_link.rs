@@ -105,6 +105,9 @@ impl NativeImageInputs {
         self.directory.join(REQUIRED_EXPORTS_FILENAME)
     }
     pub fn objects(&self) -> impl Iterator<Item = &Path> {
-        self.objects.iter().chain(&self.residual).map(PathBuf::as_path)
+        self.objects
+            .iter()
+            .chain(&self.residual)
+            .map(PathBuf::as_path)
     }
 }

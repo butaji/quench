@@ -955,7 +955,7 @@
             <div class="tile">
                 <h2>AOT to a native binary</h2>
                 <!-- daily:aot -->
-                <p>A program that reads no input becomes a static executable with no engine and no C library that replays its build-time output (<code>console.log(1)</code>: 9,160 bytes); that is replay, not compiled code. Programs that read input compile to a residual image specialized over the whole program, and <code>quench compile</code> now refuses any image that is not pure (no hand-written lowering). Four V8 v7 benchmarks, richards, navier-stokes, deltablue and splay, compile that way with output matching Node. In the official run at build 4cc4f9c922 (3 December 2026), against the same programs in C (<code>cc -O2</code>), richards AOT scored 0.86x at 0.18x the peak memory and navier-stokes 0.97x at 0.62x. Measurements, not wins. The target for every program is <b>under 1 MB and 1 ms to start</b>.</p>
+                <p>A program that reads no input becomes a static executable with no engine and no C library that replays its build-time output (<code>console.log(1)</code>: 9,160 bytes); that is replay, not compiled code. Programs that read input compile to a residual image specialized over the whole program, with no hand-written lowering; a program that is not pure still compiles to an image that runs the u-jit's residual code and restarts on its engine if a check fails. Five V8 v7 benchmarks, richards, navier-stokes, deltablue, splay and raytrace (10 December 2026), compile to pure images with output matching Node. In the official run at build 4cc4f9c922 (3 December 2026), against the same programs in C (<code>cc -O2</code>), richards AOT scored 0.86x at 0.18x the peak memory and navier-stokes 0.97x at 0.62x. Measurements, not wins. The target for every program is <b>under 1 MB and 1 ms to start</b>.</p>
                 <!-- /daily:aot -->
                 <p class="fine"><a class="tlink" href="/compile-javascript-to-native-executable/">How Quench AOT works →</a></p>
             </div>
@@ -1084,13 +1084,13 @@
             <div class="tile">
                 <h2>Follow the build</h2>
                 <ul>
-                    <!-- daily:latest --><li><a class="tlink" href="/blog/progress-2026-12-06-a-refused-compile-that-costs-nothing/">Daily progress, 6 December 2026: a refused compile stops costing memory, 7,300 lines of dead engine code go, and purity debt falls to 349</a></li><!-- /daily:latest -->
+                    <!-- daily:latest --><li><a class="tlink" href="/blog/progress-2026-12-10-aot-without-refusals-and-cold-runs-only/">Daily progress, 7 to 10 December 2026: AOT stops refusing programs, every run is cold, and purity debt falls to 207</a></li><!-- /daily:latest -->
                     <li><a class="tlink" href="/blog/hello-world-in-4896-bytes/">Hello world in 4,896 bytes: AOT as the JIT run at build time</a></li>
                     <li><a class="tlink" href="/blog/chasing-a-sub-megabyte-readline-binary/">Chasing a sub-megabyte readline binary</a></li>
                     <li><a class="tlink" href="/blog/where-quench-stands/">Where Quench stands: JetStream 3 with the JIT off</a></li>
                     <li><a class="tlink" href="/blog/an-instruction-budget-for-every-operation/">3 × C + 6: an instruction budget for every operation</a></li>
                                         <li><a class="tlink" href="/benchmarks/">All benchmarks, dated, with weak spots</a></li>
-                    <li><a class="tlink" href="/blog/"><!-- daily:count -->All 32 posts<!-- /daily:count --></a> · <a class="tlink" href="/blog/feed.xml">feed</a></li>
+                    <li><a class="tlink" href="/blog/"><!-- daily:count -->All 33 posts<!-- /daily:count --></a> · <a class="tlink" href="/blog/feed.xml">feed</a></li>
                 </ul>
             </div>
         </section>
@@ -1200,7 +1200,7 @@
       "@type": "CreativeWork",
       "url": "https://github.com/butaji/quench#quick-start"
     },
-    "dateModified": "2026-12-06"
+    "dateModified": "2026-12-10"
   },
   {
     "@context": "https://schema.org",

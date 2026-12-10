@@ -4,7 +4,8 @@ use crate::ValueType;
 use crate::bytecode::{Op, Register};
 use crate::staged::tests::ConcreteFrame;
 use crate::staged::{
-    Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalFrame, NoPlans, PropertyFrame, Stage,
+    ArithFrame, Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalFrame, NoPlans,
+    NumericFrame, PropertyFrame, Stage,
 };
 use crate::typed_ir::Type;
 use oxc_ast::ast::BinaryOperator;
@@ -82,6 +83,10 @@ impl Frame<Concrete> for Probe {
     fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, ()) {
         (Value::boolean(condition).to_bits(), ())
     }
+
+    fn object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
+        self.records
+    }
 }
 
 impl crate::staged::HostStepFrame<Concrete> for Probe {}
@@ -97,12 +102,12 @@ impl PropertyFrame<Concrete> for Probe {
     fn plans(&self) -> NoPlans {
         NoPlans
     }
-    fn object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        self.records
-    }
+
 }
 
-impl NumericFrame<Concrete> for Probe {
+impl crate::staged::AllocationFrame<Concrete> for Probe {}
+
+impl ArithFrame<Concrete> for Probe {
     fn general_decision(&mut self, _stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, ())> {
         self.calls.push(binary);
         self.answer
@@ -155,6 +160,8 @@ impl NumericFrame<Concrete> for Probe {
     fn int_fact(&self) {}
     fn number_fact(&self) {}
 }
+
+impl NumericFrame<Concrete> for Probe {}
 
 /// The step of the comparison jump of registers 0 and 1 over `frame`.
 fn run(frame: &mut Probe, comparison: Comparison, negate: bool) -> Step<u64, Edge> {

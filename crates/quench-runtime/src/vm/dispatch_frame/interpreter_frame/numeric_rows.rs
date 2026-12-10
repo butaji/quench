@@ -1,8 +1,8 @@
 use super::*;
 use crate::bytecode::FieldLookup;
-use crate::staged::{GeneralBinary, KeyedStore, NamedStore, NumericFrame};
+use crate::staged::{ArithFrame, EdgeEvent, ElementFrame, FactEdge, GeneralBinary, KeyedStore, NamedStore, NumericFrame};
 
-impl NumericFrame<Concrete> for InterpreterFrame<'_> {
+impl ArithFrame<Concrete> for InterpreterFrame<'_> {
     /// The VM's unary operator of the register `source` at the frame's site. A raise is stashed for the runner.
     #[inline(always)]
     fn general_unary(
@@ -63,7 +63,7 @@ impl NumericFrame<Concrete> for InterpreterFrame<'_> {
         _miss: (),
     ) -> Option<crate::staged::Int32<u64>> {
         let word = self.operand_word(stage, operand)?;
-        crate::staged::Int32::checked(Value::from_bits(word))
+        crate::staged::Int32::checked(Value::from_bits(word), &FactEdge::at(EdgeEvent::Miss))
     }
 
     #[inline(always)]
@@ -74,7 +74,7 @@ impl NumericFrame<Concrete> for InterpreterFrame<'_> {
         _miss: (),
     ) -> Option<crate::staged::Float64<u64>> {
         let word = self.operand_word(stage, operand)?;
-        crate::staged::Float64::checked(Value::from_bits(word))
+        crate::staged::Float64::checked(Value::from_bits(word), &FactEdge::at(EdgeEvent::Miss))
     }
 
     #[inline(always)]
@@ -114,56 +114,6 @@ impl NumericFrame<Concrete> for InterpreterFrame<'_> {
         true
     }
 
-    /// The interpreter takes the VM's named and keyed stores in place, where a store row's plan leaves them.
-    #[inline(always)]
-    fn general_stores(&self) -> bool {
-        true
-    }
-
-    /// The interpreter takes the VM's named and indexed reads in place, where a read row's plan leaves them.
-    #[inline(always)]
-    fn general_loads(&self) -> bool {
-        true
-    }
-
-    /// The VM's named read at the frame's site, a getter running in place where the frame allows it.
-    #[inline(always)]
-    fn field_load(
-        &mut self,
-        _stage: &mut Concrete,
-        lookup: FieldLookup,
-        destination: Register,
-    ) -> Option<(u64, InterpreterFact)> {
-        self.load_field_row(lookup, Some(destination))
-    }
-
-    /// The VM's indexed read at the frame's site, a symbol key's getter in place as `field_load`'s.
-    #[inline(always)]
-    fn element_load(
-        &mut self,
-        _stage: &mut Concrete,
-        [base, key]: [Operand; 2],
-        destination: Register,
-    ) -> Option<(u64, InterpreterFact)> {
-        self.load_element_row(base, key, Some(destination))
-    }
-
-    /// The VM's named store at the frame's site. A raise is stashed for the runner.
-    #[inline(always)]
-    fn field_store(&mut self, _stage: &mut Concrete, store: NamedStore) -> Option<u64> {
-        let (program, site) = (self.program, self.site);
-        let stored = self.vm().named_store(program, site, store);
-        crate::vm::call_out::stash_raise(&mut self.raised, stored).map(|()| 0)
-    }
-
-    /// The VM's keyed store at the frame's site. A raise is stashed for the runner.
-    #[inline(always)]
-    fn element_store(&mut self, _stage: &mut Concrete, store: KeyedStore) -> Option<u64> {
-        let (program, site) = (self.program, self.site);
-        let stored = self.vm().keyed_store(program, site, store);
-        crate::vm::call_out::stash_raise(&mut self.raised, stored).map(|()| 0)
-    }
-
     /// The local `local` takes `word` as `fact` boxes it: an int32 word as its value, a binary64 word as a Number.
     #[inline(always)]
     fn store_numeric_local(
@@ -183,5 +133,59 @@ impl NumericFrame<Concrete> for InterpreterFrame<'_> {
         // SAFETY: `local` is inside the frame's local slots.
         unsafe { *self.locals.add(usize::from(local)) = value };
         true
+    }
+}
+
+impl ElementFrame<Concrete> for InterpreterFrame<'_> {
+    /// The interpreter takes the VM's named and keyed stores in place, where a store row's plan leaves them.
+    #[inline(always)]
+    fn general_stores(&self) -> bool {
+        true
+    }
+
+    /// The interpreter takes the VM's named and indexed reads in place, where a read row's plan leaves them.
+    #[inline(always)]
+    fn general_loads(&self) -> bool {
+        true
+    }
+
+    /// The VM's indexed read at the frame's site, a symbol key's getter in place as `field_load`'s.
+    #[inline(always)]
+    fn element_load(
+        &mut self,
+        _stage: &mut Concrete,
+        [base, key]: [Operand; 2],
+        destination: Register,
+    ) -> Option<(u64, InterpreterFact)> {
+        self.load_element_row(base, key, Some(destination))
+    }
+
+    /// The VM's keyed store at the frame's site. A raise is stashed for the runner.
+    #[inline(always)]
+    fn element_store(&mut self, _stage: &mut Concrete, store: KeyedStore) -> Option<u64> {
+        let (program, site) = (self.program, self.site);
+        let stored = self.vm().keyed_store(program, site, store);
+        crate::vm::call_out::stash_raise(&mut self.raised, stored).map(|()| 0)
+    }
+}
+
+impl NumericFrame<Concrete> for InterpreterFrame<'_> {
+    /// The VM's named read at the frame's site, a getter running in place where the frame allows it.
+    #[inline(always)]
+    fn field_load(
+        &mut self,
+        _stage: &mut Concrete,
+        lookup: FieldLookup,
+        destination: Register,
+    ) -> Option<(u64, InterpreterFact)> {
+        self.load_field_row(lookup, Some(destination))
+    }
+
+    /// The VM's named store at the frame's site. A raise is stashed for the runner.
+    #[inline(always)]
+    fn field_store(&mut self, _stage: &mut Concrete, store: NamedStore) -> Option<u64> {
+        let (program, site) = (self.program, self.site);
+        let stored = self.vm().named_store(program, site, store);
+        crate::vm::call_out::stash_raise(&mut self.raised, stored).map(|()| 0)
     }
 }

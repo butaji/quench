@@ -35,7 +35,7 @@ impl Vm {
                 "function requires the typed Wasm boundary".into(),
             ));
         }
-        let args: smallvec::SmallVec<[crate::WasmValue; super::wasm_js::WASM_INLINE_ARGUMENTS]> =
+        let args: smallvec::SmallVec<[crate::WasmValue; super::call_arguments::INLINE_ARGUMENTS]> =
             args.iter().copied().map(crate::WasmValue::I32).collect();
         self.execute_wasm(function, &args).map(|result| {
             result.map(|value| {

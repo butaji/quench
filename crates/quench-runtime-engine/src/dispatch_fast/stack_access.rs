@@ -63,13 +63,11 @@ impl Vm {
 /// Bind the frame counts a run's emitted pushes check, at entry: `body_top` at the total count, the
 /// plain frames below, and the plain depth limit the run admits (`frames`).
 fn bind_entry_counts(stack: &LaneStack, frames: usize) {
-    // Emitted pushes keep body_top at the total count between bindings. A record the general
-    // loop stepped may push an ordinary frame, which the lane's counter does not see (an image
-    // body steps records it cannot run), so the counter may trail the total; it never runs ahead of it.
-    debug_assert!(
-        stack.body_top.get() <= stack.activation_count(),
-        "body_top names at most the total frame count at binding"
-    );
+    // Only emitted code reads body_top, and only after a binding: its pushes and pops keep it at the
+    // total count within the run. Between runs it is stale either way: a record the general loop
+    // stepped may push an ordinary frame the counter does not see (an image body steps records it
+    // cannot run), and a run bound inside an activation Rust pushed counts that activation, which
+    // Rust pops without the counter. The binding is its one authority.
     stack.body_top.set(stack.activation_count());
     stack.frames_below.set(stack.frames_below_plain());
     // A binding that admits no direct-call frames admits no native headers either: a run with a

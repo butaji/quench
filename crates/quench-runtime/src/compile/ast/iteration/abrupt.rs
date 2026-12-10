@@ -19,7 +19,7 @@ impl FunctionCompiler<'_, '_> {
         end: u32,
         await_values: bool,
     ) {
-        let error = self.hidden_local("\0quench:for-of-body-error");
+        let error = self.frame_temporary("for-of-body-error");
         let skip_cleanup = self.emit(Op::Jump, 0, 0, 0, 0);
         let cleanup = self.code.len() as u32;
         let exclusions = self.iterator_close_exclusions(start, end);
@@ -66,7 +66,7 @@ impl FunctionCompiler<'_, '_> {
     /// The handler that ignores an error thrown while closing the iterator at `cleanup`, so the
     /// original error is the one rethrown.
     fn push_close_error_handler(&mut self, cleanup: u32, close_end: u32, close_error: u32) {
-        let ignored_error = self.hidden_local("\0quench:for-of-close-error");
+        let ignored_error = self.frame_temporary("for-of-close-error");
         self.handlers.push(crate::bytecode::Handler {
             start: cleanup,
             end: close_end,
@@ -90,7 +90,7 @@ impl FunctionCompiler<'_, '_> {
         if !self.generator {
             return (None, None);
         }
-        let return_atom = self.hidden_local("\0quench:for-of-body-return");
+        let return_atom = self.frame_temporary("for-of-body-return");
         let return_target = self.code.len() as u32;
         self.emit(Op::IteratorCleanupPop, 0, 0, 0, 0);
         self.close_loop_iterator(iterator, await_values);

@@ -17,11 +17,15 @@ use super::property::Owner;
 use super::typed_elements::{
     TypedView, typed_read, typed_read_value, typed_write, typed_write_int,
 };
-use super::{Concrete, ElementFrame, NumericFrame, NumericStage, Operation, Stage, Step};
+use super::{Concrete, ElementFrame, NumericStage, Operation, Stage, Step};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
 use crate::bytecode::{Operand, Register};
 use crate::typed_ir::Type;
+
+#[path = "element_rows/host_steps.rs"]
+mod host_steps;
+use host_steps::read_host;
 
 /// An array's elements as an access reads them, once proved: a dense array's backing or a
 /// typed array's elements, whose kind the proof carries.
@@ -97,26 +101,11 @@ fn dense_view<S: Stage, F: ElementFrame<S>>(
     prove_and_keep(stage, frame, base, writable, miss)
 }
 
-/// `base[key]` by the VM's own element step, once the dense arm and the key's int32 left it. Inline: out of
-/// line, it took the frame's address on the dense read's own path, so a lane frame with no host step (whose
-/// `index_get_host` folds to `None`) was written whole per execution.
-#[inline(always)]
-fn read_host<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    object: S::Word,
-    key: Operand,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    let key = frame.key_word(stage, key)?;
-    frame.index_get_host(stage, object, key, miss)
-}
-
 /// `base[key]` of a frame that keeps no views: the element of any backing in place, else the
 /// host read.
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn read_any_backing<S: NumericStage, F: NumericFrame<S>>(
+fn read_any_backing<S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     object: S::Word,
@@ -144,7 +133,7 @@ fn read_any_backing<S: NumericStage, F: NumericFrame<S>>(
 /// edge where it does not hold.
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn read_view<S: NumericStage, F: NumericFrame<S>>(
+fn read_view<S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     view: ElementView<S::Word>,
@@ -178,7 +167,7 @@ fn read_view<S: NumericStage, F: NumericFrame<S>>(
 /// frame's miss edge where they do not hold, so the host read only ever follows a hole or an
 /// index past the backing.
 #[inline(always)]
-fn read<S: NumericStage, F: NumericFrame<S>>(
+fn read<S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     base: Register,
@@ -207,7 +196,7 @@ fn read<S: NumericStage, F: NumericFrame<S>>(
 /// `base[key] = value` for a typed array whose view the frame kept: the Number `value` converted
 /// to the element's kind. Any other value, key or index leaves at the frame's miss edge.
 #[inline(always)]
-fn write_typed<S: NumericStage, F: NumericFrame<S>>(
+fn write_typed<S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     view: TypedView<S::Word>,
@@ -240,7 +229,7 @@ fn write_typed<S: NumericStage, F: NumericFrame<S>>(
 /// backing alone and the value needs no barrier log (an immediate type, or the frame's gate).
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn store_present<S: NumericStage, F: NumericFrame<S>>(
+fn store_present<S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fact: Type,
@@ -268,7 +257,7 @@ fn store_present<S: NumericStage, F: NumericFrame<S>>(
 /// backing alone and the value needs no barrier log (an immediate type, or the frame's gate),
 /// else the VM's store; a typed array's element where the frame kept the view of one.
 #[inline(always)]
-fn write<S: NumericStage, F: NumericFrame<S>>(
+fn write<S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (value, base, key): (Register, Register, Register),
@@ -303,10 +292,10 @@ fn write<S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// `ElementRead`: the present element, else the VM's indexed read where the frame takes it
-/// (`NumericFrame::element_load`).
+/// (`ElementFrame::element_load`).
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn read_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn read_step<const KIND: u16, S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     base: Register,
@@ -326,7 +315,7 @@ fn read_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 /// `ElementReadOperand`: the VM's indexed read of an operand base.
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn load_operand_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn load_operand_step<const KIND: u16, S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -341,10 +330,10 @@ fn load_operand_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// `ElementWrite`: the present element replaced, else the VM's keyed store where the frame takes
-/// it (`NumericFrame::element_store`).
+/// it (`ElementFrame::element_store`).
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn write_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn write_step<const KIND: u16, S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     value: Register,
@@ -363,10 +352,11 @@ fn write_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// The VM's indexed read of `base[key]` into `destination`, which the frame takes where the dense
-/// arm leaves it. The gate is tested inline and only the host step is out of line (`element_load_out`): a lane
-/// frame, whose gate is false, passes itself to no call, so its 1.8 KB frame is not written whole per read.
-#[inline(always)]
-fn load_element<S: NumericStage, F: NumericFrame<S>>(
+/// arm leaves it.
+#[cold]
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
+fn load_element<S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (base, key): (Operand, Operand),
@@ -375,27 +365,16 @@ fn load_element<S: NumericStage, F: NumericFrame<S>>(
     if !frame.general_loads() {
         return Step::Unresolved;
     }
-    let answer = element_load_out(stage, frame, [base, key], destination);
+    let answer = frame.element_load(stage, [base, key], destination);
     super::callout::defining(stage, frame, answer, Some(destination))
 }
 
-/// The frame's element load behind `load_element`'s gate, out of line.
+/// The VM's keyed store of `object[index] = value`, which the frame takes where the dense arm
+/// leaves it.
 #[cold]
 #[cfg_attr(not(stencil_build), inline(never))]
 #[cfg_attr(stencil_build, inline(always))]
-fn element_load_out<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operands: [Operand; 2],
-    destination: Register,
-) -> Option<(S::Word, F::Fact)> {
-    frame.element_load(stage, operands, destination)
-}
-
-/// The VM's keyed store of `object[index] = value`, which the frame takes where the dense arm
-/// leaves it: the gate inline, the host step out of line (`element_store_out`), as `load_element`.
-#[inline(always)]
-fn store_element<S: NumericStage, F: NumericFrame<S>>(
+fn store_element<S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (object, index, value): (Register, Register, Register),
@@ -410,25 +389,13 @@ fn store_element<S: NumericStage, F: NumericFrame<S>>(
         value,
         strict,
     };
-    element_store_out(stage, frame, store).map_or(Step::Unresolved, Step::Value)
-}
-
-/// The frame's element store behind `store_element`'s gate, out of line.
-#[cold]
-#[cfg_attr(not(stencil_build), inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
-fn element_store_out<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    store: super::KeyedStore,
-) -> Option<S::Word> {
-    frame.element_store(stage, store)
+    frame.element_store(stage, store).map_or(Step::Unresolved, Step::Value)
 }
 
 /// The element rows of an operation no element row admits: the frame's catch-all arm.
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn unlisted_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>() -> Step<S::Word, F::Control>
+fn unlisted_step<const KIND: u16, S: NumericStage, F: ElementFrame<S>>() -> Step<S::Word, F::Control>
 {
     if const {
         super::op_kind::outside(
@@ -449,7 +416,7 @@ fn unlisted_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>() -> Step
 /// The element rows of `step`: the word each produces, or `Unresolved` where the frame holds
 /// no array records or no host path for what the dense arm leaves.
 #[inline(always)]
-pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn step_of<const KIND: u16, S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -477,7 +444,7 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// `step_of` for any operation.
 #[inline(always)]
-pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn step<S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

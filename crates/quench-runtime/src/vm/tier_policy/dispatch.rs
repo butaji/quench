@@ -29,7 +29,8 @@ impl ResidualDispatch {
                 COMPARE_MILLI_IR * reached / classes.max(1)
             }
             Self::Table => {
-                COMPARE_MILLI_IR + INDIRECT_MISS_MILLI_IR * functions.saturating_sub(1) / functions.max(1)
+                COMPARE_MILLI_IR
+                    + INDIRECT_MISS_MILLI_IR * functions.saturating_sub(1) / functions.max(1)
             }
         }
     }

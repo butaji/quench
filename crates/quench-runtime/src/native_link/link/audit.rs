@@ -103,7 +103,7 @@ fn audit_retained_execution(symbols: &str, support: NativeImageSupport) -> Resul
         .map(|(mechanism, line)| format!("{mechanism}: {line}"))
         .collect::<Vec<_>>()
         .join("\n");
-    if std::env::var_os("QUENCH_AUDIT_WARN").is_none() {
+    if !crate::vm::switches::audit_warn() {
         return Err(format!(
             "native image retained compilation or interpretation support:\n{examples}"
         ));

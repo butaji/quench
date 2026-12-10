@@ -170,14 +170,6 @@ pub enum LoopBody {
         stuck: LaneLeaves,
         attempts: u8,
     },
-    /// Its code compiling on the code generator's thread; `wait` counts the backedges left
-    /// before the next look.
-    Compiling {
-        pending: Box<dyn std::any::Any>,
-        wait: u16,
-        stuck: LaneLeaves,
-        attempts: u8,
-    },
     /// `exits` counts its runs that left inside the loop, and `leaves` says where they went.
     /// `runs` counts its runs, those that left inside the loop among them.
     Ready {
@@ -194,12 +186,12 @@ pub enum LoopBody {
 /// A loop site's compilations: the current code, if any, the compile under way, the element
 /// views both assume (those the latest entry found), and the values earlier code found were
 /// no `i32`, which the next compilation holds as `f64`s.
-#[derive(Default)] // AUDIT(TOD-2542 #64) open work order (do it, then delete this comment; never delete it unfixed): fold this struct into LoopSite's variants; its wait counter duplicates the one in LoopBody::Compiling.
+#[derive(Default)] // AUDIT(TOD-2542 #64) open work order (do it, then delete this comment; never delete it unfixed): fold this struct into LoopSite's variants.
 pub struct LoopTier {
     pub views: ElementViews,
     pub code: Option<Rc<crate::code_dependencies::PublishedCode<CompiledOsrRegion>>>,
     /// The compile under way, and the entries left before the next look for its code
-    /// (`Tiers::lane_body`'s `compile_poll_interval`, as a lane body's).
+    /// (`Tiers::lane_body`'s `compile_poll_interval`).
     pub pending: Option<Box<dyn std::any::Any>>,
     pub wait: u16,
     pub compilations: u32,

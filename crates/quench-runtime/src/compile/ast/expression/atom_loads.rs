@@ -41,6 +41,17 @@ impl FunctionCompiler<'_, '_> {
             .and_then(|index| u32::try_from(index).ok())
     }
 
+    /// Whether a read of `atom` that no static binding answers is the global `undefined`: the
+    /// global object's non-writable, non-configurable property, which a global lexical cannot
+    /// shadow (an early error), where no `with`, direct eval or eval code around the read can
+    /// bind the name.
+    fn global_undefined(&self, atom: Atom) -> bool {
+        self.with_depth == 0
+            && self.owner.names.dynamic_binding_scopes == 0
+            && self.owner.eval_context.is_none()
+            && &self.owner.atoms[atom as usize] == "undefined"
+    }
+
     /// By-name fallback for a read the compiler cannot place in a slot. A nested function's read of
     /// a script-top-level lexical takes `LoadGlobalLexical` by its declaration index instead.
     pub(in crate::compile::ast) fn load_atom_reference(
@@ -52,6 +63,9 @@ impl FunctionCompiler<'_, '_> {
             return register;
         }
         let atom = self.resolve_dynamic_reference_atom(atom);
+        if receiver.is_none() && self.global_undefined(atom) {
+            return self.literal(Constant::Undefined);
+        }
         if receiver.is_none()
             && let Some(declaration) = self.root_lexical_declaration(atom)
         {

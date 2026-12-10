@@ -17,7 +17,7 @@ use crate::staged::stencil_rows::{
     step_move_of, step_safepoint_of,
 };
 use crate::staged::{
-    Comparison, Concrete, Domain, Frame, Int32, NegativeZero, NumberOperation, NumericFrame,
+    ArithFrame, Comparison, Concrete, Domain, Frame, Int32, NegativeZero, NumberOperation,
     Overflow, Step, numeric, op_kind,
 };
 use crate::typed_ir::Representation;

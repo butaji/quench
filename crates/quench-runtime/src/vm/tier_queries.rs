@@ -71,6 +71,17 @@ impl Vm {
             .store_environment_slot_ordinary(environment, slot, value)
     }
 
+    /// `Heap::define_environment_slot_ordinary`.
+    pub fn define_environment_slot_ordinary(
+        &mut self,
+        environment: Value,
+        slot: usize,
+        value: Value,
+    ) -> bool {
+        self.heap
+            .define_environment_slot_ordinary(environment, slot, value)
+    }
+
     /// A new object of record `object` (`Heap::alloc_object`).
     #[inline(always)]
     pub fn allocate_object(&mut self, object: Object) -> Value {

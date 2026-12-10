@@ -47,8 +47,13 @@ pub(super) fn unproven_binding_in_lane<const ARGC: u16>(
         return Some(Err(Resumed::Exit(exit(ip))));
     }
     // SAFETY: the record's window of `r` holds its values.
-    let passed = unsafe { r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm()))).cast_const() };
-    if let Some(resumed) = enter_entry_body_in_lane(cx, vm, r, ip, target, passed, argc, this, returns) {
+    let passed = unsafe {
+        r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm())))
+            .cast_const()
+    };
+    if let Some(resumed) =
+        enter_entry_body_in_lane(cx, vm, r, ip, target, passed, argc, this, returns)
+    {
         return Some(Err(resumed));
     }
     Some(Ok((passed, argc, this)))

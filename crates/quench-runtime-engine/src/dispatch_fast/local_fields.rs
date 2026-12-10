@@ -13,24 +13,25 @@ pub(crate) fn local_field_handler(cx: *mut LaneContext, i: &LaneInstruction) -> 
     let slot = quench_runtime::bytecode::FieldBase(i.b).local_index()?;
     // SAFETY: the context outlives the lane run.
     let (vm, code) = unsafe { (vm(cx), &*(*cx).code) };
-    if vm.is_private_name(i.imm()) || vm.reads_function_info(i.imm()) {
+    let local = plain_local_operand(cx, slot)?;
+    // A function's `name` or `length` is prepared only by the general read; a string's or an array's
+    // `length` is no function's.
+    let lengthy = vm.heap_reads().is_string(local) || vm.array_length_value(local).is_some();
+    if vm.is_private_name(i.imm()) || (vm.reads_function_info(i.imm()) && !lengthy) {
         return None;
     }
-    plain_local_operand(cx, slot)?.direct_object_index()?;
-    match field_site_tier_in_lane(vm, code, i) {
-        FieldSiteTier::Own => Some(generated_row!(
+    let object = local.direct_object_index().is_some();
+    // The local row plans only an object's own read; any other read is its miss arm's (a held or
+    // inherited cached read, a plain read of another shape, an array's or a string's length),
+    // entered directly rather than through a row that always misses.
+    Some(match field_site_tier_in_lane(vm, code, i) {
+        FieldSiteTier::Own if object => generated_row!(
             quench_runtime::staged::GET_FIELD_ROW,
             ACC_NONE,
             LOCAL_FIELD_SITE
-        ) as Handler),
-        // The local row plans only the own read; a held or inherited read is its miss arm's cached
-        // read, entered directly rather than through a row that always misses.
-        FieldSiteTier::Holder | FieldSiteTier::Inherited => Some(local_field_miss as Handler),
-        FieldSiteTier::Nested
-        | FieldSiteTier::General
-        | FieldSiteTier::Getter
-        | FieldSiteTier::Polymorphic => None,
-    }
+        ) as Handler,
+        _ => local_field_miss as Handler,
+    })
 }
 
 /// Binds the own-field hint of the local `GetField` record at `ip` to the primary own entry of `site`

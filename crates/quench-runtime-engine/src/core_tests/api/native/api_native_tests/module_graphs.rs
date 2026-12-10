@@ -242,13 +242,12 @@ fn assert_identity_script_objects(
     assert_compiled_class_instances_are_fresh(context, left, again)
 }
 
-/// Keeps compiled programs in memory, shared by the runtimes of one test.
-pub(super) struct EntryCacheHost {
-    kept: Rc<RefCell<std::collections::HashMap<(String, Vec<String>), Vec<u8>>>>,
+/// Collects printed lines.
+pub(super) struct EntryHost {
     lines: Rc<RefCell<Vec<String>>>,
 }
 
-impl Host for EntryCacheHost {
+impl Host for EntryHost {
     // Its tests exercise no lane behaviour (`Host::runs_lane`).
     fn runs_lane(&self) -> bool {
         false
@@ -259,87 +258,28 @@ impl Host for EntryCacheHost {
     fn clock_millis(&mut self) -> f64 {
         0.0
     }
-    fn kept_compiled_program(
-        &mut self,
-        name: &str,
-        parts: &[&str],
-    ) -> Option<quench_runtime::KeptBytes> {
-        let key = (
-            name.to_owned(),
-            parts.iter().map(|part| (*part).to_owned()).collect(),
-        );
-        self.kept
-            .borrow()
-            .get(&key)
-            .cloned()
-            .map(|bytes: Vec<u8>| Rc::new(bytes) as quench_runtime::KeptBytes)
-    }
-    fn keeps_compiled_programs(&self) -> bool {
-        true
-    }
-    fn keep_compiled_program(&mut self, name: &str, parts: &[&str], bytes: &[u8]) {
-        let key = (
-            name.to_owned(),
-            parts.iter().map(|part| (*part).to_owned()).collect(),
-        );
-        self.kept.borrow_mut().insert(key, bytes.to_vec());
-    }
 }
 
 #[test]
-fn compiled_entry_is_kept_and_decodes_to_the_same_program() {
-    let kept = Rc::new(RefCell::new(std::collections::HashMap::new()));
+fn compiled_entry_is_proven_valid_and_runs() {
     let source = "function outer(n){const inner=k=>k*n;return [1,2,3].map(inner).join()}\nprint(`${outer(2)} ${typeof outer} ${outer.toString().length}`);";
-    let mut outputs = Vec::new();
-    for _ in 0..2 {
-        let lines = Rc::new(RefCell::new(Vec::new()));
-        let mut runtime = Runtime::new(EntryCacheHost {
-            kept: kept.clone(),
-            lines: lines.clone(),
-        });
-        let program = runtime
-            .compile_entry(quench_runtime::ExecutionRequest {
-                source,
-                name: "entry.js",
-                kind: quench_runtime::SourceKind::Script,
-            })
-            .unwrap();
-        assert!(
-            program.validated.holds(),
-            "an entry compiled or decoded here is proven valid"
-        );
-        runtime.execute(&program).unwrap();
-        outputs.push(lines.borrow().clone());
-    }
-    assert_eq!(
-        kept.borrow().len(),
-        1,
-        "the second runtime decodes the kept entry"
-    );
-    assert_eq!(outputs[0], outputs[1]);
-    assert_eq!(outputs[0], ["2,4,6 function 70"]);
-    assert_module_goal_is_a_different_entry(&kept, source);
-}
-
-/// Requires that compiling `source` as a module adds a second kept entry beside the script.
-fn assert_module_goal_is_a_different_entry(
-    kept: &Rc<RefCell<std::collections::HashMap<(String, Vec<String>), Vec<u8>>>>,
-    source: &str,
-) {
-    // A different goal or text is a different entry.
     let lines = Rc::new(RefCell::new(Vec::new()));
-    let mut runtime = Runtime::new(EntryCacheHost {
-        kept: kept.clone(),
-        lines,
+    let mut runtime = Runtime::new(EntryHost {
+        lines: lines.clone(),
     });
-    runtime
+    let program = runtime
         .compile_entry(quench_runtime::ExecutionRequest {
             source,
             name: "entry.js",
-            kind: quench_runtime::SourceKind::Module,
+            kind: quench_runtime::SourceKind::Script,
         })
         .unwrap();
-    assert_eq!(kept.borrow().len(), 2);
+    assert!(
+        program.validated.holds(),
+        "an entry compiled here is proven valid"
+    );
+    runtime.execute(&program).unwrap();
+    assert_eq!(*lines.borrow(), ["2,4,6 function 70"]);
 }
 
 #[test]

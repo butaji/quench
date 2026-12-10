@@ -22,6 +22,19 @@ pub enum InPlaceStep {
 }
 
 impl Vm {
+    /// The element an array values step of `iterator` by `method` yields, the iterator moved past
+    /// it, as the staged row makes it (`staged::iteration_steps::array_values_next`) over this
+    /// heap's records; `None`, before any effect, where the row does not prove the step.
+    #[inline(always)]
+    pub fn array_values_next(&mut self, iterator: Value, method: Value) -> Option<Value> {
+        let next = self.native.table.get(Native::ArrayIteratorNext)?;
+        let bases = (
+            self.heap.iterator_record_base().unwrap_or(std::ptr::null()),
+            self.heap.array_record_base().unwrap_or(std::ptr::null()),
+        );
+        crate::staged::iteration_steps::concrete_array_values_next(bases, (iterator, method, next))
+    }
+
     /// The step calling `method` of `iterator`, made where it runs no guest code
     /// (`InPlaceStep`). An array values step is decided and made from one read of the
     /// record; the other kinds are decided as `iteration_step` decides them.

@@ -58,21 +58,6 @@ impl Frame<Concrete> for ConcreteFrame<'_> {
         (constant.value.to_bits(), ())
     }
 
-    /// A frame with a heap allocates the value `window_values` names: the number of registers
-    /// the allocation reads, written to the destination.
-    fn allocate_value(
-        &mut self,
-        _stage: &mut Concrete,
-        destination: Register,
-        allocation: Allocation,
-        _proof: (),
-    ) -> Option<u64> {
-        self.heap?;
-        let value = Value::integer(window_values(allocation)).to_bits();
-        self.registers[usize::from(destination)] = value;
-        Some(value)
-    }
-
     fn truthiness(&mut self, stage: &mut Concrete, register: Register) -> Option<bool> {
         let value = Value::from_bits(self.read(stage, register));
         value.truthiness().or_else(|| {
@@ -116,7 +101,7 @@ impl PropertyFrame<Concrete> for ConcreteFrame<'_> {
 
 impl ElementFrame<Concrete> for ConcreteFrame<'_> {}
 
-impl NumericFrame<Concrete> for ConcreteFrame<'_> {
+impl ArithFrame<Concrete> for ConcreteFrame<'_> {
     fn int_operand(
         &mut self,
         stage: &mut Concrete,
@@ -127,7 +112,10 @@ impl NumericFrame<Concrete> for ConcreteFrame<'_> {
             .register_index()
             .expect("a numeric operand is a register");
         Some(
-            crate::staged::Int32::checked(Value::from_bits(self.read(stage, register)))
+            crate::staged::Int32::checked(
+                Value::from_bits(self.read(stage, register)),
+                &crate::staged::FactEdge::at(crate::staged::EdgeEvent::Miss),
+            )
                 .expect("a proved int"),
         )
     }
@@ -141,7 +129,10 @@ impl NumericFrame<Concrete> for ConcreteFrame<'_> {
             .register_index()
             .expect("a numeric operand is a register");
         Some(
-            crate::staged::Float64::checked(Value::from_bits(self.read(stage, register)))
+            crate::staged::Float64::checked(
+                Value::from_bits(self.read(stage, register)),
+                &crate::staged::FactEdge::at(crate::staged::EdgeEvent::Miss),
+            )
                 .expect("a proved Number"),
         )
     }
@@ -154,6 +145,8 @@ impl NumericFrame<Concrete> for ConcreteFrame<'_> {
     fn int_fact(&self) {}
     fn number_fact(&self) {}
 }
+
+impl NumericFrame<Concrete> for ConcreteFrame<'_> {}
 
 /// The `typeof` name index the row defines for `value`, or `None` where it leaves for the
 /// value's cell.
@@ -225,5 +218,22 @@ fn jump_if_edge(value: Value, taken: bool, heap: &Heap) -> Edge {
         Step::Control(edge) => edge,
         Step::Unresolved => panic!("{value:?} needs its cell, which the frame bound"),
         Step::Value(_) => panic!("a jump produces no value"),
+    }
+}
+
+impl crate::staged::AllocationFrame<Concrete> for ConcreteFrame<'_> {
+    /// A frame with a heap allocates the value `window_values` names: the number of registers
+    /// the allocation reads, written to the destination.
+    fn allocate_value(
+        &mut self,
+        _stage: &mut Concrete,
+        destination: Register,
+        allocation: Allocation,
+        _proof: (),
+    ) -> Option<u64> {
+        self.heap?;
+        let value = Value::integer(window_values(allocation)).to_bits();
+        self.registers[usize::from(destination)] = value;
+        Some(value)
     }
 }

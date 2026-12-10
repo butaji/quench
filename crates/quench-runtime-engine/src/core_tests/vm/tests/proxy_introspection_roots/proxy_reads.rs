@@ -1,8 +1,8 @@
 //! VM regressions: proxy reads of root operands and results through nested callbacks.
 
-use super::super::super::object_descriptors::PropertyDescriptorRecord;
 use super::super::super::property_key::PropertyKey;
 use super::*;
+use quench_runtime::DescriptorFields;
 use quench_runtime::heap::WeakHandle;
 
 const PROXY_READ_PHASES: [&str; 13] = [
@@ -119,19 +119,19 @@ fn proxy_read_define(
 ) {
     if phase.starts_with("frozen-") || phase.starts_with("no-getter-") || phase == "fallback" {
         let record = if phase.starts_with("no-getter-") {
-            PropertyDescriptorRecord {
+            DescriptorFields::<Value> {
                 value: None,
                 writable: None,
-                getter: Some(Value::UNDEFINED),
-                setter: Some(Value::UNDEFINED),
+                get: Some(Value::UNDEFINED),
+                set: Some(Value::UNDEFINED),
                 enumerable: Some(true),
                 configurable: Some(false),
             }
         } else {
-            PropertyDescriptorRecord {
+            DescriptorFields::<Value> {
                 writable: Some(false),
                 configurable: Some(false),
-                ..PropertyDescriptorRecord::data(Value::number(42.0))
+                ..DescriptorFields::<Value>::data(Value::number(42.0))
             }
         };
         vm.define_property_or_throw(program, target, key, record)

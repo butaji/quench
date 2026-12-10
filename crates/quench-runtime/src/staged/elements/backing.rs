@@ -177,7 +177,8 @@ pub(super) fn flagged_backing<S: Stage>(
     base: S::Word,
     miss: S::Miss,
 ) -> Option<Backing<S::Word>> {
-    let record = super::super::proof::ArrayRecord::guard(stage, record_base, base, miss)?;
+    let edge = super::super::FactEdge::core_check_debt();
+    let record = super::super::proof::ArrayRecord::guard(stage, record_base, base, miss, &edge)?;
     Some(record_backing(stage, record.record()))
 }
 
@@ -192,7 +193,9 @@ pub fn plain_array_of<S: Stage>(
     link: u32,
     miss: S::Miss,
 ) -> Option<()> {
-    let record = super::super::proof::ArrayRecord::guard(stage, record_base, base, miss)?.record();
+    let edge = super::super::FactEdge::core_check_debt();
+    let record =
+        super::super::proof::ArrayRecord::guard(stage, record_base, base, miss, &edge)?.record();
     let object = stage.add_imm(
         record,
         crate::heap::NATIVE_ARRAY_LAYOUT.object_offset as u64,
@@ -309,8 +312,9 @@ pub(super) fn writable_array_backing<S: Stage>(
     miss: S::Miss,
 ) -> Option<Backing<S::Word>> {
     use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    let proved = super::super::proof::ArrayRecord::guard(stage, record_base, base, miss)?;
-    let (record, header) = (proved.record(), proved.plain_header(stage, miss)?);
+    let edge = super::super::FactEdge::core_check_debt();
+    let proved = super::super::proof::ArrayRecord::guard(stage, record_base, base, miss, &edge)?;
+    let (record, header) = (proved.record(), proved.plain_header(stage, miss, &edge)?);
     // The length word keeps its flags: `prove_view` reads the backing's form from them.
     let length = stage.load_u32(
         Region::Elements.mutable(),
@@ -431,8 +435,9 @@ pub fn array_length<S: Stage>(
 ) -> Option<S::Word> {
     use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
     // Only an array without extras takes this read (`ArrayRecord::plain_header`).
-    let header = super::super::proof::ArrayRecord::guard(stage, record_base, base, miss)?
-        .plain_header(stage, miss)?;
+    let edge = super::super::FactEdge::core_check_debt();
+    let header = super::super::proof::ArrayRecord::guard(stage, record_base, base, miss, &edge)?
+        .plain_header(stage, miss, &edge)?;
     let length = stage.load_u32(
         Region::Elements.mutable(),
         header,

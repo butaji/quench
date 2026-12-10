@@ -3,7 +3,7 @@
 //! `field_load`, `HostStepFrame::protocol`, ...): the interpreter's frame by the VM's method, the lane's by its
 //! fast arms, and a frame with no host declines.
 
-use super::{GatheredCall, GlobalName, LocalStep, NumericFrame, NumericStage, Operation, Register, Step};
+use super::{Frame, GatheredCall, GlobalName, LocalStep, NumericStage, Operation, Register, Step};
 
 #[path = "callout/lowering.rs"]
 mod lowering;
@@ -16,7 +16,7 @@ pub use vocabulary::{GeneralBinary, KeyedStore, NamedStore, NumericUpdate};
 /// `general_unary`, `general_update`, `field_load`, a host step): its word, written to `destination` with its fact;
 /// unresolved without one.
 #[inline(always)]
-pub(super) fn defining<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn defining<S: NumericStage, F: Frame<S>>(
     stage: &mut S,
     frame: &mut F,
     answer: Option<(S::Word, F::Fact)>,

@@ -49,7 +49,6 @@ fn hkdf_fields(
     fields
 }
 /// The validated HKDF request, and whether its key argument was a key handle.
-/// The validated HKDF request, and whether its key argument was a key handle.
 fn hkdf_request(
     c: &mut Context<'_>,
     mode: u32,
@@ -231,8 +230,6 @@ pub(crate) fn create_argon2(
         Some(NativeRequest::Argon2(request)),
     )
 }
-/// The validated Argon2 request: its message, salt, cost parameters, secret and associated data.
-/// The validated Argon2 request: its message, salt, cost parameters, secret and associated data.
 /// The validated Argon2 request: its message, salt, cost parameters, secret and associated data.
 /// The fields are written in the order their arguments are read.
 fn argon2_request(c: &mut Context<'_>, args: &[RootId]) -> Result<Argon2Request, RootedError> {

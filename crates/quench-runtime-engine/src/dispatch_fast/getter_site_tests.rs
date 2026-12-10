@@ -11,15 +11,28 @@ fn read_handler(source: &str, name: &str) -> *const () {
     quench_runtime::test_support::execute(&mut vm, &program).unwrap();
     let atom = vm.lookup_atom(name).unwrap();
     // The stored program, whose functions the run compiled: a function's body is made at its first call.
-    let code = vm.programs.residual(super::program_store::ProgramId::MAIN).unwrap();
+    let code = vm
+        .programs
+        .residual(super::program_store::ProgramId::MAIN)
+        .unwrap();
     let (function, record) = code
         .functions
         .iter()
         .enumerate()
-        .find_map(|(index, slot)| slot.record().filter(|f| f.name == Some(atom)).map(|f| (index, f)))
+        .find_map(|(index, slot)| {
+            slot.record()
+                .filter(|f| f.name == Some(atom))
+                .map(|f| (index, f))
+        })
         .unwrap();
-    let pc = record.instructions().position(|i| i.op().is_get_field()).unwrap();
-    let views = vm.programs.views_in_lane(super::program_store::ProgramId::MAIN).unwrap();
+    let pc = record
+        .instructions()
+        .position(|i| i.op().is_get_field())
+        .unwrap();
+    let views = vm
+        .programs
+        .views_in_lane(super::program_store::ProgramId::MAIN)
+        .unwrap();
     let view = super::program_store::derived_lane_view(&views[function]).unwrap();
     // SAFETY: `pc` is a record of the function's view, which the VM keeps.
     unsafe { (*view.records().add(pc)).handler }

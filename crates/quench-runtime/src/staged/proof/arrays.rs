@@ -19,6 +19,7 @@ impl<W: Copy> ArrayRecord<W> {
         record_base: W,
         base: W,
         miss: S::Miss,
+        _edge: &FactEdge<'_>,
     ) -> Option<Self> {
         let is_array = super::super::value::is_direct_array(stage, base);
         stage.guard(is_array, miss)?;
@@ -39,7 +40,12 @@ impl<W: Copy> ArrayRecord<W> {
     /// payload word is the header, `elements::array_header`), else leave at `miss`: one load
     /// gives the plain test and the header.
     #[inline(always)]
-    pub fn plain_header<S: Stage<Word = W>>(self, stage: &mut S, miss: S::Miss) -> Option<W> {
+    pub fn plain_header<S: Stage<Word = W>>(
+        self,
+        stage: &mut S,
+        miss: S::Miss,
+        _edge: &FactEdge<'_>,
+    ) -> Option<W> {
         use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
         let header = stage.load_u64(
             super::super::region::Region::Payload.mutable(),

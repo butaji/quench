@@ -10,7 +10,7 @@ use crate::staged::invoke::CallForm;
 use crate::staged::protocol_literals::LiteralStep;
 use crate::staged::protocol_values::ValueStep;
 use crate::staged::value::TypeofKind;
-use crate::staged::{Allocation, Concrete, Constant, Edge, GlobalName, Operation, Protocol, Step};
+use crate::staged::{Allocation, Concrete, Constant, Edge, GlobalName, LocalStep, Operation, Protocol, Step};
 use crate::vm::call_out::{CallSite, Loaded};
 use crate::vm::var_owner::VarOwner;
 use crate::vm::{ProgramId, StepResult, Suspended, Vm};
@@ -69,9 +69,13 @@ impl<'a> InterpreterFrame<'a> {
         pc: usize,
         allow_inline_calls: bool,
         instruction: WideInstruction,
-        operation: Operation<u64, ()>,
+        (operation, own_locals): (Operation<u64, ()>, bool),
     ) -> RowRun {
         let mut interpreted = Self::over(vm, program, frame, pc, allow_inline_calls, instruction);
+        // Locals with binding rules of their own are the VM's to read and write (`HostStepFrame::local_step`).
+        if !own_locals {
+            interpreted.locals_len = 0;
+        }
         let step = crate::staged::step(
             &mut Concrete::new(std::ptr::null()),
             &mut interpreted,
@@ -223,7 +227,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         slot: u16,
         _miss: Option<()>,
     ) -> Option<(u64, InterpreterFact)> {
-        if usize::from(slot) >= self.locals_len {
+        if !self.holds_local(slot) {
             return None;
         }
         // SAFETY: `slot` is inside the frame's local slots.
@@ -239,17 +243,13 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         value: u64,
         _miss: Option<()>,
     ) -> bool {
-        if usize::from(slot) >= self.locals_len {
+        if !self.holds_local(slot) {
             return false;
         }
         // SAFETY: `slot` is inside the frame's local slots.
         unsafe { *self.locals.add(usize::from(slot)) = Value::from_bits(value) };
         true
     }
-
-
-
-
 
     /// Read the capture `slot`, `depth` scopes out, by the VM's binding rules. A raise (a binding in
     /// its temporal dead zone) is stashed for the runner.
@@ -359,31 +359,6 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         super::super::call_out::stash_raise(&mut self.raised, result)
     }
 
-    /// An array literal's element definition: the VM's definition into the fresh hole (`define_array_literal_element`).
-    #[inline(always)]
-    fn define_element(
-        &mut self,
-        _stage: &mut Concrete,
-        array: u64,
-        index: u32,
-        value: u64,
-    ) -> Option<()> {
-        let program = self.program;
-        let vm = self.vm();
-        match vm.define_array_literal_element(
-            program,
-            Value::from_bits(array),
-            index as usize,
-            Value::from_bits(value),
-        ) {
-            Ok(()) => Some(()),
-            Err(error) => {
-                self.raised = Some(error);
-                None
-            }
-        }
-    }
-
     /// `IteratorCleanupPush`: the running frame's cleanup stack takes `iterator` with its `done` register.
     #[inline(always)]
     fn iterator_push(
@@ -415,6 +390,9 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         None
     }
 
+}
+
+impl crate::staged::AllocationFrame<Concrete> for InterpreterFrame<'_> {
     /// The heap value `allocation` makes, defined into `destination`: the VM's own allocation of each literal,
     /// closure, regexp, template and concatenation (the Allocate row). A raise is stashed for the runner.
     #[inline(always)]
@@ -441,5 +419,29 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
             }
         }
     }
-}
 
+    /// An array literal's element definition: the VM's definition into the fresh hole (`define_array_literal_element`).
+    #[inline(always)]
+    fn define_element(
+        &mut self,
+        _stage: &mut Concrete,
+        array: u64,
+        index: u32,
+        value: u64,
+    ) -> Option<()> {
+        let program = self.program;
+        let vm = self.vm();
+        match vm.define_array_literal_element(
+            program,
+            Value::from_bits(array),
+            index as usize,
+            Value::from_bits(value),
+        ) {
+            Ok(()) => Some(()),
+            Err(error) => {
+                self.raised = Some(error);
+                None
+            }
+        }
+    }
+}

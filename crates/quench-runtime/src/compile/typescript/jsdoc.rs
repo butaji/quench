@@ -8,9 +8,12 @@
 use oxc_allocator::{Allocator, Box as ArenaBox, TakeIn};
 use oxc_ast::ast::*;
 use oxc_ast_visit::{VisitMut, walk_mut};
-use oxc_span::{SourceType, Span};
+use oxc_span::Span;
 use oxc_syntax::scope::ScopeFlags;
 use rustc_hash::FxHashMap;
+
+mod spelling;
+use spelling::{annotation, parse_statement, type_alias, type_parameters, typescript_spelling};
 
 /// Gives `program` (JavaScript) the TypeScript annotations its JSDoc comments declare. Whether
 /// it gave any, so the tree is admitted as typed text is (`admit`).
@@ -196,88 +199,6 @@ fn is_identifier(name: &str) -> bool {
         .next()
         .is_some_and(|c| c.is_alphabetic() || c == '_' || c == '$')
         && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '$')
-}
-
-/// The TypeScript spelling of a JSDoc type expression: Closure's `*`, `?T`, `!T`, `T=`, `...T`,
-/// `Array.<T>` and `function(…)` rewritten; everything else is TypeScript already.
-fn typescript_spelling(ty: &str) -> String {
-    let ty = ty.trim();
-    if ty.is_empty() || ty == "*" || ty == "?" {
-        return "any".into();
-    }
-    if let Some(rest) = ty.strip_prefix("...") {
-        return format!("({})[]", typescript_spelling(rest));
-    }
-    if let Some(rest) = ty.strip_prefix('?') {
-        return format!("({}) | null", typescript_spelling(rest));
-    }
-    if let Some(rest) = ty.strip_prefix('!') {
-        return typescript_spelling(rest);
-    }
-    if let Some(rest) = ty.strip_suffix('=') {
-        return format!("({}) | undefined", typescript_spelling(rest));
-    }
-    if ty.starts_with("function(") {
-        return "(...args: any[]) => any".into();
-    }
-    ty.replace(".<", "<")
-}
-
-/// Parses `snippet`, TypeScript, into the arena: its first statement, where it parsed without error.
-fn parse_statement<'a>(allocator: &'a Allocator, snippet: String) -> Option<Statement<'a>> {
-    let text = allocator.alloc_str(&snippet);
-    let mut parsed =
-        oxc_parser::Parser::new(allocator, text, SourceType::mjs().with_typescript(true)).parse();
-    if !parsed.diagnostics.is_empty() || parsed.stack_exhausted || parsed.program.body.len() != 1 {
-        return None;
-    }
-    parsed.program.body.pop()
-}
-
-/// The annotation `: T` for the JSDoc type `ty`.
-fn annotation<'a>(
-    allocator: &'a Allocator,
-    ty: &str,
-) -> Option<ArenaBox<'a, TSTypeAnnotation<'a>>> {
-    let Statement::VariableDeclaration(mut declaration) =
-        parse_statement(allocator, format!("let _: {};", typescript_spelling(ty)))?
-    else {
-        return None;
-    };
-    declaration.declarations.first_mut()?.type_annotation.take()
-}
-
-/// The type parameters `<T, U>` `@template` names.
-fn type_parameters<'a>(
-    allocator: &'a Allocator,
-    names: &[&str],
-) -> Option<ArenaBox<'a, TSTypeParameterDeclaration<'a>>> {
-    let Statement::FunctionDeclaration(mut function) = parse_statement(
-        allocator,
-        format!("function _<{}>() {{}}", names.join(", ")),
-    )?
-    else {
-        return None;
-    };
-    function.type_parameters.take()
-}
-
-/// `type Name = T;`, at the comment's span so each alias has a declaration start of its own.
-fn type_alias<'a>(
-    allocator: &'a Allocator,
-    name: &str,
-    ty: &str,
-    span: Span,
-) -> Option<Statement<'a>> {
-    let mut statement = parse_statement(
-        allocator,
-        format!("type {name} = {};", typescript_spelling(ty)),
-    )?;
-    let Statement::TSTypeAliasDeclaration(alias) = &mut statement else {
-        return None;
-    };
-    alias.span = span;
-    Some(statement)
 }
 
 struct Annotate<'a> {

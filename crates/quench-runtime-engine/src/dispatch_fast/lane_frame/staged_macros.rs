@@ -13,6 +13,7 @@ macro_rules! row_step {
         else if const { matches!(quench_runtime::staged::row_step($op), R::Property) } { quench_runtime::staged::step_property($stage, $frame, $operation) }
         else if const { matches!(quench_runtime::staged::row_step($op), R::Keyed) } { quench_runtime::staged::step_keyed($stage, $frame, $operation) }
         else if const { matches!(quench_runtime::staged::row_step($op), R::Generic) } { quench_runtime::staged::step_generic($stage, $frame, $operation) }
+        else if const { matches!(quench_runtime::staged::row_step($op), R::Literal) } { quench_runtime::staged::step_literal($stage, $frame, $operation) }
         else if const { matches!(quench_runtime::staged::row_step($op), R::Arith) } { quench_runtime::staged::step_arith($stage, $frame, $operation) }
         else if const { matches!(quench_runtime::staged::row_step($op), R::WasmInt) } { quench_runtime::staged::step_wasm_int($stage, $frame, $operation) }
         else if const { matches!(quench_runtime::staged::row_step($op), R::WasmFloat) } { quench_runtime::staged::step_wasm_float($stage, $frame, $operation) }

@@ -53,16 +53,16 @@ impl quench_runtime::vm::call_out::HostRegisters for LaneRegisters {
         unsafe { (*self.0).registers }.set(register, value);
     }
 
-    fn operand(&mut self, _: &mut Vm, _: VarOwner, operand: quench_runtime::bytecode::Operand) -> Value {
+    fn operand(
+        &mut self,
+        _: &mut Vm,
+        _: VarOwner,
+        operand: quench_runtime::bytecode::Operand,
+    ) -> Value {
         call_operand_in_lane(self.0, unsafe { (*self.0).registers }, operand)
     }
 
-    fn call_owner(
-        &mut self,
-        vm: &mut Vm,
-        _: VarOwner,
-        names_activation: bool,
-    ) -> VarOwner {
+    fn call_owner(&mut self, vm: &mut Vm, _: VarOwner, names_activation: bool) -> VarOwner {
         vm.call_out_owner(names_activation)
     }
 }

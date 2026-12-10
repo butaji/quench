@@ -452,8 +452,10 @@ impl Webs {
         (0..webs)
             .map(|web| {
                 let row = &bits[web * words..(web + 1) * words];
-                (0..webs)
-                    .filter(|&other| other != web && row[other / WORD] >> (other % WORD) & 1 != 0)
+                let members = row.iter().enumerate();
+                members
+                    .flat_map(|(at, word)| quench_runtime::bitset::word_members(at, *word))
+                    .filter(|&other| other != web)
                     .collect()
             })
             .collect()

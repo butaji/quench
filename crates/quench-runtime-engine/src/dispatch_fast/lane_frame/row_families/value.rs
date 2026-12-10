@@ -49,8 +49,7 @@ pub(super) fn value_frame<const OP: u16, const ACC: u8>(
         captures,
         callee: callee_of::<OP>(cx),
         reads: captured_reads_of::<OP>(cx),
-        binary: binary_of::<OP>(cx),
-        unary: unary_of::<OP>(),
+        operators: operators_of::<OP>(cx),
         ..LaneFrame::<ACC>::hosted(r, view, cx)
     })
 }
@@ -88,33 +87,11 @@ fn callee_of<const OP: u16>(
     }
 }
 
-/// A `Unary` row's pure binary (`binary_values`), which its words leave to the lane before the general step.
+/// A `Unary` row's pure operators (`LaneFrame::operators`), which its words leave to the lane before the general
+/// step: a template part's ToString of a Number among them.
 #[inline]
-fn binary_of<const OP: u16>(
-    cx: *mut LaneContext,
-) -> Option<(
-    *mut (),
-    unsafe fn(*mut (), u32, Value, Value) -> Option<Value>,
-)> {
-    if const { OP == quench_runtime::staged::UNARY_ROW } {
-        Some((cx.cast(), |context, operator, left, right| unsafe {
-            crate::dispatch_fast::binary_values(context.cast(), operator, left, right)
-        }))
-    } else {
-        None
-    }
-}
-
-/// A `Unary` row's pure unary (`unary_values`), which a template part's ToString of a Number takes.
-#[inline]
-fn unary_of<const OP: u16>() -> Option<unsafe fn(*mut (), u32, Value) -> Option<Value>> {
-    if const { OP == quench_runtime::staged::UNARY_ROW } {
-        Some(|context, operator, operand| unsafe {
-            crate::dispatch_fast::unary_values(context.cast(), operator, operand)
-        })
-    } else {
-        None
-    }
+fn operators_of<const OP: u16>(cx: *mut LaneContext) -> Option<*mut LaneContext> {
+    (const { OP == quench_runtime::staged::UNARY_ROW }).then_some(cx)
 }
 
 /// A generic row's word-decided answers, and the pure binary of its call-outs (`binary_values`); its operands
@@ -134,43 +111,29 @@ pub(super) fn generic_frame<const OP: u16, const ACC: u8>(
     }) {
         return None;
     }
-    let binary: unsafe fn(*mut (), u32, Value, Value) -> Option<Value> = generic_binary_values;
     let names: NamesStep = fast_protocol_step;
-    let unary: unsafe fn(*mut (), u32, Value) -> Option<Value> = |context, operator, operand| unsafe {
-        crate::dispatch_fast::unary_values(context.cast(), operator, operand)
-    };
     Some(LaneFrame::<ACC> {
-        binary: Some((cx.cast(), binary)),
-        unary: Some(unary),
-        decisions: Some(Decisions::of(cx)),
+        operators: Some(cx),
+        decisions: Some(Decisions(cx)),
         reads: Reads::of_jump(cx, None),
         names: Some((cx.cast(), names)),
         ..LaneFrame::<ACC>::new(r, view)
     })
 }
 
-/// A literal's allocation or element definition makes its value in the lane context (`LaneHost::allocate`,
-/// `LaneHost::define`), and a window's closure is made over the window's scope (`allocate_value`).
+/// A superinstruction pair runs the whole of `step` (its `Binary` parts beside its allocations), whose
+/// allocations are made in the lane context (`LaneHost::allocate`). Every other literal row steps over its own
+/// frame (`literal_step`).
 #[inline]
-pub(super) fn literal_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
+pub(super) fn super_pair_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
-    ip: crate::dispatch_fast::Ip,
-    i: &LaneInstruction,
     view: Carried,
 ) -> Option<LaneFrame<ACC>> {
-    if !(const {
-        matches!(
-            LaneFields::<OP>::OPCODE.staged(),
-            Some(quench_runtime::bytecode::Decoder::Literal)
-        )
-    }) {
+    if !(const { quench_runtime::staged::super_const_array_family(LaneFields::<OP>::OPCODE) }) {
         return None;
     }
-    Some(LaneFrame::<ACC> {
-        scope: scope_reads::<FLAG>(cx, ip, i),
-        ..LaneFrame::<ACC>::hosted(r, view, cx)
-    })
+    Some(LaneFrame::<ACC>::hosted(r, view, cx))
 }
 
 /// A direct access addresses the memory its view resolved, as the hand handler did, and a generic access names

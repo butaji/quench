@@ -6,7 +6,7 @@ use super::*;
 /// Executes the instruction at `pc` once. Where its call is sampled by the JIT diagnostics, the call's
 /// target and duration are recorded with its outcome. `Err` is the callout's own error; `Ok` is the
 /// instruction's step.
-pub(super) fn execute_instruction<const SINGLE_OPERATION: bool>(
+pub(super) fn execute_instruction(
     site: &mut Site<'_>,
     operation: Option<&StaticJsOperation>,
     pc: usize,
@@ -16,7 +16,7 @@ pub(super) fn execute_instruction<const SINGLE_OPERATION: bool>(
 ) -> Result<Result<StepResult, JsError>, JsError> {
     let is_call = meaning_compiled::is_ordinary_call(instruction);
     if !(is_call && site.vm.programs.js_jit_diagnostics_enabled()) {
-        return Ok(run_instruction::<SINGLE_OPERATION>(
+        return Ok(run_instruction(
             site,
             operation,
             instruction,
@@ -27,8 +27,7 @@ pub(super) fn execute_instruction<const SINGLE_OPERATION: bool>(
     }
     let target = direct_call_target(site, instruction);
     let started = call_sample_start(site, pc, instruction);
-    let (step, pushed) =
-        run_instruction::<SINGLE_OPERATION>(site, operation, instruction, next, is_call)?;
+    let (step, pushed) = run_instruction(site, operation, instruction, next, is_call)?;
     let outcome = call_outcome(&step, pushed);
     site.vm.programs.record_js_jit_call_site(
         site.dispatch.program_id,
@@ -74,7 +73,7 @@ fn call_sample_start(
         .then(std::time::Instant::now)
 }
 
-fn run_instruction<const SINGLE_OPERATION: bool>(
+fn run_instruction(
     site: &mut Site<'_>,
     operation: Option<&StaticJsOperation>,
     instruction: WideInstruction,
@@ -86,7 +85,7 @@ fn run_instruction<const SINGLE_OPERATION: bool>(
         write_capture(site, instruction, value)?;
         Ok(StepResult::Continue)
     } else {
-        operation_step::<SINGLE_OPERATION>(site, operation, instruction, next)
+        operation_step(site, operation, instruction, next)
     };
     // A call the step pushed (the call row's activation, `CallFrame::call_activate`) is the shared
     // frame transition however it then completes.
@@ -133,33 +132,21 @@ fn write_capture(
     Ok(())
 }
 
-/// The step of the instruction's semantic operation: the entry's resolved operation, or the one its
-/// opcode names.
-fn operation_step<const SINGLE_OPERATION: bool>(
+/// The step of the instruction's semantic operation: the entry's resolved operation.
+fn operation_step(
     site: &mut Site<'_>,
     operation: Option<&StaticJsOperation>,
     instruction: WideInstruction,
     next: &mut usize,
 ) -> Result<StepResult, JsError> {
-    if SINGLE_OPERATION {
-        (operation.expect("validated semantic operation").execute)(
-            site.vm,
-            site.program,
-            site.dispatch.frame,
-            instruction,
-            next,
-            site.dispatch.allow_inline_calls,
-        )
-    } else {
-        (Vm::resolve_step_operation(instruction.op()))(
-            site.vm,
-            site.program,
-            site.dispatch.frame,
-            instruction,
-            next,
-            site.dispatch.allow_inline_calls,
-        )
-    }
+    (operation.expect("validated semantic operation").execute)(
+        site.vm,
+        site.program,
+        site.dispatch.frame,
+        instruction,
+        next,
+        site.dispatch.allow_inline_calls,
+    )
 }
 
 /// A construction the operation pushed completes as a pushed call does.

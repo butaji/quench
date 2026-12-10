@@ -1,6 +1,5 @@
-//! The JavaScript tier's entries: the tier of a function at a frame's entry, the compiled call
-//! a same-program caller makes, the direct entry of a frameless activation, and the tier's
-//! inline predicates.
+//! The JavaScript tier's entries: the compiled call a same-program caller makes, the direct entry of a
+//! frameless activation, and the tier's inline predicates.
 
 use super::*;
 use quench_runtime::vm::program_store::JsTierState;
@@ -14,126 +13,6 @@ fn final_return(function: &Function) -> Option<(usize, WideInstruction)> {
 
 #[quench_macros::ext(CompiledVm4)]
 impl Vm {
-    /// Try the per-function JavaScript tier at an already-initialized frame's
-    /// entry. A guard miss leaves the frame untouched so the interpreter can
-    /// run from the same bytecode PC.
-    pub(crate) fn js_jit_at_entry(
-        &mut self,
-        program: &ResidualProgram,
-        entry: &TierEntry,
-    ) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
-        // The Cranelift tiers' gate (`UnitKind::Entry`) comes before any entry is counted.
-        let unit = admission::specialize(admission::UnitRequest {
-            kind: admission::UnitKind::Entry,
-            facts: admission::UnitFacts::default(),
-        })
-        .compiled()?;
-        if program.kind == quench_runtime::bytecode::ProgramKind::Wasm {
-            return None;
-        }
-        let function = program.function_get(entry.function as usize)?;
-        #[cfg(test)]
-        if !self.programs.js_entry_specializations_enabled() {
-            return None;
-        }
-        let tier = self.claimed_tier(program, entry)?;
-        let params = usize::from(function.params);
-        let arguments = entry.parameters.get(..params)?;
-        let numeric = arguments.iter().all(|value| value.as_number().is_some());
-        self.programs
-            .record_js_jit_entry(entry.program, entry.function, numeric, function.params);
-        let compiled = self.compiled_for_entry(entry, numeric, unit, tier)?;
-        if compiled.params() != params {
-            return None;
-        }
-        self.programs
-            .record_js_jit_native_entry(entry.program, entry.function);
-        let poll_page = self.compiled_poll_page();
-        let value = compiled.call(arguments, &self.execution.interrupt, poll_page)?;
-        let (last_pc, terminal) = final_return(function)?;
-        Some((last_pc, terminal.register_a(), value))
-    }
-
-    /// The tier state of the function an entry claims; `None` where no entry path claims it,
-    /// which the diagnostics observe.
-    fn claimed_tier(
-        &mut self,
-        program: &ResidualProgram,
-        entry: &TierEntry,
-    ) -> Option<Option<JsTierState>> {
-        // Most entries are of functions no entry path can claim.
-        if !entry.facts.candidate {
-            self.observe_unclaimed(program, entry);
-            return None;
-        }
-        let tier = self.programs.js_tier(entry.program, entry.function);
-        if matches!(
-            tier.as_ref(),
-            Some(JsTierState::Unsupported | JsTierState::Rejected { .. })
-        ) {
-            self.observe_unclaimed(program, entry);
-            return None;
-        }
-        Some(tier)
-    }
-
-    /// Notes an entry of a function no entry path claims, for the diagnostics.
-    fn observe_unclaimed(&mut self, program: &ResidualProgram, entry: &TierEntry) {
-        self.programs.observe_unclaimed_entry(
-            program,
-            entry.program,
-            entry.function,
-            &entry.parameters,
-        );
-    }
-
-    /// The compiled body a numeric entry runs. Without one, the entry notes the function for
-    /// promotion and runs nothing: BaseJIT's rows and the residual run it.
-    fn compiled_for_entry<U>(
-        &mut self,
-        entry: &TierEntry,
-        numeric: bool,
-        unit: U,
-        tier: Option<JsTierState>,
-    ) -> Option<Rc<CompiledJsFunction>> {
-        match tier {
-            Some(JsTierState::Compiled(compiled)) => numeric.then_some(compiled),
-            Some(JsTierState::Unsupported | JsTierState::Rejected { .. }) => None,
-            Some(JsTierState::Hot { .. } | JsTierState::PromotionPending) | None => {
-                let _ = (
-                    self.programs.note_js_function_entry(
-                        entry.program,
-                        entry.function,
-                        numeric,
-                        numeric,
-                    ),
-                    unit,
-                );
-                None
-            }
-        }
-    }
-
-    /// Records a compile for the diagnostics: its time, the installed code's size, and why
-    /// nothing was installed.
-    fn record_js_tier_compile(
-        &mut self,
-        program_id: ProgramId,
-        function_id: u32,
-        started: std::time::Instant,
-        installed: Option<&CompiledJsFunction>,
-        rejection: Option<&'static str>,
-    ) {
-        self.programs.record_js_jit_compile(
-            program_id,
-            function_id,
-            u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX),
-            installed.map_or(0, CompiledJsFunction::mapped_bytes),
-            installed.is_some(),
-            rejection,
-        );
-    }
-
     /// The JavaScript tier's direct entry of a plain call of a same-program user function,
     /// before any callee frame is pushed: the general loop's in-loop and known calls and the
     /// lane's frame calls (`frame_call_in_lane`) make it. Only an already-promoted function
@@ -241,17 +120,5 @@ impl Vm {
         !cfg!(quench_profiled)
             && self.execution.mode.compiles()
             && tier_policy::tier_may_run(self.memory_policy(), tiers)
-    }
-
-    /// Entry obligations for a selected no-frame callee, before its first effect.
-    #[inline(always)]
-    pub(super) fn enter_guarded_call(&self) -> Option<quench_runtime::stack::GuestCallGuard> {
-        let guard = quench_runtime::stack::GuestCallGuard::enter().ok()?;
-        (!self
-            .execution
-            .interrupt
-            .atomic_flag()
-            .load(std::sync::atomic::Ordering::Relaxed))
-        .then_some(guard)
     }
 }

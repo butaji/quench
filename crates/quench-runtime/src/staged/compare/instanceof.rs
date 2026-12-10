@@ -13,7 +13,7 @@ use crate::staged::object::instance_decision;
 /// (`object::instance_decision`), and the VM the pairs they leave; with no such fact, or no object record table
 /// to walk in, it is the VM's decision.
 #[inline(always)]
-pub(super) fn instanceof<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn instanceof<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operands: [Operand; 2],
@@ -41,7 +41,7 @@ pub(super) fn instanceof<S: NumericStage, F: NumericFrame<S>>(
 /// `instanceof` by a Stable prototype: the value's `words` walk its prototype links (`object::instance_decision`),
 /// and the VM decides the pairs they leave, by `call`.
 #[inline(always)]
-fn stable_instanceof<S: NumericStage, F: NumericFrame<S>>(
+fn stable_instanceof<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     call: GeneralBinary,

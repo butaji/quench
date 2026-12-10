@@ -53,16 +53,7 @@ pub trait Host: core::any::Any {
     {
     }
 
-    /// A compiled host program kept across runs: the bytes `keep_compiled_program` was given
-    /// for compiling `parts` (the program's text, in order) under `name` in this build. The
-    /// runtime decodes them under its own atoms and compiles when they do not decode. A
-    /// decoded program keeps the bytes and reads each function's record on its first call,
-    /// so a host serving a mapped file keeps the records never called out of memory.
-    fn kept_compiled_program(&mut self, _name: &str, _parts: &[&str]) -> Option<crate::KeptBytes> {
-        None
-    }
-
-    /// Native code for the same exact source-shaping key as the compile cache.
+    /// Native code compiled ahead of time for a program's exact source-shaping key.
     /// Returning an image commits to its atom IDs and host ABI; an incompatible
     /// image fails admission rather than recompiling behind the host's back.
     #[cfg(feature = "native-execution")]
@@ -74,22 +65,6 @@ pub trait Host: core::any::Any {
         Ok(None)
     }
 
-    /// A program kept by `kept_compiled_program` has decoded, in place of its compilation,
-    /// and is about to run. It parsed nothing, so it took none of a compilation's phase
-    /// boundaries (`set_compile_phase_boundary`): a host may return the pages loading it
-    /// touched here instead.
-    fn cached_program_decoded(&mut self) {}
-
-    /// Offers the host a compiled host program's compact form (`kept_compiled_program`).
-    fn keep_compiled_program(&mut self, _name: &str, _parts: &[&str], _bytes: &[u8]) {}
-
-    /// Whether `keep_compiled_program` keeps what it is offered: a host without a compile
-    /// cache answers no, and the runtime then encodes nothing to offer it. Only a host that
-    /// keeps programs overrides both.
-    fn keeps_compiled_programs(&self) -> bool {
-        false
-    }
-
     /// A native compilation (a WebAssembly module's, or a JavaScript function's or loop
     /// region's) is about to start: like `at_collection_boundary`, the code about to run (the
     /// code generator) differs from the code that ran before it.
@@ -99,8 +74,8 @@ pub trait Host: core::any::Any {
     /// scratch memory, freed by now, are no longer needed while the program runs on.
     fn after_native_compilation(&mut self) {}
 
-    /// The runtime has read `bytes`, part of bytes the host gave it (a snapshot's,
-    /// `Runtime::restore_snapshot`, or a compiled program's, `kept_compiled_program`), and
+    /// The runtime has read `bytes`, part of bytes a program decodes from (a snapshot's,
+    /// `Runtime::restore_snapshot`, or a program's compact form), and
     /// reads them again only to decode a function's record on its first call: a host that
     /// mapped them may return their pages, so they are not resident beside what was decoded
     /// from them.

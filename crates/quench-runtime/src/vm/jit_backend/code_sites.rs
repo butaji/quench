@@ -23,10 +23,15 @@ impl CodeSites {
     /// record. `None` where a catching site has no frame offset or names a handler other than a default, or the code's
     /// bytes reach `FRAMED`.
     pub fn of(compiled: &CompiledCode) -> Option<Self> {
-        let bytes = u32::try_from(compiled.code_buffer().len()).ok().filter(|bytes| *bytes < FRAMED)?;
+        let bytes = u32::try_from(compiled.code_buffer().len())
+            .ok()
+            .filter(|bytes| *bytes < FRAMED)?;
         Some(Self {
             bytes,
-            framed: compiled.buffer.frame_layout().is_some_and(|layout| layout.framed),
+            framed: compiled
+                .buffer
+                .frame_layout()
+                .is_some_and(|layout| layout.framed),
             traps: !compiled.buffer.traps().is_empty(),
             sites: catching_sites(compiled)?,
         })
@@ -65,10 +70,15 @@ fn spanned(at: usize, count: usize, code: &CodeSites) -> bool {
 /// index).
 pub fn site_table(functions: &[(u32, CodeSites)]) -> (Vec<u8>, Vec<(u32, u32)>) {
     let count = functions.len();
-    let functions: Vec<&(u32, CodeSites)> =
-        functions.iter().enumerate().filter(|(at, (_, code))| spanned(*at, count, code)).map(|(_, f)| f).collect();
+    let functions: Vec<&(u32, CodeSites)> = functions
+        .iter()
+        .enumerate()
+        .filter(|(at, (_, code))| spanned(*at, count, code))
+        .map(|(_, f)| f)
+        .collect();
     let sites: usize = functions.iter().map(|(_, code)| code.sites.len()).sum();
-    let mut bytes = Vec::with_capacity(HEADER_BYTES + functions.len() * SPAN_BYTES + sites * SITE_BYTES);
+    let mut bytes =
+        Vec::with_capacity(HEADER_BYTES + functions.len() * SPAN_BYTES + sites * SITE_BYTES);
     for count in [functions.len(), sites] {
         bytes.extend_from_slice(&(count as u32).to_ne_bytes());
     }
@@ -80,9 +90,13 @@ pub fn site_table(functions: &[(u32, CodeSites)]) -> (Vec<u8>, Vec<(u32, u32)>) 
         addresses.push((bytes.len() as u32, *function));
         bytes.extend_from_slice(&0u64.to_ne_bytes());
         let framed = if code.framed { FRAMED } else { 0 };
-        [code.bytes | framed, end].iter().for_each(|word| bytes.extend_from_slice(&word.to_ne_bytes()));
+        [code.bytes | framed, end]
+            .iter()
+            .for_each(|word| bytes.extend_from_slice(&word.to_ne_bytes()));
     }
-    let words = functions.iter().flat_map(|(_, code)| code.sites.iter().flatten());
+    let words = functions
+        .iter()
+        .flat_map(|(_, code)| code.sites.iter().flatten());
     words.for_each(|word| bytes.extend_from_slice(&word.to_ne_bytes()));
     (bytes, addresses)
 }

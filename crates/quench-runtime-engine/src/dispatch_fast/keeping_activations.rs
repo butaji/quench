@@ -2,7 +2,7 @@
 #![allow(unused_imports)]
 use super::*;
 use quench_runtime::staged::Concrete;
-use quench_runtime::staged::call_activation::{step_activation_of, ActivationCall, EntersCall};
+use quench_runtime::staged::call_activation::{ActivationCall, EntersCall, step_activation_of};
 use quench_runtime::staged::call_keeping::KeepingFill;
 
 /// `activate_in_lane` for a target that keeps its passed values, or for values a forwarding
@@ -22,7 +22,14 @@ pub(super) fn activate_keeping_in_lane<const MAY_CROSS: bool>(
     constructs: bool,
     forwarder: Option<SkippedForwarder>,
 ) -> Result<(Registers, Ip), Ip> {
-    let call = &mut LaneKeepingCall::new::<MAY_CROSS>(cx, (r, ip), target, arguments, (this, constructs), forwarder);
+    let call = &mut LaneKeepingCall::new::<MAY_CROSS>(
+        cx,
+        (r, ip),
+        target,
+        arguments,
+        (this, constructs),
+        forwarder,
+    );
     step_activation_of(&mut Concrete::new(std::ptr::null()), call, ())
 }
 
@@ -44,7 +51,7 @@ pub(super) struct LaneKeepingCall<'a> {
 }
 
 impl<'a> LaneKeepingCall<'a> {
-        pub(super) fn new<const MAY_CROSS: bool>(
+    pub(super) fn new<const MAY_CROSS: bool>(
         cx: *mut LaneContext,
         (r, ip): (Registers, Ip),
         target: &'a ScriptCallTarget,
@@ -57,18 +64,46 @@ impl<'a> LaneKeepingCall<'a> {
         let cross = crosses_in_lane::<MAY_CROSS>(cx, target);
         debug_assert!(!(cross && forwarder.is_some()));
         // SAFETY: `ip` is a record of the running view.
-        let plan = KeepingPlan::of(target, passed_count(arguments, unsafe { &*ip }), forwarder.is_some());
-        Self { cx, r, ip, target, arguments, this, constructs, cross, forwarder, plan, rest: None }
+        let plan = KeepingPlan::of(
+            target,
+            passed_count(arguments, unsafe { &*ip }),
+            forwarder.is_some(),
+        );
+        Self {
+            cx,
+            r,
+            ip,
+            target,
+            arguments,
+            this,
+            constructs,
+            cross,
+            forwarder,
+            plan,
+            rest: None,
+        }
     }
 
     /// Pushes the activation, its window at `callee_registers`, with the forwarder's payload it carries.
-        fn push(&mut self, vm: &mut Vm, callee_registers: Registers) {
+    fn push(&mut self, vm: &mut Vm, callee_registers: Registers) {
         let completion = keeping_completion(self.forwarder.is_some(), self.constructs, self.cross);
-        let activation = keeping_activation(self.cx, self.target, self.ip, self.r, &self.plan, completion);
-        push_keeping_activation(&mut vm.lane_stack, activation, callee_registers, self.forwarder.take());
+        let activation = keeping_activation(
+            self.cx,
+            self.target,
+            self.ip,
+            self.r,
+            &self.plan,
+            completion,
+        );
+        push_keeping_activation(
+            &mut vm.lane_stack,
+            activation,
+            callee_registers,
+            self.forwarder.take(),
+        );
     }
 
-        fn needed(&self) -> usize {
+    fn needed(&self) -> usize {
         fill_room::<ACTIVATION_FILL_BLOCK>(self.plan.window_size)
     }
 }
@@ -77,7 +112,7 @@ impl ActivationCall<Concrete> for LaneKeepingCall<'_> {
     type Entry = Self;
     type Declined = Ip;
 
-        fn bind(&mut self) -> Result<(u16, ()), Result<(Registers, Ip), Ip>> {
+    fn bind(&mut self) -> Result<(u16, ()), Result<(Registers, Ip), Ip>> {
         let vm = unsafe { vm(self.cx) };
         self.rest = keeping_rest_array(vm, self.r, self.arguments, self.target, &self.plan);
         // A call that returns its callee's completion completes its caller too, which only an
@@ -88,15 +123,15 @@ impl ActivationCall<Concrete> for LaneKeepingCall<'_> {
         }
     }
 
-        fn room(&mut self, _stage: &mut Concrete, _argc: u16) -> [(u64, u64); 2] {
+    fn room(&mut self, _stage: &mut Concrete, _argc: u16) -> [(u64, u64); 2] {
         lane_room(unsafe { vm(self.cx) }, self.needed())
     }
 
-        fn no_room(&mut self, _argc: u16) -> Ip {
+    fn no_room(&mut self, _argc: u16) -> Ip {
         script_call_frame_in_lane(self.ip, self.needed())
     }
 
-        fn entry(&mut self) -> &mut Self {
+    fn entry(&mut self) -> &mut Self {
         self
     }
 }
@@ -108,26 +143,57 @@ impl EntersCall<Concrete> for LaneKeepingCall<'_> {
 
     #[inline(always)]
     fn window(&mut self, _stage: &mut Concrete, argc: u16) -> (u64, KeepingFill<u64>) {
-        let registers = unsafe { vm(self.cx) }.lane_stack.values.top().expose_provenance() as u64;
+        let registers = unsafe { vm(self.cx) }
+            .lane_stack
+            .values
+            .top()
+            .expose_provenance() as u64;
         // SAFETY: the passed values lie in the caller's window or where they were kept, below the
         // new window or in a frame, outside it.
         let passed = match self.arguments {
-            ActivationArguments::Window(base) => unsafe { self.r.0.add(usize::from(base)).cast_const() },
+            ActivationArguments::Window(base) => unsafe {
+                self.r.0.add(usize::from(base)).cast_const()
+            },
             ActivationArguments::Kept(values, _) => values,
         };
         let rest = self.rest.unwrap_or(Value::UNDEFINED).to_bits();
-        (registers, KeepingFill { arguments: passed.expose_provenance() as u64, argc, shape: self.plan.shape, rest })
+        (
+            registers,
+            KeepingFill {
+                arguments: passed.expose_provenance() as u64,
+                argc,
+                shape: self.plan.shape,
+                rest,
+            },
+        )
     }
 
     #[inline(always)]
-    fn entered(&mut self, _stage: &mut Concrete, registers: u64, _bound: (u16, ())) -> (Registers, Ip) {
+    fn entered(
+        &mut self,
+        _stage: &mut Concrete,
+        registers: u64,
+        _bound: (u16, ()),
+    ) -> (Registers, Ip) {
         let vm = unsafe { vm(self.cx) };
         let registers = std::ptr::with_exposed_provenance_mut::<Value>(registers as usize);
         // SAFETY: capacity holds the admitted window; no activation's window moves.
-        unsafe { vm.lane_stack.values.set_top(registers.add(self.plan.window_size + lane_values::CONTEXT)) };
+        unsafe {
+            vm.lane_stack
+                .values
+                .set_top(registers.add(self.plan.window_size + lane_values::CONTEXT))
+        };
         let callee_registers = Registers(registers);
         self.push(vm, callee_registers);
-        let start = enter_keeping_callee(vm, self.cx, self.target, self.this, callee_registers, self.constructs, self.cross);
+        let start = enter_keeping_callee(
+            vm,
+            self.cx,
+            self.target,
+            self.this,
+            callee_registers,
+            self.constructs,
+            self.cross,
+        );
         (callee_registers, start)
     }
 }

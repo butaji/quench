@@ -26,8 +26,7 @@ macro_rules! vacant_frame {
             scope: None,
             environment: None,
             global_store: None,
-            binary: None,
-            unary: None,
+            operators: None,
             names: None,
             gc_values: None,
             clones: None,
@@ -95,7 +94,6 @@ impl<const ACC: u8> LaneFrame<ACC> {
         let host = LaneHost {
             cx: cx.cast(),
             allocate: allocation_in_lane,
-            define: define_element_in_lane,
             delete: delete_value_in_lane,
             read_name: name_value_in_lane,
             type_of: type_of_in_lane,
@@ -156,10 +154,28 @@ impl<const ACC: u8> LaneFrame<ACC> {
         if self.operands_int {
             return Value::integer(self.registers.get(register).to_bits() as u32 as i32);
         }
-        if self.heap.is_some() || register != self.accumulated {
+        if self.heap.is_some() {
             return self.registers.get(register);
         }
-        read::<ACC, ACC_B>(self.registers, register, self.view)
+        carried_value::<ACC>(self.registers, self.view, self.accumulated, register)
+    }
+
+    /// The lane context of the row's pure operators, where it takes them (`lane_arith_frame!`).
+    #[inline(always)]
+    pub(super) fn operators(&self) -> Option<*mut LaneContext> {
+        self.operators
+    }
+
+    /// The steady decisions the row carries (`lane_arith_frame!`).
+    #[inline(always)]
+    pub(super) fn decisions(&self) -> Option<Decisions> {
+        self.decisions
+    }
+
+    /// Whether the record's form proved its register operands int32 (`lane_arith_frame!`).
+    #[inline(always)]
+    pub(super) fn operands_int(&self) -> bool {
+        self.operands_int
     }
 
     /// `cached_read` of a read whose private name, if any, has the private-name site
@@ -347,7 +363,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
 /// capture from: the lane's frame, or a frameless activation's function and environment, whose frame would
 /// hold that environment as its closure's.
 #[inline]
-fn private_miss_value(
+pub(crate) fn private_miss_value(
     vm: &mut Vm,
     code: &ResidualProgram,
     environment: Value,
@@ -370,4 +386,33 @@ fn private_miss_value(
 pub(crate) enum Boxing {
     Value,
     Double,
+}
+
+impl Boxing {
+    /// The register value of `word` under this fact. A `raw` result stores its double bits as they are:
+    /// the next Number row of its raw pair reads them as a double, and nothing else reads the register.
+    /// A NaN keeps its canonical form: its raw bits could fall in the boxed values' tag space.
+    #[inline(always)]
+    pub(crate) fn boxed(self, word: u64, raw: bool) -> Value {
+        match self {
+            Boxing::Value => Value::from_bits(word),
+            Boxing::Double if raw && !f64::from_bits(word).is_nan() => Value::from_bits(word),
+            Boxing::Double => Value::number(f64::from_bits(word)),
+        }
+    }
+}
+
+/// The value of `register` as a row reads it from the register file `registers`: the carried accumulator
+/// (`view`) stands for the register `accumulated` alone, the file's word for any other.
+#[inline(always)]
+pub(super) fn carried_value<const ACC: u8>(
+    registers: Registers,
+    view: Carried,
+    accumulated: u16,
+    register: Register,
+) -> Value {
+    if register != accumulated {
+        return registers.get(register);
+    }
+    read::<ACC, ACC_B>(registers, register, view)
 }

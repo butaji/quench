@@ -71,6 +71,8 @@ impl<const ACC: u8> LaneFrame<ACC> {
         unsafe { local(context, self.registers, ip, slot, value) }.then_some(())
     }
 
+    /// Inlined, as `Reads::word`: a call would take the frame's address and keep the whole frame in memory,
+    /// initialized in full before the capture row's read.
     #[inline(always)]
     pub(super) fn frame_capture_slot(
         &mut self,

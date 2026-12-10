@@ -1,7 +1,7 @@
 # Meaning debt: each call of a routine that does an operation's meaning outside the staged rows
 # (`tests/staged_guards/coverage/meaning.rs`, `every_operation_meaning_is_a_row`). Lines are
 # `file routine count`; counts may only shrink, and a new line fails. Goal: an empty file.
-# total 13
+# total 11
 ../../quench-runtime-engine/src/compiled/base_body.rs activation_value_step 1
 ../../quench-runtime-engine/src/dispatch_fast/in_place_natives.rs in_place_native_value_inline 1
 ../../quench-runtime-engine/src/dispatch_fast/lane_native_calls.rs in_place_native_value_inline 1
@@ -12,4 +12,3 @@
 vm/dispatch/apply_argument_lists.rs try_inline_call_apply 1
 vm/dispatch/call_forms.rs try_inline_construct 1
 vm/dispatch/call_forms/window_calls.rs try_inline_call_apply 1
-vm/dispatch/row_execution/runners.rs owner_step 2

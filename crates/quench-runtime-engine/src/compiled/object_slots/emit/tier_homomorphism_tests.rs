@@ -122,7 +122,9 @@ impl staged::PropertyFrame<Emit<'_, '_>> for EmitNumberFrame {
 }
 impl staged::ElementFrame<Emit<'_, '_>> for EmitNumberFrame {}
 
-impl staged::NumericFrame<Emit<'_, '_>> for EmitNumberFrame {
+impl staged::AllocationFrame<Emit<'_, '_>> for EmitNumberFrame {}
+
+impl staged::ArithFrame<Emit<'_, '_>> for EmitNumberFrame {
     fn int_operand(
         &mut self,
         stage: &mut Emit<'_, '_>,
@@ -174,6 +176,8 @@ impl staged::NumericFrame<Emit<'_, '_>> for EmitNumberFrame {
         Domain::Float64
     }
 }
+
+impl staged::NumericFrame<Emit<'_, '_>> for EmitNumberFrame {}
 
 /// `value` as the 64-bit word the result pointer receives: an integer zero-extended, a binary64's bits.
 fn result_bits(builder: &mut FunctionBuilder<'_>, value: ir::Value) -> ir::Value {

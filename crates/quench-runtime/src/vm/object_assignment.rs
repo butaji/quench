@@ -1,6 +1,7 @@
 //! Side-effect-free diagnostics for rejected ordinary property assignments.
 use super::property_key::PropertyKey;
 use super::*;
+use crate::vm::private_slots::refusals::PrivateAccess;
 
 impl Vm {
     pub(super) fn diagnostic_object_receiver(&mut self, object: Value) -> String {
@@ -179,6 +180,9 @@ impl Vm {
         atom: Atom,
         define: bool,
     ) -> JsError {
+        if self.is_private_name(atom) {
+            return self.private_access_error(p, object, atom, PrivateAccess::Write);
+        }
         let key = self.atom_name(atom).to_owned();
         if let Some(error) = self.rejected_holder_refusal(p, object, atom, &key) {
             return error;

@@ -2,8 +2,8 @@
 //! once, where the string is made, when a unit lies past ASCII: its byte count is then no unit count, and a read by
 //! unit index falls back to the engine.
 use super::*;
-use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::InstBuilder;
+use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_frontend::FunctionBuilder;
 
 /// Bytes of a string value's length word, before its bytes.
@@ -44,7 +44,9 @@ pub fn string_text(builder: &mut FunctionBuilder<'_>, string: ir::Value) -> (ir:
 
 /// Whether the length word `word` is an ASCII string's, whose byte count is its unit count.
 pub fn string_ascii(builder: &mut FunctionBuilder<'_>, word: ir::Value) -> ir::Value {
-    builder.ins().icmp_imm_s(IntCC::SignedGreaterThanOrEqual, word, 0)
+    builder
+        .ins()
+        .icmp_imm_s(IntCC::SignedGreaterThanOrEqual, word, 0)
 }
 
 /// Whether the int32 `index` names a unit of the ASCII string whose length word is `word`: false for a string past
@@ -61,7 +63,11 @@ pub fn ascii_unit_within(
 }
 
 /// The int32 unit at the int32 `index` of the ASCII string value at `string`, an index `ascii_unit_within` proved.
-pub fn ascii_unit(builder: &mut FunctionBuilder<'_>, string: ir::Value, index: ir::Value) -> ir::Value {
+pub fn ascii_unit(
+    builder: &mut FunctionBuilder<'_>,
+    string: ir::Value,
+    index: ir::Value,
+) -> ir::Value {
     let wide = builder.ins().uextend(ir::types::I64, index);
     let at = builder.ins().iadd(string, wide);
     builder.ins().uload8(

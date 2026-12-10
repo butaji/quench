@@ -156,7 +156,11 @@ impl quench_runtime::staged::call_complete::CallCompleted<Concrete> for LaneComp
 
     fn following(&mut self, _: &mut Concrete) -> Resumed {
         // SAFETY: the running lane's context.
-        Resumed::At(unsafe { (*self.cx).registers }, following(self.ip), Carried::script(self.cx))
+        Resumed::At(
+            unsafe { (*self.cx).registers },
+            following(self.ip),
+            Carried::script(self.cx),
+        )
     }
 }
 

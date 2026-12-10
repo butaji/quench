@@ -1,4 +1,3 @@
-use super::object_descriptors::PropertyDescriptorRecord;
 use super::promise::PromiseState;
 use super::property_key::PropertyKey;
 use super::*;

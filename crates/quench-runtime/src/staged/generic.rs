@@ -142,13 +142,37 @@ impl<W, P> Operation<W, P> {
 /// A macro for `numeric::gated`'s reason: a closure's body stays out of line, away from the row's facts.
 macro_rules! admitted_row {
     ($kind:ident, $row:expr, $step:expr) => {
-        if const { super::op_kind::admits($kind, &[$row]) } { $step } else { unreachable!() }
+        if const { super::op_kind::admits($kind, &[$row]) } {
+            $step
+        } else {
+            unreachable!()
+        }
     };
 }
 
-/// Run the value step `operation`; the other operations are `Unresolved`.
+/// Run the value step `operation`; the other operations are `Unresolved`. A property key is a host step's
+/// (`HostStepFrame::property_key`), the rest are the operator rows' (`operator_step_of`).
 #[inline(always)]
-pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn step_of<const KIND: u16, S: NumericStage, F: ArithFrame<S> + HostStepFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: Operation<S::Word, S::Proof>,
+) -> Step<S::Word, F::Control> {
+    match operation {
+        Operation::PropertyKey {
+            destination,
+            source,
+        } => admitted_row!(KIND, super::op_kind::PROPERTY_KEY, {
+            property_key(stage, frame, destination, source)
+        }),
+        rest => operator_step_of::<KIND, S, F>(stage, frame, rest),
+    }
+}
+
+/// The value steps a `Binary` or `Unary` row reaches (`step_arith`): `void`, an equality, a comparison jump and
+/// the operator callouts, over the operator rows' frame capability alone.
+#[inline(always)]
+pub(super) fn operator_step_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -157,12 +181,6 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         Operation::Void { destination } => {
             admitted_row!(KIND, super::op_kind::VOID, void(stage, frame, destination))
         }
-        Operation::PropertyKey {
-            destination,
-            source,
-        } => admitted_row!(KIND, super::op_kind::PROPERTY_KEY, {
-            property_key(stage, frame, destination, source)
-        }),
         Operation::Equality {
             destination,
             left,
@@ -184,7 +202,7 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 /// The `Binary` and `Unary` operator callouts where the frame takes general operators, and the string
 /// operand of a unary `+`; every other operation is the kind's `unlisted` row.
 #[inline(always)]
-fn callout_operator<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn callout_operator<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -221,7 +239,7 @@ fn callout_operator<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The VM's binary operator (`NumericFrame::general_binary`), as the `BINARY` row admits it.
 #[inline(always)]
-fn binary_row<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn binary_row<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -236,7 +254,7 @@ fn binary_row<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The VM's unary operator (`Frame::general_unary`), as the `UNARY` row admits it.
 #[inline(always)]
-fn unary_row<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn unary_row<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -252,7 +270,7 @@ fn unary_row<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 /// The row of an operation the kind's dispatch leaves to the VM: `Unresolved`, or unreachable where
 /// the kind's own rows take it.
 #[inline(always)]
-fn unlisted<const KIND: u16, S: NumericStage, F: NumericFrame<S>>() -> Step<S::Word, F::Control> {
+fn unlisted<const KIND: u16, S: NumericStage, F: ArithFrame<S>>() -> Step<S::Word, F::Control> {
     if const {
         super::op_kind::outside(
             KIND,
@@ -274,7 +292,7 @@ fn unlisted<const KIND: u16, S: NumericStage, F: NumericFrame<S>>() -> Step<S::W
 /// value is the operand itself; an object or symbol takes the VM's conversion.
 #[cfg(not(stencil_build))]
 #[inline(always)]
-fn unary_add_string<S: NumericStage, F: NumericFrame<S>>(
+fn unary_add_string<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -306,7 +324,7 @@ fn unary_add_string<S: NumericStage, F: NumericFrame<S>>(
 /// passes; the frame's miss edge takes the rest.
 #[cfg(not(stencil_build))]
 #[inline(always)]
-fn string_part_guard<S: NumericStage, F: NumericFrame<S>>(
+fn string_part_guard<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: Register,
@@ -322,7 +340,7 @@ fn string_part_guard<S: NumericStage, F: NumericFrame<S>>(
 
 /// `step_of` for any operation.
 #[inline(always)]
-pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn step<S: NumericStage, F: ArithFrame<S> + HostStepFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -332,7 +350,7 @@ pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(
 
 /// `undefined` into `destination`.
 #[inline(always)]
-fn void<S: NumericStage, F: NumericFrame<S>>(
+fn void<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -348,7 +366,7 @@ fn void<S: NumericStage, F: NumericFrame<S>>(
 
 /// A direct string `source` is its own key; any other value is the VM's conversion.
 #[inline(always)]
-fn property_key<S: NumericStage, F: NumericFrame<S>>(
+fn property_key<S: NumericStage, F: ArithFrame<S> + HostStepFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -389,7 +407,7 @@ pub(super) fn nullish<S: NumericStage>(stage: &mut S, bits: S::Word) -> S::Cond 
 /// The canonical boolean of the pair's equality, negated for `!=` and `!==`; the VM's where the
 /// words do not decide it.
 #[inline(always)]
-fn equality<S: NumericStage, F: NumericFrame<S>>(
+fn equality<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -420,7 +438,7 @@ fn equality<S: NumericStage, F: NumericFrame<S>>(
 /// The word of an equality `decided` settles as `decision`; where it does not, the VM's equality, which
 /// may leave (`None`).
 #[inline(always)]
-fn decided_equality<S: NumericStage, F: NumericFrame<S>>(
+fn decided_equality<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (decided, decision): (S::Cond, S::Word),
@@ -437,7 +455,7 @@ fn decided_equality<S: NumericStage, F: NumericFrame<S>>(
 /// An equality whose operands the words do not hold (a constant, a field or a local): the VM's
 /// equality where the frame takes it.
 #[inline(always)]
-fn equality_by_vm<S: NumericStage, F: NumericFrame<S>>(
+fn equality_by_vm<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,

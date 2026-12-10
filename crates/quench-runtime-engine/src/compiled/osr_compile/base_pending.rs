@@ -4,7 +4,7 @@
 use super::*;
 
 /// The loop region's compile from the facts it starts with (`LoopFacts`), as BaseJIT's rows.
-pub(super) fn loop_pending(mut input: LoopCompile<'_, '_>) -> Option<PendingOsrRegion> {
+pub(super) fn loop_pending(mut input: LoopCompile<'_>) -> Option<PendingOsrRegion> {
     if !cfg!(feature = "jit") {
         return None; // no run-time compile without the JIT: only image bodies run natively
     }
@@ -25,7 +25,7 @@ struct LoopFacts {
 
 impl LoopFacts {
     /// The facts `input`'s region and program hold at the start of its compile.
-    fn of(input: &mut LoopCompile<'_, '_>) -> Self {
+    fn of(input: &mut LoopCompile<'_>) -> Self {
         let globals = (input.base && input.region.inlining.is_none() && input.stores.is_some())
             .then(|| {
                 (input.global_reads)(
@@ -64,7 +64,7 @@ fn loop_constants(
 }
 
 /// Builds BaseJIT's `Known` facts over `facts` and runs `fast_pending` on them.
-fn known_pending(mut input: LoopCompile<'_, '_>, facts: LoopFacts) -> Option<PendingOsrRegion> {
+fn known_pending(mut input: LoopCompile<'_>, facts: LoopFacts) -> Option<PendingOsrRegion> {
     let reads = field_reads(&facts.fields);
     let filled = |site: u16| !reads(site).is_empty();
     let stored = input.stores.is_some();
@@ -122,7 +122,7 @@ fn fast_pending(
     views: super::super::ElementViews,
     known: super::super::base_region::Known,
     widened: &[usize],
-    observation: &Observation<'_>,
+    observation: &Observation,
     helpers: LaneHelpers,
     (function, calls, invalidation): (u32, RegionCalls, Invalidation),
     base: bool,
@@ -162,7 +162,7 @@ fn base_body(
     views: super::super::ElementViews,
     known: super::super::base_region::Known,
     widened: &[usize],
-    observation: &Observation<'_>,
+    observation: &Observation,
     helpers: LaneHelpers,
     (function, registers): (u32, u16),
     calls: &RegionCalls,
@@ -173,9 +173,9 @@ fn base_body(
         known,
         realm: Some(calls.realm),
         widened,
-        seen: observation.entry_types,
-        kinds: observation.operand_kinds,
-        typed: observation.typed_rows,
+        seen: &observation.entry_types,
+        kinds: &observation.operand_kinds,
+        typed: &observation.typed_rows,
     };
     // SAFETY: `calls` was made of the call sites' records this compile (`Vm::region_calls`), whose entry cells are live.
     unsafe { build_region(region, &spec, views, &calls.callees, helpers) }.ok()
@@ -184,7 +184,7 @@ fn base_body(
 /// The pending region of BaseJIT's `body`: its code, its calls and its facts, all ready at once.
 fn base_pending(
     region: &LoopRegion,
-    observation: &Observation<'_>,
+    observation: &Observation,
     mut body: Body,
     registers: u16,
     calls: RegionCalls,
@@ -223,7 +223,7 @@ fn base_pending(
 }
 
 /// The facts of BaseJIT's `body`: its Stable facts, moved out of it, and the calls' direct callees.
-fn base_facts(observation: &Observation<'_>, body: &mut Body, calls: &CallCode) -> OsrFacts {
+fn base_facts(observation: &Observation, body: &mut Body, calls: &CallCode) -> OsrFacts {
     OsrFacts {
         stable: StableFacts {
             globals: std::mem::take(&mut body.stable),
@@ -259,7 +259,7 @@ fn ready_lowered(
 /// field-site map, from the observation's descriptors.
 fn loop_fields(
     region: &LoopRegion,
-    observation: &Observation<'_>,
+    observation: &Observation,
 ) -> Vec<Option<Vec<NativeFieldLoad>>> {
     let reads = region.field_reads().filter_map(|(offset, index)| {
         let Some(FieldLookup::Atom { cache_site, .. }) =

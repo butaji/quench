@@ -1,5 +1,6 @@
 //! dispatch_fast: frame calls and construction.
 #![allow(unused_imports)]
+use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 use super::*;
 
 /// Whether `args` lie in the running function's registers, as its call record's window does:
@@ -267,7 +268,7 @@ fn forwarded_arguments_in_lane(
     r: Registers,
     i: &LaneInstruction,
     forwarded: quench_runtime::bytecode::SuperForwarded,
-) -> smallvec::SmallVec<[Value; GATHERED_INLINE_VALUES]> {
+) -> smallvec::SmallVec<[Value; INLINE_ARGUMENTS]> {
     let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
     let count = match forwarded {
         quench_runtime::bytecode::SuperForwarded::Passed => argc,
@@ -311,7 +312,8 @@ pub(super) fn keeping_binding_in_lane<'a>(
     if !target.forwards() {
         return Err(None);
     }
-    let this = call_this_in_lane(unsafe { vm(cx) }, target, r.get(i.c)).ok_or_else(|| Some(exit(ip)))?;
+    let this =
+        call_this_in_lane(unsafe { vm(cx) }, target, r.get(i.c)).ok_or_else(|| Some(exit(ip)))?;
     Ok(forwarding_call(cx, (r, ip), i, target, this))
 }
 
@@ -330,13 +332,26 @@ fn forwarding_call<'a>(
         // SAFETY: the call's window of `r` holds its `argc` values.
         let passed = unsafe { r.0.add(usize::from(window)).cast_const() };
         let argc = ImmediateLayout::argument_count(i.imm());
-        return ForwardingCall::Window(LaneWindowCall::gathering(cx, (r, ip), target, (passed, argc), this));
+        return ForwardingCall::Window(LaneWindowCall::gathering(
+            cx,
+            (r, ip),
+            target,
+            (passed, argc),
+            this,
+        ));
     }
     if target.entry == CallEntry::Keeps {
         return ForwardingCall::Window(LaneWindowCall::keeping(cx, (r, ip), target, window, this));
     }
     let arguments = ActivationArguments::Window(window);
-    ForwardingCall::Keeping(LaneKeepingCall::new::<false>(cx, (r, ip), target, arguments, (this, false), None))
+    ForwardingCall::Keeping(LaneKeepingCall::new::<false>(
+        cx,
+        (r, ip),
+        target,
+        arguments,
+        (this, false),
+        None,
+    ))
 }
 
 /// The target of `callee` a forwarding call activates (`keeping_binding_in_lane`): the site's linked
@@ -351,7 +366,10 @@ fn forwarding_target_in_lane<'a>(
     let vm = unsafe { vm(cx) };
     // SAFETY: as `Vm::script_call_entry`; nothing before the activation resolves a target.
     let linked = (!constructing_in_lane(vm, callee))
-        .then(|| vm.linked_script_call_entry(callee, &i.call_link).map(|target| unsafe { &*target }))
+        .then(|| {
+            vm.linked_script_call_entry(callee, &i.call_link)
+                .map(|target| unsafe { &*target })
+        })
         .flatten()
         .filter(|target| admits_activation_in_lane(target));
     Some(match linked {
@@ -374,4 +392,3 @@ fn forwarding_allocates(target: &ScriptCallTarget) -> bool {
     }
     target.forwards() && target.entry != CallEntry::Keeps
 }
-

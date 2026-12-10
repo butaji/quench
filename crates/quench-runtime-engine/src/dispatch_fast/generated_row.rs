@@ -367,7 +367,8 @@ view_handler! {
         }
         // An arithmetic row completes a double, an int32 overflow and a `% 0` itself, so no miss sees them: it
         // notes its operand pair where the step left int32 (`note_unless_int32`), read before the step writes.
-        let notes = const { crate::dispatch_fast::operand_feedback::notes_number_operands(LaneFields::<OP, FLAG>::OPCODE) };
+        let notes = const { crate::dispatch_fast::operand_feedback::notes_number_operands(LaneFields::<OP, FLAG>::OPCODE) }
+            && crate::dispatch_fast::operand_feedback::recorded(cx);
         // A `FLAG_REGISTERS` record's operands are two registers, read without the operand-kind decode.
         let operands = if notes && FLAG == FLAG_REGISTERS {
             (r.get(i.b & quench_runtime::bytecode::Operand::PAYLOAD_MASK), r.get(i.c & quench_runtime::bytecode::Operand::PAYLOAD_MASK))
@@ -376,7 +377,9 @@ view_handler! {
         // tests nothing after the step; any other arithmetic row notes the pair its step completed.
         let arithmetic = operation.is_float_arithmetic();
         if notes { frame.feedback = Some((cx, ip)); }
-        let step = row_step!(LaneFields::<OP, FLAG>::OPCODE, &mut stage, &mut frame, operation);
+        let step = if const { literal_row(LaneFields::<OP, FLAG>::OPCODE) } { literal_step::<OP, ACC, FLAG>(cx, r, ip, view, operation) }
+            else if const { operator_frame_row(LaneFields::<OP, FLAG>::OPCODE) } { operator_frame::<OP, ACC>(cx, r, ip, view, notes).step::<OP>(operation) }
+            else { row_step!(LaneFields::<OP, FLAG>::OPCODE, &mut stage, &mut frame, operation) };
         if notes && !arithmetic && let Step::Value(value) = step {
             // SAFETY: the record is this arithmetic record of the running view.
             unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, operands, Value::from_bits(value)) };

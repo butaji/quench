@@ -2,6 +2,7 @@
 
 use super::realm_global::hidden_attributes;
 use super::*;
+use crate::api::DescriptorFields;
 
 /// The roots `Error.prototype`'s stack getter keeps while it formats a stack: the error constructor
 /// and `Error.prepareStackTrace`.
@@ -196,13 +197,13 @@ impl Vm {
             program,
             target,
             key,
-            PropertyDescriptorRecord {
+            DescriptorFields::<Value> {
                 value: None,
                 writable: None,
                 enumerable: Some(false),
                 configurable: Some(true),
-                getter: Some(getter),
-                setter: Some(setter),
+                get: Some(getter),
+                set: Some(setter),
             },
         )?;
         Ok(())

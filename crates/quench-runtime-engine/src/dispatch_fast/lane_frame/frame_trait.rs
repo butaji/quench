@@ -106,30 +106,6 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         self.frame_load_local(_stage, slot, _miss)
     }
 
-    #[inline(always)]
-    fn allocate_value(
-        &mut self,
-        _stage: &mut Concrete,
-        destination: Register,
-        allocation: Allocation,
-        _proof: (),
-    ) -> Option<u64> {
-        self.frame_allocate_value(_stage, destination, allocation, _proof)
-    }
-
-    #[inline(always)]
-    fn define_element(
-        &mut self,
-        _stage: &mut Concrete,
-        array: u64,
-        index: u32,
-        value: u64,
-    ) -> Option<()> {
-        let host = self.host?;
-        // SAFETY: the definer was made for the lane context this frame runs in.
-        unsafe { (host.define)(host.cx, array, index, value) }.then_some(())
-    }
-
     /// The VM's `is_object_like` of `word` (`object_like_in_lane`): any object kind, which a direct
     /// record test does not all prove.
     #[inline(always)]
@@ -197,6 +173,15 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         self.frame_heap_records(_stage)
     }
 
+    /// The live object record table, which an `instanceof` walk and a planned read address.
+    #[inline(always)]
+    fn object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
+        if let Some(plan) = self.plan {
+            return Some(plan.records);
+        }
+        self.decisions?.records()
+    }
+
     /// The `typeof` kind of the heap value `word` (`type_of_in_lane`), for a `typeof` row.
     #[inline(always)]
     fn type_of(
@@ -243,9 +228,6 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         unsafe { std::ptr::write(self, std::mem::ManuallyDrop::into_inner(copy)) };
         result
     }
-
-
-
 
     /// `value instanceof constructor` by the VM's proof of the constructor's chain, else the ordinary walk
     /// (`Decisions::instance`), which runs no guest code; `None` where only the full algorithm decides.
@@ -308,6 +290,21 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     }
 }
 
+/// The allocations of a superinstruction pair (`step_out_of_line`); a literal row's are its own frame's
+/// (`LiteralFrame`).
+impl<const ACC: u8> quench_runtime::staged::AllocationFrame<Concrete> for LaneFrame<ACC> {
+    #[inline(always)]
+    fn allocate_value(
+        &mut self,
+        _stage: &mut Concrete,
+        destination: Register,
+        allocation: Allocation,
+        _proof: (),
+    ) -> Option<u64> {
+        self.frame_allocate_value(_stage, destination, allocation, _proof)
+    }
+}
+
 impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete> for LaneFrame<ACC> {
     /// A protocol step by the lane's fast arms (`frame_protocol`), out of line as every host step is.
     #[inline(always)]
@@ -336,17 +333,18 @@ impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete> for LaneFram
     fn for_in_next(&mut self, stage: &mut Concrete, state: Register) -> Option<(u64, Boxing)> {
         let state = Value::from_bits(self.read(stage, state));
         // SAFETY: the running lane's context, live for the row's step.
-        unsafe { names_step::listed_for_in_next(self.names?.0, state) }.map(|key| (key.to_bits(), Boxing::Value))
+        unsafe { names_step::listed_for_in_next(self.names?.0, state) }
+            .map(|key| (key.to_bits(), Boxing::Value))
     }
     /// ToPropertyKey of a primitive (`primitive_property_key`); an object's conversion is the general step's.
     #[inline(always)]
     fn property_key(&mut self, stage: &mut Concrete, source: Register) -> Option<(u64, Boxing)> {
         let value = Value::from_bits(self.read(stage, source));
         // SAFETY: the running lane's context, live for the row's step.
-        unsafe { names_step::primitive_property_key(self.names?.0, value) }.map(|key| (key.to_bits(), Boxing::Value))
+        unsafe { names_step::primitive_property_key(self.names?.0, value) }
+            .map(|key| (key.to_bits(), Boxing::Value))
     }
 }
-
 
 impl<const ACC: u8> EnvironmentFrame<Concrete> for LaneFrame<ACC> {
     #[inline(always)]

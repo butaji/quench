@@ -143,7 +143,7 @@ pub(crate) mod loop_model;
 pub(crate) mod loop_tier_up;
 #[path = "compiled/tier_model.rs"]
 pub(crate) mod tier_model;
-pub(crate) use lane_compile::{LaneBodyOutcome, LaneBodyWork, PendingLaneMethod};
+pub(crate) use lane_compile::{LaneBodyOutcome, LaneBodyStart};
 pub(crate) mod indirect_profile;
 pub(crate) mod instance_context;
 #[path = "compiled/wasm_callable.rs"]

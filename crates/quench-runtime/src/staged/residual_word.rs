@@ -79,7 +79,11 @@ pub fn is_number<M: MachineScalar>(machine: &mut M, word: M::Word) -> M::Word {
 }
 
 /// Whether `word` holds `null` or `undefined` (held as `undefined_word`).
-pub fn is_nullish<M: MachineScalar>(machine: &mut M, word: M::Word, undefined_word: i64) -> M::Word {
+pub fn is_nullish<M: MachineScalar>(
+    machine: &mut M,
+    word: M::Word,
+    undefined_word: i64,
+) -> M::Word {
     let null = machine.raw_compare_imm(Relation::Equal, word, NULL_WORD);
     let undefined = machine.raw_compare_imm(Relation::Equal, word, undefined_word);
     machine.raw_binary(Binary::Or, null, undefined)
@@ -114,7 +118,9 @@ pub fn typeof_is<M: MachineScalar>(
 ) -> M::Word {
     use crate::bytecode::typeof_name_index as index;
     match Some(name) {
-        at if at == index("undefined") => machine.raw_compare_imm(Relation::Equal, word, undefined_word),
+        at if at == index("undefined") => {
+            machine.raw_compare_imm(Relation::Equal, word, undefined_word)
+        }
         at if at == index("object") => {
             let null = machine.raw_compare_imm(Relation::Equal, word, NULL_WORD);
             let object = is_tagged(machine, word, OBJECT_TAG);

@@ -31,8 +31,16 @@ impl<const ACC: u8> LaneFrame<ACC> {
     /// This frame running the loop edge `at` of the record at `ip`.
     #[inline]
     pub(crate) fn at_loop_edge(self, cx: *mut LaneContext, ip: Ip, at: EdgeAt) -> Self {
-        let edge = LoopEdge { cx, ip, at, turn: None };
-        Self { edge: Some(edge), ..self }
+        let edge = LoopEdge {
+            cx,
+            ip,
+            at,
+            turn: None,
+        };
+        Self {
+            edge: Some(edge),
+            ..self
+        }
     }
 
     /// The turn the edge's count took; `None` where it took none or its poll failed.
@@ -44,7 +52,9 @@ impl<const ACC: u8> LaneFrame<ACC> {
     /// edge polls nothing.
     #[inline]
     pub(super) fn edge_poll(&self) -> Option<()> {
-        let Some(edge) = &self.edge else { return Some(()) };
+        let Some(edge) = &self.edge else {
+            return Some(());
+        };
         let stopped = match edge.at {
             EdgeAt::Jump(_) => script_fuel_out(edge.cx),
             EdgeAt::Header(_) | EdgeAt::Kernel(_) => script_below_floor(edge.cx),
@@ -123,7 +133,10 @@ fn region_turn(cx: *mut LaneContext, r: Registers, ip: Ip, site: &LoopSite) -> O
     if site.promotion_only {
         return retire();
     }
-    if site.analysis_failure.is_some_and(|failure| !failure.is_call_boundary()) {
+    if site
+        .analysis_failure
+        .is_some_and(|failure| !failure.is_call_boundary())
+    {
         return rejected_turn(cx, r, ip, site);
     }
     if !site.may_run_natively(unsafe { vm(cx) }.heap_reads().memory_policy()) {
@@ -147,7 +160,12 @@ fn region_turn(cx: *mut LaneContext, r: Registers, ip: Ip, site: &LoopSite) -> O
 
 /// The turn of a site whose loop holds an instruction no region runs: a body runs what it can natively
 /// and leaves at the rest (`loop_body::offer_body`); without one, the site retires to its plain jump.
-fn rejected_turn(cx: *mut LaneContext, r: Registers, ip: Ip, site: &LoopSite) -> Option<LoopAttempt> {
+fn rejected_turn(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    site: &LoopSite,
+) -> Option<LoopAttempt> {
     if !loop_body::offer_body(cx, r, site) {
         if quench_runtime::fallback::on() {
             crate::compiled::fallback_sites::loop_rejected(cx, site);

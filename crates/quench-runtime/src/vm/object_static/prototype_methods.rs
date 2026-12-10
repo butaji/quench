@@ -1,21 +1,22 @@
 //! Object static builtins: prototype methods.
 
 use super::*;
+use crate::api::DescriptorFields;
 
 /// The legacy `__defineGetter__` or `__defineSetter__` descriptor installing `function`.
-fn legacy_accessor_descriptor(native: Native, function: Value) -> PropertyDescriptorRecord {
+fn legacy_accessor_descriptor(native: Native, function: Value) -> DescriptorFields<Value> {
     let (getter, setter) = match native {
         Native::ObjectPrototypeDefineGetter => (Some(function), None),
         Native::ObjectPrototypeDefineSetter => (None, Some(function)),
         _ => unreachable!("legacy accessor definition kind"),
     };
-    PropertyDescriptorRecord {
+    DescriptorFields::<Value> {
         value: None,
         writable: None,
         enumerable: Some(true),
         configurable: Some(true),
-        getter,
-        setter,
+        get: getter,
+        set: setter,
     }
 }
 

@@ -3,7 +3,7 @@
 //! and the specializers use.
 
 use super::value::TypeofKind;
-use super::{Allocation, Edge, GatheredCall, GlobalName, LocalStep, Protocol, Stage};
+use super::{Edge, GatheredCall, GlobalName, LocalStep, Protocol, Stage};
 use crate::bytecode::Register;
 use crate::typed_ir::Type;
 
@@ -23,6 +23,9 @@ pub use wasm_frame::WasmFrame;
 #[path = "register_frame/environment_frame.rs"]
 mod environment_frame;
 pub use environment_frame::EnvironmentFrame;
+#[path = "register_frame/allocation_frame.rs"]
+mod allocation_frame;
+pub use allocation_frame::AllocationFrame;
 #[path = "register_frame/host_step_frame.rs"]
 mod host_step_frame;
 pub use host_step_frame::HostStepFrame;
@@ -99,20 +102,6 @@ pub trait Frame<S: Stage> {
         None
     }
 
-    /// Define element `index` of the literal array `array` as `value` (`Operation::DefineElement`):
-    /// the VM's definition into a fresh hole. `None` where the frame has no definer or the
-    /// definition is the general path's.
-    #[inline(always)]
-    fn define_element(
-        &mut self,
-        _stage: &mut S,
-        _array: S::Word,
-        _index: u32,
-        _value: S::Word,
-    ) -> Option<()> {
-        None
-    }
-
     /// Whether the object `word` is an object of any kind the VM's `is_object_like` admits, for an
     /// operation that accepts an object but no primitive (`RequireIteratorResult`) and a word the
     /// direct record test does not prove. `None` where the frame keeps no such answer, the operation's
@@ -127,19 +116,6 @@ pub trait Frame<S: Stage> {
     /// row's miss is the caller's.
     #[inline(always)]
     fn object_coercion_failed(&mut self, _stage: &mut S, _word: S::Word) {}
-
-    /// The heap value `allocation` makes, defined into `destination`; `None` where the frame
-    /// has no allocator for it or the value is the general path's (a due collection).
-    #[inline(always)]
-    fn allocate_value(
-        &mut self,
-        _stage: &mut S,
-        _destination: Register,
-        _allocation: Allocation,
-        _proof: S::Proof,
-    ) -> Option<S::Word> {
-        None
-    }
 
     /// `Throw`: raises the value in `source` as the frame's completion; `None` where the frame cannot, which
     /// the general step does.
@@ -210,6 +186,12 @@ pub trait Frame<S: Stage> {
     /// them to its call-out.
     #[inline(always)]
     fn heap_records(&mut self, _stage: &mut S) -> Option<(S::Word, S::Word, S::Word)> {
+        None
+    }
+
+    /// The base of the object record table, which prototype reads (an `instanceof` walk) and stores address.
+    #[inline(always)]
+    fn object_records(&mut self, _stage: &mut S) -> Option<S::Word> {
         None
     }
 
@@ -300,10 +282,6 @@ pub trait Frame<S: Stage> {
     fn out_of_line<R>(&mut self, call_out: impl FnOnce(&mut Self) -> R) -> R {
         call_out(self)
     }
-
-
-
-
 
     /// The `typeof` kind of the heap value `word`, which its cell decides (a string, a BigInt, a
     /// symbol, an object or a function), where the frame proves it; `None` leaves the row at the

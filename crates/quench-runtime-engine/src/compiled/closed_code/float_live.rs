@@ -30,9 +30,7 @@ pub fn keep_floats(
 
 /// The calls of `plain` that outlive a float value no other call outlives (module docs).
 fn outlived_calls(function: &ir::Function, plain: ir::FuncRef) -> Vec<ir::Inst> {
-    let calls_plain = |inst: ir::Inst| {
-        matches!(function.dfg.insts[inst], ir::InstructionData::Call { func_ref, .. } if func_ref == plain)
-    };
+    let calls_plain = |inst: ir::Inst| matches!(function.dfg.insts[inst], ir::InstructionData::Call { func_ref, .. } if func_ref == plain);
     let live_out = live_out(function);
     let (mut outlived, mut clobbered) = (Vec::new(), BitSet::new(function.dfg.num_values()));
     for block in function.layout.blocks() {
@@ -64,16 +62,21 @@ fn live_out(function: &ir::Function) -> Vec<BitSet> {
     let values = function.dfg.num_values();
     let blocks: Vec<ir::Block> = function.layout.blocks().collect();
     let slots = function.dfg.num_blocks();
-    let (mut live_in, mut live_out) = (vec![BitSet::new(values); slots], vec![BitSet::new(values); slots]);
+    let (mut live_in, mut live_out) = (
+        vec![BitSet::new(values); slots],
+        vec![BitSet::new(values); slots],
+    );
     let mut changed = true;
     while changed {
         changed = false;
         for &block in blocks.iter().rev() {
             let mut out = BitSet::new(values);
             for successor in graph.succ_iter(block) {
-                live_in[successor.as_u32() as usize].iter().for_each(|value| {
-                    out.insert(value);
-                });
+                live_in[successor.as_u32() as usize]
+                    .iter()
+                    .for_each(|value| {
+                        out.insert(value);
+                    });
             }
             let live = block_live_in(function, block, out.clone());
             let at = block.as_u32() as usize;
@@ -92,13 +95,21 @@ fn block_live_in(function: &ir::Function, block: ir::Block, mut live: BitSet) ->
             live.insert(value);
         });
     }
-    function.dfg.block_params(block).iter().for_each(|param| live.remove(param.as_u32() as usize));
+    function
+        .dfg
+        .block_params(block)
+        .iter()
+        .for_each(|param| live.remove(param.as_u32() as usize));
     live
 }
 
 /// Ends the liveness of the values `inst` defines.
 fn define(function: &ir::Function, inst: ir::Inst, live: &mut BitSet) {
-    function.dfg.inst_results(inst).iter().for_each(|result| live.remove(result.as_u32() as usize));
+    function
+        .dfg
+        .inst_results(inst)
+        .iter()
+        .for_each(|result| live.remove(result.as_u32() as usize));
 }
 
 /// Calls `float` with the index of each float value `inst` uses, its branch arguments included.
@@ -125,7 +136,8 @@ mod tests {
         let mut signature = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
         signature.params.push(AbiParam::new(types::F64));
         signature.returns.push(AbiParam::new(types::F64));
-        let mut function = ir::Function::with_name_signature(ir::UserFuncName::default(), signature);
+        let mut function =
+            ir::Function::with_name_signature(ir::UserFuncName::default(), signature);
         let mut context = FunctionBuilderContext::new();
         let mut builder = FunctionBuilder::new(&mut function, &mut context);
         let (plain, other) = (import(&mut builder, 0), import(&mut builder, 1));
@@ -142,14 +154,22 @@ mod tests {
         let zero = builder.ins().f64const(0.0);
         builder.ins().return_(&[zero]);
         builder.seal_all_blocks();
-        builder.finalize(quench_runtime::vm::jit_backend::target_isa().unwrap().frontend_config());
+        builder.finalize(
+            quench_runtime::vm::jit_backend::target_isa()
+                .unwrap()
+                .frontend_config(),
+        );
         (function, plain, vec![first, last])
     }
 
     /// A reference to declaration `index`, a function of no parameters.
     fn import(builder: &mut FunctionBuilder<'_>, index: u32) -> ir::FuncRef {
-        let signature = builder.import_signature(ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV));
-        let name = builder.func.declare_imported_user_function(ir::UserExternalName::new(0, index));
+        let signature = builder.import_signature(ir::Signature::new(
+            cranelift_codegen::isa::CallConv::SystemV,
+        ));
+        let name = builder
+            .func
+            .declare_imported_user_function(ir::UserExternalName::new(0, index));
         builder.import_function(ir::ExtFuncData {
             name: ir::ExternalName::user(name),
             signature,

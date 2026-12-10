@@ -46,30 +46,6 @@ fn entry_types(
     }
     types
 }
-/// What a region's compile observes of the running activation, owned until the compile starts
-/// (`Observation` borrows it).
-struct RegionFacts {
-    native_field_loads: Vec<Vec<crate::compiled::NativeFieldLoad>>,
-    store_loads: Vec<(u16, Vec<crate::compiled::NativeFieldLoad>)>,
-    entry_types: Vec<quench_runtime::typed_ir::Type>,
-    string_entries: Vec<quench_runtime::bytecode::Register>,
-    operand_kinds: Vec<crate::dispatch_fast::operand_feedback::OperandKinds>,
-    typed_rows: Vec<Option<quench_runtime::tier_surface::TypedArrayKind>>,
-}
-
-impl RegionFacts {
-    /// The observation the region's compile starts from.
-    fn observation(&self) -> crate::compiled::Observation<'_> {
-        crate::compiled::Observation {
-            native_field_loads: &self.native_field_loads,
-            store_loads: &self.store_loads,
-            typed_rows: &self.typed_rows,
-            entry_types: &self.entry_types,
-            string_entries: &self.string_entries,
-            operand_kinds: &self.operand_kinds,
-        }
-    }
-}
 
 /// Starts compiling `site`'s region over the tier's element views from the running activation,
 /// and looks for its code at once: a code generator without its own thread has it ready.
@@ -99,8 +75,8 @@ pub(crate) fn loop_compile_in_lane(
     );
     tier.promote_at = promotion_at(machine.programs.tiers(), site, region, tier);
     machine.host.before_native_compilation();
-    let facts = region_facts(cx, machine, r, region, site.function(), base);
-    let started = start_region(cx, machine, site, region, tier, base, &facts);
+    let observation = region_facts(cx, machine, r, region, site.function(), base);
+    let started = start_region(cx, machine, site, region, tier, base, &observation);
     if let Some(pending) = &started {
         let (watch, callees) = pending.native_calls();
         machine.programs.note_pending_native_calls(&watch, callees);
@@ -119,12 +95,12 @@ fn region_facts(
     region: &crate::compiled::LoopRegion,
     function: u32,
     base: bool,
-) -> RegionFacts {
+) -> crate::compiled::Observation {
     // SAFETY: the program's views outlive the lane run.
     let own = unsafe { &*(*cx).views }
         .get(function as usize)
         .and_then(quench_runtime::vm::program_store::derived_lane_view);
-    RegionFacts {
+    crate::compiled::Observation {
         native_field_loads: native_field_loads(machine, own.filter(|_| !base), region),
         store_loads: native_store_loads(machine, region, r),
         entry_types: entry_types(region, r),
@@ -176,7 +152,7 @@ fn start_region(
     region: &crate::compiled::LoopRegion,
     tier: &LoopTier,
     base: bool,
-    facts: &RegionFacts,
+    observation: &crate::compiled::Observation,
 ) -> Option<crate::compiled::PendingOsrRegion> {
     let program = machine.programs.get(machine.active.program);
     let program = program.as_deref();
@@ -194,7 +170,7 @@ fn start_region(
         crate::compiled::start_osr_region(
             region,
             tier.views,
-            &facts.observation(),
+            observation,
             machine.programs.tiers(),
             program,
             function,

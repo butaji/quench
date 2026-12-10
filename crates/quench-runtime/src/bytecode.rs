@@ -87,6 +87,10 @@ pub(crate) const SELF_BINDING_MARKER: &str = "\0quench:self-binding:";
 /// Prefix of the compiler's hidden local for a block-scoped binding renamed apart from a
 /// same-named binding of its function: `{BLOCK_BINDING_MARKER}{name}`.
 pub(crate) const BLOCK_BINDING_MARKER: &str = "\0quench:block-binding:";
+/// Prefix of a compiler temporary only its own function's code addresses through its slot (a loop's
+/// iterator, a `finally` block's pending completion, a destructured catch value): no runtime lookup
+/// names it, so it needs no environment slot beside the closures its function makes.
+pub(crate) const FRAME_TEMPORARY_PREFIX: &str = "\0quench:frame:";
 /// Separates the count `hidden_local` appends to a repeated hidden name; no source name has it.
 pub(crate) const HIDDEN_LOCAL_SUFFIX: char = '\0';
 /// The name a hidden renamed block binding has in source; other names are unchanged.
@@ -99,11 +103,13 @@ pub(crate) fn source_binding_name(name: &str) -> &str {
 /// Whether a local named `name` must live in its function's environment whatever its
 /// captures: other hidden bindings (lexical `this`, `new.target`, home objects, private
 /// names, ...) are reached by name, not only through capture slots. A renamed block binding
-/// and a hidden argument slot (`HIDDEN_PARAMETER_PREFIX`) are reached only through their slots.
+/// a hidden argument slot (`HIDDEN_PARAMETER_PREFIX`) and a frame temporary (`FRAME_TEMPORARY_PREFIX`)
+/// are reached only through their slots.
 pub(crate) fn local_name_requires_environment(name: &str) -> bool {
     name.starts_with('\0')
         && !name.starts_with(BLOCK_BINDING_MARKER)
         && !name.starts_with(HIDDEN_PARAMETER_PREFIX)
+        && !name.starts_with(FRAME_TEMPORARY_PREFIX)
 }
 /// The prefix of a class's home-object binding, which private brand checks and `super`
 /// resolve by name through the enclosing environments.
@@ -325,9 +331,7 @@ pub use native_metadata::NativeProgramNamespace;
 mod chunk_append;
 pub(crate) use chunk_append::{ChunkDelta, SiteCount, TableLengths};
 mod closure_reads;
-pub(crate) use binary::{
-    LoadEncoding, LoadRecords, decode_static_module_analysis, encode_static_module_analysis,
-};
+pub(crate) use binary::{LoadEncoding, LoadRecords};
 pub(crate) use closure_reads::{ClosureReads, EnvironmentDemand, FunctionReadFacts, MakerReads};
 mod disassemble;
 mod flow_view;

@@ -1,6 +1,7 @@
 //! error objects: error throwing.
 
 use super::*;
+use crate::api::DescriptorFields;
 
 impl Vm {
     #[quench_macros::test_visible]
@@ -140,8 +141,7 @@ impl Vm {
             let name = self.heap.alloc_string(JsString::from_str(name));
             let value = self.heap.alloc_string(JsString::from_str(&value));
             let defined = self.to_property_key(program, name).and_then(|key| {
-                let record =
-                    super::super::object_descriptors::PropertyDescriptorRecord::data(value);
+                let record = DescriptorFields::<Value>::data(value);
                 self.define_own_property_record(program, object, key, record)
             });
             if let Err(failure) = defined {

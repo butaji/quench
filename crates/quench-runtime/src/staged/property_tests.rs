@@ -95,6 +95,10 @@ impl Frame<Concrete> for Host<'_> {
     fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, ()) {
         (Value::boolean(condition).to_bits(), ())
     }
+
+    fn object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
+        Some(self.records)
+    }
 }
 
 impl GlobalFrame<Concrete> for Host<'_> {}
@@ -109,9 +113,7 @@ impl<'p> PropertyFrame<Concrete> for Host<'p> {
     fn plans(&self) -> &'p Plans {
         self.plans
     }
-    fn object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        Some(self.records)
-    }
+
     fn proven_shape(
         &mut self,
         _stage: &mut Concrete,
@@ -205,7 +207,9 @@ impl<'p> PropertyFrame<Concrete> for Host<'p> {
 
 impl ElementFrame<Concrete> for Host<'_> {}
 
-impl NumericFrame<Concrete> for Host<'_> {
+impl crate::staged::AllocationFrame<Concrete> for Host<'_> {}
+
+impl ArithFrame<Concrete> for Host<'_> {
     fn int_operand(
         &mut self,
         _stage: &mut Concrete,
@@ -234,6 +238,8 @@ impl NumericFrame<Concrete> for Host<'_> {
     fn int_fact(&self) {}
     fn number_fact(&self) {}
 }
+
+impl NumericFrame<Concrete> for Host<'_> {}
 
 /// The leaked op list of a plan, which a test holds for its whole run.
 fn ops(list: Vec<IcOp<'static>>) -> &'static [IcOp<'static>] {

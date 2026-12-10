@@ -43,16 +43,3 @@ impl DirectTierEntry {
         self.compiled.strong_count() == 0
     }
 }
-
-/// What the JavaScript tier reads of an activation it enters at PC zero: a VM frame's
-/// (`Vm::js_tier_frame_entry`) or a frameless lane activation's
-/// (`Vm::js_tier_activation_entry`). Either way a native result continues the same
-/// activation, so the tier never decides how a function is called.
-pub(crate) struct TierEntry {
-    pub(super) program: ProgramId,
-    pub(super) function: u32,
-    /// The activation's parameter registers.
-    pub(super) parameters: smallvec::SmallVec<[Value; 8]>,
-    /// The function's entry facts, looked up once per entry (`ProgramStore::js_entry_facts`).
-    pub(super) facts: Rc<crate::js_compiled::JsEntryFacts>,
-}

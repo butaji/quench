@@ -15,56 +15,6 @@ impl<const ACC: u8> LaneFrame<ACC> {
         self.frame_protocol(stage, step, operands)
     }
 
-    /// The lane's binary operator of its operands, by the running lane's pure operator (`NumericFrame::general_binary`).
-    /// Out of line, as every host step is (`Frame::out_of_line`).
-    #[inline(never)]
-    pub(crate) fn frame_general_binary(
-        &mut self,
-        stage: &mut Concrete,
-        binary: GeneralBinary,
-    ) -> Option<(u64, Boxing)> {
-        let (context, operate) = self.binary?;
-        let [left, right] = self.binary_operands(stage, binary)?;
-        // SAFETY: the running lane's context, live for the row's step.
-        unsafe { operate(context, binary.operator, left, right) }.map(|value| (value.to_bits(), Boxing::Value))
-    }
-
-    /// The truth of the lane's binary operator of its operands (`NumericFrame::general_decision`): the lane's steady
-    /// decision where the row carries it, else the pure operator's boolean (a relation's, an equality's). A value
-    /// that is no boolean leaves the row, whose ToBoolean is the interpreter's. Out of line (`Frame::out_of_line`).
-    #[inline(never)]
-    pub(crate) fn frame_general_decision(
-        &mut self,
-        stage: &mut Concrete,
-        binary: GeneralBinary,
-    ) -> Option<(u64, Boxing)> {
-        let Some(Decisions { context, decide, .. }) = self.decisions else {
-            return self
-                .frame_general_binary(stage, binary)
-                .filter(|&(word, _)| Value::from_bits(word).as_bool().is_some());
-        };
-        let [left, right] = self.binary_operands(stage, binary)?;
-        decide(context, binary.operator, left, right).map(|holds| (Value::boolean(holds).to_bits(), Boxing::Value))
-    }
-
-    /// The values of a binary operator's operands, each a register or a constant the frame reads.
-    #[inline(always)]
-    fn binary_operands(&mut self, stage: &mut Concrete, GeneralBinary { left, right, .. }: GeneralBinary) -> Option<[Value; 2]> {
-        Some([
-            Value::from_bits(self.operand_word(stage, left)?),
-            Value::from_bits(self.operand_word(stage, right)?),
-        ])
-    }
-
-    /// The lane's unary operator of the register `source`, by the running lane's operator (`Frame::general_unary`).
-    #[inline]
-    pub(crate) fn frame_general_unary(&mut self, operator: u32, source: Register) -> Option<(u64, Boxing)> {
-        let ((context, _), unary) = (self.binary?, self.unary?);
-        let operand = self.read_value(source);
-        // SAFETY: the running lane's context, live for the row's step.
-        unsafe { unary(context, operator, operand) }.map(|value| (value.to_bits(), Boxing::Value))
-    }
-
     /// Whether a receiver holds the constant fields its site caches, read in place.
     #[inline]
     fn frame_constant_field_held(
@@ -106,7 +56,10 @@ impl<const ACC: u8> LaneFrame<ACC> {
         let (context, step) = self.names?;
         // Element by element, not `<[_; 2]>::map`, whose closure left out of line takes the
         // frame's address and keeps every field of the frame in memory on each row entry.
-        let operands = [self.step_operand(stage, first), self.step_operand(stage, second)];
+        let operands = [
+            self.step_operand(stage, first),
+            self.step_operand(stage, second),
+        ];
         // SAFETY: the running lane's context, live for the row's step.
         unsafe { step(context, protocol, operands) }.map(|value| (value.to_bits(), Boxing::Value))
     }
@@ -114,7 +67,8 @@ impl<const ACC: u8> LaneFrame<ACC> {
     /// The value of a protocol step's operand register, where the step names one.
     #[inline(always)]
     fn step_operand(&mut self, stage: &mut Concrete, register: Option<Register>) -> Option<Value> {
-        self.operand_word(stage, Operand::register(register?)).map(Value::from_bits)
+        self.operand_word(stage, Operand::register(register?))
+            .map(Value::from_bits)
     }
 
     /// `frame_local_step` out of line (`Frame::out_of_line`).
@@ -130,7 +84,11 @@ impl<const ACC: u8> LaneFrame<ACC> {
     /// A slot of a selectively captured environment (`environment_slot_read`), or a non-initializing
     /// store to a slot the frame's whole-storage write declines (`environment_slot_write`), or a clone.
     #[inline]
-    fn frame_local_step(&mut self, step: LocalStep, operand: Option<Register>) -> Option<(u64, Boxing)> {
+    fn frame_local_step(
+        &mut self,
+        step: LocalStep,
+        operand: Option<Register>,
+    ) -> Option<(u64, Boxing)> {
         match step {
             LocalStep::Load { slot } => {
                 let EnvironmentReads {
@@ -150,7 +108,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
                 } = self.environment?;
                 let value = self.registers.get(operand?);
                 // SAFETY: the running lane's context, live for the row's step.
-                unsafe { slot_write(context, slot, value) }
+                unsafe { slot_write(context, slot, value, false) }
                     .then_some((value.to_bits(), Boxing::Value))
             }
             LocalStep::Clone { plan } => self.frame_environment_clone(plan),

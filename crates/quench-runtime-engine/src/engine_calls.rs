@@ -410,9 +410,7 @@ unsafe fn quench_engine_fn_js_semantic_callout_single(
 ) -> i64 {
     // SAFETY: forwarded from `native_js_operation_entry`'s contract.
     unsafe {
-        crate::compiled::js_semantic_callout_with::<true>(
-            operation, context, function, arguments, result,
-        )
+        crate::compiled::js_semantic_callout_with(operation, context, function, arguments, result)
     }
 }
 #[cfg(feature = "native-execution")]

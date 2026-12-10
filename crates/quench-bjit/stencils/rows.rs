@@ -75,6 +75,8 @@ mod places_names;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 mod places_property;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
+mod places_proof;
+#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 mod places_view;
 #[path = "../../quench-stack/src/projection.rs"]
 pub(crate) mod projection;

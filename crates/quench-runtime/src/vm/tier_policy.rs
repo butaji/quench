@@ -207,8 +207,8 @@ pub struct LaneBody {
     /// costs code and compile time at every call site, and short bodies (accessors, field updates)
     /// are where a call costs most relative to its work.
     pub max_inlined_instructions: usize,
-    /// The most entries between looks for a compiling body's code, which start one entry apart
-    /// and double (`LaneBody::Compiling`). A look costs a channel poll
+    /// The most entries between looks for a compiling loop region's code (`LoopTier::wait`),
+    /// which start one entry apart and double. A look costs a channel poll
     /// and the specialization's bookkeeping, some 300 instructions, at each backward jump of
     /// a hot loop while the code compiles (Richards' first body: 300 ms); the code waits at
     /// most this many entries once ready.
@@ -434,6 +434,11 @@ pub const LANE_ENTRY_MIN_RUN: usize = 3;
 /// general loop makes into it enters the lane anew, so a run must repay a fresh lane
 /// context.
 pub const LANE_ENTRY_MIN_CALL_RUN: usize = 8;
+
+/// The receivers of one `new.target` a young cycle samples before the storage count they reach
+/// holds for the rest of the cycle (`Vm::reserve_learned_receiver`, slack tracking): later
+/// receivers are allocated over a run reserved for that count.
+pub(crate) const LEARNED_RECEIVER_SAMPLES: u8 = 4;
 
 // Loop sites (dispatch_fast/loop_body, loop_runs, loop_kernel): body planning, entry backoff, kernel floor
 /// The bodies a loop site plans, each from its predecessors' leaves.

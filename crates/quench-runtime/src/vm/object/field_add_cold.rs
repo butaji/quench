@@ -1,6 +1,7 @@
 //! Cold field-add and store fallbacks: prototype guards, class-field adds, keyed adds, and the through-proxy, primitive, and accessor store paths.
 
 use super::*;
+use crate::vm::private_slots::refusals::PrivateAccess;
 
 impl Vm {
     /// The store of a private name `atom` on `object`, which no proxy mediates: a new private field needs an extensible object.
@@ -65,7 +66,7 @@ impl Vm {
         strict: bool,
     ) -> Result<(), JsError> {
         if self.is_private_name(atom) {
-            self.check_private_brand(p, object, atom)?;
+            self.check_private_brand(p, object, atom, PrivateAccess::Write)?;
         }
         let boxed = self.box_primitive_object(object)?;
         let succeeded = self.set_property_with_receiver(p, boxed, atom, value, object)?;

@@ -102,7 +102,7 @@ pub(crate) fn loop_unit(function: &Function) -> lane_unit::Unit {
 #[quench_macros::ext(OsrFactsOps2)]
 impl OsrFacts {
     /// The facts the observation's field descriptors embed in code compiled from it.
-    fn observed(observation: &Observation<'_>) -> Self {
+    fn observed(observation: &Observation) -> Self {
         let loads = || observation.native_field_loads.iter().flatten();
         let mut shape_dependencies: Vec<_> = loads()
             .flat_map(|field| std::iter::once(field.shape).chain(field.holder))
@@ -129,10 +129,10 @@ impl OsrFacts {
 }
 
 /// The arguments of a loop region's compile (`compile_osr_region`), as one value.
-pub(crate) struct LoopCompile<'a, 'o> {
+pub(crate) struct LoopCompile<'a> {
     region: &'a LoopRegion,
     views: super::ElementViews,
-    observation: &'a Observation<'o>,
+    observation: &'a Observation,
     tiers: &'static Tiers,
     program: &'a quench_runtime::bytecode::ResidualProgram,
     function_id: u32,
@@ -154,7 +154,7 @@ pub(crate) struct LoopCompile<'a, 'o> {
 pub(crate) fn start_osr_region(
     region: &LoopRegion,
     views: super::ElementViews,
-    observation: &Observation<'_>,
+    observation: &Observation,
     tiers: &'static Tiers,
     program: &ResidualProgram,
     function_id: u32,
@@ -193,7 +193,7 @@ pub(crate) fn start_osr_region(
 pub(crate) type RegionStart = fn(
     &LoopRegion,
     super::ElementViews,
-    &Observation<'_>,
+    &Observation,
     &'static Tiers,
     &ResidualProgram,
     u32,
@@ -212,7 +212,7 @@ pub(crate) type RegionStart = fn(
 pub(crate) fn compile_osr_region(
     region: &LoopRegion,
     views: super::ElementViews,
-    observation: &Observation<'_>,
+    observation: &Observation,
     tiers: &'static Tiers,
     program: &ResidualProgram,
     function_id: u32,
@@ -252,7 +252,7 @@ pub(crate) fn compile_osr_region(
 pub(crate) fn start_osr_region_compiled(
     region: &LoopRegion,
     views: super::ElementViews,
-    observation: &Observation<'_>,
+    observation: &Observation,
     tiers: &'static Tiers,
     program: &ResidualProgram,
     function_id: u32,

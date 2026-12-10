@@ -1,6 +1,5 @@
 //! Canonical Node host backed by the shared runtime.
 
-pub(crate) mod compile_cache;
 pub(crate) mod hmr;
 pub(crate) mod node_host;
 pub mod pollers;
@@ -10,7 +9,6 @@ pub mod resident_pages;
 pub(crate) mod shared_vm;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub mod start_text;
-pub mod startup_image;
 pub(crate) mod startup_snapshot;
 pub(crate) mod ts_checker;
 pub mod wasm_frontend;

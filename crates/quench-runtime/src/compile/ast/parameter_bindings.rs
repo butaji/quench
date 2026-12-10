@@ -155,6 +155,15 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         atom
     }
 
+    /// A fresh frame temporary for `role` (`FRAME_TEMPORARY_PREFIX`), a `hidden_local` no closure
+    /// keeps in the environment.
+    pub(in crate::compile) fn frame_temporary(&mut self, role: &str) -> Atom {
+        self.hidden_local(&format!(
+            "{}{role}",
+            crate::bytecode::FRAME_TEMPORARY_PREFIX
+        ))
+    }
+
     pub(in crate::compile) fn emit_implicit_super(&mut self) {
         let args = self.load_name("\0quench:derived-args");
         let callee = self.super_constructor();

@@ -1,6 +1,7 @@
 //! Object symbol-keyed property: symbol set.
 
 use super::*;
+use crate::api::DescriptorFields;
 
 impl Vm {
     /// Whether `[[Set]]` of `key` on an object without it that inherits from `prototype` would
@@ -325,12 +326,11 @@ impl Vm {
         receiver: Value,
         key: Value,
         value: Value,
-    ) -> super::super::object_descriptors::PropertyDescriptorRecord {
+    ) -> DescriptorFields<Value> {
         if self.symbol_property(receiver, key).is_some() {
-            super::super::object_descriptors::PropertyDescriptorRecord::value(value)
+            DescriptorFields::<Value>::value(value)
         } else {
-            let mut descriptor =
-                super::super::object_descriptors::PropertyDescriptorRecord::data(value);
+            let mut descriptor = DescriptorFields::<Value>::data(value);
             descriptor.enumerable = Some(false);
             descriptor
         }

@@ -11,35 +11,19 @@ pub(crate) use super::lane_method::{LaneMethodFacts, finish_lane_method};
 #[path = "lane_compile/image.rs"]
 pub(crate) mod image;
 
-/// A lane body compiling in Cranelift: none can exist. A lane body is BaseJIT's stencil body, stitched
-/// at its entry (`LaneBodyOutcome::Base`); the type has no value, so no code can hold or poll one.
-pub(crate) enum PendingLaneMethod {}
-
-/// What a function's lane body asks of the VM at an entry past its warm-up.
-pub(crate) enum LaneBodyWork<'a> {
-    /// Plan a body from a predecessor's leaves (`generic`) and start compiling its code, its
-    /// inlining budget halved `shrinks` times (`PendingLaneMethod::shrinks`).
-    Start {
-        generic: &'a [LaneExit],
-        shrinks: u8,
-        observed: Option<u32>,
-        called: bool,
-        caller: &'a crate::dispatch_fast::LaneView,
-        /// A loop's body: the loop's span and the iterations it has taken, which weigh its
-        /// compile (`loop_model::body_taken`) as `observed` entries weigh a function's.
-        looped: Option<(u64, u64)>,
-    },
-    /// Look for the code of the body compiling, for the view that started it (a plan again
-    /// after its code was too large starts from it).
-    Poll(Box<dyn std::any::Any>),
+/// What a function's lane body asks of the VM at an entry past its warm-up: plan a body from a
+/// predecessor's leaves (`generic`) and compile its code.
+pub(crate) struct LaneBodyStart<'a> {
+    pub(crate) generic: &'a [LaneExit],
+    pub(crate) caller: &'a crate::dispatch_fast::LaneView,
+    /// A loop's body: the loop's span and the iterations it has taken, which weigh its
+    /// compile (`loop_model::body_taken`) as entries weigh a function's.
+    pub(crate) looped: Option<(u64, u64)>,
 }
 
 /// What the VM did for it.
 pub(crate) enum LaneBodyOutcome {
     Published(Rc<PublishedLaneMethod>),
-    /// Its function has not run long enough to pay for the compile, or callees it would call
-    /// directly still warm toward their bodies: it counts on.
-    Deferred,
     /// A b-jit body serves its function better than a u-jit body ever would:
     /// the entry stitches one (`Vm::base_body_work`), which needs the entry's parameters.
     Base,
@@ -62,7 +46,7 @@ pub(crate) type BodyWork = fn(
     &dyn Fn(u32, u32) -> Option<u64>,
     &dyn Fn(Value) -> (usize, usize),
     &dyn Fn(&Vm) -> Vec<DirectCandidates>,
-    LaneBodyWork<'_>,
+    LaneBodyStart<'_>,
     Option<u32>,
 ) -> LaneBodyOutcome;
 
@@ -93,7 +77,7 @@ impl Vm {
             .map(|(pc, _)| pc)
     }
 
-    /// Does `work` for `function`'s lane body (`LaneBodyWork`), whose direct callees
+    /// Does `work` for `function`'s lane body (`LaneBodyStart`), whose direct callees
     /// `direct` gives; publishes a body whose code compiled while its proofs held. An `entry`
     /// (a caller PC) plans the body to start there, as a running loop enters it.
     #[allow(clippy::too_many_arguments)]
@@ -105,7 +89,7 @@ impl Vm {
         trips: &dyn Fn(u32, u32) -> Option<u64>,
         captures: &dyn Fn(Value) -> (usize, usize),
         direct: &dyn Fn(&Self) -> Vec<DirectCandidates>,
-        work: LaneBodyWork<'_>,
+        work: LaneBodyStart<'_>,
         entry: Option<u32>,
     ) -> LaneBodyOutcome {
         // Without the JIT's routes (`jit_routes`) the body declines and the interpreter runs.
@@ -126,17 +110,15 @@ impl Vm {
         trips: &dyn Fn(u32, u32) -> Option<u64>,
         captures: &dyn Fn(Value) -> (usize, usize),
         direct: &dyn Fn(&Self) -> Vec<DirectCandidates>,
-        work: LaneBodyWork<'_>,
+        work: LaneBodyStart<'_>,
         entry: Option<u32>,
     ) -> LaneBodyOutcome {
         // A refusal noted while the body plans happened in this function (`quench_runtime::fallback`).
         let _focus = quench_runtime::fallback::focus(program, function, entry.unwrap_or(0));
-        let (generic, caller) = match work {
-            LaneBodyWork::Start {
-                generic, caller, ..
-            } => (generic.to_vec(), caller),
-            LaneBodyWork::Poll(pending) => match *crate::compiled::pending_lane(pending) {},
-        };
+        let LaneBodyStart {
+            generic, caller, ..
+        } = work;
+        let generic = generic.to_vec();
         let _ = (targets, trips, captures, direct);
         // A function with an ahead-of-time body takes it where a first compile would; every other
         // body is BaseJIT's, which the entry stitches (`Vm::base_body_work`).
@@ -169,19 +151,6 @@ impl Vm {
             .fold(true, |admitted, (shape, slot, domain, raw)| {
                 self.admit_slot_writes_as(shape, usize::from(slot), domain, raw) && admitted
             })
-    }
-}
-
-#[quench_macros::ext(PendingLaneMethodOps1)]
-impl PendingLaneMethod {
-    /// Makes it stale where its code names shape ids: it has no value.
-    pub(crate) fn retire_named_shapes(&self) {
-        match *self {}
-    }
-
-    /// How many times its plan halved the inlining budget: it has no value.
-    pub(crate) fn shrinks(&self) -> u8 {
-        match *self {}
     }
 }
 

@@ -12,9 +12,8 @@ use crate::bytecode::{ConstructArguments, Op, WideInstruction};
 #[cfg(not(stencil_build))]
 use smallvec::SmallVec;
 
-/// Argument values a gathered call's list holds inline on the stack before it spills to the heap.
 #[cfg(not(stencil_build))]
-const GATHERED_INLINE_ARGUMENTS: usize = 8;
+use crate::vm::call_arguments::INLINE_ARGUMENTS;
 
 /// What the argument registers of a call-out call hold.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -68,7 +67,7 @@ pub struct Operands {
 pub struct OperandValues<V> {
     pub(crate) fixed: [Option<V>; 2],
     #[cfg(not(stencil_build))]
-    pub(crate) list: SmallVec<[V; GATHERED_INLINE_ARGUMENTS]>,
+    pub(crate) list: SmallVec<[V; INLINE_ARGUMENTS]>,
 }
 
 impl Operands {

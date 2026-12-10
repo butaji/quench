@@ -142,8 +142,18 @@ pub(crate) struct LaneGetter<'a> {
 
 impl<'a> LaneGetter<'a> {
     /// The getter call of the record `i` at `ip`, its answer memoized at `memo`.
-    pub(crate) fn new(cx: *mut LaneContext, (r, ip): (Registers, Ip), i: &'a LaneInstruction, memo: GetterMemo<'a>) -> Self {
-        Self { answer: LaneGetterAnswer { cx, memo }, r, ip, i }
+    pub(crate) fn new(
+        cx: *mut LaneContext,
+        (r, ip): (Registers, Ip),
+        i: &'a LaneInstruction,
+        memo: GetterMemo<'a>,
+    ) -> Self {
+        Self {
+            answer: LaneGetterAnswer { cx, memo },
+            r,
+            ip,
+            i,
+        }
     }
 }
 

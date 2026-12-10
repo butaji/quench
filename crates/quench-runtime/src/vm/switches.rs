@@ -8,6 +8,18 @@ fn named(name: &str) -> bool {
     std::env::var_os(name).is_some_and(|value| value != "0")
 }
 
+/// Declares `fn $name() -> bool`, the switch on the environment variable `$var`, read on first
+/// use and cached for the process: the one definition of the read every cached switch shares.
+macro_rules! cached_switch {
+    ($(#[$meta:meta])* $vis:vis fn $name:ident = $var:literal;) => {
+        $(#[$meta])*
+        $vis fn $name() -> bool {
+            static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            *ON.get_or_init(|| named($var))
+        }
+    };
+}
+
 #[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// A test's override of `float_slots`, for the thread that sets it.
@@ -72,19 +84,28 @@ pub fn with_float_slots<R>(body: impl FnOnce() -> R) -> R {
     result
 }
 
-/// `QUENCH_PROFILE_RETAIN_BYTECODE`: a function-level profile keeps every replayable function's
-/// instruction records after compilation, where they would otherwise be released.
-#[cfg(feature = "profile-aggregate")]
-pub(crate) fn profile_retain_bytecode() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| named("QUENCH_PROFILE_RETAIN_BYTECODE"))
+cached_switch! {
+    /// `QUENCH_PROFILE_RETAIN_BYTECODE`: a function-level profile keeps every replayable function's
+    /// instruction records after compilation, where they would otherwise be released.
+    #[cfg(feature = "profile-aggregate")]
+    pub(crate) fn profile_retain_bytecode = "QUENCH_PROFILE_RETAIN_BYTECODE";
 }
 
-/// `QUENCH_KEEP_SYMBOLS`: an AOT image keeps its symbol table, unstripped by the strict link and by
-/// the staged image's offline symbol removal, so a profiler or debugger names the runtime's functions.
-pub fn keep_symbols() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| named("QUENCH_KEEP_SYMBOLS"))
+cached_switch! {
+    /// `QUENCH_KEEP_SYMBOLS`: an AOT image keeps its symbol table, unstripped by the strict link and by
+    /// the staged image's offline symbol removal, so a profiler or debugger names the runtime's functions.
+    pub fn keep_symbols = "QUENCH_KEEP_SYMBOLS";
+}
+
+cached_switch! {
+    /// `QUENCH_REFUSALS`: the specializer's refusal counts print at exit (`compiled::admission::refusals`).
+    pub fn refusals = "QUENCH_REFUSALS";
+}
+
+/// `QUENCH_AUDIT_WARN`: a native image whose audit finds compilation or interpretation support
+/// retained is published with a warning instead of refused (`native_link::link::audit`).
+pub(crate) fn audit_warn() -> bool {
+    named("QUENCH_AUDIT_WARN")
 }
 
 /// `QUENCH_MEMORY_PAGE_SIZE`: the page size a memory snapshot reports its slabs in, where set
