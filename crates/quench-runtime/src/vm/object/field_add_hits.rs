@@ -75,13 +75,13 @@ impl Vm {
         receiver: &Object,
     ) -> Option<Transition> {
         let link = receiver.proto_link();
-        let (_, cache) = self.field_add_entry_for(
+        let (_, cache, proved) = self.field_add_entry_for(
             self.field_cache_index(site),
             receiver.exact_shape(),
             atom,
             link,
         )?;
-        if !cache.proof_holds(link)
+        if !proved
             || !receiver.admits_cached_add()
             || self.method_caches_may_name(atom)
         {
@@ -108,11 +108,11 @@ impl Vm {
     ) {
         // A transition whose form fits no storage in place (`Transition::form`) is decided at the
         // site: neither the row nor a plain append can take it, only a reserved run or a move.
-        if transition.form().is_none() {
+        let Some(form) = transition.form() else {
             return self.add_by_reserve_or_move(object, record_id, transition, value);
-        }
+        };
         // SAFETY: `record_id` names the live record of `object`; the row proves the rest.
-        if unsafe { concrete_add_property(&mut self.heap, record_id, transition, value) } {
+        if unsafe { concrete_add_property(&mut self.heap, record_id, transition, form, value) } {
             return;
         }
         self.add_by_transition_fallback(object, record_id, transition, value);
