@@ -120,10 +120,9 @@ def fresh_copy(image):
 # The cargo profile quench compile builds support with: the measured binary's own (experiment); the default
 # (release) starts a fat-LTO build this host's memory cannot hold.
 COMPILE_PROFILE = "experiment"
-PURE_REPLAY = "replay"
 def compile_image(q, program, image, env):
     """Compiles `program` with `q` into `image`: (compiled, compile seconds, residual instructions, reason).
-    reason is None only for a pure image (execution_mode replay, or residual with no hand lowerings);
+    reason is None only for a pure image (a residual image: every instruction a staged row or a static fold);
     otherwise it is the refusal or the engine fallback's decline reason, cut to REASON_CHARS.
     A program that is not pure builds its engine image, which runs the residual `quench` would run first."""
     report_path = image + ".report.json"
@@ -141,23 +140,17 @@ def compile_image(q, program, image, env):
     if report.get("status") == "refused":
         return False, None, instructions, report.get("reason", "refused")[:REASON_CHARS]
     compiled = proc.returncode == 0
-    # A program the build evaluates whole (console.log(1)) is its output replayed: no engine, nothing left to lower.
-    if report.get("execution_mode") == PURE_REPLAY:
-        return compiled, seconds, instructions, None
     if report.get("execution_mode") != "residual" or residual.get("status") != "image":
         declined = (report.get("engine_fallback") or {}).get("declined", "not pure")
         return compiled, seconds, instructions, f"engine fallback: {declined}"[:REASON_CHARS]
-    hand = (instructions or {}).get("hand") or {}
-    reason = "hand lowerings: " + ", ".join(f"{op}:{n}" for op, n in sorted(hand.items())) if hand else None
-    return compiled, seconds, instructions, reason
+    return compiled, seconds, instructions, None
 
 
 def shape_cell(instructions):
-    """The pure-residual row's shape: residual row, folded and hand counts of the compile report."""
+    """The pure-residual row's shape: residual row and folded counts of the compile report."""
     if not instructions:
         return "-"
-    hand = sum((instructions.get("hand") or {}).values())
-    return f"residual, row {instructions.get('row', '-')} / folded {instructions.get('folded', '-')} / hand {hand}"
+    return f"residual, row {instructions.get('row', '-')} / folded {instructions.get('folded', '-')}"
 
 
 def measure(argv, score_of, env, runs, fresh_cache=False, fresh_copy_of=None):

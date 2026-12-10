@@ -5,7 +5,7 @@
 //! the support object's input row answers (`input::quench_input_line`).
 //!
 //! A step is synchronous in the residual: the build-time run proved standard input the program's
-//! sole pending source (`strict::Outcome::Waits`), so an `await` of a step resumes at once with its
+//! sole pending source, so an `await` of a step resumes at once with its
 //! result (`Operation::resumed`). That is Node's order where nothing else runs between the steps:
 //! the async function that awaits them is called once, last, by the module body (`admitted`), and
 //! awaits nothing else (`transfer`). A line is borrowed from the input's buffer until the next step,
@@ -16,13 +16,13 @@ use super::kinds::{self, Context, Val};
 use super::lower::Edge;
 use quench_layers::engine::closed::{self, FieldAt, Rep};
 use quench_layers::engine::closed_code as code;
+use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{
     ControlFlowLayout, FieldLookup, Function, ModuleImportName, WideInstruction,
 };
-use quench_runtime::staged::meaning;
 use quench_runtime::staged::Operation;
+use quench_runtime::staged::meaning;
 use quench_runtime::typed_ir::IntRange;
-use quench_runtime::ResidualProgram;
 
 /// The exports of Node's built-in modules the residual gives a meaning (`Val::Export`): module, then export.
 pub(super) const EXPORTS: [(&str, &str); 1] = [("readline", "createInterface")];

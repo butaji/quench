@@ -252,13 +252,3 @@ fn teamcity_supports_color(version: &[u8]) -> bool {
     let (significant, rest) = after_digits(minor.get(zeros..).unwrap_or_default());
     significant > 0 && rest.first() == Some(&b'.')
 }
-
-/// `shouldColorize(stream)` (internal/util/colors.js) for a Node stream over a descriptor
-/// that is a terminal or not (`terminal`), whose `getColorDepth` is `WriteStream`'s: a set
-/// `FORCE_COLOR` decides alone; otherwise a terminal with more than two colors.
-pub(crate) fn should_colorize(env: &impl Environment, terminal: bool) -> bool {
-    if let Some(force) = env.variable("FORCE_COLOR") {
-        return matches!(force.as_ref(), b"" | b"1" | b"true" | b"2" | b"3");
-    }
-    terminal && color_depth(env) > COLORS_2
-}

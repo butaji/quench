@@ -313,24 +313,7 @@ impl quench_runtime::Host for NodeHost {
     }
 
     fn function_callback(&self, index: usize) -> Option<HostCallback> {
-        // A build-time evaluation runs only the operations its gate admits (`aot::prefix`).
-        if crate::aot::prefix::armed() {
-            let name = OPERATION_DESCRIPTORS.get(index)?.name;
-            if !crate::aot::prefix::admits(name) {
-                crate::aot::prefix::refuse(crate::aot::prefix::input_of(name));
-                return Some(crate::aot::prefix::refused);
-            }
-        }
         (index < self.capabilities.operations.len()).then(|| self.capabilities.callback(index))
-    }
-
-    /// A build-time run saved at rest settles only the lazy globals whose initializers its
-    /// gate admits (`aot::prefix`): any other initializer is an input the image reads as it runs.
-    fn settles_at_rest(&self, index: usize) -> bool {
-        !crate::aot::prefix::armed()
-            || OPERATION_DESCRIPTORS
-                .get(index)
-                .is_some_and(|descriptor| crate::aot::prefix::admits(descriptor.name))
     }
 
     fn function_row(&self, index: usize) -> Option<quench_runtime::staged::host_rows::HostRow> {
@@ -386,8 +369,8 @@ impl quench_runtime::Host for NodeHost {
         Ok(())
     }
 
-    /// A run saved at its wait for input (`aot::prefix::reach_wait`) finished installing
-    /// before it was saved: only the process's own inputs are bound again.
+    /// A restored snapshot finished installing before it was saved: only the process's own
+    /// inputs are bound again.
     fn resume_at_rest(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
         crate::host::resident_pages::release_read_only_pages();
         context.scoped(crate::modules::process_shared_vm::refresh_identity)?;

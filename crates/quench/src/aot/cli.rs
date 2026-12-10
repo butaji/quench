@@ -1,6 +1,6 @@
-use super::{jones, variant, DependencyGraph, NativeImageInputs, NativeSupport, SourceManifest};
+use super::{DependencyGraph, NativeImageInputs, NativeSupport, SourceManifest, jones, variant};
 use quench_runtime::{NativeImageSupport, NativeTarget};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -11,9 +11,6 @@ use std::{
 const COMPILE_REPORT_VERSION: u64 = 1;
 pub(super) const BOOTSTRAP_WORKER_OPTION: &str = "--bootstrap-worker";
 
-/// The compile worker option that runs a native entry's residual program at build time to its
-/// first wait for input and saves the run there (`build_rest`).
-pub(super) const WAIT_WORKER_OPTION: &str = "--wait-worker";
 #[cfg(unix)]
 const PRIVATE_BUILD_DIRECTORY_MODE: u32 = 0o700;
 
@@ -181,21 +178,6 @@ enum Work {
         output: PathBuf,
         builtins: Vec<String>,
     },
-    Wait {
-        program: PathBuf,
-        output: PathBuf,
-        assumptions: Vec<String>,
-    },
-    Evaluation {
-        entry: PathBuf,
-        journal: PathBuf,
-        assumptions: Vec<String>,
-    },
-    Resumption {
-        entry: PathBuf,
-        rest: PathBuf,
-        arguments: Vec<String>,
-    },
 }
 
 /// The work `arguments` asks for: a worker's job, or the application's options.
@@ -206,29 +188,6 @@ fn parse_work(arguments: Vec<String>) -> Result<Work, String> {
                 program: program.into(),
                 output: output.into(),
                 builtins: builtins.to_vec(),
-            }
-        }
-        [option, program, output, assumptions @ ..] if option == WAIT_WORKER_OPTION => Work::Wait {
-            program: program.into(),
-            output: output.into(),
-            assumptions: assumptions.to_vec(),
-        },
-        [option, entry, journal, assumptions @ ..]
-            if option == super::strict::EVALUATION_WORKER_OPTION =>
-        {
-            Work::Evaluation {
-                entry: entry.into(),
-                journal: journal.into(),
-                assumptions: assumptions.to_vec(),
-            }
-        }
-        [option, entry, rest, arguments @ ..]
-            if option == super::strict::RESUMPTION_WORKER_OPTION =>
-        {
-            Work::Resumption {
-                entry: entry.into(),
-                rest: rest.into(),
-                arguments: arguments.to_vec(),
             }
         }
         _ => Work::Application(Options::parse(arguments)?),
@@ -251,21 +210,6 @@ pub fn run(arguments: Vec<String>) -> Result<ExitCode, String> {
                 output,
                 builtins,
             } => build_bootstrap(&program, &output, builtins),
-            Work::Wait {
-                program,
-                output,
-                assumptions,
-            } => super::image::build_rest(&program, &output, &assumptions),
-            Work::Evaluation {
-                entry,
-                journal,
-                assumptions,
-            } => super::strict::evaluate(&entry, &journal, &assumptions),
-            Work::Resumption {
-                entry,
-                rest,
-                arguments,
-            } => super::strict::resume(&entry, &rest, arguments),
         })
         .map_err(|error| error.to_string())?
         .join()
@@ -284,11 +228,8 @@ fn build_bootstrap(program: &Path, output: &Path, builtins: Vec<String>) -> Resu
     let mut runtime = quench_runtime::Runtime::new(host);
     let bytes =
         runtime.build_snapshot(&program, |host, writer| host.write_snapshot(writer, false))?;
-    // The host operations the startup heap holds, from which the image's table starts. No
-    // opcodes: the entry's functions lower as they run, to opcodes their bytecode does not name
-    // yet, so an image that runs its entry installs every lane row (`resumes_at_rest`).
-    let (operations, lazy) = runtime.held_host_operations();
-    let held: super::prefix::HeldOperations = (operations, lazy, Vec::new());
+    // The host operations the startup heap holds, from which the image's table starts.
+    let held = runtime.held_host_operations();
     fs::write(
         output.with_extension("operations"),
         serde_json::to_vec(&held).map_err(|error| error.to_string())?,
@@ -305,7 +246,7 @@ fn build_bootstrap(program: &Path, output: &Path, builtins: Vec<String>) -> Resu
 }
 
 /// Compiles the entry to `options.output`, as `quench` runs it. The Typed-Jones gate (`aot::jones`)
-/// decides whether the program is pure: a pure program writes its replay or residual image. Any other
+/// decides whether the program is pure: a pure program writes its residual image. Any other
 /// program writes the engine image, which runs the residual `quench` would run first (`engine_image`).
 fn compile(options: Options) -> Result<(), String> {
     // A compile is a throughput run: its analysis clones and frees small values by the million.
@@ -344,8 +285,15 @@ fn compile(options: Options) -> Result<(), String> {
     let mut report = compile_report(&entry, &output, &options, variant, support, &graph);
     let work = BuildDirectory::new(output.parent().ok_or("output has no parent")?)?;
     let staged = work.0.join("image");
-    match jones::decide(&entry, &staged, &work.0, &graph, &options.target, &mut report)? {
-        jones::Verdict::Replay | jones::Verdict::Residual => publish_pure(
+    match jones::decide(
+        &entry,
+        &staged,
+        &work.0,
+        &graph,
+        &options.target,
+        &mut report,
+    )? {
+        jones::Verdict::Residual => publish_pure(
             &entry,
             &staged,
             &output,

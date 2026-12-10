@@ -167,7 +167,6 @@ pub(in crate::host::shared_vm) fn finish_initialize(
         context.scoped(install)?;
     }
     if context.is_module()? {
-        crate::aot::prefix::arm(context)?;
         return Ok(());
     }
     run_entry(context)
@@ -225,7 +224,6 @@ fn run_entry(context: &mut Context<'_>) -> Result<(), RootedError> {
         let filename = context.string_rooted(&filename.to_string_lossy());
         #[cfg(feature = "profile-memory")]
         context.profile_memory_checkpoint("node_entry_run_main_ready");
-        crate::aot::prefix::arm(context)?;
         context.call_rooted(run_main, module, &[filename])?;
     } else {
         // An inline entry (`-e`, `-p`), which only a binary that compiles source runs.

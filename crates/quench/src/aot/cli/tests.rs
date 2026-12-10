@@ -10,7 +10,6 @@ fn ambiguous_or_incomplete_compile_commands_are_rejected() {
         vec!["entry.js", "other.js", "-o", "a"],
         vec!["entry.js", "-o", "a", "--profile", "unknown"],
         vec!["entry.js", "-o", "a", "--static-source", "--dynamic-source"],
-        vec!["entry.js", "-o", "a", "--strict-aot"],
     ] {
         assert!(Options::parse(args.into_iter().map(str::to_owned).collect()).is_err());
     }
@@ -54,16 +53,18 @@ fn report_and_output_aliases_cannot_replace_source_or_each_other() {
         (output.clone(), Some(entry.clone())),
         (output.clone(), Some(output.clone())),
     ] {
-        assert!(compile(Options {
-            entry: entry.clone(),
-            output: destination,
-            report,
-            sdk_report: None,
-            profile: "iteration".into(),
-            support: SourceSupport::Static,
-            target: NativeTarget::default(),
-        })
-        .is_err());
+        assert!(
+            compile(Options {
+                entry: entry.clone(),
+                output: destination,
+                report,
+                sdk_report: None,
+                profile: "iteration".into(),
+                support: SourceSupport::Static,
+                target: NativeTarget::default(),
+            })
+            .is_err()
+        );
     }
     assert_eq!(
         fs::read_to_string(entry).unwrap(),

@@ -1,5 +1,5 @@
-//! The Typed-Jones gate of `quench compile`: a pure program writes its replay or residual image, and
-//! any other its engine image, which runs the residual `quench` would run first.
+//! The Typed-Jones gate of `quench compile`: a pure program writes its residual image, and any other
+//! its engine image, which runs the residual `quench` would run first.
 use std::{fs, path::PathBuf, process::Command};
 
 /// A fresh directory for one test's files.
@@ -80,14 +80,7 @@ fn pure_richards_program_writes_its_image() {
     assert!(output.exists());
     let report = report(&report_path);
     assert_eq!(report["status"], "compiled");
-    assert!(
-        matches!(
-            report["execution_mode"].as_str(),
-            Some("replay" | "residual")
-        ),
-        "{}",
-        report["execution_mode"]
-    );
+    assert_eq!(report["execution_mode"], "residual");
     fs::remove_dir_all(directory).unwrap();
 }
 

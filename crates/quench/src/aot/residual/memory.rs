@@ -57,7 +57,7 @@ pub(super) fn release_compiler_pages() {
 fn build(source: &str, path: &str) -> Result<usize, String> {
     let module = crate::host::shared_vm::commonjs::source_kind(Path::new(path))?
         == quench_runtime::SourceKind::Module;
-    // No build-time run proves standard input the sole pending source here (`strict::Outcome::Waits`), and the engine
+    // Standard input is never proved the sole pending source here, and the engine
     // runs the program again where an assumed fact fails (`fallback`).
     let (imports, compiled, records, sites) = super::kinds::lowered(
         || super::specialized_source(source, path, module),

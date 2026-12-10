@@ -93,7 +93,7 @@ pub unsafe extern "C" fn _start() -> ! {
 }
 
 unsafe extern "C" {
-    /// The image's entry, which `aot::replay` emits.
+    /// The image's entry, which `aot::residual` emits.
     fn main() -> i32;
 }
 

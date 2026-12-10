@@ -25,7 +25,7 @@ pub(super) const LOAD_RELEASE_INTERVAL: u64 = 100_000_000;
 static HELD_UNTIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Keeps every read-only page this process maps until the run has done `work` more engine
-/// work (`u64::MAX`: for its life). A process that dumps its runtime (`aot::image_dump`)
+/// work (`u64::MAX`: for its life). A process that dumps its runtime
 /// holds them for its life: finding the segments to release runs the loader's callback
 /// (`loaded_segments`), whose frame leaves the loader's addresses in stack slots that a later
 /// value copied whole (padding included) carries into the dump. A run that maps its runtime

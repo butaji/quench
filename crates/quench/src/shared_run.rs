@@ -248,28 +248,6 @@ fn execute_shared_with_teardown(
             None,
             mode,
             teardown,
-            None,
-            crate::host::HostCapabilities::all(),
-        )
-    })
-}
-
-/// Resumes `input`'s entry from `rest`, the runtime a build-time evaluation saved at its first
-/// wait for input (`aot::prefix::reach_wait`): the entry does not run again, and the event loop
-/// waits for that input as the evaluated run would have.
-pub(crate) fn resume_shared(
-    input: SharedInput,
-    argv: Vec<String>,
-    rest: Vec<u8>,
-) -> Result<SharedCompletion, String> {
-    run_node_worker(move || {
-        execute_shared_on_worker(
-            input,
-            argv,
-            None,
-            DEFAULT_MODE,
-            Teardown::ProcessExit,
-            Some(rest),
             crate::host::HostCapabilities::all(),
         )
     })
@@ -354,7 +332,6 @@ pub(crate) fn execute_worker(
         Some(worker),
         mode,
         Teardown::Free,
-        None,
         capabilities,
     )
 }
@@ -373,8 +350,7 @@ fn enable_loading_frontends() {
 }
 
 /// This process's executable (`std::env::current_exe`), read once: a P0 start had asked the
-/// kernel seven times (2026-11-29). Kept in this module, whose statics a dump never carries
-/// (`aot::image::UNDUMPED`): a mapped start reads its own.
+/// kernel seven times (2026-11-29).
 pub fn current_executable() -> std::io::Result<PathBuf> {
     static EXECUTABLE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     EXECUTABLE
