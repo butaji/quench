@@ -2,7 +2,6 @@
 //! runtime's own; a tier names only the items listed here, reads cells through `Vm::heap_reads` and
 //! writes them through the `Vm` mutations of `vm::tier_queries`. Each group says why a tier needs it.
 
-pub use crate::heap::rc::COUNTS_SEEN;
 /// The layouts emitted code addresses records by: offsets, record sizes and arena tables, checked
 /// against the records themselves (`staged::layout_offset_checks`).
 pub use crate::heap::{

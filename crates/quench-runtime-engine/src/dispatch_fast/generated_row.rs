@@ -105,7 +105,7 @@ view_handler! {
         let decoded = (if const { quench_runtime::staged::super_const_array_family(LaneFields::<OP, FLAG>::OPCODE) } {
             Operation::decode_literal_with(quench_runtime::staged::Fields::wide(fields), unsafe { crate::dispatch_fast::super_parts_in_lane(cx, i.imm() as usize) }, ())
         } else {
-            row_decode!(OP, FLAG, fields)
+            row_step!(decode OP, FLAG, fields)
         })
         .map(|operation| if const { FLAG == FLAG_ROOT } { operation.rooted() } else { operation });
         let Some(operation) = decoded else { sibling!(general_step_in_lane, r, ip, view) };
@@ -483,7 +483,7 @@ view_handler! {
             // A keyed write past its in-place replacement: an append, a hole, a typed array, a key.
             Step::Unresolved if const { matches!(LaneFields::<OP, FLAG>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Element)) } => {
                 let script: *mut LaneContext = view.memory.bytes.cast();
-                sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view))
+                sibling!(set_index_miss, r, ip, Carried::script_in(script, view))
             }
             // A transfer (a Wasm return) resumes the register file the frame switched to.
             Step::Control(LaneControl::Resumed(resumed)) => resume!(cx, resumed),

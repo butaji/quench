@@ -39,7 +39,7 @@ pub(crate) struct Facts {
     offsets: Vec<Option<NonZeroUsize>>,
     types: Vec<Type>,
     registers: usize,
-    reached: quench_runtime::dataflow::BitSet,
+    reached: quench_runtime::bitset::BitSet,
     /// Join of the entry's backedge inputs, without the unknown external input.
     backedge: smallvec::SmallVec<[Type; INLINE_ANALYSIS_ITEMS]>,
     /// The length relations at each row, parallel to its types (empty where the run tracks none).
@@ -56,7 +56,7 @@ impl Facts {
         Self {
             offsets: vec![None; blocks],
             registers,
-            reached: quench_runtime::dataflow::BitSet::with_capacity(blocks),
+            reached: quench_runtime::bitset::BitSet::new(blocks),
             ..Self::default()
         }
     }

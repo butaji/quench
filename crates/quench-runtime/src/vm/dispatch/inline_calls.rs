@@ -76,7 +76,6 @@ impl Vm {
             return Some(Ok(StepResult::Continue));
         }
         let this = self.read(f, i.register_c());
-        self.profile.call_target(1, arguments.len());
         self.push_user_call(
             p,
             f,

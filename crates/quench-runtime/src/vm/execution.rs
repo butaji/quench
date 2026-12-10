@@ -163,10 +163,6 @@ impl Vm {
             self.evaluate_program_module_requests(program)?;
         }
         self.instantiate_global_declarations(program)?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("initialized");
-        #[cfg(feature = "profile-allocator")]
-        self.report_allocator_if_enabled("initialized");
         let root = self.closure(program, 0, Value::NULL)?;
         let this = if program.is_module() {
             Value::UNDEFINED
@@ -177,15 +173,15 @@ impl Vm {
         self.finish_main_module(program, &result)?;
         if drain_jobs {
             let jobs = self.drain_jobs(program);
-            self.report_execution(program);
+            self.report_execution();
             jobs?;
         }
         result
     }
 
     #[inline]
-    pub(crate) fn finish_deferred_execution(&mut self, program: &ResidualProgram) {
-        self.report_execution(program);
+    pub(crate) fn finish_deferred_execution(&mut self) {
+        self.report_execution();
     }
 
     /// The host as its own type (the VM holds it erased).
@@ -213,8 +209,6 @@ impl Vm {
             if vm.programs.js_jit_diagnostics_enabled() {
                 eprintln!("{}", vm.field_site_report());
             }
-            crate::fact_stats::report();
-            vm.report_byte_census();
             if vm.programs.reports_on_drop() {
                 drop(std::ptr::read(&vm.programs));
             }

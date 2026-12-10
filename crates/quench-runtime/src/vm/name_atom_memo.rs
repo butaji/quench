@@ -7,22 +7,6 @@
 
 use super::Atom;
 
-#[cfg(feature = "profile-memory")]
-#[derive(Clone, Copy)]
-#[repr(usize)]
-enum QueryOutcome {
-    Empty,
-    Collision,
-    TextMismatch,
-    Hit,
-}
-
-#[cfg(feature = "profile-memory")]
-impl QueryOutcome {
-    const COUNT: usize = Self::Hit as usize + 1;
-    const NAMES: [&'static str; Self::COUNT] = ["empty", "collision", "text_mismatch", "hit"];
-}
-
 /// Direct-mapped entries: a power of two that holds the distinct names the Node host glue
 /// passes on a request path.
 const NAME_ATOM_MEMO_ENTRIES: usize = 1 << 9;
@@ -37,42 +21,9 @@ struct Entry {
 #[derive(Default)]
 pub(super) struct NameAtomMemo {
     entries: super::shape_memo::DirectMappedTable<Entry, NAME_ATOM_MEMO_ENTRIES>,
-    #[cfg(feature = "profile-memory")]
-    query_counts: std::cell::Cell<[u64; QueryOutcome::COUNT]>,
 }
 
 impl NameAtomMemo {
-    /// Diagnostic-only duplicate probe: leaves the ordinary query and its text guard
-    /// untouched. Counts span this VM's lifetime, including memo clears/restoration.
-    #[cfg(feature = "profile-memory")]
-    pub(super) fn profile_query(&self, name: &str, confirm: impl FnOnce(Atom) -> bool) {
-        let outcome = match self.candidate(name) {
-            Some(atom) => {
-                if confirm(atom) {
-                    QueryOutcome::Hit
-                } else {
-                    QueryOutcome::TextMismatch
-                }
-            }
-            None if self.entries.get(Self::index(name)).is_some() => QueryOutcome::Collision,
-            None => QueryOutcome::Empty,
-        };
-        let mut counts = self.query_counts.get();
-        counts[outcome as usize] += 1;
-        self.query_counts.set(counts);
-    }
-
-    #[cfg(feature = "profile-memory")]
-    pub(super) fn report_queries(&self) {
-        if crate::trace::Channel::NameAtoms.on() {
-            eprintln!(
-                "{{\"kind\":\"quench-name-atom-counts\",\"scope\":\"vm_lifetime\",\"names\":{:?},\"counts\":{:?}}}",
-                QueryOutcome::NAMES,
-                self.query_counts.get()
-            );
-        }
-    }
-
     fn index(name: &str) -> usize {
         let address = name.as_ptr() as usize;
         (address ^ (address >> NAME_ATOM_MEMO_ENTRIES.trailing_zeros()))
@@ -100,54 +51,4 @@ impl NameAtomMemo {
     pub(super) fn clear(&self) {
         self.entries.clear();
     }
-}
-
-/// Names whose memo slots collide: the second, at its index, takes the slot of the first.
-#[cfg(all(test, feature = "profile-memory"))]
-fn colliding_query_names() -> (Vec<String>, [usize; 2]) {
-    let names: Vec<_> = (0..=NAME_ATOM_MEMO_ENTRIES)
-        .map(|index| format!("query-census-{index}"))
-        .collect();
-    let mut slots = [None; NAME_ATOM_MEMO_ENTRIES];
-    let pair = names
-        .iter()
-        .enumerate()
-        .find_map(|(index, name)| {
-            let slot = NameAtomMemo::index(name);
-            slots[slot].replace(index).map(|previous| [previous, index])
-        })
-        .unwrap();
-    (names, pair)
-}
-
-#[cfg(all(test, feature = "profile-memory"))]
-#[test]
-fn query_census_tracks_real_fallbacks_without_changing_atoms() {
-    let mut vm = super::Vm::new(crate::test_host::TestHost::default());
-    let program = crate::Engine::specialize("", "name-query-census.js").unwrap();
-    vm.execute(&program).unwrap();
-    vm.atom.name_memo.clear();
-    vm.atom.name_memo.query_counts.set([0; QueryOutcome::COUNT]);
-    let mut text = String::from("before");
-    let address = text.as_ptr();
-    let original = vm.intern_atom(&text);
-    assert_eq!(vm.intern_atom(&text), original);
-    text.replace_range(.., "after!");
-    assert_eq!(text.as_ptr(), address);
-    let changed = vm.intern_atom(&text);
-    assert_ne!(changed, original);
-    assert_eq!(vm.lookup_atom("before"), Some(original));
-    assert_eq!(vm.lookup_atom("after!"), Some(changed));
-    assert_eq!(vm.atom.name_memo.query_counts.get(), [1, 0, 1, 1]);
-
-    let (names, pair) = colliding_query_names();
-    vm.atom.name_memo.clear();
-    let first = vm.intern_atom(&names[pair[0]]);
-    let second = vm.intern_atom(&names[pair[1]]);
-    assert_ne!(first, second);
-    assert_eq!(vm.intern_atom(&names[pair[0]]), first);
-    assert_eq!(vm.atom.name_memo.query_counts.get(), [2, 2, 1, 1]);
-    vm.atom.name_memo.clear();
-    assert_eq!(vm.atom.name_memo.candidate(&names[pair[0]]), None);
-    assert_eq!(vm.atom.name_memo.query_counts.get(), [2, 2, 1, 1]);
 }

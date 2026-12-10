@@ -73,7 +73,7 @@ const VIEW_COLLECTION_LIMIT: u32 = 1 << 16;
 /// does; any other part goes to `work`.
 #[inline(always)]
 fn mark_part(mark_flat: impl FnOnce(RecordId) -> bool, part: u32, work: &mut Vec<Value>) {
-    if cfg!(feature = "profile-aggregate") || !mark_flat(part) {
+    if !mark_flat(part) {
         work.push(Value::direct_string(part));
     }
 }
@@ -113,9 +113,6 @@ pub(super) fn mark_leaf_small_if_new(
     local: RecordId,
     work: &mut Vec<Value>,
 ) -> bool {
-    if cfg!(feature = "profile-aggregate") {
-        return false;
-    }
     if small.mark_if_new(local) {
         trace_small_if_new(small, records, local, work);
     }

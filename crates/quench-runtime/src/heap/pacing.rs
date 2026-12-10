@@ -466,7 +466,7 @@ impl GenerationalPacing {
     }
 }
 
-pub use policy::{MemoryPolicy, memory_mix_has};
+pub use policy::MemoryPolicy;
 use tables::{MEMORY_FIRST_PACING, THROUGHPUT_PACING};
 
 mod budget;

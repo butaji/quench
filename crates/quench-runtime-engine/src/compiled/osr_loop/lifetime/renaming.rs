@@ -4,19 +4,17 @@
 use super::*;
 
 impl Renaming {
-    /// The renaming of `flow`'s webs, and its canonical instructions: the webs' identities, or the
-    /// reason it declines (an array read with no entry root, too many identities).
+    /// The renaming of `flow`'s webs, and its canonical instructions: the webs' identities, or `None`
+    /// where it declines (an array read with no entry root, too many identities).
     pub(super) fn of(
         flow: LoopRegion,
         values: Webs,
         pinned: BTreeSet<Register>,
-    ) -> Result<(Self, Vec<WideInstruction>), &'static str> {
-        let canonical =
-            canonical_arrays(&flow, &values).ok_or("an array read has no single entry root")?;
+    ) -> Option<(Self, Vec<WideInstruction>)> {
+        let canonical = canonical_arrays(&flow, &values)?;
         let roots = analysis_roots(&values, &flow);
-        let (identities, original) =
-            identities(&values, &flow, &roots, &pinned).ok_or("too many value identities")?;
-        Ok((
+        let (identities, original) = identities(&values, &flow, &roots, &pinned)?;
+        Some((
             Self {
                 flow,
                 values,
@@ -39,19 +37,7 @@ impl Renaming {
             .iter()
             .copied()
             .enumerate()
-            .map(|(offset, instruction)| {
-                self.instruction(header + offset as u32, instruction)
-                    .or_else(|| {
-                        declined(
-                            header,
-                            &format!(
-                                "an operand of {:?} at offset {offset} does not rename",
-                                instruction.op()
-                            ),
-                        )
-                        .and(None)
-                    })
-            })
+            .map(|(offset, instruction)| self.instruction(header + offset as u32, instruction))
             .collect()
     }
 

@@ -7,26 +7,6 @@ use super::super::*;
 
 use crate::vm::array_indexed::NOT_FOUND;
 
-/// A typed array a plain path reads or writes: its kind, its buffer, the byte offset of its
-/// first element and its element count.
-#[derive(Clone, Copy)]
-struct PlainView {
-    kind: TypedArrayKind,
-    buffer: Value,
-    offset: usize,
-    length: usize,
-}
-
-impl PlainView {
-    /// The byte range the view's elements occupy in its buffer's store.
-    fn span(self) -> std::ops::Range<usize> {
-        let end = self
-            .offset
-            .saturating_add(self.length.saturating_mul(self.kind.width()));
-        self.offset..end
-    }
-}
-
 /// The two searches `plain_typed_search` runs: `indexOf` matches by strict equality, `includes`
 /// by SameValueZero, under which a NaN matches a NaN.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -48,9 +28,10 @@ impl Vm {
         if native != Native::TypedArrayAt {
             return None;
         }
-        let view = self.plain_typed_view(receiver)?;
+        let view = self.typed_array_view(receiver)?;
+        let length = view.plain_fixed_length(&self.heap)?;
         let index = args.first()?.as_int()?;
-        match crate::staged::typed_elements::element_at(f64::from(index), view.length) {
+        match crate::staged::typed_elements::element_at(f64::from(index), length) {
             Some(position) => self.typed_array_number_element(receiver, position),
             None => Some(Value::UNDEFINED),
         }
@@ -99,7 +80,8 @@ impl Vm {
         if native != Native::Uint8ArrayFill {
             return None;
         }
-        let view = self.plain_typed_view(receiver)?;
+        let view = self.typed_array_view(receiver)?;
+        let length = view.plain_fixed_length(&self.heap)?;
         if matches!(
             self.heap.get(view.buffer),
             Some(Cell::ArrayBuffer {
@@ -111,7 +93,7 @@ impl Vm {
         }
         let mut operands = args.iter();
         let number = operands.next()?.as_number()?;
-        let (start, end) = fill_range(operands.next(), operands.next(), view.length)?;
+        let (start, end) = fill_range(operands.next(), operands.next(), length)?;
         self.typed_array_fill_elements(receiver, start, end, &TypedArrayElement::Number(number))
             .then_some(receiver)
     }
@@ -120,13 +102,14 @@ impl Vm {
     /// from `fromIndex`. `None` for a receiver, element kind, search value or `fromIndex` the
     /// plain path does not read.
     fn plain_typed_search(&self, mode: Search, receiver: Value, args: &[Value]) -> Option<Value> {
-        let view = self.plain_typed_view(receiver)?;
+        let view = self.typed_array_view(receiver)?;
+        let length = view.plain_fixed_length(&self.heap)?;
         let search = args.first()?.as_number()?;
-        let from = relative_bound(args.get(1), 0, view.length)?;
+        let from = relative_bound(args.get(1), 0, length)?;
         let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(view.buffer) else {
             return None;
         };
-        let elements = bytes.owned()?.get(view.span())?;
+        let elements = bytes.owned()?.get(view.byte_range(length))?;
         let found = crate::staged::typed_elements::find_number_element(
             elements,
             view.kind,
@@ -137,38 +120,6 @@ impl Vm {
         Some(match mode {
             Search::IndexOf => Value::number(found.map_or(NOT_FOUND, |index| index as f64)),
             Search::Includes => Value::boolean(found.is_some()),
-        })
-    }
-
-    /// The view a plain path reads: a non-BigInt, fixed-length view (not length-tracking) of a
-    /// buffer that is attached and not resizable. `None` otherwise.
-    fn plain_typed_view(&self, receiver: Value) -> Option<PlainView> {
-        let Some(Cell::TypedArray {
-            object,
-            buffer,
-            length,
-        }) = self.heap.get(receiver)
-        else {
-            return None;
-        };
-        let kind = object.native.kind();
-        if kind.is_bigint() {
-            return None;
-        }
-        let length = length.get()?;
-        let Some(Cell::ArrayBuffer {
-            detached: false,
-            resizable: false,
-            ..
-        }) = self.heap.get(*buffer)
-        else {
-            return None;
-        };
-        Some(PlainView {
-            kind,
-            buffer: *buffer,
-            offset: object.offset,
-            length,
         })
     }
 }

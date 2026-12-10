@@ -100,7 +100,6 @@ fn lazy_parse_options(
         lazy_body_skim,
         inherited_strict,
         lazy_recognize: recognize,
-        lazy_recognize_verify: recognize && crate::trace::Dev::Recognize.value() == Some("verify"),
         lazy_recognize_flat: flat,
         lazy_body_skip,
         ..ParseOptions::default()
@@ -124,10 +123,7 @@ fn admit_clean_parse<'a>(
 /// arrows and class methods: their bodies compile on first call, and a body the skim declines is
 /// parsed whole. A parse that checks its bodies keeps both whole.
 fn lazy_parse_flags(recognize: Recognize, checks: bool, skims: bool) -> (bool, bool) {
-    (
-        recognize != Recognize::No && checks && crate::trace::Dev::Recognize.value() != Some("off"),
-        skims && !checks,
-    )
+    (recognize != Recognize::No && checks, skims && !checks)
 }
 
 /// Every compile parse of typed text admits it here, so a body compiled later (lazily,
@@ -160,18 +156,6 @@ pub(super) fn call_target<'s, 'a>(
         }
         _ => None,
     }
-}
-
-/// Logical assignments and destructuring patterns require simple targets even
-/// in non-strict Annex B code. Calls inside keys/default expressions remain valid.
-/// `invalid_target` of a parse, which only a call assignment target can fail
-/// (`ParserReturn::has_call_assignment_targets`).
-#[cfg(feature = "verify-replay")]
-pub(super) fn invalid_parsed_target(parsed: &ParserReturn<'_>) -> Option<Span> {
-    parsed
-        .has_call_assignment_targets
-        .then(|| invalid_target(&parsed.program))
-        .flatten()
 }
 
 /// The first call assignment target Annex B rejects in `program`.

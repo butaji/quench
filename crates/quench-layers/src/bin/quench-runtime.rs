@@ -50,14 +50,14 @@ fn compile_companion() -> ! {
                 use std::os::unix::process::CommandExt;
                 let error = command.exec();
                 Err(format!(
-                    "Node compiler companion {}: {error}; build quench with --features aot",
+                    "Node compiler companion {}: {error}; build quench",
                     compiler.display()
                 ))
             }
             #[cfg(not(unix))]
             command.status().map_err(|error| {
                 format!(
-                    "Node compiler companion {}: {error}; build quench with --features aot",
+                    "Node compiler companion {}: {error}; build quench",
                     compiler.display()
                 )
             })

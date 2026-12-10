@@ -116,12 +116,6 @@ impl InternedChains {
         self.words.clear();
         self.index.clear();
     }
-
-    /// Bytes held: the words and the index's slots and control bytes.
-    #[cfg(feature = "profile-memory")]
-    pub(crate) fn bytes(&self) -> usize {
-        self.words.capacity() * size_of::<u32>() + self.index.capacity() * (size_of::<u32>() + 1)
-    }
 }
 
 impl Dependencies {

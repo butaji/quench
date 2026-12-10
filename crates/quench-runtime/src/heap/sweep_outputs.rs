@@ -50,7 +50,6 @@ pub(super) struct ParallelSweepResult {
     pub(super) external_bytes: usize,
     pub(super) live_payload_bytes: usize,
     pub(super) abandoned_contexts: AbandonedHostContexts,
-    pub(super) swept_slots: usize,
 }
 
 /// The string family's sweep in a full collection, run on a mark-pool worker while the
@@ -70,7 +69,6 @@ pub(super) struct StoppedStringSweep<'a> {
 #[derive(Default)]
 pub(super) struct StringSweepOutput {
     pub(super) live: usize,
-    pub(super) freed: usize,
     /// Units of the surviving strings, summed by full sweeps only.
     pub(super) live_bytes: usize,
     pub(super) dead_bytes: usize,
@@ -96,7 +94,7 @@ impl StoppedStringSweep<'_> {
         let atoms = self.atoms;
         self.records.warm_before_drop(JsString::prefetch_allocation);
         // Survivors are visited only by a full sweep, which recounts the payload ledger.
-        let (live, freed) =
+        let (live, _) =
             self.records
                 .sweep(self.full, self.age, self.full, |record| match record {
                     RecordSweep::Keep(_, string) => out.live_bytes += string.flat_unit_bytes(),
@@ -109,7 +107,7 @@ impl StoppedStringSweep<'_> {
                     }
                 });
         // Small strings share no atom or record with them; their texts are payload as well.
-        let (small_live, small_freed) =
+        let (small_live, _) =
             self.small
                 .sweep(self.full, self.age, self.full, |record| match record {
                     RecordSweep::Keep(_, parts) => out.live_bytes += parts.text_bytes(),
@@ -120,7 +118,7 @@ impl StoppedStringSweep<'_> {
                         }
                     }
                 });
-        (out.live, out.freed) = (live + small_live, freed + small_freed);
+        out.live = live + small_live;
         out
     }
 }
@@ -132,5 +130,4 @@ pub(super) struct SweepOutput {
     pub(super) live_payload_bytes: usize,
     pub(super) property_owners: Vec<u64>,
     pub(super) freed_cells: usize,
-    pub(super) swept_slots: usize,
 }

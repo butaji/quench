@@ -14,7 +14,7 @@
 use super::{LaneExit, LoopRegion};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_bjit::call_record::{LaneStatus, return_status_pc};
+use quench_bjit::call_record::BodyStatus;
 use quench_runtime::value::Value;
 use std::collections::HashMap;
 
@@ -87,22 +87,20 @@ impl LaneExit {
     /// slot, the `word` the caller passes. `At` carries no value, so the value is read from that
     /// slot by the caller that holds it: `run_js_native_entry`'s linked step (`compiled.rs`).
     ///
-    /// Readers of the status word, the ones that decode it: this function (lane bodies, OSR
-    /// regions and bare stencils, through `entry_protocol::exit`); the linked step in `compiled.rs`
-    /// (`return_status_pc`, the AOT completion's PC); `lane_body_run.rs` and `lane_region/call_frames.rs`
-    /// and `stencils/call_rows.rs`, which test a call's `LaneStatus` without decoding a leave.  // AUDIT(TOD-2542 #24) open work order (do it, then delete this comment; never delete it unfixed): decode once at this boundary into the payload enum (Returned{pc,value}, Threw{pc}, Stopped, NotEntered, Terminated) and have callers match it.
+    /// Readers of the status word: this function (lane bodies, OSR regions and bare stencils,
+    /// through `entry_protocol::exit`) decodes via `BodyStatus::decode`.
     pub(crate) fn read(status: u32, word: u64, returned_pc: impl FnOnce() -> usize) -> Self {
-        match LaneStatus::of(status) {
-            Some(LaneStatus::Terminated) => Self::Terminated,
-            Some(LaneStatus::Returned) => Self::Returned {
-                pc: returned_pc(),
-                value: Value::from_bits(word),
+        match BodyStatus::decode(status, word, || returned_pc() as u32) {
+            BodyStatus::Terminated => Self::Terminated,
+            BodyStatus::Returned { pc, value } => Self::Returned {
+                pc: pc as usize,
+                value: Value::from_bits(value),
             },
-            Some(LaneStatus::Threw) => Self::Threw { pc: returned_pc() },
-            Some(LaneStatus::NativeJsStopped) => Self::decode(word),
-            Some(LaneStatus::NotEntered) => Self::Stub,
+            BodyStatus::Threw { pc } => Self::Threw { pc: pc as usize },
+            BodyStatus::Stopped { word } => Self::decode(word),
+            BodyStatus::NotEntered => Self::Stub,
             // Dispatch reaches an invalid PC only before any instruction ran.
-            None => Self::At(return_status_pc(status).map_or(0, |pc| pc as usize)),
+            BodyStatus::ReturnAt { pc } => Self::At(pc as usize),
         }
     }
 
@@ -289,7 +287,7 @@ impl ExitTable {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quench_bjit::call_record::return_status;
+    use quench_bjit::call_record::{LaneStatus, return_status, return_status_pc};
 
     const EXITS: [LaneExit; 7] = [
         LaneExit::At(0),
@@ -395,6 +393,35 @@ mod tests {
             LaneExit::read(0, LaneExit::Entry.word(), || unreachable!()),
             LaneExit::At(0),
             "status 0 is no leave"
+        );
+    }
+
+    #[test]
+    fn body_status_round_trips_every_variant() {
+        assert_eq!(
+            BodyStatus::decode(LaneStatus::Terminated as u32, 0, || unreachable!()),
+            BodyStatus::Terminated
+        );
+        assert_eq!(
+            BodyStatus::decode(LaneStatus::NotEntered as u32, 0, || unreachable!()),
+            BodyStatus::NotEntered
+        );
+        assert_eq!(
+            BodyStatus::decode(LaneStatus::Returned as u32, 42, || 7),
+            BodyStatus::Returned { pc: 7, value: 42 }
+        );
+        assert_eq!(
+            BodyStatus::decode(LaneStatus::Threw as u32, 0, || 11),
+            BodyStatus::Threw { pc: 11 }
+        );
+        let word = LaneExit::Callee.word();
+        assert_eq!(
+            BodyStatus::decode(LaneStatus::NativeJsStopped as u32, word, || unreachable!()),
+            BodyStatus::Stopped { word }
+        );
+        assert_eq!(
+            BodyStatus::decode(return_status(19), 0, || unreachable!()),
+            BodyStatus::ReturnAt { pc: 19 }
         );
     }
 }

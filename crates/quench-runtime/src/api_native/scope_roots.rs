@@ -192,7 +192,6 @@ impl<'a> NativeContext<'a> {
         self.vm.embedding_call_stack_source_names()
     }
 
-    /// Emit a memory census snapshot when this build enables `profile-memory`.
     /// Record the realm's intrinsics as they are now, before any script code runs.
     pub fn seal_startup_intrinsics(&mut self) {
         self.vm.seal_startup_intrinsics();
@@ -218,11 +217,6 @@ impl<'a> NativeContext<'a> {
         let value = built?;
         left?;
         Ok(value)
-    }
-
-    #[cfg(feature = "profile-memory")]
-    pub fn profile_memory_checkpoint(&self, phase: &str) {
-        self.vm.report_memory_if_enabled(phase);
     }
 
     pub fn rooted_value(&self, root: RootId) -> Option<Value> {

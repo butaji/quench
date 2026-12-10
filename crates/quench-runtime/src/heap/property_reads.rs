@@ -3,16 +3,6 @@
 use super::*;
 
 impl Heap {
-    #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-    #[inline]
-    pub(crate) fn record_vm_gc_phase(&mut self, phase: usize, started: std::time::Instant) {
-        self.gc_profile.vm_phase_nanos[phase] += started.elapsed().as_nanos() as u64;
-    }
-    #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-    #[inline]
-    pub(crate) const fn gc_profile(&self) -> GcProfile {
-        self.gc_profile
-    }
     #[inline]
     pub(crate) fn sparse_get(&self, array: Value, index: usize) -> Option<Value> {
         self.sparse_arrays
@@ -57,33 +47,19 @@ impl Heap {
     /// the immutable kinds are `write_barrier`'s own.
     pub(super) fn record_write_barrier(&mut self, reference: HeapReference) {
         match reference {
-            HeapReference::ObjectRecord(record_id) => {
-                self.object_records.barrier(record_id, &self.properties)
+            HeapReference::ObjectRecord(record_id) => self.object_records.barrier(record_id),
+            HeapReference::ArrayRecord(record_id) => self.array_records.barrier(record_id),
+            HeapReference::FunctionRecord(record_id) => self.function_records.barrier(record_id),
+            HeapReference::PromiseRecord(record_id) => self.promise_records.barrier(record_id),
+            HeapReference::AwaitRecord(record_id) => self.await_records.barrier(record_id),
+            HeapReference::EnvironmentRecord(record_id) => {
+                self.environment_records.barrier(record_id)
             }
-            HeapReference::ArrayRecord(record_id) => {
-                self.array_records.barrier(record_id, &self.properties)
-            }
-            HeapReference::FunctionRecord(record_id) => {
-                self.function_records.barrier(record_id, &self.properties)
-            }
-            HeapReference::PromiseRecord(record_id) => {
-                self.promise_records.barrier(record_id, &self.properties)
-            }
-            HeapReference::AwaitRecord(record_id) => {
-                self.await_records.barrier(record_id, &self.properties)
-            }
-            HeapReference::EnvironmentRecord(record_id) => self
-                .environment_records
-                .barrier(record_id, &self.properties),
-            HeapReference::IteratorRecord(record_id) => {
-                self.iterator_records.barrier(record_id, &self.properties)
-            }
+            HeapReference::IteratorRecord(record_id) => self.iterator_records.barrier(record_id),
             HeapReference::CollectionRecord(record_id) => {
-                self.collection_records.barrier(record_id, &self.properties)
+                self.collection_records.barrier(record_id)
             }
-            HeapReference::WasmGcRecord(record_id) => {
-                self.wasm_gc_records.barrier(record_id, &self.properties)
-            }
+            HeapReference::WasmGcRecord(record_id) => self.wasm_gc_records.barrier(record_id),
             _ => {}
         }
     }

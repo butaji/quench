@@ -36,17 +36,6 @@ fn write_result(
     Some(())
 }
 
-/// Traces an instruction the pass has no model for (`Channel::LoopKernel`).
-fn trace_unmodeled(instruction: WideInstruction) {
-    if quench_runtime::trace::Channel::LoopKernel.on() {
-        eprintln!(
-            "loop-kernel:   no model for {:?} {:?}",
-            instruction.op(),
-            instruction.binary_operator()
-        );
-    }
-}
-
 /// One symbolic pass's graph.
 pub(super) struct Graph<'a> {
     constants: &'a [Value],
@@ -80,7 +69,7 @@ impl<'a> Graph<'a> {
                 return Some(Sym::Node(id as u16));
             }
         }
-        lower::traced((self.nodes.len() < MAX_NODES).then_some(()), "more nodes")?;
+        (self.nodes.len() < MAX_NODES).then_some(())?;
         self.nodes.push((op, a, b));
         Some(Sym::Node((self.nodes.len() - 1) as u16))
     }
@@ -132,17 +121,27 @@ impl<'a> Graph<'a> {
     /// A written register plus or minus an unwritten one (`i -= height`), which only an
     /// induction's step may be.
     fn strided(&self, kind: SymOp, a: Sym, b: Sym) -> Option<Sym> {
+        use quench_runtime::staged::BinaryClass;
         let (written, other, negative) = match (kind, a, b) {
-            (SymOp::Arith(NumberArithmetic::Add), Sym::Affine(r, 0), Sym::Affine(h, 0))
-            | (SymOp::Arith(NumberArithmetic::Add), Sym::Affine(h, 0), Sym::Affine(r, 0))
-                if self.written.contains(usize::from(r))
-                    && !self.written.contains(usize::from(h)) =>
+            (
+                SymOp::Number(BinaryClass::Arithmetic(NumberArithmetic::Add)),
+                Sym::Affine(r, 0),
+                Sym::Affine(h, 0),
+            )
+            | (
+                SymOp::Number(BinaryClass::Arithmetic(NumberArithmetic::Add)),
+                Sym::Affine(h, 0),
+                Sym::Affine(r, 0),
+            ) if self.written.contains(usize::from(r))
+                && !self.written.contains(usize::from(h)) =>
             {
                 (r, h, false)
             }
-            (SymOp::Arith(NumberArithmetic::Subtract), Sym::Affine(r, 0), Sym::Affine(h, 0)) => {
-                (r, h, true)
-            }
+            (
+                SymOp::Number(BinaryClass::Arithmetic(NumberArithmetic::Subtract)),
+                Sym::Affine(r, 0),
+                Sym::Affine(h, 0),
+            ) => (r, h, true),
             _ => return None,
         };
         (self.written.contains(usize::from(written)) && !self.written.contains(usize::from(other)))
@@ -168,7 +167,9 @@ impl<'a> Graph<'a> {
             Sym::Affine(register, offset) => Sym::Affine(register, offset.checked_add(step)?),
             Sym::Const(value) => Sym::Const(value + f64::from(step)),
             other => self.node(
-                SymOp::Arith(NumberArithmetic::Add),
+                SymOp::Number(quench_runtime::staged::BinaryClass::Arithmetic(
+                    NumberArithmetic::Add,
+                )),
                 other,
                 Sym::Const(f64::from(step)),
             )?,
@@ -176,12 +177,12 @@ impl<'a> Graph<'a> {
     }
 
     fn binary(&mut self, instruction: WideInstruction, file: &[Sym]) -> Option<Sym> {
-        let kind =
-            match quench_runtime::staged::BinaryClass::of_operator(instruction.binary_operator()) {
-                quench_runtime::staged::BinaryClass::Arithmetic(arith) => SymOp::Arith(arith),
-                quench_runtime::staged::BinaryClass::Bitwise(bits) => SymOp::Bits(bits),
-                _ => return None,
-            };
+        use quench_runtime::staged::BinaryClass;
+        let class = BinaryClass::of_operator(instruction.binary_operator());
+        if !matches!(class, BinaryClass::Arithmetic(_) | BinaryClass::Bitwise(_)) {
+            return None;
+        }
+        let kind = SymOp::Number(class);
         let a = self.operand(file, instruction.operand_b())?;
         let b = self.operand(file, instruction.operand_c())?;
         // An induction stepped by a constant (`i += 4`) stays affine, as `inc_dec` steps it.
@@ -330,12 +331,10 @@ impl<'a> Graph<'a> {
                 return self.join(&mut paths[k + 1], (path, share));
             }
             if facts::is_element_write_operation(crate::compiled::decoded(instruction).as_ref()) {
-                trace_unmodeled(instruction);
                 return None;
             }
         }
         let Ok(value) = self.step(instruction, file) else {
-            trace_unmodeled(instruction);
             return None;
         };
         if let Some(value) = value {
@@ -357,18 +356,27 @@ impl<'a> Graph<'a> {
             path
         } else {
             self.node(
-                SymOp::Arith(NumberArithmetic::Multiply),
+                SymOp::Number(quench_runtime::staged::BinaryClass::Arithmetic(
+                    NumberArithmetic::Multiply,
+                )),
                 path,
                 Sym::Const(delta),
             )?
         };
         let negated = self.node(
-            SymOp::Arith(NumberArithmetic::Subtract),
+            SymOp::Number(quench_runtime::staged::BinaryClass::Arithmetic(
+                NumberArithmetic::Subtract,
+            )),
             Sym::Const(0.0),
             product,
         )?;
-        *file.get_mut(usize::from(register))? =
-            self.node(SymOp::Arith(NumberArithmetic::Subtract), old, negated)?;
+        *file.get_mut(usize::from(register))? = self.node(
+            SymOp::Number(quench_runtime::staged::BinaryClass::Arithmetic(
+                NumberArithmetic::Subtract,
+            )),
+            old,
+            negated,
+        )?;
         Some(())
     }
 
@@ -385,14 +393,12 @@ impl<'a> Graph<'a> {
     ) -> Option<()> {
         let target = (instruction.jump_target() as usize).checked_sub(start)?;
         if target <= k || target > end {
-            trace_unmodeled(instruction);
             return None;
         }
         if facts::is_jump_operation(crate::compiled::decoded(instruction).as_ref()) {
             return self.join(&mut paths[target], (path, share));
         }
         if !facts::is_compare_jump(instruction) {
-            trace_unmodeled(instruction);
             return None;
         }
         let (holds, fails) = self.holds_and_fails(instruction, file)?;
@@ -411,9 +417,15 @@ impl<'a> Graph<'a> {
         let a = self.operand(file, instruction.operand_b())?;
         let b = self.operand(file, instruction.operand_c())?;
         let (a, b) = (self.arith_operand(a)?, self.arith_operand(b)?);
-        let holds = self.node(SymOp::Cmp(relation), a, b)?;
+        let holds = self.node(
+            SymOp::Number(quench_runtime::staged::BinaryClass::Relation(relation)),
+            a,
+            b,
+        )?;
         let fails = self.node(
-            SymOp::Arith(NumberArithmetic::Subtract),
+            SymOp::Number(quench_runtime::staged::BinaryClass::Arithmetic(
+                NumberArithmetic::Subtract,
+            )),
             Sym::Const(1.0),
             holds,
         )?;

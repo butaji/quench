@@ -398,11 +398,5 @@ fn with_embedding_text(
 /// Releases the replayable records of a settled program, unless profiling retains them.
 fn settle_compiled_records(residual: &mut crate::ResidualProgram) {
     // Its final source is settled, so a function compiles again from it on first call.
-    #[cfg(feature = "profile-aggregate")]
-    let retain_profile_records = crate::vm::switches::profile_retain_bytecode();
-    #[cfg(not(feature = "profile-aggregate"))]
-    let retain_profile_records = false;
-    if !retain_profile_records {
-        residual.release_replayable_records();
-    }
+    residual.release_replayable_records();
 }

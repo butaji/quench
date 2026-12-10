@@ -101,28 +101,12 @@ pub(crate) fn with_wasm_jit_mode_for_test<R>(
     run()
 }
 
-pub(super) fn jit_root_opt_level(root: Option<usize>, root_only: bool) -> Result<&'static str, ()> {
-    if root.is_none() {
-        return Ok("speed");
-    }
-    parse_jit_root_opt_level(
-        root_only,
-        quench_runtime::trace::Dev::WasmRootOptLevel.value(),
-    )
-}
-
-pub(super) fn parse_jit_root_opt_level(
-    root_only: bool,
-    level: Option<&str>,
-) -> Result<&'static str, ()> {
-    let Some(level) = level else {
-        return Ok(if root_only { "none" } else { "speed" });
-    };
-    match level {
-        "none" => Ok("none"),
-        "speed" => Ok("speed"),
-        "speed_and_size" => Ok("speed_and_size"),
-        _ => Err(()),
+/// The Cranelift opt level of a `wasm-root` compile: `none` for a root-only compile, else `speed`.
+pub(super) fn jit_root_opt_level(root: Option<usize>, root_only: bool) -> &'static str {
+    if root.is_some() && root_only {
+        "none"
+    } else {
+        "speed"
     }
 }
 

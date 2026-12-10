@@ -112,9 +112,6 @@ pub(super) fn compile(
             Ok(true)
         }
         Err(reason) => {
-            if quench_runtime::trace::Channel::AotLanes.on() {
-                eprintln!("QUENCH_RESIDUAL declined: {reason}");
-            }
             report["residual"] = json!({"status": "engine", "reason": reason});
             Ok(false)
         }

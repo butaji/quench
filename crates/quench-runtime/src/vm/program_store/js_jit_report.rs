@@ -141,9 +141,6 @@ fn write_entry_counters(out: &mut impl Write, counters: &JsJitCounters) -> io::R
             ("lane_entries", &counters.lane_entries),
             ("numeric_entries", &counters.numeric_entries),
             ("promotions", &counters.promotions),
-            ("compile_attempts", &counters.compile_attempts),
-            ("compile_successes", &counters.compile_successes),
-            ("compile_ns", &counters.compile_ns),
             ("native_entries", &counters.native_entries),
             (
                 "native_entry_coverage_ppm",
@@ -429,8 +426,7 @@ impl ProgramStore {
         write_tables(out, counters, &osr)?;
         writeln!(
             out,
-            ",\"code_bytes\":{},\"guard_census_kind\":\"bytecode-sites-not-proven-redundancies\"}}",
-            counters.code_bytes
+            ",\"guard_census_kind\":\"bytecode-sites-not-proven-redundancies\"}}"
         )
     }
 

@@ -2,18 +2,6 @@
 
 use super::*;
 
-#[cfg(feature = "profile-gc-time")]
-#[test]
-fn gc_time_profile_records_collection_phases_without_aggregate_counters() {
-    let mut heap = Heap::new();
-    let kept = heap.alloc(Cell::Error("kept".into()));
-    heap.collect([kept]);
-
-    let profile = heap.gc_profile();
-    assert!(profile.mark_nanos + profile.sweep_nanos + profile.mark_clear_nanos > 0);
-    assert_eq!(heap.stats().1, 1);
-}
-
 #[test]
 fn ordinary_object_payloads_live_in_compact_records() {
     // The header words live once per layout (`heap::layouts`), so a record is its layout id
@@ -41,27 +29,6 @@ fn array_buffer_backing_is_accounted_until_owner_collection() {
     assert_eq!(heap.stats().5, 0);
 }
 
-#[cfg(feature = "profile-memory")]
-#[test]
-fn out_of_line_object_metadata_is_included_in_live_memory_totals() {
-    let mut heap = Heap::new();
-    let object = heap.alloc_object(plain_object());
-    let before = heap.memory_stats().3;
-    // An object lives in its record family or a legacy cell; `Heap::object_mut` finds either.
-    let data = heap.object_mut(object).unwrap();
-    data.set_arguments_object();
-    data.set_arguments_map(32);
-    data.set_module_namespace();
-    data.set_module_bindings(vec![(0, crate::vm::program_store::ProgramId::MAIN, 0)]);
-    data.set_deferred_module(Some(crate::ModuleSource::text(
-        "module.js",
-        "export const value = 1;",
-    )));
-
-    assert!(heap.memory_stats().3 > before);
-    assert!(heap.live_payload_bytes()[CellKind::Object as usize] > 0);
-}
-
 /// The census of a heap whose only array holds no elements.
 fn assert_empty_array_census(heap: &Heap) {
     let empty = heap.memory_composition();
@@ -79,7 +46,6 @@ fn assert_shared_array_census(heap: &Heap, payload_bytes: usize, header_bytes: u
 }
 
 #[test]
-#[cfg(not(feature = "profile-aggregate"))]
 fn memory_census_counts_array_allocations_once_across_storage_and_collection() {
     let mut heap = Heap::new();
     let empty_direct = heap.alloc_array(ArrayObject::new(plain_object(), ArrayElements::new()));
@@ -136,7 +102,6 @@ fn assert_census_after_release(heap: &mut Heap, grown_payload_bytes: usize, head
 }
 
 #[test]
-#[cfg(not(feature = "profile-aggregate"))]
 fn memory_census_accounts_for_direct_and_legacy_vectors_across_collection() {
     let mut heap = Heap::new();
     let before = heap.memory_composition();

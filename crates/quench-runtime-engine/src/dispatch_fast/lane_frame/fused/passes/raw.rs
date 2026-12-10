@@ -82,6 +82,7 @@ const RAW_PASS: usize = 6;
 /// (`number_operand`). `targets` is `None` where the function's jump targets are unknown: no record passes.
 pub(super) fn raw_out_link(
     records: &[LaneInstruction],
+    decoded: &[quench_runtime::bytecode::WideInstruction],
     live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
     targets: Option<&quench_runtime::bitset::BitSet>,
     producer: usize,
@@ -97,6 +98,7 @@ pub(super) fn raw_out_link(
         .any(|field| Operand(field).register_index() == Some(register));
     reads
         && number_binary_row(next.handler)
+        && !super::super::super::uses_plain_operator_row(next.handler, decoded[consumer])
         && (next.a == register
             || live
                 .and_then(|masks| masks.get(consumer + 1))

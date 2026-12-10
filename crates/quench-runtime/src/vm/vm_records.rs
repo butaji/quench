@@ -70,21 +70,6 @@ impl FrameOutcome {
     }
 }
 
-#[cfg(feature = "profile-aggregate")]
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(in crate::vm) struct MethodCacheKey {
-    pub(in crate::vm) site: usize,
-    pub(in crate::vm) shape: u32,
-    pub(in crate::vm) proto: Value,
-}
-
-#[cfg(feature = "profile-aggregate")]
-#[derive(Clone, Copy)]
-pub(in crate::vm) struct InvalidatedMethod {
-    pub(in crate::vm) target: CallTarget,
-    pub(in crate::vm) reason: u8,
-}
-
 #[quench_macros::test_visible]
 pub(in crate::vm) const EMPTY_METHOD_GUARD: MethodGuard = MethodGuard {
     owner: Value::NULL,

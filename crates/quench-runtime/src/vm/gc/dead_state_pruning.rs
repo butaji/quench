@@ -129,8 +129,6 @@ impl Vm {
             .promise
             .reaction_capabilities
             .retain(|promise, _| self.heap.is_live(*promise));
-        #[cfg(feature = "profile-aggregate")]
-        self.retain_live_gc_method_snapshots();
         if let Some(strings) = &mut self.atom.dynamic_strings {
             strings.retain(|_, value| self.heap.is_live(*value));
         }

@@ -117,8 +117,6 @@ fn residual_status(
 /// Parse the development CLI's entry form and route it through `execute_shared`. The
 /// caller's process exits once this returns, so the entry's runtime is ended for that exit.
 pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<ExitCode, String> {
-    #[cfg(feature = "profile-memory")]
-    profile_startup_boundary("node_cli_entry");
     crate::host::resident_pages::map_touched_pages_only();
     let args = arguments.into_iter().collect::<Vec<_>>();
     let check = args

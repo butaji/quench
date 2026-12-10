@@ -114,29 +114,7 @@ pub(crate) fn nested_own_field_hit(
         let first = vm.primary_own_field_hit(code, base, site.first.1)?;
         return nested_last_step(vm, code, site, first);
     };
-    let value = vm.primary_own_chain_hit(code, base, (site.first.1, second));
-    #[cfg(feature = "profile-field-primitives")]
-    pair_census(vm, code, (site.first.1, base), value.is_some());
-    value
-}
-
-/// The census of a nested pair read: its attempt, whether its first step hit (a miss of the chain
-/// reads the first step alone to attribute it) and whether both did.
-#[cfg(feature = "profile-field-primitives")]
-pub(super) fn pair_census(
-    vm: &mut Vm,
-    code: &ResidualProgram,
-    (first, base): (u16, Value),
-    hit: bool,
-) {
-    use quench_runtime::profile::field_primitives::Path;
-    vm.profile.field_primitives.hit(Path::NestedOwnPairAttempt);
-    if hit || vm.primary_own_field_hit(code, base, first).is_some() {
-        vm.profile.field_primitives.hit(Path::NestedOwnPairFirstHit);
-    }
-    if hit {
-        vm.profile.field_primitives.hit(Path::NestedOwnPairHit);
-    }
+    vm.primary_own_chain_hit(code, base, (site.first.1, second))
 }
 
 /// A nested site's last step from `first`, the first step's value: none, an array's or a
@@ -152,14 +130,7 @@ pub(super) fn nested_last_step(
         None => Some(first),
         Some((atom, _)) if atom == vm.atom.length => vm.own_length(first),
         Some((_, cache)) => {
-            let value = vm.primary_own_field_hit(code, first, cache);
-            #[cfg(feature = "profile-field-primitives")]
-            if value.is_some() {
-                vm.profile
-                    .field_primitives
-                    .hit(quench_runtime::profile::field_primitives::Path::NestedOwnPairHit);
-            }
-            value
+            vm.primary_own_field_hit(code, first, cache)
         }
     }
 }

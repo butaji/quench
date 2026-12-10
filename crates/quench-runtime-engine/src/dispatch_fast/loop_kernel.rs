@@ -209,22 +209,7 @@ impl LoopKernel {
         live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
     ) -> Option<Box<Self>> {
         // The tiers judge the same shape and pass (`shaped`, `beats_rows`).
-        let shaped = Self::shaped(decoded, constants, function, (header, backedge), live);
-        if quench_runtime::trace::Channel::LoopKernel.on() {
-            eprintln!(
-                "loop-kernel: loop {header}..{backedge}: {}",
-                shaped
-                    .as_ref()
-                    .map_or("no shape or no recurrence pass", |(_, r)| r.name())
-            );
-            if let Some((shape, _)) = &shaped {
-                eprintln!(
-                    "loop-kernel:   nodes {:?} phis {:?} temps {:?}",
-                    shape.nodes, shape.phis, shape.temps
-                );
-            }
-        }
-        let (shape, recurrence) = shaped?;
+        let (shape, recurrence) = Self::shaped(decoded, constants, function, (header, backedge), live)?;
         let mut kernel = Box::new(LoopKernel {
             shape,
             recurrence,

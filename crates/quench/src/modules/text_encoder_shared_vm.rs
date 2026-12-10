@@ -134,10 +134,9 @@ fn validate(c: &mut Context<'_>, this: RootId, getter: bool) -> Result<(), Roote
         let property = if getter { "#encoding" } else { "TextEncoder" };
         format!("Cannot read properties of {name} (reading '{property}')")
     } else if getter {
-        "Cannot read private member #encoding from an object whose class did not declare it"
-            .to_owned()
+        quench_runtime::private_refusals::undeclared_private_read_message("#encoding")
     } else {
-        "Receiver must be an instance of class TextEncoder".to_owned()
+        quench_runtime::private_refusals::receiver_instance_message("TextEncoder")
     };
     let error = c.type_error_rooted(&message)?;
     Err(c.throw(error))

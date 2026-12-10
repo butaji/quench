@@ -327,19 +327,6 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         self.young_words.push(self.free_word_base);
     }
 
-    /// Starts loading record `id`'s first cache line, for a read soon after.
-    #[inline(always)]
-    pub(in crate::heap) fn prefetch(&self, id: RecordId) {
-        // SAFETY: a prefetch reads nothing; the address is within the space's reservation.
-        #[cfg(target_arch = "x86_64")]
-        unsafe {
-            use std::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
-            _mm_prefetch::<_MM_HINT_T0>(self.base.as_ptr().add(id as usize).cast::<i8>());
-        }
-        #[cfg(not(target_arch = "x86_64"))]
-        let _ = id;
-    }
-
     /// # Safety
     /// `id` must come from a live direct Value of this record family. Sweep removes the
     /// record only after all weak owners have been pruned.
@@ -362,15 +349,8 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// # Safety
     /// As for `get_live_mut_unbarriered`.
     #[inline(always)]
-    pub(in crate::heap) unsafe fn get_live_mut(
-        &mut self,
-        id: RecordId,
-        properties: &crate::value_vec::ValueArena,
-    ) -> &mut T
-    where
-        T: TraceRecord,
-    {
-        self.barrier(id, properties);
+    pub(in crate::heap) unsafe fn get_live_mut(&mut self, id: RecordId) -> &mut T {
+        self.barrier(id);
         // SAFETY: the caller's contract.
         unsafe { self.get_live_mut_unbarriered(id) }
     }
@@ -386,14 +366,8 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         &mut self,
         id: RecordId,
         stored: Value,
-        properties: &crate::value_vec::ValueArena,
-    ) -> &mut T
-    where
-        T: TraceRecord,
-    {
-        if self.rc {
-            self.rc_barrier(id, properties);
-        } else if stored.heap_index().is_some() {
+    ) -> &mut T {
+        if stored.heap_index().is_some() {
             self.remember(id);
         }
         // SAFETY: the caller's contract.

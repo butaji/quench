@@ -3,22 +3,6 @@
 use super::*;
 
 impl Heap {
-    #[cfg(feature = "profile-memory")]
-    #[inline]
-    pub(crate) fn set_memory_allocation_site(&mut self, program: u32, function: u32, pc: usize) {
-        self.memory_profile
-            .set_allocation_site(memory_profile::AllocationSite {
-                program,
-                function,
-                pc,
-            });
-    }
-
-    #[cfg(feature = "profile-memory")]
-    #[inline]
-    pub(crate) fn note_object_slots(&mut self, object: Value, slots: usize) {
-        self.memory_profile.object_slots_changed(object, slots);
-    }
     /// Push the values `object` keeps alive. Objects that share a prototype push it once:
     /// `last_proto`, the prototypes pushed last in this walk, are already on the work list or
     /// marked, so a second push would only be popped again.
@@ -235,9 +219,6 @@ impl Heap {
     /// every value to `mark_value`, which counts each visit.
     #[inline]
     pub(super) fn mark_leaf(mark_string: &mut impl FnMut(RecordId) -> bool, value: Value) -> bool {
-        if cfg!(feature = "profile-aggregate") {
-            return false;
-        }
         let Some(record_id) = value.direct_string_index() else {
             return false;
         };

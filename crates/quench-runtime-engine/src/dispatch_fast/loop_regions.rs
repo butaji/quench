@@ -106,7 +106,7 @@ fn loop_native_run_in_lane(
         }
     };
     if site.diagnostics {
-        loop_diagnose_in_lane(cx, r, site, region, run, program);
+        loop_diagnose_in_lane(cx, site, region, run);
     }
     Ok(run)
 }
@@ -209,11 +209,9 @@ fn loop_exit_in_lane(
 /// The diagnostics of a loop site's native attempt that ended in `run`, under its `site.diagnostics`.
 pub(super) fn loop_diagnose_in_lane(
     cx: *mut LaneContext,
-    r: Registers,
     site: &LoopSite,
     region: &crate::compiled::LoopRegion,
     run: crate::compiled::RegionRun,
-    program: ProgramId,
 ) {
     use crate::compiled::LaneExit;
     let bump = |count: &std::cell::Cell<u64>| count.set(count.get().saturating_add(1));
@@ -224,7 +222,6 @@ pub(super) fn loop_diagnose_in_lane(
     }
     match run.exit {
         LaneExit::Entry | LaneExit::Stub => {
-            trace_entry_miss(site);
             bump(&site.counters.entry_guard_misses);
         }
         LaneExit::Terminated => {}
@@ -238,80 +235,8 @@ pub(super) fn loop_diagnose_in_lane(
         {
             bump(&site.counters.native_region_runs);
             bump(&site.counters.native_exits);
-            loop_trace_exit_in_lane(cx, r, site, region, program, pc as u32);
         }
         _ => bump(&site.counters.native_region_runs),
-    }
-}
-
-/// Traces an entry the native code refused, under the opt-in OSR trace.
-fn trace_entry_miss(site: &LoopSite) {
-    if quench_runtime::trace::Channel::OsrReject.on() {
-        eprintln!(
-            "QUENCH_JS_JIT_OSR_ENTRY_MISS function={} header={}",
-            site.function, site.header
-        );
-    }
-}
-
-/// Attributes a guard exit at `pc` to its recovery PC before the lane resumes, under the opt-in
-/// OSR trace; ordinary execution keeps no extra table or per-site allocation.
-pub(super) fn loop_trace_exit_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    site: &LoopSite,
-    region: &crate::compiled::LoopRegion,
-    program: ProgramId,
-    pc: u32,
-) {
-    if quench_runtime::trace::Channel::OsrReject.on() {
-        eprintln!(
-            "QUENCH_JS_JIT_OSR_EXIT program={} function={} header={} pc={pc}",
-            program.raw(),
-            site.function,
-            site.header,
-        );
-        // Read recovered operands only for a non-inlined activation. These
-        // getters neither coerce a guest value nor allocate guest storage.
-        // Raw state distinguishes index/append/capacity guards without
-        // changing native exits or inventing a second guard policy.
-        if region.inlining.is_none() {
-            trace_element_write_exit(cx, r, site, program, pc);
-        }
-    }
-}
-
-/// Traces the element write a guard exit at `pc` leaves, with its key and array (`QUENCH_JS_JIT_OSR_SET_INDEX_EXIT`).
-fn trace_element_write_exit(
-    cx: *mut LaneContext,
-    r: Registers,
-    site: &LoopSite,
-    program: ProgramId,
-    pc: u32,
-) {
-    // SAFETY: the lane's program and VM outlive this synchronous trace;
-    // native execution has returned and restored the canonical registers.
-    let body = unsafe { &*(*cx).code }.function_get(site.function as usize);
-    if let Some((body, packed)) =
-        body.and_then(|body| body.code.get(pc as usize).map(|packed| (body, *packed)))
-    {
-        let instruction = body.widened(packed);
-        if quench_runtime::staged::writes_element(instruction.op()) {
-            let key = r.get(instruction.register_c());
-            let base = r.get(instruction.register_b());
-            if let Some(array) = unsafe { vm(cx) }.heap_reads().record_array(base) {
-                eprintln!(
-                    "QUENCH_JS_JIT_OSR_SET_INDEX_EXIT program={} function={} header={} pc={pc} key_bits={:016x} key_number={:?} length={} capacity={}",
-                    program.raw(),
-                    site.function,
-                    site.header,
-                    key.to_bits(),
-                    key.as_number(),
-                    array.elements().len(),
-                    array.elements().capacity(),
-                );
-            }
-        }
     }
 }
 

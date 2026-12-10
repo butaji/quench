@@ -13,7 +13,7 @@ use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{Constant, Function};
-use quench_runtime::dataflow::BitSet;
+use quench_runtime::bitset::BitSet;
 
 /// The no-overflow kind of an int32 `+` or `-`: the row whose overflow test a proof removed.
 pub(crate) fn exact_kind(kind: Kind) -> Option<Kind> {
@@ -56,7 +56,7 @@ fn exact_pcs(function: &Function, constants: &[Constant]) -> Option<Box<[u32]>> 
         raises: &[],
     };
     let seeds = super::call_args::unseeded();
-    let mut exact: BitSet = BitSet::with_capacity(instructions.len());
+    let mut exact: BitSet = BitSet::new(instructions.len());
     facts::analyze_text(&text, &initial, seeds).replay(&text, seeds, |pc, point| {
         if point.overflow_free(constants, instructions[pc]) {
             exact.insert(pc);

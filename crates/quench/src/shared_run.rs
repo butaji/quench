@@ -21,15 +21,6 @@ use cli_args::{cli_executable_name, cli_option_value, cli_usage_error};
 use execute::execute_shared_on_worker;
 pub(crate) use execute::finish_shared_execution;
 
-/// Observe startup before a VM exists, using the same opt-in allocator/code census
-/// as the runtime's later initialization boundaries.
-#[cfg(feature = "profile-memory")]
-pub(crate) fn profile_startup_boundary(phase: &str) {
-    if quench_runtime::trace::Channel::Memory.on() {
-        quench_runtime::report_allocator_memory(phase);
-    }
-}
-
 /// Initialize signal policy only at an executable's process boundary. Embedders
 /// using execute_shared retain ownership of their inherited signal dispositions.
 #[cfg(target_os = "linux")]

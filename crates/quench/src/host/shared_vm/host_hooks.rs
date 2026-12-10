@@ -31,12 +31,10 @@ impl quench_runtime::Host for NodeHost {
     /// phase's short-lived objects, which otherwise stayed resident beside the heap's next
     /// peak (board load, glibc production, same host, 3 runs each, 2026-10-27, final peak
     /// RSS: fastify 41.7-45.3 -> 39.4-40.8 MB, hono 43.0-49.4 -> 38.4-41.1 MB, throughput
-    /// within noise). Every policy counts the collection for the release before output
-    /// (`resident_pages::note_collection`).
+    /// within noise).
     fn at_collection_boundary(&mut self, policy: quench_runtime::MemoryPolicy) {
         crate::host::resident_pages::release_at_collection(policy.returns_pages_at_collections());
         quench_alloc::release_empty_pages();
-        crate::host::resident_pages::note_collection();
     }
 
     fn after_collection(context: &mut quench_runtime::CollectionContext<'_>) {
@@ -334,28 +332,18 @@ impl quench_runtime::Host for NodeHost {
         // Each step stores what it builds in the heap or retains it, so its own handles are
         // released as it ends (`scoped`) instead of piling up for the whole bootstrap.
         context.scoped(crate::modules::text_decoder_shared_vm::install_global)?;
-        #[cfg(feature = "profile-memory")]
-        context.profile_memory_checkpoint("node_text_decoder");
         node_state(context).borrow_mut().reset_cached_vm_roots();
         context.scoped(crate::modules::process_shared_vm::initialize)?;
-        #[cfg(feature = "profile-memory")]
-        context.profile_memory_checkpoint("node_process");
         crate::host::resident_pages::release_read_only_pages();
         context.scoped(|context| {
             crate::modules::events_shared_vm::initialize_targets(context)?;
             crate::modules::async_hook_registry_shared_vm::initialize(context).map(|_| ())
         })?;
-        #[cfg(feature = "profile-memory")]
-        context.profile_memory_checkpoint("node_event_target_polyfill");
         context.scoped(install_event_emitter)?;
-        #[cfg(feature = "profile-memory")]
-        context.profile_memory_checkpoint("node_event_emitter_polyfill");
         crate::host::resident_pages::release_read_only_pages();
         context.scoped(install_gc_global)?;
         context.scoped(crate::modules::timers_shared_vm::install_promisify_globals)?;
         commonjs::initialize(context)?;
-        #[cfg(feature = "profile-memory")]
-        context.profile_memory_checkpoint("node_commonjs");
         node_host(context).bootstrapped = true;
         Ok(())
     }
@@ -375,11 +363,7 @@ impl quench_runtime::Host for NodeHost {
         crate::host::resident_pages::release_read_only_pages();
         context.scoped(crate::modules::process_shared_vm::refresh_identity)?;
         context.scoped(commonjs::refresh_module_paths)?;
-        #[cfg(feature = "profile-memory")]
-        context.profile_memory_checkpoint("node_resume_identity");
         context.scoped(crate::modules::performance_binding_shared_vm::refresh_time_origins)?;
-        #[cfg(feature = "profile-memory")]
-        context.profile_memory_checkpoint("node_resume_time_origins");
         Ok(())
     }
 }

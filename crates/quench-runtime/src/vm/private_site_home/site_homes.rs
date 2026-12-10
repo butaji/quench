@@ -258,24 +258,6 @@ impl PrivateSiteHomes {
         self.entries.clear();
     }
 
-    /// Drops every entry naming a value that `live` reports freed: its slot may name another
-    /// cell from now on. Entries whose values all live stay valid across the collection.
-    /// Every value the entries name (rooted by a minor collection under counts).
-    pub(in crate::vm) fn for_each_value(&self, mut visit: impl FnMut(Value)) {
-        for index in 0..PRIVATE_SITE_HOME_ENTRIES {
-            let Some(entry) = self.entries.get(index) else {
-                continue;
-            };
-            visit(entry.environment);
-            visit(entry.home);
-            if let Some(PrivateElement::Method(value) | PrivateElement::Getter(value)) =
-                entry.element
-            {
-                visit(value);
-            }
-        }
-    }
-
     /// Drops every recorded shape: the shape table was compacted, and its ids now name
     /// other shapes.
     pub(in crate::vm) fn forget_shapes(&self) {

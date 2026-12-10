@@ -1,6 +1,6 @@
 //! The one admission policy for compiles: every question that decides whether a callee or a
 //! body compiles, and every reason it does not, lives here. A refused compile records its
-//! `Refusal`; `QUENCH_REFUSALS=1` prints the counts at exit (`refusal_report`).
+//! `Refusal`, named by `Refusal::describe`.
 
 mod refusals;
 pub(crate) use refusals::*;
@@ -13,7 +13,7 @@ use quench_runtime::bytecode::{Function, ResidualProgram};
 use quench_runtime::vm::Vm;
 
 /// Why a compile or a callee's admission is refused. Each variant is one refusal site, counted
-/// by `record` and named in `refusal_report`. The OSR region reasons (`RegionRejection`) share
+/// by `record` and named by `describe`. The OSR region reasons (`RegionRejection`) share
 /// this enum through `From`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Refusal {
@@ -52,9 +52,9 @@ pub(crate) enum UnitKind {
     Body,
     /// A loop region, under its memory policy's loop tier.
     Region(quench_runtime::MemoryPolicy),
-    /// An ahead image's body of this function, lowered at build time or installed at run time: the one
-    /// AOT kind. No JIT mode or memory policy gates it, only the `AotBodies` trace range.
-    Ahead(u32),
+    /// An ahead image's body, lowered at build time or installed at run time: the one AOT kind. No JIT
+    /// mode or memory policy gates it.
+    Ahead,
     /// A b-jit (stencil) body: its facts decide it (`specialize`).
     Base,
     /// A Wasm function's specialization (its lowered body and entry): always cleared.
@@ -103,31 +103,17 @@ fn may_compile(kind: UnitKind) -> bool {
             quench_runtime::jit_mode::tiers_allowed(&[quench_runtime::jit_mode::Tier::Base])
         }
         UnitKind::Region(policy) => quench_runtime::vm::tier_policy::by_policy(policy).loop_tier,
-        UnitKind::Ahead(function) => {
-            within_trace_range(quench_runtime::trace::Dev::AotBodies, function)
-        }
-        UnitKind::Wasm | UnitKind::Base | UnitKind::Regexp => true,
+        UnitKind::Wasm | UnitKind::Base | UnitKind::Regexp | UnitKind::Ahead => true,
         UnitKind::WasmEager | UnitKind::WasmModule | UnitKind::Claim => {
             unreachable!("facts decide these kinds, in `specialize`")
         }
     }
 }
 
-/// Whether the trace setting `setting` (a `LOOP_RANGE` style `low-high` range, or off) admits
-/// `function`. Off admits every function.
-pub(crate) fn within_trace_range(setting: quench_runtime::trace::Dev, function: u32) -> bool {
-    !setting.on()
-        || setting
-            .value()
-            .and_then(|range| range.split_once('-'))
-            .and_then(|(low, high)| Some((low.parse::<u32>().ok()?, high.parse::<u32>().ok()?)))
-            .is_some_and(|(low, high)| (low..=high).contains(&function))
-}
-
-/// The unit of an ahead image's body of `function`, where the trace range admits it.
-pub(crate) fn ahead_unit(function: u32) -> Option<CompiledUnit> {
+/// The unit of an ahead image's body.
+pub(crate) fn ahead_unit() -> Option<CompiledUnit> {
     specialize(UnitRequest {
-        kind: UnitKind::Ahead(function),
+        kind: UnitKind::Ahead,
         facts: UnitFacts::default(),
     })
     .compiled()
@@ -183,7 +169,7 @@ fn code_ceiling(kind: UnitKind) -> usize {
     match kind {
         UnitKind::Regexp => REGEXP_NATIVE_MAX_CODE_BYTES,
         // An image body compiles once, offline: the JIT lane body's warm-up bound is not its cost.
-        UnitKind::Ahead(_) => AHEAD_BODY_MAX_CODE_BYTES,
+        UnitKind::Ahead => AHEAD_BODY_MAX_CODE_BYTES,
         _ => LANE_BODY_MAX_CODE_BYTES,
     }
 }
@@ -198,7 +184,7 @@ fn gates_clear(kind: UnitKind, facts: &UnitFacts) -> Result<bool, Decision<Compi
         UnitKind::WasmModule => facts.wasm_program && facts.root_ok,
         UnitKind::Body
         | UnitKind::Region(_)
-        | UnitKind::Ahead(_)
+        | UnitKind::Ahead
         | UnitKind::Wasm
         | UnitKind::Regexp => may_compile(kind),
     })
@@ -224,9 +210,6 @@ pub(crate) fn specialize(request: UnitRequest) -> Decision<CompiledUnit> {
         Ok(cleared) => cleared,
         Err(refusal) => return refusal,
     };
-    if cleared && bisected_out() {
-        return Decision::Declined;
-    }
     if cleared {
         Decision::Compile(CompiledUnit {
             ceiling: code_ceiling(kind),
@@ -234,22 +217,6 @@ pub(crate) fn specialize(request: UnitRequest) -> Decision<CompiledUnit> {
     } else {
         Decision::Declined
     }
-}
-
-/// Whether the `unit-bisect` range leaves out the unit `specialize` is about to clear: each cleared
-/// unit takes the next number, and only numbers in the range compile.
-fn bisected_out() -> bool {
-    use quench_runtime::trace::Dev::UnitBisect;
-    if !UnitBisect.on() {
-        return false;
-    }
-    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    if UnitBisect.value().is_none_or(str::is_empty) {
-        eprintln!("unit-bisect {number}");
-        return false;
-    }
-    !within_trace_range(UnitBisect, number)
 }
 
 /// The tiers of the JIT mode, as the specializer names them.

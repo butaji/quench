@@ -47,42 +47,30 @@ pub(super) struct StoppedRecordSweep<'a> {
     pub(super) live_payload_bytes: &'a mut usize,
     pub(super) abandoned_contexts: &'a mut AbandonedHostContexts,
     pub(super) sparse_arrays: &'a mut Option<Box<FxHashMap<Value, SparseElements>>>,
-    #[cfg(feature = "profile-memory")]
-    pub(super) memory_profile: &'a mut memory_profile::MemoryProfile,
     pub(super) lists: &'a mut SweepLists,
 }
 
 impl StoppedRecordSweep<'_> {
     /// Sweeps every record family, in the order the sweep has always taken them. Returns the live
-    /// and freed counts of all of them.
-    pub(super) fn sweep_all(&mut self) -> (usize, usize) {
+    /// count of all of them.
+    pub(super) fn sweep_all(&mut self) -> usize {
         let SweepFlags { full, age, .. } = self.flags;
-        let (object_live, object_freed) = self.sweep_objects();
-        let (function_live, function_freed) = self.sweep_functions();
-        let (promise_live, promise_freed) = self.sweep_promises();
-        let (await_live, await_freed) = self.await_records.sweep(full, age, false, |_| {});
-        let (v128_live, v128_freed) = self.v128_records.sweep(full, age, false, |_| {});
-        let (iterator_live, iterator_freed) = self.sweep_iterators();
-        let (collection_live, collection_freed) = self.sweep_collections();
-        let (array_live, array_freed) = self.sweep_arrays();
-        (
-            object_live
-                + function_live
-                + promise_live
-                + await_live
-                + v128_live
-                + iterator_live
-                + collection_live
-                + array_live,
-            object_freed
-                + function_freed
-                + promise_freed
-                + await_freed
-                + v128_freed
-                + iterator_freed
-                + collection_freed
-                + array_freed,
-        )
+        let (object_live, _) = self.sweep_objects();
+        let (function_live, _) = self.sweep_functions();
+        let (promise_live, _) = self.sweep_promises();
+        let (await_live, _) = self.await_records.sweep(full, age, false, |_| {});
+        let (v128_live, _) = self.v128_records.sweep(full, age, false, |_| {});
+        let (iterator_live, _) = self.sweep_iterators();
+        let (collection_live, _) = self.sweep_collections();
+        let (array_live, _) = self.sweep_arrays();
+        object_live
+            + function_live
+            + promise_live
+            + await_live
+            + v128_live
+            + iterator_live
+            + collection_live
+            + array_live
     }
 
     /// The object records. A dead object's storage is released in place; a survivor lists its
@@ -90,11 +78,6 @@ impl StoppedRecordSweep<'_> {
     fn sweep_objects(&mut self) -> (usize, usize) {
         let flags = self.flags;
         let dispose = |_record_id: RecordId, object: &Object| {
-            #[cfg(feature = "profile-memory")]
-            self.memory_profile.freed_record_cell(
-                Value::direct_object(_record_id),
-                self.properties.len(object.properties()),
-            );
             object.release_storage(self.properties)
         };
         self.object_records.sweep_disposing(
@@ -147,12 +130,7 @@ impl StoppedRecordSweep<'_> {
                     }
                 }
                 RecordSweep::Dead(_record_id, function) => {
-                    #[cfg(feature = "profile-memory")]
-                    let slots = self.properties.len(function.object.properties());
                     self.properties.release(function.object.properties());
-                    #[cfg(feature = "profile-memory")]
-                    self.memory_profile
-                        .freed_record_cell(Value::direct_function(_record_id), slots);
                 }
             },
         )
@@ -178,13 +156,8 @@ impl StoppedRecordSweep<'_> {
                 }
                 RecordSweep::Dead(_record_id, promise) => {
                     self.abandoned_contexts.abandon(&promise.record);
-                    #[cfg(feature = "profile-memory")]
-                    let slots = self.properties.len(promise.object.properties());
                     self.properties
                         .release_ordinary(promise.object.properties());
-                    #[cfg(feature = "profile-memory")]
-                    self.memory_profile
-                        .freed_record_cell(Value::direct_promise(_record_id), slots);
                 }
             })
     }
@@ -208,13 +181,8 @@ impl StoppedRecordSweep<'_> {
                     }
                 }
                 RecordSweep::Dead(_record_id, iterator) => {
-                    #[cfg(feature = "profile-memory")]
-                    let slots = self.properties.len(iterator.object.properties());
                     self.properties
                         .release_ordinary(iterator.object.properties());
-                    #[cfg(feature = "profile-memory")]
-                    self.memory_profile
-                        .freed_record_cell(Value::direct_iterator(_record_id), slots);
                 }
             })
     }
@@ -242,13 +210,8 @@ impl StoppedRecordSweep<'_> {
                     }
                 }
                 RecordSweep::Dead(_record_id, collection) => {
-                    #[cfg(feature = "profile-memory")]
-                    let slots = self.properties.len(collection.object.properties());
                     self.properties
                         .release_ordinary(collection.object.properties());
-                    #[cfg(feature = "profile-memory")]
-                    self.memory_profile
-                        .freed_record_cell(Value::direct_collection(_record_id), slots);
                 }
             })
     }
@@ -272,18 +235,12 @@ impl StoppedRecordSweep<'_> {
             // An empty array without extras releases nothing (`ArrayObject::owns_nothing`).
             if self.sparse_arrays.is_none()
                 && array.owns_nothing()
-                && !cfg!(feature = "profile-memory")
             {
                 return false;
             }
             *self.payload_bytes = self
                 .payload_bytes
                 .saturating_sub(array_payload_bytes(array));
-            #[cfg(feature = "profile-memory")]
-            self.memory_profile.freed_record_cell(
-                Value::direct_array(record_id),
-                self.properties.len(array.properties()),
-            );
             self.properties.release_ordinary(array.properties());
             if self.sparse_arrays.is_some() {
                 dead_arrays.push(Value::direct_array(record_id));

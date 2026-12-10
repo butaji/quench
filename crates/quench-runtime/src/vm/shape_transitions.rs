@@ -190,16 +190,6 @@ impl ShapeTransitionIndex {
         (len * HALF_FULL_RATIO <= count).then_some(Self { slots: table, len })
     }
 
-    #[cfg(feature = "profile-memory")]
-    pub(super) fn len(&self) -> usize {
-        self.len
-    }
-
-    /// The table's slots.
-    #[cfg(feature = "profile-memory")]
-    pub(super) fn bytes(&self) -> usize {
-        self.slots.capacity() * size_of::<u64>()
-    }
 }
 
 #[cfg(test)]

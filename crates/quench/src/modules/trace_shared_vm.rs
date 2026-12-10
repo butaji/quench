@@ -3,9 +3,9 @@
 //! A `Tracing` keeps its handle, categories and category snapshot in a private slot; the
 //! process retains each enabled one (`TraceState::enabled`).
 use super::trace_state::EnabledTracing;
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{call_method, get, is_undefined, node_state};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 #[path = "trace_shared_vm/bindings.rs"]
 mod bindings;
@@ -51,9 +51,11 @@ fn brand(
         context.undefined()
     };
     if is_undefined(context, state) {
-        let error = context.type_error_rooted(&format!(
-            "Cannot read private member #{member} from an object whose class did not declare it"
-        ))?;
+        let error = context.type_error_rooted(
+            &quench_runtime::private_refusals::undeclared_private_read_message(&format!(
+                "#{member}"
+            )),
+        )?;
         return Err(context.throw(error));
     }
     Ok(state)

@@ -222,16 +222,6 @@ impl Instr {
     const NARROW_IMMEDIATE_BITS: u32 = u64::BITS - Self::IMM_SHIFT;
     const NARROW_IMMEDIATE_MASK: u32 = (1 << Self::NARROW_IMMEDIATE_BITS) - 1;
 
-    #[cfg(feature = "profile-aggregate")]
-    pub(crate) const fn field_fits(op: Op, position: usize, value: u16) -> bool {
-        Self::pack_field(op, position, value).is_some()
-    }
-
-    #[cfg(feature = "profile-aggregate")]
-    pub(crate) const fn immediate_fits(op: Op, value: u32) -> bool {
-        Self::pack_immediate(op, value).is_some()
-    }
-
     #[quench_macros::test_visible]
     #[inline(always)]
     pub(crate) fn new(op: Op, a: Register, b: Register, c: Register, imm: u32) -> Self {

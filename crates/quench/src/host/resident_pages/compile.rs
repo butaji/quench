@@ -71,7 +71,6 @@ fn at_code_generation() {
 /// x86_64, 2026-10-22: Crypto 3100-3276 -> 2704-3052 KiB, RayTrace 2996 -> 2764, Richards
 /// 2812 -> 2484).
 pub fn release_before_entry_compile() {
-    phase_peak("start-up");
     release_read_only_code_and_data();
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     ENTRY_COMPILE.store(

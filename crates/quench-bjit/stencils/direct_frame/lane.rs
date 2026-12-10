@@ -193,12 +193,12 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
         let (Some(a), Some(body)) = (self.admitted, self.returned) else {
             return Ended::Refused;
         };
-        match LaneStatus::of(body.status) {
-            Some(LaneStatus::NotEntered) => {
+        match BodyStatus::decode(body.status, body.value, || 0) {
+            BodyStatus::NotEntered => {
                 Self::pop(&a);
                 Ended::Refused
             }
-            Some(LaneStatus::Threw) => {
+            BodyStatus::Threw { .. } => {
                 Self::pop(&a);
                 let counters = word_at(a.cell, CELL_COUNTERS_AT);
                 StencilStage::from_hole(0).store_u64(

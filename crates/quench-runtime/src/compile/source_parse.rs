@@ -138,8 +138,6 @@ impl Engine {
         let emitted = emit_program(request, &normalized, &allocator, parsing, lazy);
         // The tree is the largest structure of a compilation; the passes that finish the
         // program do not read it, nor the text it was parsed from when that was a copy.
-        #[cfg(feature = "profile-memory")]
-        program_profile::report_parse_arena(&allocator);
         drop(allocator);
         drop(located);
         finish_emission(emitted)
@@ -166,22 +164,17 @@ fn finish_emission(
     if let Some((pending, requests)) = native_requests {
         pending.borrow_mut().extend(requests);
     }
-    #[cfg(feature = "verify-replay")]
-    replay::verify(&program);
     Ok(program)
 }
 
 /// The literal of a data script that its parse admits as an empty one (`data_literal`): none
-/// for a text that is not a data script. Replay verification compares the tree with one parsed
-/// from the text, so it keeps the text.
+/// for a text that is not a data script.
 fn located_literal(
     request: &SourceRequest<'_>,
     normalized: &str,
     data_literals: DataLiterals,
 ) -> Option<data_literal::DataLiteral> {
-    (data_literals == DataLiterals::Admitted
-        && !request.source_type.is_typescript()
-        && !cfg!(feature = "verify-replay"))
+    (data_literals == DataLiterals::Admitted && !request.source_type.is_typescript())
     .then(|| data_literal::locate(normalized))
     .flatten()
 }
@@ -332,10 +325,6 @@ pub(super) fn check_and_analyze<'a, 'r>(
     parsing: &mut Parsing<'a>,
     lazy: bool,
 ) -> Result<Analysis<'r>, Vec<Diagnostic>> {
-    #[cfg(feature = "verify-replay")]
-    if !lazy {
-        lazy_bodies::verify(request.name, normalized, &parsing.parsed.program);
-    }
     check_parsed(request, normalized, &mut parsing.parsed)?;
     let (wrapped_eval, ordinary_private_context) = parsing.wrapping;
     if !dynamic_function_source_shape(

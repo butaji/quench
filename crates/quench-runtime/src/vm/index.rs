@@ -7,12 +7,8 @@ mod element_reads;
 mod element_writes;
 mod keys;
 
-#[cfg(feature = "profile-aggregate")]
-const ARRAY_INDEX_GET_DENSE: usize = 0;
 /// The array length the MUTABLE-ARRAY trace reports, when the trace is on.
 const TRACED_ARRAY_LENGTH: usize = 16900;
-#[cfg(feature = "profile-aggregate")]
-const ARRAY_INDEX_GET_SPARSE: usize = 1;
 
 #[inline(always)]
 #[track_caller]

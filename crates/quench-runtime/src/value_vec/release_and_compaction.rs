@@ -5,34 +5,9 @@ use super::*;
 impl ValueArena {
     /// Frees `vector`'s storage. A young run (`Nursery`) returns with the rest of the young
     /// range when its collection ends, so its release is the range test alone.
-    /// The arena's words in use, released ranges included (`QUENCH_TRACE=storage-census`).
+    /// The arena's words in use, released ranges included.
     pub(crate) fn resident_words(&self) -> usize {
         self.values.len()
-    }
-
-    /// Its length, capacity, released values, held values against the last full collection's
-    /// (`GenerationalPacing::arena_growth_reached`) and nursery range, for `QUENCH_TRACE=gc`.
-    pub(crate) fn trace_summary(&self) -> String {
-        let n = self.nursery;
-        let free_classes = self
-            .free
-            .iter()
-            .enumerate()
-            .filter(|(_, list)| !list.is_empty())
-            .map(|(class, list)| format!("{class}:{}", list.len()))
-            .collect::<Vec<_>>()
-            .join(",");
-        format!(
-            "arena_len={} arena_cap={} released={} arena_held={} arena_settled={} nursery={}..{}..{} free=[{free_classes}]",
-            self.values.len(),
-            self.values.capacity(),
-            self.released_values,
-            self.occupied_values(),
-            self.settled_values,
-            n.floor,
-            n.top,
-            n.end
-        )
     }
 
     #[inline(always)]
@@ -175,9 +150,6 @@ impl ValueArena {
         } else {
             length
         };
-        if vector.is_narrow() {
-            self.narrowed_words += capacity;
-        }
         self.values.copy_within(source..source + words, target);
         self.values[target + words..target + capacity].fill(Value::UNDEFINED);
         vector.relocate(target);
@@ -220,13 +192,7 @@ impl ValueArena {
         self.values[target + narrow_words(length)..target + capacity].fill(Value::UNDEFINED);
         narrow.relocate(target);
         *vector = narrow;
-        self.narrowed_words += capacity;
         capacity
-    }
-
-    /// Whether `length` values fill a smaller class as a narrow run (census).
-    pub(crate) fn narrow_class_smaller(&self, length: usize) -> bool {
-        capacity_class(narrow_words(length)) < capacity_class(length)
     }
 
     /// Whether the `length` values at `source` all have a narrow form and fill a smaller
@@ -242,23 +208,6 @@ impl ValueArena {
 
     pub(crate) fn finish_compaction(&mut self, length: usize) {
         self.values.truncate(length);
-        if crate::trace::Channel::Gc.on() {
-            // Narrow-run words hold value pairs, not values: the census counts them apart and
-            // leaves them out of the wide counts only in sum (they read as numbers).
-            let wide = self.values[..length]
-                .iter()
-                .filter(|value| value.to_narrow().is_none())
-                .count();
-            let numbers = self.values[..length]
-                .iter()
-                .filter(|value| value.to_narrow().is_none() && value.as_number().is_some())
-                .count();
-            eprintln!(
-                "arena census: compacted={length} narrow_run_words={} wide={wide} wide_numbers={numbers} (narrow-run words included)",
-                self.narrowed_words
-            );
-        }
-        self.narrowed_words = 0;
         // A burst's growth stays resident past the compaction that frees it: keep the room
         // the next doubling would give the live values, and return the rest.
         self.values

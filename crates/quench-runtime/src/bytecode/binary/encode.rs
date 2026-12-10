@@ -211,7 +211,7 @@ fn write_function_entry(
     let deferred = index != ROOT_FUNCTION;
     let unlowered = unlowered_record(index, function, &sink.load_records);
     let lowered_later = unlowered.is_some()
-        || LOAD_RECORDS_UNLOWERED && sink.load_records.contains(index as u32);
+        || sink.load_records.contains(index as u32);
     out.u8(entry_tag(deferred, lowered_later, program.rewrite_ranges.defers(index)));
     write_function_header(out, &function.header());
     if let Some(record) = unlowered {
@@ -290,11 +290,7 @@ fn write_loaded_entry(
     debug_assert!(index != ROOT_FUNCTION, "a load never releases its root");
     let enclosing = enclosing_names_static(program, &sink.static_names, function.header().parent);
     // An unlowered record derives its facts once its first read lowers it.
-    let names_static = if LOAD_RECORDS_UNLOWERED {
-        sink.load_records.own_names_static(index as u32) && enclosing
-    } else {
-        settle_static_name_scope(&mut sink.region[record.clone()], enclosing)
-    };
+    let names_static = sink.load_records.own_names_static(index as u32) && enclosing;
     write_deferred_entry(out, &sink.region, record);
     names_static
 }

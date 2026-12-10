@@ -9,8 +9,6 @@ impl Vm {
         transition: ShapeTransition,
         storage_len: usize,
     ) -> u32 {
-        #[cfg(feature = "profile-memory")]
-        self.trace_shape_transition(&transition);
         let next = u32::try_from(self.shapes.len()).expect("object shape table exhausted");
         let child = self.grown_shape(parent, transition, storage_len);
         push_child(&mut self.shapes, child);
@@ -143,7 +141,6 @@ impl Vm {
         let dictionary_shape =
             self.append_shape(shape, ShapeTransition::Dictionary { trigger }, storage_len);
         self.heap.set_object_shape(object, dictionary_shape);
-        self.profile.dictionary_transition(trigger);
     }
     #[inline(always)]
     pub fn property_attributes(

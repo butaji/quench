@@ -254,7 +254,6 @@ impl CodeHeap {
         }
         let count = chunks.max(REGION_CHUNKS);
         let views = Views::reserve(count * CHUNK_BYTES)?;
-        quench_runtime::jit_coverage::note_code_region(views.exec as usize, count * CHUNK_BYTES);
         self.regions.push(Region {
             views,
             chunks: vec![Chunk::Free; count].into_boxed_slice(),
@@ -351,8 +350,6 @@ fn record_publication(pointer: *mut u8, length: usize, site: &std::panic::Locati
 }
 
 pub(crate) use quench_runtime::vm::engine_types::CodeMemory;
-/// The `int3` opcode: fills code that must trap if it is ever reached.
-const INT3_BYTE: u8 = 0xcc;
 
 #[quench_macros::ext(CodeMemoryOps1)]
 impl CodeMemory {
@@ -408,25 +405,6 @@ pub(crate) mod tests;
 
 #[unsafe(no_mangle)]
 fn quench_engine_drop_code_memory(memory: &mut CodeMemory) {
-    if quench_runtime::trace::Dev::PoisonFreedCode.on() {
-        // The block stays allocated and traps from now on: a run that enters or returns into
-        // freed code stops at once, at the address it reached (TOD-2060).
-        let views = heap().regions[memory.block.region as usize].views;
-        let offset = memory.block.offset as usize;
-        // SAFETY: the block's `length` bytes of the writable view, still owned by this memory.
-        let code = unsafe { std::slice::from_raw_parts_mut(views.writer(offset), memory.length) };
-        let _ = Views::writing(|| {
-            code.fill(INT3_BYTE);
-            Ok::<(), String>(())
-        });
-        retire::retire(views, offset, memory.length);
-        views::flush_icache(memory.pointer, memory.length);
-        eprintln!(
-            "QUENCH_CODE_POISONED address={:p} bytes={}",
-            memory.pointer, memory.length
-        );
-        return;
-    }
     heap().free(memory.block, memory.length);
 }
 const _: quench_runtime::vm::layer_hooks::signatures::drop_code_memory =

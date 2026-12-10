@@ -17,7 +17,7 @@ mod writer;
 
 use super::rest_alias::{REST_ALIAS_BIT, UNALIASED_ARGUMENTS_BIT};
 use super::{
-    AtomTable, BindingSite, Constant, DeferredRecord, DerivedFact, DispatchClass, EvalBinding,
+    AtomTable, BindingSite, Constant, DeferredRecord, DispatchClass, EvalBinding,
     EvalBindingDeclaration, EvalBindingLocation, FactTables, FieldBase, FieldSite, Function,
     FunctionSlot, Handler, InitialRegister, Instr, LexicalBindingKind, LiteralStep, LocalRegister,
     MethodSite, ModuleImportBinding, ModuleImportName, ModuleImportNameKind, ModuleLinkPlan,
@@ -39,8 +39,7 @@ use module::{
 pub(super) use reader::BinaryReader;
 use reader::field_source_word;
 use record::{
-    LOAD_RECORDS_UNLOWERED, RecordRanges, StaticNames, append_to, enclosing_names_static, settle_static_name_scope,
-    write_deferred_entry, write_record,
+    RecordRanges, StaticNames, append_to, enclosing_names_static, write_deferred_entry, write_record,
 };
 pub(super) use writer::BinaryWriter;
 use writer::{AtomEncoding, CompactAtoms};
@@ -333,9 +332,6 @@ fn kept_residual_text(encoded: &super::KeptBytes, text: &str) -> Result<super::S
 /// Where `write_function` writes a record's inferred name: after its parent and its name,
 /// one u32 each.
 const RECORD_INFERRED_NAME_AT: usize = 2 * size_of::<u32>();
-
-/// The size of the derived facts `write_function` ends a record with.
-const RECORD_DERIVED_FACTS_SIZE: usize = size_of::<u32>();
 
 const CONSTANT_FIELD_UNDEFINED: u8 = 0; // AUDIT(TOD-2540 #28) open work order (do it, then delete this comment; never delete it unfixed): Replace the CONSTANT_FIELD_* u8 constants with one binary_tags! enum and delete these hand constants.
 const CONSTANT_FIELD_NULL: u8 = 1;

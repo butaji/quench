@@ -204,16 +204,6 @@ impl RegisterMasks {
             .is_none_or(|mask| !register_dead(mask, usize::from(register)))
     }
 
-    #[cfg(feature = "profile-aggregate")]
-    pub(crate) fn len(&self) -> usize {
-        match self {
-            Self::Narrow(masks) => masks.len(),
-            Self::Half(masks) => masks.len(),
-            Self::Wide(masks) => masks.len(),
-            Self::Windowed { windows, masks } => masks.len() / usize::from(*windows),
-        }
-    }
-
     /// The bytes the masks occupy.
     pub(crate) fn bytes(&self) -> usize {
         match self {
@@ -224,8 +214,4 @@ impl RegisterMasks {
         }
     }
 
-    #[cfg(feature = "profile-aggregate")]
-    pub(crate) fn iter(&self) -> impl Iterator<Item = RegisterSet> + '_ {
-        (0..self.len()).filter_map(|pc| self.get(pc))
-    }
 }

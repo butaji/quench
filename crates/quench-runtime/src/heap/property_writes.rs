@@ -172,10 +172,7 @@ impl Heap {
             return unsafe { self.record_property_set_unlogged(record_id, slot, value, layout) };
         }
         // SAFETY: the caller proves the record live; `&mut self` is exclusive.
-        let data = unsafe {
-            self.object_records
-                .get_live_mut_storing(record_id, value, &self.properties)
-        };
+        let data = unsafe { self.object_records.get_live_mut_storing(record_id, value) };
         let stored = store_exact_slot(data, &mut self.properties, slot, value, layout);
         self.settle_widened();
         stored

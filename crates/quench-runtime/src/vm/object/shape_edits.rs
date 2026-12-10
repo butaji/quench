@@ -54,13 +54,9 @@ impl Vm {
             };
             if let Some(next) = next {
                 self.shapes[shape as usize].last_child.set(next);
-                self.profile.shape_transition(true);
                 self.carry_lookup_index(shape, next);
                 return next;
             }
-        }
-        if key.is_some() || matches!(transition, ShapeTransition::Add { .. }) {
-            self.profile.shape_transition(false);
         }
         let next_storage_len =
             transition_storage_len(transition, self.shapes[shape as usize].storage_len());

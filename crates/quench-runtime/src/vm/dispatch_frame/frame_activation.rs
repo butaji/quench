@@ -104,8 +104,6 @@ impl Vm {
         args: &[Value],
         context: CallContext,
     ) -> Result<usize, JsError> {
-        self.profile
-            .function(self.active.program.raw(), id as usize);
         let this = self.lexical_activation_this(function, parent, this)?;
         let mut frame = self.pooled_frame();
         let local_count = if function.call_plan(p).addresses_locals {
@@ -137,8 +135,6 @@ impl Vm {
         args: &[Value],
         context: CallContext,
     ) -> Result<usize, JsError> {
-        self.profile
-            .function(self.active.program.raw(), id as usize);
         let function = &p.function(id as usize);
         let mut frame = self.pooled_frame();
         self.bind_activation_arguments(p, &mut frame, function, context, args)?;
@@ -249,8 +245,6 @@ impl Vm {
         args: &[Value],
         context: CallContext,
     ) -> Result<(), JsError> {
-        self.profile
-            .function(self.active.program.raw(), id as usize);
         let function = &p.function(id as usize);
         let placeholder = self.pooled_frame();
         let old = std::mem::replace(&mut self.frames[frame_index], placeholder);

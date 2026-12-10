@@ -186,11 +186,7 @@ impl Vm {
                 self.heap
                     .property_get_unchecked(receiver, cache.slot as usize)
             };
-            return Some(FieldCacheHit {
-                value,
-                tier: 0,
-                depth: 0,
-            });
+            return Some(FieldCacheHit { value });
         }
         if let Some(cache) = self.megamorphic_field_cache(site, receiver_shape, NO_FIELD_HOLDER) {
             // SAFETY: the table is keyed by the immutable receiver shape.
@@ -198,11 +194,7 @@ impl Vm {
                 self.heap
                     .property_get_unchecked(receiver, cache.slot as usize)
             };
-            return Some(FieldCacheHit {
-                value,
-                tier: POLYMORPHIC_HIT_TIER as u8,
-                depth: 0,
-            });
+            return Some(FieldCacheHit { value });
         }
         None
     }
@@ -245,11 +237,7 @@ impl Vm {
             self.heap
                 .holder_property_get_flat(holder, cache.slot as usize)
         };
-        Some(FieldCacheHit {
-            value,
-            tier: 0,
-            depth: 1,
-        })
+        Some(FieldCacheHit { value })
     }
 
     #[inline(always)]
@@ -270,12 +258,10 @@ impl Vm {
         };
         // SAFETY: the active program's layout reserves every compiler-emitted site.
         let cache = unsafe { self.field.caches.get_unchecked(site) };
-        let (cache, tier) = if cache.receiver == receiver.shape() && cache.holder == holder.shape()
-        {
-            (cache, 0)
+        let cache = if cache.receiver == receiver.shape() && cache.holder == holder.shape() {
+            cache
         } else {
-            let cache = self.megamorphic_field_cache(site, receiver.shape(), holder.shape())?;
-            (cache, POLYMORPHIC_HIT_TIER as u8)
+            self.megamorphic_field_cache(site, receiver.shape(), holder.shape())?
         };
         let value = unsafe {
             // SAFETY: both immutable shapes and the property slot were recorded
@@ -283,11 +269,7 @@ impl Vm {
             self.heap
                 .property_get_unchecked(holder, cache.slot as usize)
         };
-        Some(FieldCacheHit {
-            value,
-            tier,
-            depth: 1,
-        })
+        Some(FieldCacheHit { value })
     }
 
     /// The holder of a field cache hit whose prototype `proto` is not a record. For an atom

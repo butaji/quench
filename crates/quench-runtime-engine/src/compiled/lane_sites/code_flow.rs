@@ -4,12 +4,12 @@ use quench_runtime::vm::global_facts::GlobalRead;
 /// The PCs a jump or a branch table enters: where control may arrive other than by falling through.
 pub(super) fn branch_targets(
     code: &[quench_runtime::bytecode::WideInstruction],
-) -> quench_runtime::dataflow::BitSet {
-    let mut entered = quench_runtime::dataflow::BitSet::with_capacity(code.len());
+) -> quench_runtime::bitset::BitSet {
+    let mut entered = quench_runtime::bitset::BitSet::new(code.len());
     for (pc, instruction) in code.iter().enumerate() {
         quench_runtime::bytecode::for_each_instruction_successor(pc, *instruction, |successor| {
             if successor != pc + 1 {
-                entered.insert(successor);
+                entered.insert_growing(successor);
             }
         });
     }
@@ -21,7 +21,7 @@ pub(super) fn branch_targets(
 /// between the two.
 pub(super) fn straight_definition(
     code: &[quench_runtime::bytecode::WideInstruction],
-    entered: &quench_runtime::dataflow::BitSet,
+    entered: &quench_runtime::bitset::BitSet,
     call: usize,
 ) -> Option<usize> {
     let callee = code[call].register_b();

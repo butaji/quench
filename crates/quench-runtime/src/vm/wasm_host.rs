@@ -243,7 +243,6 @@ impl Vm {
                 .into_iter()
                 .chain(args.iter().copied()),
         );
-        self.profile.call_target(0, args.len());
         let import = WasmJsImport {
             target,
             memcpy_capture,

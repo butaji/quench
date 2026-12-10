@@ -27,11 +27,11 @@ mod backing_address_tests;
 
 /// A typed array's view of its buffer, as an element access reads it (`Vm::typed_array_view`).
 #[derive(Clone, Copy)]
-struct TypedArrayView {
-    kind: TypedArrayKind,
-    buffer: Value,
-    offset: usize,
-    length: crate::heap::ViewLength,
+pub(in crate::vm) struct TypedArrayView {
+    pub(in crate::vm) kind: TypedArrayKind,
+    pub(in crate::vm) buffer: Value,
+    pub(in crate::vm) offset: usize,
+    pub(in crate::vm) length: crate::heap::ViewLength,
 }
 
 impl TypedArrayView {
@@ -50,6 +50,32 @@ impl TypedArrayView {
     #[inline(always)]
     fn element(self, index: usize, byte_length: usize) -> Option<usize> {
         (index < self.length_within(byte_length)).then(|| self.offset + index * self.kind.width())
+    }
+
+    /// Element count when `self` is a non-BigInt, fixed-length view on an attached, non-resizable
+    /// buffer in `heap`; `None` for any resizable, detached, tracking, or BigInt view.
+    pub(in crate::vm) fn plain_fixed_length(self, heap: &crate::heap::Heap) -> Option<usize> {
+        if self.kind.is_bigint() {
+            return None;
+        }
+        let length = self.length.get()?;
+        matches!(
+            heap.get(self.buffer),
+            Some(Cell::ArrayBuffer {
+                detached: false,
+                resizable: false,
+                ..
+            })
+        )
+        .then_some(length)
+    }
+
+    /// Byte range `[offset, offset + length * width)` occupied inside the backing buffer.
+    pub(in crate::vm) fn byte_range(self, length: usize) -> std::ops::Range<usize> {
+        let end = self
+            .offset
+            .saturating_add(length.saturating_mul(self.kind.width()));
+        self.offset..end
     }
 }
 

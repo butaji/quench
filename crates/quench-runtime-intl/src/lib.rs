@@ -126,7 +126,6 @@ pub(crate) mod intl_prelude {
         IteratorRecord, Native, Object, ProtoLink, ProxyKind, RootId, StackData, TypedArrayKind,
         WeakHandle,
     };
-    pub use quench_runtime::profile::{CallSource, Profile, TerminalCall};
     pub use quench_runtime::staged::add_plan::{
         AddSite, Transition, concrete_add_property, concrete_set_function_name,
     };

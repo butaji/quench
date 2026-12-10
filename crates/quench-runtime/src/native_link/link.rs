@@ -187,13 +187,6 @@ impl NativeSupport {
             ])
             .arg("-C")
             .arg(format!("opt-level={}", self.optimization))
-            // `QUENCH_IMAGE_RUSTC_ARGS` (whitespace-separated) adds driver options, such as
-            // `-C target-feature=+crt-static`, to measure link variants of an image.
-            .args(
-                std::env::var("QUENCH_IMAGE_RUSTC_ARGS")
-                    .unwrap_or_default()
-                    .split_whitespace(),
-            )
             .arg(driver);
         Ok(command)
     }
@@ -315,7 +308,7 @@ impl NativeSupport {
         Ok(())
     }
 
-    /// The image objects, the linker's map, and `QUENCH_EXTRA_LINK_ARGS` diagnostics.
+    /// The image objects and the linker's map.
     fn add_objects(&self, command: &mut Command, inputs: &NativeImageInputs, executable: &Path) {
         for object in inputs.objects() {
             command
@@ -345,26 +338,6 @@ impl NativeSupport {
                 "-C",
             ])
             .arg(format!("link-arg={}", map.display()));
-        add_extra_link_args(command);
-    }
-}
-
-/// `QUENCH_EXTRA_LINK_ARGS` (whitespace-separated linker driver arguments, such as
-/// `-Wl,--why-live=SYMBOL`) diagnoses what keeps code in an image: in every link, or in
-/// the `QUENCH_EXTRA_LINK_ROUND`th alone, counted from 1, of a compile that links again
-/// until the operations it keeps settle.
-fn add_extra_link_args(command: &mut Command) {
-    static LINKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let link = LINKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    let round = std::env::var("QUENCH_EXTRA_LINK_ROUND")
-        .ok()
-        .and_then(|round| round.parse::<usize>().ok());
-    if let Some(extra) = std::env::var_os("QUENCH_EXTRA_LINK_ARGS")
-        .filter(|_| round.is_none_or(|round| round == link))
-    {
-        for argument in extra.to_string_lossy().split_whitespace() {
-            command.arg("-C").arg(format!("link-arg={argument}"));
-        }
     }
 }
 

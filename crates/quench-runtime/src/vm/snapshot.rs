@@ -69,11 +69,7 @@ impl Vm {
     ) -> SnapshotResult<ResidualProgram> {
         self.restore_snapshot_state(bytes, None, read_host)?;
         let main = self.rebased_entry(entry)?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("snapshot_entry");
         self.install_restored_main(Rc::new(main.clone()));
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("snapshot_ready");
         Ok(main)
     }
 
@@ -83,8 +79,6 @@ impl Vm {
         native: Option<&ResidualProgram>,
         read_host: impl FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
     ) -> SnapshotResult<()> {
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("snapshot_restore_begin");
         let mut reader = Reader::new(
             (*bytes).as_ref(),
             Some(self.execution.host_statics.kept_bytes_read),
@@ -92,25 +86,17 @@ impl Vm {
         self.read_header(&mut reader, native)?;
         quench_alloc::align_dump_phase();
         self.read_atoms(&mut reader, native.map(|program| &program.atoms))?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("snapshot_atoms");
         quench_alloc::align_dump_phase();
         self.read_heap(&mut reader)?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("snapshot_heap");
         self.read_realm_and_programs(&mut reader, &bytes)?;
         quench_alloc::align_dump_phase();
         self.read_shapes(&mut reader)?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("snapshot_shapes");
         self.read_symbols_and_descriptors(&mut reader)?;
         quench_alloc::align_dump_phase();
         self.read_function_values(&mut reader)?;
         self.read_module_functions(&mut reader)?;
         self.read_host_state(&mut reader, read_host)?;
         reader.finish()?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("snapshot_host");
         Ok(())
     }
 
@@ -123,12 +109,8 @@ impl Vm {
         quench_alloc::align_dump_phase();
         self.read_realm(reader)?;
         self.read_runtime_tables(reader)?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("snapshot_realm");
         quench_alloc::align_dump_phase();
         self.programs = ProgramStore::read_snapshot(reader, bytes, &self.atom.sequence)?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("snapshot_programs");
         Ok(())
     }
 

@@ -1,7 +1,7 @@
 # Derivation debt: each place a tier decides an opcode's meaning outside its staged row
 # (`tests/staged_guards/coverage.rs`, `tiers_derive_opcode_meaning_from_the_interpreter`). Lines are
 # `file token count`; counts may only shrink, and a new line fails. Goal: an empty file.
-# total 203
+# total 199
 ../../quench-runtime-engine/src/compiled/base_body.rs query:is_load_const_opcode 1
 ../../quench-runtime-engine/src/compiled/base_region/call_plan/inline.rs query:is_get_field 2
 ../../quench-runtime-engine/src/compiled/base_region/call_plan/inline.rs query:is_load_this 2
@@ -28,8 +28,6 @@
 ../../quench-runtime-engine/src/compiled/base_region/sites.rs query:is_binary 1
 ../../quench-runtime-engine/src/compiled/base_region/sites.rs query:is_jump_binary_false 1
 ../../quench-runtime-engine/src/compiled/base_region/steps/lowering.rs query:is_binary_instruction 2
-../../quench-runtime-engine/src/compiled/diagnostics.rs query:is_get_field 1
-../../quench-runtime-engine/src/compiled/diagnostics.rs query:is_jump_binary_false 1
 ../../quench-runtime-engine/src/compiled/facts/flow.rs query:is_numeric_binary 1
 ../../quench-runtime-engine/src/compiled/facts/flow.rs query:is_numeric_unary 1
 ../../quench-runtime-engine/src/compiled/facts/flow.rs query:is_unary 1
@@ -57,8 +55,6 @@
 ../../quench-runtime-engine/src/compiled/osr_compile/loop_shapes.rs query:is_get_field 1
 ../../quench-runtime-engine/src/compiled/region_facts/native_calls.rs query:is_call 1
 ../../quench-runtime-engine/src/compiled/wasm_stitch_roots.rs query:is_call 2
-../../quench-runtime-engine/src/dispatch_fast/environment_steps.rs fn:lane_* 1
-../../quench-runtime-engine/src/dispatch_fast/field_define_rows.rs fn:lane_* 1
 ../../quench-runtime-engine/src/dispatch_fast/inlined_views/construction.rs query:is_get_field 1
 ../../quench-runtime-engine/src/dispatch_fast/int_steps.rs query:is_compare_jump 1
 ../../quench-runtime-engine/src/dispatch_fast/int_steps.rs query:is_inc_dec_opcode 1
