@@ -1,5 +1,6 @@
 use super::body_lexical::lexical_names;
 use super::*;
+use crate::bitset::BitSet;
 
 impl<'a> Compiler<'a> {
     pub(super) fn collect_body_lexical_bindings(
@@ -97,7 +98,7 @@ impl<'a> Compiler<'a> {
         body: &[Statement<'_>],
         expression_body: Option<&Expression<'_>>,
         locals: &[Atom],
-        function_scope: &FxHashSet<Atom>,
+        function_scope: &BitSet,
         lexical_atoms: &[Atom],
         self_binding_slot: Option<u16>,
     ) -> PromotedLocalPlan {
@@ -168,7 +169,7 @@ impl<'a> Compiler<'a> {
         arguments_only: Option<usize>,
         parameters_only: bool,
         own_arguments: Option<(bool, &[Atom])>,
-        function_scope: &FxHashSet<Atom>,
+        function_scope: &BitSet,
         lexical_atoms: &[Atom],
         self_binding_slot: Option<u16>,
     ) -> Vec<u16> {
@@ -197,12 +198,12 @@ impl<'a> Compiler<'a> {
     pub(super) fn self_name_binding(
         &mut self,
         name_binding: Option<Atom>,
-        function_scope: &FxHashSet<Atom>,
+        function_scope: &BitSet,
         locals: &mut Vec<Atom>,
         id: u32,
     ) -> Option<(Atom, Atom)> {
         name_binding.and_then(|source_name| {
-            if function_scope.contains(&source_name) {
+            if function_scope.contains(source_name as usize) {
                 None
             } else {
                 let name = self.atoms[source_name as usize].to_string();

@@ -1,4 +1,5 @@
 use super::*;
+use crate::bitset::BitSet;
 
 mod array_literal;
 mod call;
@@ -130,7 +131,7 @@ pub(super) struct Enumeration {
 /// What a function's compiler opens over: its frame bindings, its scopes and its promoted locals.
 pub(super) struct FunctionFrame<'s> {
     pub(super) locals: Vec<Atom>,
-    pub(super) function_scope: FxHashSet<Atom>,
+    pub(super) function_scope: BitSet,
     pub(super) annex_b_collisions: super::early::AnnexBCollisions,
     pub(super) scopes: super::capture_scope::ScopeChain,
     pub(super) function_id: u32,
@@ -337,7 +338,7 @@ pub(super) struct FunctionCompiler<'a, 'b> {
     /// The expression being compiled is the last operand its consumer evaluates, which
     /// then executes at once; a clobbered local read there may alias its register.
     pub(super) last_operand: bool,
-    function_scope: FxHashSet<Atom>,
+    function_scope: BitSet,
     annex_b_collisions: super::early::AnnexBCollisions,
     pub(super) scopes: super::capture_scope::ScopeChain,
     pub(super) function_id: u32,

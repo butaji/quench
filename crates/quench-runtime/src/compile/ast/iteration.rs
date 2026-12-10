@@ -11,7 +11,7 @@ use left::iteration_key_name;
 impl FunctionCompiler<'_, '_> {
     /// The closures that may die with their iteration (`IterationClosureFinder`): in strict code
     /// alone, where no legacy `caller` hands one out.
-    pub(super) fn iteration_call_only(&self) -> Option<&FxHashSet<u32>> {
+    pub(super) fn iteration_call_only(&self) -> Option<&StartSet> {
         self.strict.then_some(&self.owner.prototype_unobservable)
     }
 

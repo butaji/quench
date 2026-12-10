@@ -183,7 +183,7 @@ impl<'a> Compiler<'a> {
             names: Default::default(),
             private_name_references: 0,
             captured_name_scopes: FxHashMap::default(),
-            prototype_unobservable: FxHashSet::default(),
+            prototype_unobservable: StartSet::default(),
             script: Default::default(),
             constants: SiteTable::default(),
             functions: replay::FunctionTable::default(),
@@ -298,7 +298,7 @@ impl<'a> Compiler<'a> {
             .functions
             .get(id)
             .and_then(|function| function.source_span)
-            .is_some_and(|span| self.names.invoked_functions.remove(&span.start));
+            .is_some_and(|span| self.names.invoked_functions.remove(span.start));
         if self.replays.replay_target.is_none()
             && self.replays.replayable_source
             && !invoked

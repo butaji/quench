@@ -1,5 +1,5 @@
 use super::*;
-use rustc_hash::FxHashSet;
+use crate::bitset::BitSet;
 
 /// The one body of a statement that holds a single nested statement.
 fn single_body<'s, 'a>(statement: &'s Statement<'a>) -> Option<&'s Statement<'a>> {
@@ -16,8 +16,8 @@ fn single_body<'s, 'a>(statement: &'s Statement<'a>) -> Option<&'s Statement<'a>
 pub(super) struct LocalsWalk<'c, 'a, 'w> {
     pub(super) compiler: &'c mut Compiler<'a>,
     pub(super) output: &'w mut Vec<Atom>,
-    pub(super) seen: &'w mut FxHashSet<Atom>,
-    pub(super) function_scope: &'w mut FxHashSet<Atom>,
+    pub(super) seen: &'w mut BitSet,
+    pub(super) function_scope: &'w mut BitSet,
     pub(super) strict: bool,
     pub(super) implicit_arguments_binding: bool,
     pub(super) annex_b_collisions: &'w early::AnnexBCollisions,
@@ -223,8 +223,8 @@ impl LocalsWalk<'_, '_, '_> {
             return;
         };
         let atom = self.compiler.atom(name);
-        self.function_scope.insert(atom);
-        if self.seen.insert(atom) {
+        self.function_scope.insert_growing(atom as usize);
+        if self.seen.insert_growing(atom as usize) {
             self.output.push(atom);
         }
     }
@@ -240,9 +240,9 @@ impl LocalsWalk<'_, '_, '_> {
         super::super::early::pattern_names(pattern, &mut |name| {
             let atom = compiler.atom(name);
             if belongs_to_function_scope {
-                function_scope.insert(atom);
+                function_scope.insert_growing(atom as usize);
             }
-            if seen.insert(atom) {
+            if seen.insert_growing(atom as usize) {
                 output.push(atom);
             }
         });

@@ -75,7 +75,7 @@ pub(super) struct Compiler<'a> {
     >,
     /// The source starts of the function expressions whose `prototype` no program text
     /// observes (`call_only`); empty where the source was not analyzed.
-    pub(super) prototype_unobservable: FxHashSet<u32>,
+    pub(super) prototype_unobservable: StartSet,
     pub(super) script: ScriptFacts,
     pub(super) constants: SiteTable<'a, Constant>,
     pub(super) functions: replay::FunctionTable<'a>,
@@ -121,7 +121,7 @@ pub(super) struct CompileSites<'a> {
 pub(super) struct LazyBodyState<'a> {
     /// In a replay, the starts of the function bodies the load released
     /// (`ProgramReplay::lazy_bodies`), which the replay releases too (`Nesting::Recorded`).
-    pub(super) lazy_bodies: FxHashSet<u32>,
+    pub(super) lazy_bodies: StartSet,
     /// The starts of the function bodies compiled from their source parsed again, which a
     /// replay stands in the same way (`ProgramReplay::lazy_bodies`).
     pub(super) lazy_compiled: Vec<u32>,
@@ -134,8 +134,8 @@ pub(super) struct LazyBodyState<'a> {
     pub(super) lazy_arenas: Vec<Allocator>,
     /// The starts of the lazily parsed functions whose bodies compile as a stream of statement
     /// runs (`statement_stream`), and the body the next function compiles streams.
-    pub(super) streamed: FxHashSet<u32>,
-    pub(super) stream_candidates: FxHashSet<u32>,
+    pub(super) streamed: StartSet,
+    pub(super) stream_candidates: StartSet,
     pub(super) body_stream: Option<statement_stream::StreamedBody>,
     /// The run of a streamed function's body this chunk compiles (`StreamRun`).
     pub(super) stream_run: Option<&'a statement_stream::StreamRun>,
@@ -189,7 +189,7 @@ pub(super) struct NameState {
     pub(super) dynamic_binding_scopes: u32,
     /// The source starts of function expressions called where they are made or marked as
     /// about to run, which keep their records (`note_invoked_callee`).
-    pub(super) invoked_functions: FxHashSet<u32>,
+    pub(super) invoked_functions: StartSet,
     pub(super) private_name_labels: FxHashMap<(u32, u32), String>,
     pub(super) private_name_overrides: crate::dense_map::DenseMap<String>,
     /// The lexical bindings of the functions being compiled (`ast::LexicalNames`).
@@ -341,4 +341,86 @@ impl<'a> From<&'a Constant> for ConstantKey<'a> {
             Constant::Undefined => Self::Undefined,
         }
     }
+}
+
+/// A set of source starts (byte offsets of functions), kept sorted: membership is a binary
+/// search, and iteration is ascending.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct StartSet(Vec<u32>);
+
+impl StartSet {
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(super) fn contains(&self, start: u32) -> bool {
+        self.0.binary_search(&start).is_ok()
+    }
+
+    /// The starts, ascending.
+    pub(super) fn iter(&self) -> impl Iterator<Item = u32> + '_ {
+        self.0.iter().copied()
+    }
+
+    /// Adds `start`; whether it was absent.
+    pub(super) fn insert(&mut self, start: u32) -> bool {
+        match self.0.binary_search(&start) {
+            Ok(_) => false,
+            Err(slot) => {
+                self.0.insert(slot, start);
+                true
+            }
+        }
+    }
+
+    /// Removes `start`; whether it was present.
+    pub(super) fn remove(&mut self, start: u32) -> bool {
+        match self.0.binary_search(&start) {
+            Ok(slot) => {
+                self.0.remove(slot);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+}
+
+impl Extend<u32> for StartSet {
+    fn extend<I: IntoIterator<Item = u32>>(&mut self, starts: I) {
+        self.0.extend(starts);
+        self.0.sort_unstable();
+        self.0.dedup();
+    }
+}
+
+impl FromIterator<u32> for StartSet {
+    fn from_iter<I: IntoIterator<Item = u32>>(starts: I) -> Self {
+        let mut set = Self::default();
+        set.extend(starts);
+        set
+    }
+}
+
+impl IntoIterator for StartSet {
+    type Item = u32;
+    type IntoIter = std::vec::IntoIter<u32>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter()
+    }
+}
+
+/// The set of `atoms`, one bit per atom index.
+pub(super) fn atom_set(atoms: impl IntoIterator<Item = Atom>) -> crate::bitset::BitSet {
+    let mut set = crate::bitset::BitSet::default();
+    atoms.into_iter().for_each(|atom| {
+        set.insert_growing(atom as usize);
+    });
+    set
+}
+
+/// Keeps the atoms of `set` that `keep` accepts.
+pub(super) fn retain_atoms(set: &mut crate::bitset::BitSet, mut keep: impl FnMut(Atom) -> bool) {
+    let dropped: Vec<usize> = set.iter().filter(|&index| !keep(index as Atom)).collect();
+    dropped.into_iter().for_each(|index| set.remove(index));
 }

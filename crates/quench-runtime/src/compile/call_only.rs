@@ -15,6 +15,7 @@
 pub(in crate::compile) mod deferred;
 pub(super) use deferred::{compiles_at_load, invoked_where_made};
 
+use crate::compile::StartSet;
 use oxc_ast::ast::{
     ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, AssignmentTarget,
     CallExpression, Expression, ExpressionStatement, Function, IdentifierReference,
@@ -58,13 +59,13 @@ pub(super) fn prototype_unobservable_functions<'a>(
     semantic: &Semantic<'a>,
     program: &oxc_ast::ast::Program<'a>,
     reached: &FxHashSet<Box<str>>,
-) -> FxHashSet<u32> {
+) -> StartSet {
     let scoping = semantic.scoping();
     let evaluated = direct_eval_scopes(scoping);
     let mut uses = References::default();
     uses.visit_program(program);
     let root = scoping.root_scope_id();
-    let mut found = FxHashSet::default();
+    let mut found = StartSet::default();
     for (symbol, initial) in &uses.declarators {
         let scope = scoping.symbol_scope_id(*symbol);
         if scope == root

@@ -139,7 +139,7 @@ impl FunctionCompiler<'_, '_> {
             let Some(&slot) = self.regs.local_slots.get(&atom) else {
                 continue;
             };
-            let declared = !self.modes.dynamic_eval && self.function_scope.contains(&atom);
+            let declared = !self.modes.dynamic_eval && self.function_scope.contains(atom as usize);
             let visible = !self.parameters.context
                 || usize::from(slot) < self.parameters.local_count
                 || Some(slot) == self.parameters.arguments_slot;

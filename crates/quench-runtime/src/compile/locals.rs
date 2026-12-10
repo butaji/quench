@@ -1,5 +1,5 @@
 use super::*;
-use rustc_hash::FxHashSet;
+use crate::bitset::BitSet;
 
 impl Compiler<'_> {
     pub(super) fn collect_locals(
@@ -9,8 +9,8 @@ impl Compiler<'_> {
         strict: bool,
         implicit_arguments_binding: bool,
         annex_b_collisions: &early::AnnexBCollisions,
-    ) -> FxHashSet<Atom> {
-        let mut seen: FxHashSet<_> = output.iter().copied().collect();
+    ) -> BitSet {
+        let mut seen = atom_set(output.iter().copied());
         let mut function_scope = seen.clone();
         self.collect_locals_into(
             body,
@@ -57,8 +57,8 @@ impl Compiler<'_> {
         &mut self,
         body: &[Statement<'_>],
         output: &mut Vec<Atom>,
-        seen: &mut FxHashSet<Atom>,
-        function_scope: &mut FxHashSet<Atom>,
+        seen: &mut BitSet,
+        function_scope: &mut BitSet,
         strict: bool,
         implicit_arguments_binding: bool,
         nested: bool,

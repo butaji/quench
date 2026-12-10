@@ -17,7 +17,7 @@ pub(super) type NativeRequests<'r> = Option<(
 pub(super) struct Analysis<'r> {
     pub(super) private_name_ids: FxHashMap<(u32, u32), u32>,
     pub(super) private_name_labels: FxHashMap<(u32, u32), String>,
-    pub(super) prototype_unobservable: FxHashSet<u32>,
+    pub(super) prototype_unobservable: StartSet,
     pub(super) private_aliases: crate::dense_map::DenseMap<String>,
     pub(super) native_requests: NativeRequests<'r>,
     #[cfg(feature = "verify-replay")]

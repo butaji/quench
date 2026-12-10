@@ -15,13 +15,13 @@ struct IterationClosureFinder<'s> {
     found: bool,
     /// The closures that may die with their iteration (`Compiler::prototype_unobservable`),
     /// none in sloppy code.
-    call_only: Option<&'s FxHashSet<u32>>,
+    call_only: Option<&'s StartSet>,
     /// Inside the loop's head, whose bindings each iteration copies: any closure there counts.
     head: bool,
 }
 
 impl<'s> IterationClosureFinder<'s> {
-    fn new(call_only: Option<&'s FxHashSet<u32>>) -> Self {
+    fn new(call_only: Option<&'s StartSet>) -> Self {
         Self {
             found: false,
             call_only,
@@ -44,15 +44,13 @@ impl<'s> IterationClosureFinder<'s> {
         // head, any closure inside it counts.
         let mut inner = IterationClosureFinder::new(None);
         match value.without_parentheses() {
-            Expression::FunctionExpression(function)
-                if call_only.contains(&function.span.start) =>
-            {
+            Expression::FunctionExpression(function) if call_only.contains(function.span.start) => {
                 inner.visit_formal_parameters(&function.params);
                 if let Some(body) = &function.body {
                     inner.visit_function_body(body);
                 }
             }
-            Expression::ArrowFunctionExpression(arrow) if call_only.contains(&arrow.span.start) => {
+            Expression::ArrowFunctionExpression(arrow) if call_only.contains(arrow.span.start) => {
                 inner.visit_formal_parameters(&arrow.params);
                 inner.visit_arrow_function_body(&arrow.body);
             }
@@ -105,7 +103,7 @@ pub(super) fn iteration_may_capture_bindings(
     left: &ForStatementLeft<'_>,
     right: &Expression<'_>,
     body: &Statement<'_>,
-    call_only: Option<&FxHashSet<u32>>,
+    call_only: Option<&StartSet>,
 ) -> bool {
     let mut finder = IterationClosureFinder::new(call_only);
     if let ForStatementLeft::VariableDeclaration(declaration) = left {
@@ -120,7 +118,7 @@ pub(super) fn iteration_may_capture_bindings(
 /// iteration it captured (`IterationClosureFinder`).
 pub(in crate::compile::ast) fn for_loop_may_capture_bindings(
     item: &ForStatement<'_>,
-    call_only: Option<&FxHashSet<u32>>,
+    call_only: Option<&StartSet>,
 ) -> bool {
     let mut finder = IterationClosureFinder::new(call_only);
     if let Some(init) = &item.init {

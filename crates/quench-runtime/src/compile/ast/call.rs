@@ -66,7 +66,7 @@ impl FunctionCompiler<'_, '_> {
 
     /// Whether this function itself binds `atom`, apart from the scopes it is nested in.
     pub(in crate::compile) fn binds_own_name(&self, atom: Atom) -> bool {
-        self.function_scope.contains(&atom) || self.active_lexical_binding(atom).is_some()
+        self.function_scope.contains(atom as usize) || self.active_lexical_binding(atom).is_some()
     }
 
     pub(super) fn logical(
@@ -314,7 +314,11 @@ impl FunctionCompiler<'_, '_> {
                     != self.private_name_references,
                 direct: direct.clone(),
                 scopes: self.scopes.clone(),
-                function_scope: self.function_scope.iter().copied().collect(),
+                function_scope: self
+                    .function_scope
+                    .iter()
+                    .map(|atom| atom as Atom)
+                    .collect(),
             },
         );
         crate::bytecode::NameBindings::new(direct, Vec::new(), None)

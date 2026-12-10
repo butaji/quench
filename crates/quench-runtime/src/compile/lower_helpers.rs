@@ -1,4 +1,5 @@
 use super::*;
+use crate::bitset::BitSet;
 
 /// Whether a load lowers every record it keeps instead of leaving it to the record's first
 /// read: under `verify-replay`, and in tests that compare the two (`LOWER_AT_LOAD`).
@@ -102,7 +103,7 @@ pub(super) fn promotes_plain_locals(
 /// function-in-block names that collide with its bindings.
 pub(super) struct FunctionLocals {
     pub(super) locals: Vec<Atom>,
-    pub(super) function_scope: FxHashSet<Atom>,
+    pub(super) function_scope: BitSet,
     pub(super) parameter_local_count: usize,
     pub(super) annex_b_collisions: early::AnnexBCollisions,
 }
@@ -134,7 +135,7 @@ pub(super) fn arguments_binding_slot(
             .map(|slot| slot as u16)
     } else {
         layout.locals.push(arguments);
-        layout.function_scope.insert(arguments);
+        layout.function_scope.insert_growing(arguments as usize);
         Some((layout.locals.len() - 1) as u16)
     }
 }

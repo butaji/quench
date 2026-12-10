@@ -113,8 +113,8 @@ impl<'a> Compiler<'a> {
         context: replay::PlainFunctionContext,
     ) -> u32 {
         if self.replays.replay_target.is_none()
-            && (self.lazy.streamed.contains(&function.span.start)
-                || self.lazy.stream_candidates.contains(&function.span.start)
+            && (self.lazy.streamed.contains(function.span.start)
+                || self.lazy.stream_candidates.contains(function.span.start)
                     && self.body_streams(function, &context))
             && let Some(id) = self.compile_streamed_function(function, &context)
         {
@@ -215,7 +215,7 @@ impl<'a> Compiler<'a> {
             offset,
             function.span.start.wrapping_sub(offset),
             self.source_type,
-            lazy_bodies::Nesting::Recorded(&FxHashSet::default()),
+            lazy_bodies::Nesting::Recorded(&StartSet::default()),
             self.body_type_names(),
         )
         .ok()?;

@@ -162,7 +162,7 @@ impl FunctionCompiler<'_, '_> {
         let atom = self.parameter_binding_atom(atom);
         if self.active_lexical_binding(atom).is_some()
             || self.regs.local_slots.contains_key(&atom)
-            || self.function_scope.contains(&atom)
+            || self.function_scope.contains(atom as usize)
         {
             return None;
         }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::bitset::BitSet;
 use crate::bytecode::RETURN_OP;
 
 /// An arrow's locals and the scope facts its body compiles against (`Compiler::arrow_locals`).
@@ -8,7 +9,7 @@ struct ArrowLocals {
     parameter_atoms: Vec<Atom>,
     parameter_local_count: usize,
     locals: Vec<Atom>,
-    function_scope: FxHashSet<Atom>,
+    function_scope: BitSet,
     annex_b_collisions: early::AnnexBCollisions,
     body_lexicals: Vec<(Atom, LexicalBindingKind)>,
     lexical_atoms: Vec<Atom>,
@@ -33,7 +34,7 @@ impl Compiler<'_> {
             return id;
         }
         let id = self.functions.reserve();
-        let call_only = self.prototype_unobservable.contains(&value.span.start);
+        let call_only = self.prototype_unobservable.contains(value.span.start);
         let source_span = self.source_span(value.span);
         let locals = self.arrow_locals(value, context.inherited_strict);
         let plan = self.arrow_plan(value, &locals, context);
@@ -66,7 +67,7 @@ impl Compiler<'_> {
         let environment_atoms = locals
             .iter()
             .copied()
-            .filter(|atom| function_scope.contains(atom))
+            .filter(|atom| function_scope.contains(*atom as usize))
             .collect();
         ArrowLocals {
             strict,
@@ -89,7 +90,7 @@ impl Compiler<'_> {
         value: &oxc_ast::ast::ArrowFunctionExpression<'_>,
         locals: &mut Vec<Atom>,
         strict: bool,
-    ) -> (FxHashSet<Atom>, early::AnnexBCollisions) {
+    ) -> (BitSet, early::AnnexBCollisions) {
         match &value.body {
             oxc_ast::ast::ArrowFunctionBody::FunctionBody(body) => {
                 let collisions = self.annex_b_collisions(&body.statements);
@@ -98,7 +99,7 @@ impl Compiler<'_> {
                 (scope, collisions)
             }
             _ => (
-                locals.iter().copied().collect(),
+                atom_set(locals.iter().copied()),
                 early::AnnexBCollisions::default(),
             ),
         }

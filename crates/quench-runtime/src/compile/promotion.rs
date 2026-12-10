@@ -1,6 +1,7 @@
 //! Which of a function's locals promote to registers: the slots its parameters, its hidden
 //! argument slots and its function-scope bindings hold, less those a body's own names shadow.
 use super::*;
+use crate::bitset::BitSet;
 
 /// Whether the body promotes only its parameters. A body that makes functions keeps its locals
 /// for the capture layout to split (`capture_layout`, `frame_registers`), but a parameter none of
@@ -31,7 +32,7 @@ pub(super) fn promotable_local_slots(
     parameters_only: bool,
     own_arguments: Option<(bool, &[Atom])>,
     arguments_atom: Atom,
-    function_scope: &FxHashSet<Atom>,
+    function_scope: &BitSet,
     lexical_atoms: &[Atom],
     self_binding_slot: Option<u16>,
 ) -> Vec<u16> {
@@ -49,7 +50,7 @@ pub(super) fn promotable_local_slots(
         } else {
             // A function-scope binding that the body's lexical names, its `arguments` and the
             // self binding do not shadow; a compiler-made name (`\0`-led) never promotes.
-            function_scope.contains(&atom)
+            function_scope.contains(atom as usize)
                 && !lexical_atoms.contains(&atom)
                 && atom != arguments_atom
                 && self_binding_slot != Some(slot)

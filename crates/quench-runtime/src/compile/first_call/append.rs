@@ -112,7 +112,7 @@ impl ParsedChunk<'_> {
         &mut self,
         compiler: &mut Compiler<'_>,
         declared: crate::bytecode::DeclaredTypes,
-        prototype_unobservable: Starts,
+        prototype_unobservable: StartSet,
         typescript: bool,
     ) {
         compiler.script.declared_types = declared;
@@ -261,14 +261,14 @@ fn chunk_analysis(
     name: &str,
     skimmed: Option<(&str, usize)>,
     checked: bool,
-) -> Option<Starts> {
+) -> Option<StartSet> {
     if !chunk_parses_alone(parsed, skimmed.is_some()) {
         return None;
     }
     if skimmed
         .is_some_and(|(text, own)| !text.contains('#') && text.matches("function").count() <= own)
     {
-        return Some(Starts::default());
+        return Some(StartSet::default());
     }
     let semantic = semantic_stats::checked_semantic(&parsed.program, name, checked).ok()?;
     let private_name_ids = private_name_ids(&semantic.semantic);
@@ -346,7 +346,7 @@ impl<'a> Compiler<'a> {
             with_depth: 0,
             inherited_strict: false,
             prototype_unobservable: expression
-                && self.prototype_unobservable.contains(&node.span.start),
+                && self.prototype_unobservable.contains(node.span.start),
         };
         self.compile_plain_function(node, context)
     }

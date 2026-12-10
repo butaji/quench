@@ -21,6 +21,7 @@
 //! The facts a solve writes are joins, so a lookup that skips them rejoins nothing the heap does not hold already.
 use super::heap::Facts;
 use super::kinds::{Argc, Call, FunctionKinds, Val};
+use quench_runtime::bitset::BitSet;
 
 /// One function's last solve: the parameters and `this` it read, the calls it saw, and the epochs of what it read.
 struct Solved {
@@ -150,7 +151,7 @@ impl Reuse {
             self.bump_arrays(&seen.arrays, &now.arrays);
             self.bump_arrays(&seen.grown, &now.grown);
             bump_each(&mut self.parents, &seen.parents, &now.parents);
-            bump_each(&mut self.boxed, &seen.boxed, &now.boxed);
+            bump_bits(&mut self.boxed, &seen.boxed, &now.boxed);
             self.settled += u64::from(seen.settled != now.settled);
             self.late += u64::from(was_late != late);
             self.shared += u64::from(shared_changed(&mut seen, &mut now));
@@ -353,7 +354,7 @@ fn shared_changed(seen: &mut Facts, now: &mut Facts) -> bool {
     seen.arrays.clear();
     seen.grown.clear();
     seen.parents.clear();
-    seen.boxed.clear();
+    seen.boxed = BitSet::default();
     seen.settled = now.settled;
     let env = std::mem::take(&mut now.env);
     let classes = std::mem::take(&mut now.classes);
@@ -370,6 +371,19 @@ fn shared_changed(seen: &mut Facts, now: &mut Facts) -> bool {
 /// The epoch at `at` of `epochs`, one per function.
 fn epoch_of(epochs: &[u64], at: u32) -> u64 {
     epochs.get(at as usize).copied().unwrap_or(0)
+}
+
+/// Raises the epoch of each bit that differs between `old` and `new`, one past either's end included.
+fn bump_bits(epochs: &mut Vec<u64>, old: &BitSet, new: &BitSet) {
+    let len = old.len().max(new.len());
+    if epochs.len() < len {
+        epochs.resize(len, 0);
+    }
+    for (at, epoch) in epochs.iter_mut().enumerate().take(len) {
+        if old.contains(at) != new.contains(at) {
+            *epoch += 1;
+        }
+    }
 }
 
 /// Raises the epoch of each entry that differs between `old` and `new`, one past either's end included.

@@ -418,7 +418,7 @@ impl FunctionCompiler<'_, '_> {
         super::super::early::collect_pattern_names(&parameter.pattern, &mut names);
         for name in names {
             let atom = self.owner.atom(&name);
-            if self.function_scope.contains(&atom) {
+            if self.function_scope.contains(atom as usize) {
                 continue;
             }
             if let Some(slot) = self.local_slot(atom) {

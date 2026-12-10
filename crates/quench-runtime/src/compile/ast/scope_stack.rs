@@ -102,7 +102,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     /// are the global object's, which a root whose names resolve statically reaches by name, as
     /// its functions do (`name_row`).
     pub(in crate::compile) fn frame_var(&self, atom: Atom) -> bool {
-        self.function_scope.contains(&atom)
+        self.function_scope.contains(atom as usize)
             && (self.function_id != 0
                 || self.owner.script.module_goal
                 || self.owner.eval_context.is_some()
