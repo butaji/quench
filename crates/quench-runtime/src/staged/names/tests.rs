@@ -4,8 +4,9 @@ use crate::bytecode::{Op, Operand, Register, WideInstruction};
 use crate::heap::EnvironmentSlots;
 use crate::staged::Operation as Row;
 use crate::staged::{
-    Concrete, Constant, Edge, EnvironmentFrame, Frame, GeneralBinary, GlobalBinding, GlobalFrame,
-    GatheredCall, GlobalName, LocalStep, NoPlans, NumericFrame, Operation, PropertyFrame, Protocol, Step, step,
+    ArithFrame, Concrete, Constant, Edge, EnvironmentFrame, Frame, GatheredCall, GeneralBinary,
+    GlobalBinding, GlobalFrame, GlobalName, LocalStep, NoPlans, NumericFrame, Operation,
+    PropertyFrame, Protocol, Step, step,
 };
 use crate::typed_ir::Type;
 mod environment_and_calls;

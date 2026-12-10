@@ -10,9 +10,9 @@ use quench_runtime::staged::numeric::{
     ArithmeticOperation, BitwiseOperation, IncDecOperation, RelationOperation, RemainderOperation,
 };
 use quench_runtime::staged::{
-    CallFrame, Concrete, Constant, Domain, Edge, ElementFrame, EnvironmentFrame, Float64, Frame,
-    GlobalFrame, Int32, IntFact, NegativeZero, NoPlans, NumberFact, NumberOperation, NumericFrame,
-    Operation, Overflow, PropertyFrame, Step, op_kind, step_of,
+    ArithFrame, CallFrame, Concrete, Constant, Domain, Edge, ElementFrame, EnvironmentFrame,
+    Float64, Frame, GlobalFrame, Int32, IntFact, NegativeZero, NoPlans, NumberFact,
+    NumberOperation, NumericFrame, Operation, Overflow, PropertyFrame, Step, op_kind, step_of,
 };
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 

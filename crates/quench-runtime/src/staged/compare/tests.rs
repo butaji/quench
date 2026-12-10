@@ -4,7 +4,8 @@ use crate::ValueType;
 use crate::bytecode::{Op, Register};
 use crate::staged::tests::ConcreteFrame;
 use crate::staged::{
-    Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalFrame, NoPlans, PropertyFrame, Stage,
+    ArithFrame, Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalFrame, NoPlans,
+    NumericFrame, PropertyFrame, Stage,
 };
 use crate::typed_ir::Type;
 use oxc_ast::ast::BinaryOperator;
