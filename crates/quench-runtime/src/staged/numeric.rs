@@ -92,33 +92,15 @@ pub use stage::NumericStage;
 #[path = "numeric/concrete.rs"]
 mod concrete;
 
-/// A constant operand's int32 and Number readings (`NumericFrame::constant_operand`). The stencil
-/// build holds no constant table, so there no constant reaches them.
-#[cfg(not(stencil_build))]
-#[inline(always)]
-fn constant_int(value: crate::Value) -> Option<i32> {
-    value.as_int()
-}
 #[cfg(stencil_build)]
 #[inline(always)]
 fn constant_int(_value: crate::Value) -> Option<i32> {
     None
 }
-#[cfg(not(stencil_build))]
-#[inline(always)]
-fn constant_number(value: crate::Value) -> Option<f64> {
-    value.as_number()
-}
 #[cfg(stencil_build)]
 #[inline(always)]
 fn constant_number(_value: crate::Value) -> Option<f64> {
     None
-}
-/// ToInt32 of a constant Number (`crate::value::number_to_u32`'s bits).
-#[cfg(not(stencil_build))]
-#[inline(always)]
-fn constant_int32(number: f64) -> i32 {
-    crate::value::number_to_u32(number) as i32
 }
 #[cfg(stencil_build)]
 #[inline(always)]

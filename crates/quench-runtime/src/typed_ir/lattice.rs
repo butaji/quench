@@ -159,12 +159,6 @@ impl Type {
         self.kinds() & !other.kinds() == 0
     }
 
-    /// The plain language set of both types' language types (no refinement): `join` of two language sets, const.
-    #[inline(always)]
-    pub(crate) const fn language_union(self, other: Self) -> Self {
-        Self::languages(self.kinds() | other.kinds())
-    }
-
     #[inline(always)]
     pub const fn is_direct_object_family(self) -> bool {
         matches!(

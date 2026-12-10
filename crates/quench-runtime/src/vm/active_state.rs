@@ -18,9 +18,6 @@ pub struct ActiveState {
     /// The staged row the general loop's fast prelude decoded for the instruction it dispatches and
     /// found the frame left: the arm that runs next takes it as declined, rather than decode and try it again.
     pub(super) pending_row: Option<crate::staged::Operation<u64, ()>>,
-    /// The step result a staged row stopped the general loop's run with (a return, a raise or a
-    /// suspension); the fast prelude takes it as the instruction's step result.
-    pub(super) row_stop: Option<Result<StepResult, JsError>>,
     /// The active program's context (`program_contexts`), kept by `set_active_program`: its
     /// cache layout and constants are one load from it.
     pub(super) context: *const ProgramContext,
@@ -40,7 +37,6 @@ impl ActiveState {
             prepared_roots: vec![],
             registers: std::ptr::null_mut(),
             pending_row: None,
-            row_stop: None,
             context: std::ptr::null(),
             field_entries: std::ptr::null(),
             program: ProgramId::MAIN,

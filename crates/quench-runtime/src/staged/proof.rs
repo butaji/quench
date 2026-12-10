@@ -83,11 +83,6 @@ impl<W: Copy> Int32<W> {
     pub fn by_fact(word: W, _fact: IntFact) -> Self {
         Int32(word)
     }
-    /// A word a staged row computed as an int32.
-    #[inline(always)]
-    pub(crate) fn of_row(word: W) -> Self {
-        Int32(word)
-    }
     /// The proved word.
     #[inline(always)]
     pub fn word(self) -> W {
@@ -448,8 +443,8 @@ impl<W: Copy> Viewed<W> {
 
 impl TypedViewFact {
     /// The loop's entry proved the view once (`entry::entry_typed` reads what it recorded), and a
-    /// row inside the loop reads under it. Only a stencil row makes one (and the tests).
-    #[cfg(any(stencil_build, test))]
+    /// row inside the loop reads under it. Only a stencil row makes one.
+    #[cfg(stencil_build)]
     pub(crate) const fn entry_guard() -> Self {
         TypedViewFact(())
     }

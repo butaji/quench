@@ -1,18 +1,13 @@
 //! The interpreter frame's row runner: a staged row steps over the frame, and the step it ends in
-//! becomes the edge, completion or suspension the general loop takes.
+//! becomes the edge or completion the general loop takes.
 
 use super::*;
 
 impl<'a> InterpreterFrame<'a> {
-    /// The run a row ends in, from the step it made: its edge, the frame's completion, or the
-    /// suspension the frame stashed for it. A row never suspends the lane or transfers it.
+    /// The run a row ends in, from the step it made: its edge or the frame's completion.
+    /// A row never suspends the lane or transfers it.
     #[inline]
-    pub(super) fn run_of(
-        self,
-        vm: *mut Vm,
-        instruction: WideInstruction,
-        step: Step<u64, InterpreterControl>,
-    ) -> RowRun {
+    pub(super) fn run_of(self, vm: *mut Vm, step: Step<u64, InterpreterControl>) -> RowRun {
         match step {
             Step::Value(_) => RowRun::Done(Edge::Following),
             Step::Unresolved => RowRun::Declined,
@@ -25,19 +20,6 @@ impl<'a> InterpreterFrame<'a> {
             }
             Step::Control(InterpreterControl::Throw(value)) => {
                 RowRun::Stop(Err(Self::thrown(vm, value)))
-            }
-            Step::Control(InterpreterControl::Await) => {
-                RowRun::Stop(Ok(StepResult::Suspend(Suspended::Await {
-                    value: self.stashed,
-                    destination: self.resume.expect("an await resumes into its destination"),
-                })))
-            }
-            Step::Control(InterpreterControl::Yield) => {
-                RowRun::Stop(Ok(StepResult::Suspend(Suspended::Yield {
-                    value: self.stashed,
-                    destination: instruction.result_register(),
-                    delegated_result: None,
-                })))
             }
         }
     }

@@ -166,6 +166,7 @@ pub(super) fn call_target<'s, 'a>(
 /// in non-strict Annex B code. Calls inside keys/default expressions remain valid.
 /// `invalid_target` of a parse, which only a call assignment target can fail
 /// (`ParserReturn::has_call_assignment_targets`).
+#[cfg(feature = "verify-replay")]
 pub(super) fn invalid_parsed_target(parsed: &ParserReturn<'_>) -> Option<Span> {
     parsed
         .has_call_assignment_targets

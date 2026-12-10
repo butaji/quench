@@ -7,8 +7,10 @@ use super::stopped_records::{StoppedRecordSweep, SweepFlags, SweepLists};
 use super::*;
 
 /// The `sweep_phase_nanos` slot of the slot sweep.
+#[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
 const SWEEP_PHASE_SLOTS: usize = 0;
 /// The `sweep_phase_nanos` slot of the record sweeps.
+#[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
 const SWEEP_PHASE_RECORDS: usize = 1;
 /// The strings sweep on a mark-pool worker once the heap holds this many cells: a quarter of the
 /// count that makes a parallel mark worth its hand-off.

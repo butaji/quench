@@ -154,6 +154,7 @@ impl Heap {
     #[quench_macros::test_visible]
     /// Keeps slot representations from now on (`ValueArena::track`), over the shape table
     /// `layouts` (`register_shape_layouts`), from what live objects hold.
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn track_slot_representations(&mut self, layouts: &[(usize, Option<(u32, usize)>)]) {
         self.properties.track();
         self.refresh_store_watch();

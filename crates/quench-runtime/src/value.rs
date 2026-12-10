@@ -24,11 +24,6 @@ static NARROW_UPPER_WORD_TABLE: [u64; NARROW_LOOKUP_CODES] = NARROW_UPPER_WORDS;
 /// The narrow-value facts compiled code decodes an inline property slot with (`NarrowLayout`'s
 /// constants live in `staged::value_encoding`): the runtime's own table reads.
 impl NarrowLayout {
-    /// Only codes selected by the decoder belong in a native image.
-    pub(crate) fn decode_words() -> &'static [u64] {
-        &NARROW_UPPER_WORD_TABLE[..=Self::CODE_MASK as usize]
-    }
-
     /// The address of the upper words by code, which lives as long as the process.
     #[inline(always)]
     pub fn upper_words() -> *const u64 {

@@ -107,25 +107,6 @@ impl EnvironmentSlots {
         .then_some(())
     }
 
-    /// `read_storage` and `write_storage` of one slot under one borrow and bounds test: `update`
-    /// maps the slot's ordinary value to the one it stores, or declines and stores nothing.
-    /// The old value and the stored one.
-    /// # Safety
-    /// As `write_storage`.
-    #[inline(always)]
-    pub(crate) unsafe fn update_storage(
-        storage: *const usize,
-        slot: usize,
-        update: impl FnOnce(Value) -> Option<Value>,
-    ) -> Option<(Value, Value)> {
-        // SAFETY: as guaranteed by the caller, for this update only.
-        let mut slots = unsafe { Self::borrow_storage(storage) }?;
-        let place = slots.dense_plain_mut(slot)?;
-        let old = *place;
-        *place = update(old)?;
-        Some((old, *place))
-    }
-
     /// Native entry's values/count projection of the same cached storage.
     /// # Safety
     /// As `read_storage`; the returned pointer expires with the original storage.
@@ -213,18 +194,6 @@ impl EnvironmentSlots {
     pub fn dense_plain(&self, slot: usize) -> Option<Value> {
         debug_assert!(!self.0.marked());
         let value = self.0.get(slot)?.0;
-        (!value.is_internal_marker()).then_some(value)
-    }
-    /// `dense` for writing.
-    #[inline(always)]
-    pub(crate) fn dense_mut(&mut self) -> Option<&mut Self> {
-        (!self.0.marked()).then_some(self)
-    }
-    /// `dense_plain`'s slot to write: an ordinary value's place, which a store replaces.
-    #[inline(always)]
-    pub(crate) fn dense_plain_mut(&mut self, slot: usize) -> Option<&mut Value> {
-        debug_assert!(!self.0.marked());
-        let value = &mut self.0.get_mut(slot)?.0;
         (!value.is_internal_marker()).then_some(value)
     }
     /// The value of a slot this environment owns; a shared slot lives in its owner.

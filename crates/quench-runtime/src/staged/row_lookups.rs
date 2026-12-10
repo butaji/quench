@@ -147,5 +147,3 @@ pub const fn row_op(row: u16) -> Op {
 pub(crate) const CALL_ROW: u16 = Op::Call as u16;
 pub const MOVE_ROW: u16 = Op::Move as u16;
 pub const GET_FIELD_ROW: u16 = Op::GetField as u16;
-pub(crate) const SET_FIELD_ROW: u16 = Op::SetField as u16;
-pub(crate) const SET_THIS_FIELD_ROW: u16 = Op::SetThisField as u16;

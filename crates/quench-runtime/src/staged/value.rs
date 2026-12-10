@@ -424,27 +424,6 @@ pub fn known_number_f64<M: MachineScalar>(machine: &mut M, bits: M::Word) -> M::
     machine.raw_select(integer, int, double)
 }
 
-/// The tagged Number test and unboxing of `bits`: `(decided, value)`. A non-NaN word is its own
-/// double; a NaN-space word is an int32 (its tag) or a double NaN, and any other tag is not a Number
-/// (`decided` is false). `value` is meaningful where `decided` holds.
-#[inline(always)]
-pub(crate) fn tagged_number_f64<M: MachineScalar>(
-    machine: &mut M,
-    bits: M::Word,
-) -> (M::Word, M::Word) {
-    let number = machine.raw_unary(Unary::Bitcast(Lane::F64), bits);
-    let ordered = machine.raw_compare(Relation::FloatEqual, number, number);
-    let nan = machine.raw_compare_imm(Relation::Equal, ordered, 0);
-    let integer = is_int(&mut MachineTags(&mut *machine), bits);
-    let double = is_double(&mut MachineTags(&mut *machine), bits);
-    let tagged = machine.raw_binary(Binary::Or, integer, double);
-    let decided = machine.raw_binary(Binary::Or, ordered, tagged);
-    let integer_nan = machine.raw_binary(Binary::And, nan, integer);
-    let int = int32_as_f64(machine, bits);
-    let value = machine.raw_select(integer_nan, int, number);
-    (decided, value)
-}
-
 /// The double bits of `number` and whether they are its cold encoding: a whole, signed-zero or NaN
 /// result takes `number_word` (`truncated == number`, or unordered). Returns `(cold, bits)`.
 #[inline(always)]

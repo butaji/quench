@@ -76,6 +76,7 @@ impl AotFacts {
             .map_or(&[], |fields| fields.as_slice())
     }
 
+    #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.call_targets.is_empty()
             && self.call_candidates.is_empty()

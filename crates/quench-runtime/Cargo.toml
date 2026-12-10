@@ -121,10 +121,6 @@ quench-layers = { path = "../quench-layers" }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-[[example]]
-name = "native_publication"
-required-features = ["jit"]
-
 [lints]
 workspace = true
 

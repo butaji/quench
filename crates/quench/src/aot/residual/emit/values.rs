@@ -5,7 +5,7 @@ use super::{Emitter, Held};
 use quench_layers::engine::closed_code::ir::types;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Operand, OperandKind, WideInstruction};
-use quench_runtime::staged::{meaning, Operation};
+use quench_runtime::staged::Operation;
 
 impl<'a, 'f> Emitter<'a, 'f> {
     /// `value` of rank `from` as rank `to` (never narrower).
@@ -116,14 +116,13 @@ impl<'a, 'f> Emitter<'a, 'f> {
         ))
     }
 
-    /// Whether `instruction` is a binary row (a Number row or a comparison's jump) an operand of which no value
-    /// reaches (`Val::Unset`): the solve proved it never runs, as `ret` holds a return of no value, so it is the
-    /// restart's (`trap`), never a decline.
+    /// Whether `instruction` reads a register no value reaches (`Val::Unset`): the solve proved it never runs, as `ret`
+    /// holds a return of no value, so it is the restart's (`trap`), never a decline.
     pub(super) fn unreached(&self, state: &[Val], instruction: WideInstruction) -> bool {
         let cx = self.context();
-        let unset = |operand| matches!(kinds::operand(&cx, state, operand), Ok(Val::Unset));
-        (Operation::<u64, ()>::number_of(instruction).is_some() || meaning::is_jump_binary_false(instruction))
-            && (unset(instruction.operand_b()) || unset(instruction.operand_c()))
+        quench_runtime::staged::meaning_residual::read_registers(instruction)
+            .iter()
+            .any(|&register| matches!(kinds::operand(&cx, state, Operand::register(register)), Ok(Val::Unset)))
     }
 
     /// The value a non-call instruction defines without a row: one the build knows whole (`Held::Known`), else none.

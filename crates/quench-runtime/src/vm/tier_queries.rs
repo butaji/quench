@@ -461,14 +461,10 @@ impl<'a> FactWatch<'a> {
     ) {
         code.hold_roots(roots, self.heap)
     }
-    /// The heap and readers, for the runtime's own subscriptions.
-    #[inline(always)]
-    pub(crate) fn parts(&mut self) -> (&mut Heap, &mut crate::code_dependencies::CodeReaders) {
-        (self.heap, self.readers)
-    }
     /// A watch over `heap` and `readers`, for the runtime's own publications.
     #[inline(always)]
     #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn of(
         heap: &'a mut Heap,
         readers: &'a mut crate::code_dependencies::CodeReaders,

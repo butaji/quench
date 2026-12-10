@@ -258,6 +258,7 @@ impl JsString {
         result
     }
 
+    #[cfg(test)]
     pub(crate) fn find_units(&self, search: Units<'_>, start: usize) -> Option<usize> {
         self.units().find(search, start)
     }

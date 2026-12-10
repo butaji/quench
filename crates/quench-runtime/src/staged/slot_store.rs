@@ -194,6 +194,7 @@ pub(crate) fn store_flat<S: Stage>(
 /// proved immediate), then the run's slot, or the slot's half where the record keeps its values
 /// packed (`store_packed`); `None` (leaving at `miss`, changing nothing) where a guard fails.
 #[inline(always)]
+#[cfg(stencil_build)]
 pub(crate) fn own_flat_store<S: Stage>(
     stage: &mut S,
     record: S::Word,
@@ -229,6 +230,7 @@ pub(crate) fn own_flat_store<S: Stage>(
 /// flat byte offset is `offset` (a half is half a flat word); `None` (leaving at `miss`, nothing
 /// written) where the value has no narrow form.
 #[inline(always)]
+#[cfg(stencil_build)]
 fn store_packed<S: Stage>(
     stage: &mut S,
     record: S::Word,
@@ -263,6 +265,7 @@ const _: () = assert!(OBJECT.property_value_size as u64 == 2 * HALF_BYTES);
 /// value's narrow form in the slot's half of the payload, leaving where it has none. What the
 /// store to a receiver known to be a direct object runs (`base_region::proofs`).
 #[inline(always)]
+#[cfg(stencil_build)]
 pub(crate) fn proved_known_store<S: Stage>(
     stage: &mut S,
     record: S::Word,
@@ -294,6 +297,7 @@ pub(crate) fn proved_known_store<S: Stage>(
 /// `value` written at the flat run's slot `offset` of the record at `record`, whose flat word
 /// proved the shape.
 #[inline(always)]
+#[cfg(stencil_build)]
 fn known_flat_store<S: Stage>(
     stage: &mut S,
     record: S::Word,
@@ -316,6 +320,7 @@ fn known_flat_store<S: Stage>(
 /// where the shape differs or the value has no narrow form.
 #[cfg_attr(not(stencil_build), cold, inline(never))]
 #[cfg_attr(stencil_build, inline(always))]
+#[cfg(stencil_build)]
 fn packed_known_store<S: Stage>(
     stage: &mut S,
     record: S::Word,
@@ -335,6 +340,7 @@ fn packed_known_store<S: Stage>(
 /// `value` written at flat `slot` of the record at `record`, which a compare proved of the slot's
 /// shape with plain flat values; the value is one the slot's observed type holds, so the store gate does not apply.
 #[inline(always)]
+#[cfg(stencil_build)]
 pub(crate) fn proved_flat_store<S: Stage>(
     stage: &mut S,
     record: S::Word,

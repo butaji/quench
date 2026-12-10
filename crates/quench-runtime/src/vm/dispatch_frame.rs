@@ -97,12 +97,9 @@ pub struct LaneExit {
 }
 
 /// Where a general loop resumes its entry frame other than at its PC: after a lane run
-/// (`LaneExit`), or with the transition its linked native body already made there
-/// (`Vm::complete_pushed_call`), which the loop consumes as if its own entry had made it.
+/// (`LaneExit`).
 pub(super) enum GeneralResume {
     Lane(LaneExit),
-    #[cfg(feature = "native-execution")]
-    Native(crate::vm::engine_types::JsNativeStep),
 }
 
 /// The general loop's executing program: its id and the residual keeping it alive (`None`

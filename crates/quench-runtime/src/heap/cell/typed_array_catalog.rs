@@ -17,12 +17,14 @@ macro_rules! typed_array_kinds {
         impl TypedArrayKind {
             #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
             /// Every kind, in discriminant order.
+            #[allow(dead_code, reason = "read by quench-bjit, which mounts this file by path")]
             pub(crate) const ALL: [Self; typed_array_kinds!(@count $($name)+)] = [$(Self::$name),+];
             /// The number of kinds: one past the last discriminant.
             pub(crate) const COUNT: usize = typed_array_kinds!(@count $($name)+);
 
             /// Whether the kind's elements native code reads and writes in place: not the BigInt
             /// kinds, which are 64-bit words, nor Float16, which has no native conversion.
+            #[allow(dead_code, reason = "read by quench-bjit, which mounts this file by path")]
             pub(crate) const fn has_native_element(self) -> bool {
                 match self {
                     $(Self::$name => $native),+

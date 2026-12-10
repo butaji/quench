@@ -17,6 +17,7 @@ impl Vm {
     }
 
     #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn intern_dynamic_value(&mut self, text: JsString) -> Value {
         let hash = text.units().text_hash();
         if let Some(value) = self.dynamic_string(hash)

@@ -103,6 +103,7 @@ pub(crate) fn site_store<S: Stage>(
 /// may store in place at all (a specialized run, no method cache naming the field) is the
 /// caller's.
 #[inline(always)]
+#[cfg(stencil_build)]
 pub(crate) fn entry_backing<S: Stage>(
     stage: &mut S,
     entry: S::Word,

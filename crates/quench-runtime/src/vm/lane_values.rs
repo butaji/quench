@@ -54,14 +54,6 @@ impl LaneValues {
     }
 
     #[inline(always)]
-    pub(super) fn as_ptr(&self) -> *const Value {
-        self.base
-    }
-    #[inline(always)]
-    pub(super) fn as_mut_ptr(&mut self) -> *mut Value {
-        self.base
-    }
-    #[inline(always)]
     pub(super) fn len(&self) -> usize {
         self.top.addr().wrapping_sub(self.base.addr()) / std::mem::size_of::<Value>()
     }

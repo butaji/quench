@@ -75,16 +75,6 @@ fn suspend_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     }
 }
 
-/// `call_step_of` for any operation.
-#[inline(always)]
-fn call_step<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    call_step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
-}
-
 /// `Return` of `source`: a raw record's word completes through `Frame::return_raw`
 /// (`Frame::returns_raw`), any other register through `Frame::ret`. Both leave the function, so
 /// both answer `Step::Control`, or `Step::Unresolved` where the frame does not complete them.
