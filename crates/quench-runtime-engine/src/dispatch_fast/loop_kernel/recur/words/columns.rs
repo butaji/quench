@@ -99,12 +99,17 @@ pub(super) fn iota_column(iotas: Iotas, slot: u8, len: usize, target: &mut [i32]
 
 /// A word node's words: its operation on two lanes, one loop per operation and operand form.
 #[inline(always)]
-pub(super) fn word_column(op: WordOp, out: &mut [i32], a: Lane, b: Lane) {
+pub(super) fn word_column(op: NodeOp, out: &mut [i32], a: Lane, b: Lane) {
+    use quench_runtime::staged::BinaryClass;
     match op {
-        WordOp::Iota(_) => unreachable!("an iota has no operands"),
-        WordOp::Bits(op) => bits_column(op, out, a, b),
-        WordOp::Cmp(relation) => relation_column(relation, out, a, b),
-        WordOp::Arith(op) => arith_column(op, out, a, b),
+        NodeOp::Number(BinaryClass::Bitwise(op)) => bits_column(op, out, a, b),
+        NodeOp::Number(BinaryClass::Relation(relation)) => relation_column(relation, out, a, b),
+        NodeOp::Number(BinaryClass::Arithmetic(op)) => arith_column(op, out, a, b),
+        NodeOp::Iota { .. }
+        | NodeOp::Load { .. }
+        | NodeOp::Number(BinaryClass::Remainder | BinaryClass::Other) => {
+            unreachable!("not a word operator")
+        }
     }
 }
 

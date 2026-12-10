@@ -18,22 +18,13 @@ pub(super) fn scope_reads<const FLAG: u8>(
         return None;
     }
     let (function, window) = super::super::environment_window_fields(i);
-    let closure: unsafe fn(*mut (), Registers, super::super::Ip, u32, u16) -> Option<Value> =
-        if FLAG == FLAG_WINDOW_CLOSURE {
-            super::super::window_closure_into
-        } else {
-            super::super::scoped_names::scoped_closure_into
-        };
     Some(ScopeReads {
-        context: cx.cast(),
+        context: cx,
         ip,
         function: function as u32,
         window,
         site: i.c,
-        name: super::super::scoped_names::scoped_name_into,
-        store: super::super::scoped_names::scoped_store_into,
-        local: super::super::scoped_names::scoped_local_store_into,
-        closure,
+        window_closure: FLAG == FLAG_WINDOW_CLOSURE,
     })
 }
 
@@ -64,7 +55,9 @@ pub(super) fn accumulated_register<const OP: u16, const ACC: u8>(i: &LaneInstruc
         return NO_ACCUMULATOR;
     }
     match LaneFields::<OP>::OPCODE.field_layout(quench_runtime::bytecode::InstructionField::B) {
-        L::Operand | L::NumericIndexOperand => quench_runtime::bytecode::Operand(i.b).register_index(),
+        L::Operand | L::NumericIndexOperand => {
+            quench_runtime::bytecode::Operand(i.b).register_index()
+        }
         L::FieldBase => quench_runtime::bytecode::FieldBase(i.b).register_index(),
         _ => Some(i.b),
     }
@@ -74,16 +67,20 @@ pub(super) fn accumulated_register<const OP: u16, const ACC: u8>(i: &LaneInstruc
 /// A generic row's pure binary (`binary_values`), out of line: inlined, it grew the frame of a fused loop test's hot path.
 #[inline(never)]
 pub(super) unsafe fn generic_binary_values(
-    context: *mut (),
+    cx: *mut LaneContext,
     operator: u32,
     left: Value,
     right: Value,
 ) -> Option<Value> {
-    unsafe { super::super::binary_values(context.cast(), operator, left, right) }
+    unsafe { super::super::binary_values(cx, operator, left, right) }
 }
 
 /// A row's pure unary (`unary_values`), out of line as its binary is (`generic_binary_values`).
 #[inline(never)]
-pub(super) unsafe fn generic_unary_values(context: *mut (), operator: u32, operand: Value) -> Option<Value> {
-    unsafe { crate::dispatch_fast::unary_values(context.cast(), operator, operand) }
+pub(super) unsafe fn generic_unary_values(
+    context: *mut LaneContext,
+    operator: u32,
+    operand: Value,
+) -> Option<Value> {
+    unsafe { crate::dispatch_fast::unary_values(context, operator, operand) }
 }

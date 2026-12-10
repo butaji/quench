@@ -109,37 +109,18 @@ impl Suspender {
     }
 }
 
-/// What a suspension row asks the lane context, erased of its host so the frame names no `H`:
-/// the record it runs, how the activation suspends, and the lane's suspension, in-place
-/// delegate step and plain iterator result read.
+/// What a suspension row asks the lane context: the record it runs and how the activation suspends.
 #[derive(Clone, Copy)]
 pub(crate) struct LaneSuspends {
-    cx: *mut (),
+    cx: *mut LaneContext,
     ip: Ip,
     suspender: Suspender,
-    in_place: fn(*mut (), Registers, Ip, [Value; 3]) -> Option<Resumed>,
-    result_parts: fn(*mut (), Value) -> Option<(Value, bool)>,
 }
 
 impl LaneSuspends {
     /// The suspensions of the record at `ip` in the lane context `cx`, by `suspender`.
     fn of(cx: *mut LaneContext, ip: Ip, suspender: Suspender) -> Self {
-        Self {
-            cx: cx.cast(),
-            ip,
-            suspender,
-            in_place: |context, r, ip, [delegate, method, input]| {
-                super::super::generator_windows::delegate_in_place_in_lane(
-                    context.cast::<LaneContext>(),
-                    r,
-                    ip,
-                    (delegate, method, input),
-                )
-            },
-            result_parts: |context, result| {
-                unsafe { vm(context.cast::<LaneContext>()) }.own_iterator_result_parts(result)
-            },
-        }
+        Self { cx, ip, suspender }
     }
 
     /// Whether the activation that suspends is async (`CallFrame::asynchronous`).
@@ -151,7 +132,9 @@ impl LaneSuspends {
     /// a plain iterator result, ToBoolean of a primitive; `None` for any other step (GetIterator,
     /// the `next` method, a call of `next`), which the general path makes.
     pub(crate) fn delegation(self, step: DelegationStep<u64>) -> Option<u64> {
-        let parts = |result: u64| (self.result_parts)(self.cx, Value::from_bits(result));
+        let parts = |result: u64| {
+            unsafe { vm(self.cx) }.own_iterator_result_parts(Value::from_bits(result))
+        };
         match step {
             DelegationStep::Done { result } => {
                 parts(result).map(|(_, done)| Value::boolean(done).to_bits())
@@ -177,11 +160,15 @@ impl LaneSuspends {
         else {
             return None;
         };
-        (self.in_place)(
+        super::super::generator_windows::delegate_in_place_in_lane(
             self.cx,
             r,
             self.ip,
-            [iterator, method, input].map(Value::from_bits),
+            (
+                Value::from_bits(iterator),
+                Value::from_bits(method),
+                Value::from_bits(input),
+            ),
         )
     }
 }

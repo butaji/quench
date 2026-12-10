@@ -282,14 +282,13 @@ pub(super) fn general_handler(base: u16) -> Handler {
 /// instruction's address for a private name's site. `None` leaves to `general_step_in_lane`.
 #[inline(always)]
 pub(crate) fn general_field_read(
-    context: *mut (),
+    cx: *mut LaneContext,
     record: usize,
     register: bool,
     object: Value,
     atom: u32,
     site: u16,
 ) -> Option<Value> {
-    let cx = context.cast::<LaneContext>();
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };

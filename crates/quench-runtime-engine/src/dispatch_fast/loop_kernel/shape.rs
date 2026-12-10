@@ -5,7 +5,7 @@ use super::super::*;
 use crate::ext_traits::*;
 use graph::Graph;
 use quench_runtime::bitset::BitSet;
-use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
+use quench_runtime::vm::operations::{NumberArithmetic, NumberRelation};
 use symbolic::{Sym, SymOp, flipped, identity, recurrence_starts};
 
 /// Most operations a kernel keeps (columns of scratch).
@@ -63,29 +63,50 @@ impl Stride {
     }
 }
 
-#[derive(Clone, Copy, Debug)] // AUDIT(TOD-2539 #49) open work order (do it, then delete this comment; never delete it unfixed): Replace NodeOp, SymOp and WordOp with one number-op type derived from staged BinaryClass; delete their converters.
-pub(crate) enum NodeOp {
-    Arith(NumberArithmetic),
-    Bits(NumberBitwise),
+use quench_runtime::staged::BinaryClass;
+
+/// Operation of a loop kernel node, parameterized by address `(base, index)` representation
+/// (`SymOp` before table lowering, `NodeOp` after lowering).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum KernelOp<B = u8, I = u8> {
+    Number(BinaryClass),
     /// `bases[base][affines[index]]`, decoded.
     Load {
-        base: u8,
-        index: u8,
+        base: B,
+        index: I,
     },
     /// An affine operand of arithmetic, as a column.
     Iota {
-        index: u8,
+        index: I,
     },
-    /// A relation of two Numbers as 1 (holds) or 0: a branch's condition in the body, which
-    /// the body's predicated writes read (`Graph::pass`).
-    Cmp(NumberRelation),
 }
 
-impl NodeOp {
+pub(crate) type NodeOp = KernelOp<u8, u8>;
+
+impl<B, I> KernelOp<B, I> {
     /// Whether the node is an operator over its two operands (arithmetic, bitwise or a
     /// relation), as opposed to a load or an affine column.
     pub(crate) fn is_operator(self) -> bool {
-        matches!(self, Self::Arith(_) | Self::Bits(_) | Self::Cmp(_))
+        matches!(self, Self::Number(_))
+    }
+
+    /// Lowers address representations from symbolic passes (`SymOp`) into lowered slots (`NodeOp`).
+    pub(crate) fn try_lower<S, B2, I2>(
+        self,
+        state: &mut S,
+        base: impl FnOnce(&mut S, B) -> Option<B2>,
+        index: impl FnOnce(&mut S, I) -> Option<I2>,
+    ) -> Option<KernelOp<B2, I2>> {
+        Some(match self {
+            Self::Number(class) => KernelOp::Number(class),
+            Self::Load { base: b, index: i } => KernelOp::Load {
+                base: base(state, b)?,
+                index: index(state, i)?,
+            },
+            Self::Iota { index: i } => KernelOp::Iota {
+                index: index(state, i)?,
+            },
+        })
     }
 }
 
@@ -387,29 +408,15 @@ impl<'a> Lowering<'a> {
     }
 
     fn node(&mut self, (op, a, b): (SymOp, Sym, Sym)) -> Option<Node> {
-        let op = match op {
-            SymOp::Arith(arith) => NodeOp::Arith(arith),
-            SymOp::Bits(bits) => NodeOp::Bits(bits),
-            SymOp::Load { base, index } => NodeOp::Load {
-                base: self.base(base)?,
-                index: self.affine(index)?,
-            },
-            SymOp::Iota { index } => NodeOp::Iota {
-                index: self.affine(index)?,
-            },
-            SymOp::Cmp(relation) => NodeOp::Cmp(relation),
-        };
-        let (a, b) = match op {
-            NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_) => (self.arg(a)?, self.arg(b)?),
-            _ => (Arg::Scalar(0), Arg::Scalar(0)),
+        let op = op.try_lower(self, Self::base, Self::affine)?;
+        let (a, b) = if op.is_operator() {
+            (self.arg(a)?, self.arg(b)?)
+        } else {
+            (Arg::Scalar(0), Arg::Scalar(0))
         };
         // Arithmetic over scalars alone is the same every iteration: one scalar at entry.
-        let hoisted = match (op, a, b) {
-            (
-                NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_),
-                Arg::Scalar(a),
-                Arg::Scalar(b),
-            ) => Some(self.computed_scalar(op, a, b)?),
+        let hoisted = match (op.is_operator(), a, b) {
+            (true, Arg::Scalar(a), Arg::Scalar(b)) => Some(self.computed_scalar(op, a, b)?),
             _ => None,
         };
         self.hoisted.push(hoisted);

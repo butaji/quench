@@ -65,7 +65,7 @@ pub(in crate::dispatch_fast) fn push_frame_call_in_lane(
 /// # Safety
 /// `context` is the running lane's context and `record` the call record at `ip` of the caller's registers `r`.
 pub(in crate::dispatch_fast) unsafe fn frame_call_activation(
-    context: *mut (),
+    cx: *mut LaneContext,
     r: Registers,
     ip: Ip,
     record: *const LaneInstruction,
@@ -73,7 +73,6 @@ pub(in crate::dispatch_fast) unsafe fn frame_call_activation(
     _depth: usize,
     this: Value,
 ) -> Resumed {
-    let cx = context.cast::<LaneContext>();
     // SAFETY: the function's contract; the context's program outlives the lane run.
     let (vm, i, code) = unsafe { (vm(cx), &*record, &*(*cx).code) };
     let callee = r.get(i.b);

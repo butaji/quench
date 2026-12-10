@@ -8,13 +8,12 @@ use crate::dispatch_fast::lane_frames::ActivationView;
 /// # Safety
 /// As `lane_frame::ScopeReads`: `cx` is the running lane's context, `r` its register file.
 pub(in crate::dispatch_fast) unsafe fn window_closure_into(
-    cx: *mut (),
+    cx: *mut LaneContext,
     r: Registers,
     _ip: Ip,
     function: u32,
     registers: u16,
 ) -> Option<Value> {
-    let cx = cx.cast::<LaneContext>();
     if unsafe { (*cx).registers }.env().is_deleted() {
         return closure_value_of_in_lane(cx, function);
     }

@@ -70,7 +70,12 @@ impl<const ACC: u8> WasmFrame<Concrete> for LaneFrame<ACC> {
     fn vector(&mut self, _stage: &mut Concrete, register: Register) -> Option<[u8; 16]> {
         let vectors = self.vectors?;
         // SAFETY: the context is the running lane's, which `row_frame` took it from.
-        unsafe { (vectors.read)(vectors.context, self.registers.get(register)) }
+        unsafe {
+            crate::dispatch_fast::wasm_instance::wasm_vector_read(
+                vectors.context,
+                self.registers.get(register),
+            )
+        }
     }
 
     /// The 16 bytes of the vector constant `constant` names: the constant's word, read as a vector.

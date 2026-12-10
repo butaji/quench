@@ -24,7 +24,13 @@ impl<'a> Graph<'a> {
         if path == Sym::Const(1.0) {
             Some(condition)
         } else {
-            self.node(SymOp::Arith(NumberArithmetic::Multiply), path, condition)
+            self.node(
+                SymOp::Number(quench_runtime::staged::BinaryClass::Arithmetic(
+                    NumberArithmetic::Multiply,
+                )),
+                path,
+                condition,
+            )
         }
     }
 
@@ -38,7 +44,13 @@ impl<'a> Graph<'a> {
             None => (path, share),
             Some((_, other)) if other + share == 1.0 => (Sym::Const(1.0), 1.0),
             Some((other, other_share)) => (
-                self.node(SymOp::Arith(NumberArithmetic::Add), other, path)?,
+                self.node(
+                    SymOp::Number(quench_runtime::staged::BinaryClass::Arithmetic(
+                        NumberArithmetic::Add,
+                    )),
+                    other,
+                    path,
+                )?,
                 other_share + share,
             ),
         });

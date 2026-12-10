@@ -5,10 +5,10 @@
 //! marks the signal and every dependent aborted first, then dispatches each one's trusted
 //! `abort` event in that order.
 use super::event_target_shared_vm::{
-    api, attach_slot, custom_inspect, flag, install_members, install_tag_and_inspect, put_flag,
-    receiver_slot, require_new, slot, Member, Shallow,
+    Member, Shallow, api, attach_slot, custom_inspect, flag, install_members,
+    install_tag_and_inspect, put_flag, receiver_slot, require_new, slot,
 };
-use crate::modules::js::{arg, get, is_undefined, put, Context};
+use crate::modules::js::{Context, arg, get, is_undefined, put};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "abort_controller_shared_vm/composite.rs"]
@@ -35,10 +35,6 @@ const MAX_TIMEOUT_DELAY: f64 = u32::MAX as f64;
 /// The reasons the host aborts with: (message, DOMException name).
 const ABORTED: (&str, &str) = ("This operation was aborted", "AbortError");
 const TIMED_OUT: (&str, &str) = ("The operation was aborted due to timeout", "TimeoutError");
-
-/// The private-field error of a controller method on a foreign receiver.
-const FOREIGN_CONTROLLER: &str =
-    "Cannot read private member #signal from an object whose class did not declare it";
 
 const SIGNAL_PROTOTYPE_ENUMERABLE_HEAD: [Member; 1] = [Member::Accessor(
     "aborted",
@@ -412,7 +408,9 @@ fn controller_signal(c: &mut Context<'_>, receiver: RootId) -> Result<RootId, Ro
     match slot(c, receiver, CONTROLLER_SLOT)? {
         Some(signal) => Ok(signal),
         None => {
-            let error = c.type_error_rooted(FOREIGN_CONTROLLER)?;
+            let error = c.type_error_rooted(
+                &quench_runtime::private_refusals::undeclared_private_read_message("#signal"),
+            )?;
             Err(c.throw(error))
         }
     }

@@ -250,7 +250,7 @@ script_handler! {
             sibling!(general, r, ip, view)
         }
         let fields = LaneFields::<OP, FLAG_REGISTERS>(i);
-        let Some(operation) = row_decode!(OP, FLAG_REGISTERS, fields) else { sibling!(general, r, ip, view) };
+        let Some(operation) = row_step!(decode OP, FLAG_REGISTERS, fields) else { sibling!(general, r, ip, view) };
         let step = if const { operator_frame_row(LaneFields::<OP, FLAG_REGISTERS>::OPCODE) } {
             let mut frame = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
             frame.general = false;
