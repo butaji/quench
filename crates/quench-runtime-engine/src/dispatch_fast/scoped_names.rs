@@ -84,7 +84,9 @@ pub(crate) fn running_environment(cx: *mut LaneContext) -> (Value, bool) {
         // SAFETY: the context's program outlives the lane run.
         Some(_) => capture_environment(
             r,
-            unsafe { &*(*cx).code }.function(activation.function() as usize).registers,
+            unsafe { &*(*cx).code }
+                .function(activation.function() as usize)
+                .registers,
         ),
         None => (r.env(), false),
     }
@@ -261,7 +263,7 @@ fn scoped_closure_value(
 /// # Safety
 /// `cx` is the running lane's context, and `r` its register file, live for the row's step.
 pub(crate) unsafe fn scoped_name_into(
-    cx: *mut (),
+    cx: *mut LaneContext,
     r: Registers,
     ip: Ip,
     atom: u32,
@@ -269,9 +271,7 @@ pub(crate) unsafe fn scoped_name_into(
     receiver: Option<Register>,
     site: u16,
 ) -> bool {
-    let Some((value, receiver_value)) =
-        scoped_name_read(cx.cast::<LaneContext>(), r, ip, atom, site)
-    else {
+    let Some((value, receiver_value)) = scoped_name_read(cx, r, ip, atom, site) else {
         return false;
     };
     r.set(destination, value);
@@ -286,13 +286,12 @@ pub(crate) unsafe fn scoped_name_into(
 /// # Safety
 /// As `scoped_name_into`.
 pub(crate) unsafe fn scoped_store_into(
-    cx: *mut (),
+    cx: *mut LaneContext,
     r: Registers,
     ip: Ip,
     atom: u32,
     value: u64,
 ) -> bool {
-    let cx = cx.cast::<LaneContext>();
     let vm = unsafe { vm(cx) };
     let Some(scope) = window_scope(cx, r, ip, true) else {
         return false;
@@ -308,13 +307,12 @@ pub(crate) unsafe fn scoped_store_into(
 /// # Safety
 /// As `scoped_name_into`.
 pub(crate) unsafe fn scoped_local_store_into(
-    cx: *mut (),
+    cx: *mut LaneContext,
     r: Registers,
     ip: Ip,
     slot: u16,
     value: u64,
 ) -> bool {
-    let cx = cx.cast::<LaneContext>();
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let vm = unsafe { vm(cx) };
@@ -340,13 +338,12 @@ pub(crate) unsafe fn scoped_local_store_into(
 /// # Safety
 /// As `scoped_name_into`.
 pub(crate) unsafe fn scoped_closure_into(
-    cx: *mut (),
+    cx: *mut LaneContext,
     r: Registers,
     ip: Ip,
     function: u32,
     window: u16,
 ) -> Option<Value> {
-    let cx = cx.cast::<LaneContext>();
     if unsafe { (*cx).registers }.env().is_deleted() {
         return closure_value_of_in_lane(cx, function);
     }

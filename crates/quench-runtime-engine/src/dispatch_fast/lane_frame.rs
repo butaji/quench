@@ -15,29 +15,6 @@ use quench_runtime::staged::{
 };
 use quench_runtime::typed_ir::Type;
 
-/// The maker of a frame's heap values: allocates in the lane context it is given and runs no
-/// guest code; `None` leaves the instruction to the general path.
-type AllocationMaker = unsafe fn(*mut (), Registers, Allocation) -> Option<Value>;
-
-/// The deleter of a frame's own `delete base[key]` hit: the `true` of a deletion that runs no
-/// guest code; `None` leaves the instruction to the general path.
-type PropertyDeleter = unsafe fn(*mut (), Value, Value) -> Option<Value>;
-
-/// The reader of a frame's by-name load: the value of `atom` under a binding the record's first
-/// run resolved, which runs no guest code; `None` leaves the instruction to the residual.
-type NameReader = unsafe fn(*mut (), NameRead, u32) -> Option<Value>;
-
-/// The fast answer of a `Names` row's protocol step over its operands (`fast_protocol_step`), which runs no
-/// guest code; `None` leaves the step to the row's miss.
-type NamesStep = unsafe fn(*mut (), Protocol, [Option<Value>; 2]) -> Option<Value>;
-
-/// The values a keeping activation kept (`kept_values`).
-type KeptValues = unsafe fn(*mut ()) -> Option<(u16, *const Value)>;
-
-/// The test of a receiver's constant fields through a cache site (`constant_fields_value`), which
-/// reads one entry and a shape.
-type ConstantFieldsTest = unsafe fn(*mut (), Value, u16) -> bool;
-
 /// How a by-name load's record reads its name once resolved (`name_resolution`).
 #[derive(Clone, Copy)]
 pub(crate) enum NameRead {
@@ -105,7 +82,7 @@ pub(crate) use literal_frame::{literal_row, literal_step};
 #[path = "lane_frame/operator_frame.rs"]
 mod operator_frame;
 pub(crate) use operator_frame::operator_frame_row;
-use operator_frame::{element_read_row, operator_frame};
+use operator_frame::{element_row, operator_frame};
 #[path = "lane_frame/row_families.rs"]
 mod row_families;
 use row_families::*;
@@ -152,13 +129,12 @@ use names_step::*;
 mod string_types;
 use string_types::*;
 
-/// The hand-off of a call the lane frame admitted (`LaneCall::activate`): over the lane context
-/// (erased), the caller's registers, the call record and where it is, the admitted entry, the plain
-/// depth the room was admitted at, and the bound `this`, the callee's window filled and its plain
-/// header pushed or its leaf entered: the callee's registers and first record, the context already
-/// switched to them.
+/// The hand-off of a call the lane frame admitted (`LaneCall::activate`): over the lane context,
+/// the caller's registers, the call record and where it is, the admitted entry, the plain depth the
+/// room was admitted at, and the bound `this`, the callee's window filled and its plain header pushed
+/// or its leaf entered: the callee's registers and first record, the context already switched to them.
 pub(crate) type CallActivation = unsafe fn(
-    *mut (),
+    *mut LaneContext,
     Registers,
     Ip,
     *const LaneInstruction,
@@ -185,8 +161,8 @@ pub(crate) struct CallForm {
 /// what `CallFrame`'s hooks read of the lane (`lane_frame::staged_ops`), and what `call_entry` and
 /// `call_room` admitted, for the hooks past them.
 pub(crate) struct LaneCall {
-    /// The lane context (`*mut LaneContext`), which `activate` takes.
-    context: *mut (),
+    /// The lane context, which `activate` takes.
+    context: *mut LaneContext,
     /// The running lane's stack (`Vm::lane_stack`) and the realm's global object, which a sloppy
     /// callee binds for `undefined` and `null`.
     stack: *const LaneStack,
@@ -237,14 +213,13 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     heap: Option<*const Vm>,
     /// The running frame's `this` where the lane's context word does not hold it (`this_in_lane`),
     /// read only by a row that asks for `this`.
-    frame_this: Option<(*mut (), unsafe fn(*mut ()) -> Option<Value>)>,
-    /// The running function's `arguments` count in a local slot (`arguments_count`), read only
-    /// by the row that asks for it.
-    arguments: Option<(*mut (), unsafe fn(*mut (), u16) -> Option<Value>)>,
-    /// The running activation's kept `arguments` binding, read only by a local read of that slot
-    /// (`FLAG_KEPT_MARKER`, `FLAG_KEPT_OBJECT`): the lane context and `kept_arguments_binding`, which
-    /// answers the binding's marker or its object (`EnvironmentFrame::arguments_binding`).
-    kept_binding: Option<(*mut (), unsafe fn(*mut (), Registers, u16) -> Option<Value>)>,
+    frame_this: Option<*mut LaneContext>,
+    /// The running function's `arguments` count in a local slot (`FLAG_WINDOW`, `FLAG_SET`, or plain
+    /// slot read via `read_arguments_count`), read only by the row that asks for it.
+    arguments: Option<(*mut LaneContext, u8)>,
+    /// The running activation's kept `arguments` binding (`kept_arguments_binding` and whether to
+    /// materialize `FLAG_KEPT_OBJECT` vs marker), read only by a local read of that slot.
+    kept_binding: Option<(*mut LaneContext, bool)>,
     /// The register a keeping activation's kept values follow its registers from (`ArgumentGet`'s
     /// record `c`, the running function's register count), read by `EnvironmentFrame::argument`.
     kept: u16,
@@ -259,13 +234,13 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     /// binary or unary operator a row leaves where its words do not decide it (`ArithFrame::general_binary`, a
     /// template part's ToString of a Number), where the row takes them (`ArithFrame::general_operators`).
     operators: Option<*mut LaneContext>,
-    /// The lane context and the fast answers of a protocol step (`fast_protocol_step`), for
+    /// The lane context for the fast answers of a protocol step (`fast_protocol_step`), for
     /// the row that makes one (`Decoder::Names`).
-    names: Option<(*mut (), NamesStep)>,
+    names: Option<*mut LaneContext>,
     /// The lane context a Wasm GC value row's call-out runs in (`wasm_gc_in_lane`), and the record an
     /// indirect target's reference call is at (two records on: the receiver's constant, then the call),
     /// where the row is one.
-    gc_values: Option<(*mut (), super::Ip, GcValueStep)>,
+    gc_values: Option<(*mut LaneContext, super::Ip, GcValueStep)>,
     /// The environment clone a `CloneEnv` row makes (`clone_environment_of`).
     clones: Option<EnvironmentClones>,
     /// The iterator cleanup stack an `IteratorCleanupPush`/`Pop` row keeps (`iterator_push_in_lane`).
@@ -273,7 +248,7 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     /// The string-case index a `StringCaseIndex` row answers (`case_index_in_lane`).
     string_cases: Option<StringCases>,
     /// The running function, which a `LoadCallee` row reads (`running_callee`), where the row is one.
-    callee: Option<(*mut (), unsafe fn(*mut ()) -> Option<Value>)>,
+    callee: Option<*mut LaneContext>,
     /// The lane context and the VM's Wasm global load and store, for a staged instance-state row
     /// (`Decoder::WasmState`).
     globals: Option<WasmGlobals>,
@@ -283,9 +258,8 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     /// The lane context's resolver of a Wasm memory value, for a generic memory row that names its
     /// memory by register (`WasmFrame::wasm_memory`), where the row is one (`Decoder::WasmMemory`).
     memories: Option<WasmMemories>,
-    /// The proof span of the array a proved element row (`FLAG_SET`) reads or stores through, with the
-    /// lane context it proves in (`proof_span`).
-    element_span: Option<(*mut u8, ElementSpan)>,
+    /// The lane context for the proof span of a proved element row (`FLAG_SET`, `proof_span`).
+    element_span: Option<*mut LaneContext>,
     /// The lane context's vector heap callbacks, for a SIMD row (`Decoder::WasmVector`).
     vectors: Option<WasmVectors>,
     /// The constants, local slots and outer captures the staged row's operands name.
@@ -304,9 +278,6 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     /// The object a `GetField` of a local slot reads, where the local holds a plain value
     /// (`plain_local_operand`); `PropertyFrame::local_base` answers it. `None` otherwise.
     local_object: Option<u64>,
-    /// The VM's element steps an element row's host path runs at its site, where the row is one
-    /// that accesses an element (`ElementFrame::index_set_host`, `PropertyFrame::index_get_host`).
-    elements: Option<ElementSteps>,
     /// The VM's geometry and length reads a host read row runs (`GeometrySteps`), where the row is
     /// one that reads a view's geometry or a length (`TYPED_LENGTH_SITE`, `GEOMETRY_SITE`).
     geometry: Option<GeometrySteps>,
@@ -326,9 +297,9 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     /// The VM's entry lookups the running lane makes at the row's site, for a row whose plan takes
     /// one (`PropertyFrame::field_entry`); none elsewhere.
     entries: Option<EntryReads>,
-    /// The lane context and the completion a raw `WasmReturn64` row hands its returned word
+    /// The lane context whose completion a raw `WasmReturn64` row hands its returned word
     /// (`lane_complete_wasm_activation`), where the row is one (`returns_raw_row`). `None` otherwise.
-    wasm_return: Option<(*mut (), unsafe fn(*mut (), Value) -> Option<Resumed>)>,
+    wasm_return: Option<*mut LaneContext>,
     /// The lane context and the leaf form of a `Return` record (`return_form`), where the row is one:
     /// its completion in the lane is `Frame::ret`. `None` otherwise.
     returns: Option<(*mut LaneContext, u8)>,

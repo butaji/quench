@@ -483,7 +483,7 @@ view_handler! {
             // A keyed write past its in-place replacement: an append, a hole, a typed array, a key.
             Step::Unresolved if const { matches!(LaneFields::<OP, FLAG>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Element)) } => {
                 let script: *mut LaneContext = view.memory.bytes.cast();
-                sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view))
+                sibling!(set_index_miss, r, ip, Carried::script_in(script, view))
             }
             // A transfer (a Wasm return) resumes the register file the frame switched to.
             Step::Control(LaneControl::Resumed(resumed)) => resume!(cx, resumed),

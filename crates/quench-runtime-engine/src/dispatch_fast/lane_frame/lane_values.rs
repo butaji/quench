@@ -12,11 +12,10 @@ use super::*;
 /// row builds, so the call inlines and each handler keeps only its allocation's arm.
 #[inline(always)]
 pub(crate) unsafe fn allocation_in_lane(
-    cx: *mut (),
+    cx: *mut LaneContext,
     r: Registers,
     allocation: Allocation,
 ) -> Option<Value> {
-    let cx = cx.cast::<LaneContext>();
     match allocation {
         Allocation::Empty => Some(new_object_in_lane(unsafe { vm(cx) })),
         Allocation::Array { length, numbers } => Some(new_hole_array_in_lane(
@@ -100,8 +99,7 @@ pub(super) unsafe fn define_element_in_lane(
 /// # Safety
 /// `cx` is the running lane's context. The values stay put for the row's step.
 #[inline(always)]
-pub(super) unsafe fn kept_values(cx: *mut ()) -> Option<(u16, *const Value)> {
-    let cx = cx.cast::<LaneContext>();
+pub(super) unsafe fn kept_values(cx: *mut LaneContext) -> Option<(u16, *const Value)> {
     // A running leaf's registers are neither its caller's frame's nor the innermost
     // activation's, which is its caller's.
     if !unsafe { (*cx).leaf.call }.is_null() {
@@ -132,11 +130,14 @@ pub(super) unsafe fn kept_values(cx: *mut ()) -> Option<(u16, *const Value)> {
 /// the lane context `cx`; it allocates nothing and runs no guest code.
 ///
 /// # Safety
-/// `cx` is the running lane's context. Called through `LaneHost::constant_fields`, a constant
-/// function pointer in the frame a names row builds (`row_frame`), so the call inlines.
+/// `cx` is the running lane's context.
 #[inline(always)]
-pub(super) unsafe fn constant_fields_value(cx: *mut (), receiver: Value, site: u16) -> bool {
-    unsafe { vm(cx.cast::<LaneContext>()) }.constant_fields_held(receiver, site)
+pub(super) unsafe fn constant_fields_value(
+    cx: *mut LaneContext,
+    receiver: Value,
+    site: u16,
+) -> bool {
+    unsafe { vm(cx) }.constant_fields_held(receiver, site)
 }
 
 /// The value of `atom` under `read` in the lane context `cx`, which allocates nothing and runs
@@ -144,11 +145,14 @@ pub(super) unsafe fn constant_fields_value(cx: *mut (), receiver: Value, site: u
 /// an intrinsic name the VM cannot evaluate, a hint the global object's shape no longer fits).
 ///
 /// # Safety
-/// `cx` is the running lane's context. Called through `LaneHost::read_name`, a constant
-/// function pointer in the inlined frame `row_frame` builds for a by-name load, so the call inlines.
+/// `cx` is the running lane's context.
 #[inline(always)]
-pub(super) unsafe fn name_value_in_lane(cx: *mut (), read: NameRead, atom: u32) -> Option<Value> {
-    let vm = unsafe { vm(cx.cast::<LaneContext>()) };
+pub(super) unsafe fn name_value_in_lane(
+    cx: *mut LaneContext,
+    read: NameRead,
+    atom: u32,
+) -> Option<Value> {
+    let vm = unsafe { vm(cx) };
     match read {
         NameRead::Native => {
             let native = vm.native.intrinsics.get(atom as usize).copied().flatten()?;
@@ -166,8 +170,11 @@ pub(super) unsafe fn name_value_in_lane(cx: *mut (), read: NameRead, atom: u32) 
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-pub(super) unsafe fn delete_value_in_lane(cx: *mut (), base: Value, key: Value) -> Option<Value> {
-    let cx = cx.cast::<LaneContext>();
+pub(super) unsafe fn delete_value_in_lane(
+    cx: *mut LaneContext,
+    base: Value,
+    key: Value,
+) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };

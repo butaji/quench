@@ -1,7 +1,7 @@
 //! dispatch_fast: kept arguments.
 #![allow(unused_imports)]
-use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 use super::*;
+use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 
 /// The values the running function kept for its forwarded `arguments`: a forwarding
 /// activation's, after its registers, or a frame's `original_arguments`.
@@ -91,11 +91,10 @@ pub(super) unsafe fn window_arguments_count(cx: *mut LaneContext) -> Option<Valu
 /// # Safety
 /// `cx` is the running lane's context, and `r` its register file.
 pub(super) unsafe fn kept_arguments_binding<const OBJECT: bool>(
-    cx: *mut (),
+    cx: *mut LaneContext,
     r: Registers,
     slot: u16,
 ) -> Option<Value> {
-    let cx = cx.cast::<LaneContext>();
     let vm = unsafe { vm(cx) };
     // The forwarding check: a frame run's registers hold the deleted environment marker.
     if unsafe { (*cx).registers }.env().is_deleted() {

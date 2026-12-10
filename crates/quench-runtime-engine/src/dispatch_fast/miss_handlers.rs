@@ -42,7 +42,7 @@ script_handler! {
 
 script_handler! {
     /// A `GetIndex` its row leaves (a hole, a key past the dense elements, a typed or string
-    /// element): the row's own host read (`ElementSteps::index_get_host`), which runs no guest code (a hole
+    /// element): the lane's element read (`read_indexed_element`), which runs no guest code (a hole
     /// reads `undefined` under the prototypes' index proof), before the general step, which beside
     /// activations would make them frames, every return into them leaving the lane again.
     #[inline(never)]
@@ -50,7 +50,7 @@ script_handler! {
         let (Some(base), Some(key)) = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c)) else {
             sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
         };
-        if let Some(value) = super::lane_frame::ElementSteps::of(cx, ip).index_get_host(base, key) {
+        if let Some(value) = indexed_rows::read_indexed_element(unsafe { vm(cx) }, ip, i, base, key) {
             r.set(i.a, value);
             next!(cx, r, following(ip), Carried { acc: Slot::of(value), ..Carried::script_in(cx, view) })
         }

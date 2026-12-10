@@ -6,15 +6,8 @@ use super::*;
 /// filter, null where the record has none.
 #[derive(Clone, Copy)]
 pub(super) struct StringCases {
-    pub(super) context: *mut (),
+    pub(super) context: *mut LaneContext,
     pub(super) filter: *const super::super::string_case_filter::StringCaseFilter,
-    pub(super) index: unsafe fn(
-        *mut (),
-        *const super::super::string_case_filter::StringCaseFilter,
-        Value,
-        usize,
-        usize,
-    ) -> u32,
 }
 
 /// The `typeof` kind of the heap value `value`, as the VM's `typeof` names it (`Vm::typeof_kind`: an
@@ -23,10 +16,10 @@ pub(super) struct StringCases {
 /// # Safety
 /// `cx` is the running lane's context.
 pub(super) unsafe fn type_of_in_lane(
-    cx: *mut (),
+    cx: *mut LaneContext,
     value: Value,
 ) -> Option<quench_runtime::staged::value::TypeofKind> {
-    let vm = unsafe { vm(cx.cast::<LaneContext>()) };
+    let vm = unsafe { vm(cx) };
     let index = quench_runtime::vm::coercion::typeof_name_index(vm.typeof_kind(value));
     Some(quench_runtime::staged::value::TypeofKind::of_index(
         index as u64,
@@ -38,8 +31,8 @@ pub(super) unsafe fn type_of_in_lane(
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-pub(super) unsafe fn typeof_string_in_lane(cx: *mut (), name: u64) -> Option<Value> {
-    let vm = unsafe { vm(cx.cast::<LaneContext>()) };
+pub(super) unsafe fn typeof_string_in_lane(cx: *mut LaneContext, name: u64) -> Option<Value> {
+    let vm = unsafe { vm(cx) };
     vm.atom
         .typeof_names
         .get(usize::try_from(name).ok()?)
@@ -52,12 +45,11 @@ pub(super) unsafe fn typeof_string_in_lane(cx: *mut (), name: u64) -> Option<Val
 /// # Safety
 /// `cx` is the running lane's context.
 pub(super) unsafe fn set_function_name_in_lane(
-    cx: *mut (),
+    cx: *mut LaneContext,
     function: Value,
     name: u32,
     site: u16,
 ) -> Option<()> {
-    let cx = cx.cast::<LaneContext>();
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
@@ -70,8 +62,8 @@ pub(super) unsafe fn set_function_name_in_lane(
 /// # Safety
 /// `cx` is the running lane's context.
 #[inline(always)]
-pub(super) unsafe fn object_like_in_lane(cx: *mut (), value: Value) -> bool {
-    unsafe { vm(cx.cast::<LaneContext>()) }.is_object_like(value)
+pub(super) unsafe fn object_like_in_lane(cx: *mut LaneContext, value: Value) -> bool {
+    unsafe { vm(cx) }.is_object_like(value)
 }
 
 /// `IteratorCleanupPush` in the running VM frame, as the general loop runs it: the iterator to close if
@@ -80,8 +72,11 @@ pub(super) unsafe fn object_like_in_lane(cx: *mut (), value: Value) -> bool {
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-pub(super) unsafe fn iterator_push_in_lane(cx: *mut (), iterator: Register, done: Register) {
-    let cx = cx.cast::<LaneContext>();
+pub(super) unsafe fn iterator_push_in_lane(
+    cx: *mut LaneContext,
+    iterator: Register,
+    done: Register,
+) {
     let vm = unsafe { vm(cx) };
     let iterator = quench_runtime::vm::ActiveIterator { iterator, done };
     if let Some(depth) = vm.lane_stack.activation_count().checked_sub(1) {
@@ -97,8 +92,7 @@ pub(super) unsafe fn iterator_push_in_lane(cx: *mut (), iterator: Register, done
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-pub(super) unsafe fn iterator_pop_in_lane(cx: *mut ()) -> bool {
-    let cx = cx.cast::<LaneContext>();
+pub(super) unsafe fn iterator_pop_in_lane(cx: *mut LaneContext) -> bool {
     let vm = unsafe { vm(cx) };
     match vm.lane_stack.activation_count().checked_sub(1) {
         Some(depth) => vm

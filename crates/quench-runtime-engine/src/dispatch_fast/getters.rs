@@ -326,7 +326,7 @@ pub(crate) fn invoke_getter(
 /// As `plain_call_activation`, `record` the read record at `ip`.
 #[inline(always)]
 unsafe fn getter_activation(
-    context: *mut (),
+    cx: *mut LaneContext,
     r: Registers,
     ip: Ip,
     _record: *const LaneInstruction,
@@ -334,7 +334,6 @@ unsafe fn getter_activation(
     depth: usize,
     this: Value,
 ) -> Resumed {
-    let cx = context.cast::<LaneContext>();
     let (vm, target) = unsafe { (vm(cx), &*target) };
     vm.programs
         .record_js_jit_lane_entry(target.program(), target.function);
