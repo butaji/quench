@@ -32,9 +32,9 @@ fn present_types(kind: &Val) -> Option<u8> {
 /// Which of Null and Undefined the values of `kind` may have.
 fn absent_types(kind: &Val) -> u8 {
     match kind {
-        Val::Null | Val::Ref(_) | Val::Union(_, true) => NULL_TYPE,
+        Val::Null | Val::Ref(_) => NULL_TYPE,
         Val::Undefined => UNDEFINED_TYPE,
-        Val::Nullish(_) | Val::NullishStr => NULL_TYPE | UNDEFINED_TYPE,
+        Val::Nullish(_) | Val::Union(_, true) | Val::NullishStr => NULL_TYPE | UNDEFINED_TYPE,
         Val::Optional(_, null) => UNDEFINED_TYPE | NULL_TYPE * u8::from(*null),
         _ => 0,
     }

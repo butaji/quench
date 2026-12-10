@@ -129,13 +129,20 @@ impl<'a, 'f> Emitter<'a, 'f> {
         if self.module.analysis.facts.grown(site).is_none() {
             return Err("a pop of an array no push grows".into());
         }
-        let absent = match self.after(pc)?.get(usize::from(result)) {
-            Some(Val::Union(_, true)) => super::super::register_emit::UNDEFINED_WORD,
-            Some(kind) if kind.is_pointer() => 0,
+        // An int32 array's words are sign-extended int32s, so its last word, else `undefined`'s, is the
+        // int32-or-absent word (`Val::Optional`).
+        let (absent, optional) = match self.after(pc)?.get(usize::from(result)) {
+            Some(Val::Optional(..)) => (code::ABSENT_INT32, true),
+            Some(Val::Union(_, true)) => (super::super::register_emit::UNDEFINED_WORD as i64, false),
+            Some(kind) if kind.is_pointer() => (0, false),
             kind => return Err(format!("a pop answering {kind:?}")),
         };
-        let absent = code::constant(self.b, types::I64, absent as i64);
-        Ok(Held::Pointer(self.popped(array, absent)))
+        let absent = code::constant(self.b, types::I64, absent);
+        let word = self.popped(array, absent);
+        Ok(match optional {
+            true => Held::Number(word, kinds::RANK_OPTIONAL),
+            false => Held::Pointer(word),
+        })
     }
 
     /// Removes the last word of the growing array `array` and answers it, else `absent` where it is empty; the arrays'

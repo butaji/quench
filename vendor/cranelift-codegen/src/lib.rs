@@ -94,6 +94,7 @@ mod known_branch;
 mod known_branch_repair;
 mod sibling_call;
 mod loop_rotate;
+mod slot_promote;
 mod operand_reuse;
 mod poll_unswitch;
 mod ctxhash;

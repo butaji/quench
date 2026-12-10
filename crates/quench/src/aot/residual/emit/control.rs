@@ -7,6 +7,8 @@ use quench_layers::engine::closed_code::ir::types;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{ControlFlowLayout, WideInstruction};
 use quench_runtime::staged::meaning;
+use quench_runtime::staged::sealed::{Held::Word, Place};
+use quench_layers::engine::closed;
 
 impl<'a, 'f> Emitter<'a, 'f> {
     /// Returns `held`, of kind `kind`, from the function: `main` returns the exit status 0.
@@ -18,8 +20,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
         let returns = self.kinds.returns.clone();
         let held = self.conform(held, kind, &returns)?;
-        if self.kinds.region {
-            let var = self.vars.get(self.b, Key::Mark);
+        if self.kinds.regions.function {
+            let var = self.vars.get(self.b, Key::Mark(None));
             let mark = self.b.use_var(var);
             self.edge_call(Edge::ArenaRelease, &[mark]);
         }
@@ -98,7 +100,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         to: usize,
     ) -> Result<(), String> {
         let block = self.edge_block(from, to);
-        self.convert(after, to)?;
+        self.convert(after, from, to)?;
         self.exit_steps(from, to)?;
         if self.vars.enters_loop(from, to) {
             self.load_headers(to);
@@ -109,24 +111,34 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok(())
     }
 
-    /// Writes the registers and locals of `after` as the kinds the instruction at `to` holds them (`enter` without the
-    /// jump), so a conditional at `to` may be emitted in place.
+    /// At an edge into the head of a loop whose iterations own their objects (`iteration_regions`): from outside it, takes
+    /// the region arena's top from the bump record; from inside it (a back edge), puts it back, freeing what the iteration
+    /// took.
+    fn iteration_edge(&mut self, from: Option<usize>, to: usize) {
+        let Some(&(head, latch)) = self.kinds.regions.iterations.iter().find(|(head, _)| *head == to) else {
+            return;
+        };
+        let var = self.vars.get(self.b, Key::Mark(Some(head)));
+        let (record, place) = (self.bump_record(), Place::word(super::super::host::REGION_TOP_WORD, Word));
+        if from.is_some_and(|from| (head..=latch).contains(&from)) {
+            let top = self.b.use_var(var);
+            closed::field_write(self.b, record, place, top);
+        } else {
+            let top = closed::field_read(self.b, record, place);
+            self.b.def_var(var, top);
+        }
+    }
+
+    /// Writes the registers and locals of `after` as the kinds the instruction at `to` holds them, and crosses the edge
+    /// from `from` into an owned loop (`iteration_edge`): `enter` without the jump, so a conditional at `to` may be
+    /// emitted in place.
     pub(in crate::aot::residual) fn convert(
         &mut self,
         after: &[Val],
+        from: Option<usize>,
         to: usize,
     ) -> Result<(), String> {
-        let target = self
-            .kinds
-            .states
-            .get(to)
-            .map(std::borrow::Cow::into_owned)
-            .ok_or_else(|| {
-                format!(
-                    "a jump to the unreached instruction {to} of function {}",
-                    self.index
-                )
-            })?;
+        let target = self.state(to)?;
         let frame = self.frame_slots();
         for (slot, (have, want)) in after.iter().zip(&target).enumerate().take(frame) {
             if conformed(have, want) {
@@ -146,6 +158,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.write(slot, want, Held::Number(value, want_rank));
             }
         }
+        self.iteration_edge(from, to);
         Ok(())
     }
 

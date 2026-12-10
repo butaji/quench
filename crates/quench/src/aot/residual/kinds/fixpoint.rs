@@ -289,7 +289,7 @@ pub(super) fn solve(
         throws,
         states,
         relations: tables,
-        region: false,
+        regions: Default::default(),
         loops: Vec::new(),
         refusals,
         state_unions,

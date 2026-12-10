@@ -39,6 +39,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.site(pc)
             ));
         }
+        if self.unreached(&state, instruction) {
+            self.trap();
+            self.provenance.folded += 1;
+            return Ok(());
+        }
         self.assume(&mut state, instruction)?;
         if self.tested(pc, &state, (instruction, returning))? {
             return Ok(());

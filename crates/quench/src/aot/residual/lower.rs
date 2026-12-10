@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 44] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 45] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -64,16 +64,13 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 44] = [
     ("quench_restart", &[T::I64], &[]),
     ("quench_strings_equal", &[T::P, T::P], &[T::I8]),
     ("quench_regexp_find", &[T::I64, T::P, T::P, T::P, T::I32], &[T::I32]),
-    (
-        "quench_regexp_replace",
-        &[T::I64, T::P, T::P, T::P, T::P],
-        &[T::I32],
-    ),
+    ("quench_regexp_replace", &[T::I64, T::P, T::P, T::P, T::P], &[T::I32]),
     ("quench_regexp_reset", &[T::I64], &[]),
     ("quench_text_substring", &[T::P, T::I32, T::I32], &[T::I8]),
     ("quench_string_units", &[T::P], &[T::I32]),
     ("quench_string_unit", &[T::P, T::I32], &[T::I32]),
     ("quench_arena_allocate_preserving", &[T::P], &[T::P]),
+    ("quench_strings_order", &[T::P, T::P], &[T::I32]),
     ("quench_input_read", &[T::P, T::I64], &[T::I64]),
     (
         "quench_input_line_end",
@@ -166,6 +163,8 @@ pub(super) enum Edge {
     StringUnit,
     /// `ArenaAllocate` keeping every register but its result (`preserving::PRESERVING`), where a float outlives it.
     ArenaAllocatePreserving,
+    /// The order of two string values by their UTF-16 units (`text::quench_strings_order`): -1, 0 or 1.
+    StringsOrder,
 }
 
 impl Edge {
@@ -439,8 +438,8 @@ pub(super) enum Key {
     /// The bytes and the length of a text parameter at positional argument `usize` on entry, saved the same way.
     ArgumentBytes(usize),
     ArgumentLength(usize),
-    /// The arena mark of a function that owns its objects.
-    Mark,
+    /// Where a region rewinds the arena to: its function's mark (`None`), or its top entering the loop at a head.
+    Mark(Option<usize>),
     /// A bound closure's maker's environment record, its first parameter (`Facts::bound`).
     Environment,
     /// The environment record a function keeps (`Facts::records`), allocated at its entry.
@@ -537,7 +536,7 @@ impl Variables {
                 | Key::Pointer(_)
                 | Key::This
                 | Key::Field(_)
-                | Key::Mark
+                | Key::Mark(_)
                 | Key::Environment
                 | Key::Record => pointer,
             };
