@@ -15,7 +15,7 @@ fn young_runs_reclaim_the_dead_at_once_and_move_survivors_below_the_floor() {
         ]
     };
     let young = |arena: &mut ValueArena, n: f64| ValueVec {
-        start: arena.young_run_padded(&values(n), 3, 1).unwrap(),
+        start: arena.young_run_padded(&values(n), 3).unwrap(),
         auxiliary: 1,
     };
     let ordinary = arena.with_values(1, &values(9.0)[..3]);
@@ -55,7 +55,7 @@ fn reserved_young_runs_grow_in_place_until_their_reservation_or_cycle_ends() {
         assert_eq!(arena.get(run, slot).unwrap().as_number(), Some(slot as f64));
     }
     // Past the reservation the run moves, as any growth does.
-    arena.push(&mut run, Value::number(10.0), 11, 0);
+    arena.push(&mut run, Value::number(10.0), 0);
     run.set_auxiliary(11);
     assert_ne!(run.start(), start as usize);
     assert_eq!(arena.get(run, 10).unwrap().as_number(), Some(10.0));
@@ -74,7 +74,6 @@ fn young_run_with_head(arena: &mut ValueArena, head: f64) {
                 Value::UNDEFINED,
             ],
             1,
-            1,
         )
         .unwrap();
 }
@@ -83,7 +82,7 @@ fn young_run_with_head(arena: &mut ValueArena, head: f64) {
 fn grow_in_reservation(arena: &mut ValueArena, run: &mut ValueVec, start: u32) {
     for slot in 0..10 {
         assert!(arena.reserved_room(*run, slot + 1));
-        arena.push(run, Value::number(slot as f64), slot as u32 + 1, 0);
+        arena.push(run, Value::number(slot as f64), 0);
         run.set_auxiliary(slot as u32 + 1);
         assert_eq!(
             run.start(),

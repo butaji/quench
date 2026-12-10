@@ -138,8 +138,7 @@ impl Vm {
         roots: FoldedRoots,
     ) -> lane_compile::LaneMethodFacts {
         // The heap values the code names are its roots, which its publication keeps alive; the
-        // Number slots its guessed field reads read as tagged words retire it where they widen to
-        // raw doubles (`fields`).
+        // slots its guessed field reads depend on retire it where they widen (`fields`).
         let slots = guard_dependencies(&images.image, self, &lane.code);
         let holders = holder_dependencies(&images.image, self, &lane.code);
         lane_compile::LaneMethodFacts {

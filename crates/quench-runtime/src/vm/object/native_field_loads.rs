@@ -19,7 +19,7 @@ impl Vm {
         if usize::from(cache.slot) >= storage_len {
             return None;
         }
-        let (ty, raw_double) = self.native_slot_rep(cache.receiver, None, cache.slot)?;
+        let ty = self.native_slot_rep(cache.receiver, None, cache.slot);
         let storage = receiver
             .and_then(|receiver| self.heap.object_record(receiver))
             .filter(|object| object.exact_shape() == cache.receiver)
@@ -33,7 +33,6 @@ impl Vm {
             ty,
             inherited: None,
             function_shape: false,
-            raw_double,
             formed: None,
             holder_id: None,
         })
@@ -164,7 +163,6 @@ impl Vm {
                 cache.depth,
             )]),
             function_shape: false,
-            raw_double: false,
             formed: None,
             holder_id: None,
         }
@@ -244,7 +242,7 @@ impl Vm {
         if usize::from(entry.slot) >= storage_len {
             return None;
         }
-        let (ty, raw_double) = self.native_slot_rep(entry.receiver, holder, entry.slot)?;
+        let ty = self.native_slot_rep(entry.receiver, holder, entry.slot);
         // The holder's layout id, where the entry kept one (`FieldCache::holder_id`); the plan
         // checks it names the holder's shape before a read guards by it.
         let holder_id = (holder.is_some() && entry.holder_id != NO_FIELD_HOLDER_LAYOUT)
@@ -258,40 +256,29 @@ impl Vm {
             ty,
             inherited: holder.and_then(|holder| self.inherited_constant(holder, entry.slot)),
             function_shape: false,
-            raw_double,
             formed: None,
             holder_id,
         })
     }
 
-    /// The type of `slot` of the shape that holds it (`holder`, else the receiver's) and whether
-    /// its arena words are raw doubles (`Heap::slot_holds_raw_doubles`). Generated code reads a
-    /// raw-double slot only as its receiver's own, under a dependency on its type
-    /// (`NativeFieldLoad::slot_dependency`), which a widening that recodes the words retires;
-    /// `None` for any other raw-double slot.
+    /// The type of `slot` of the shape that holds it (`holder`, else the receiver's). Generated code
+    /// reads the slot under a dependency on its type (`NativeFieldLoad::slot_dependency`).
     fn native_slot_rep(
         &self,
         receiver: u32,
         holder: Option<u32>,
         slot: u16,
-    ) -> Option<(crate::typed_ir::Type, bool)> {
-        let owner = holder.unwrap_or(receiver);
-        let ty = self.heap.slot_type(owner, usize::from(slot));
-        let raw_double = self.heap.slot_holds_raw_doubles(owner, usize::from(slot));
-        let depended = ty != crate::typed_ir::Type::ANY && ty != crate::typed_ir::Type::NEVER;
-        (!raw_double || (holder.is_none() && depended)).then_some((ty, raw_double))
+    ) -> crate::typed_ir::Type {
+        self.heap
+            .slot_type(holder.unwrap_or(receiver), usize::from(slot))
     }
 
     /// The type `slot` of `shape` holds where a reader may take its words as tagged values, which
-    /// an ahead image's guessed field read is (`aot_image::symbols::guarded_shape`): `None` where
-    /// its words are raw doubles, or where no store has typed the slot yet, so a first Number
-    /// store could make them raw. A type within Number may still widen to raw doubles, so a
-    /// reader depends on it (`SlotDependency`); any other type stays tagged.
+    /// an ahead image's guessed field read is (`aot_image::symbols::guarded_shape`): `None` where no
+    /// store has typed the slot yet. A type within Number is a dependency of the reader (`SlotDependency`).
     #[inline]
     pub fn tagged_slot_type(&self, shape: u32, slot: u16) -> Option<crate::typed_ir::Type> {
         let ty = self.heap.slot_type(shape, usize::from(slot));
-        (!self.heap.slot_holds_raw_doubles(shape, usize::from(slot))
-            && ty != crate::typed_ir::Type::NEVER)
-            .then_some(ty)
+        (ty != crate::typed_ir::Type::NEVER).then_some(ty)
     }
 }

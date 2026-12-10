@@ -28,8 +28,8 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         Type::ANY
     }
 
-    /// The binary64 word of `register`, a Number by its fact, which a raw-double slot stores
-    /// (`StoreArm::raw_double`); `None` where the frame keeps no such view, so the store leaves.
+    /// The binary64 word of `register`, a Number by its fact, which a binary64 sealed place stores;
+    /// `None` where the frame keeps no such view, so the store leaves.
     #[inline(always)]
     fn stored_number(
         &mut self,
@@ -372,13 +372,6 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         _miss: S::Miss,
     ) -> Option<()> {
         None
-    }
-
-    /// Whether the slot a loop's entry projected for this store keeps raw doubles: the store
-    /// then hands `entry_slot_store` the value's binary64 word, not its tagged one.
-    #[inline(always)]
-    fn entry_slot_raw(&self) -> bool {
-        false
     }
 
     /// Continues where the run admits a direct store of the atom the access names (no method

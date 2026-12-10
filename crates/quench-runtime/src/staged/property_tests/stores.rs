@@ -37,8 +37,6 @@ fn an_arm_is_the_slots_type_or_the_test_of_the_type_that_keeps_its_representatio
             shape: 5,
             slot: 2,
             holds,
-            raw_double: false,
-            unformed: false,
             layout: false,
         })
     };
@@ -75,8 +73,6 @@ fn a_widening_arm_stores_the_values_its_type_admits_in_place_and_leaves_the_rest
         shape,
         slot: 0,
         holds: Some(Type::INT32),
-        raw_double: false,
-        unformed: false,
         layout: false,
     }]));
     let plan = StorePlan::of(arms, StoreJoin::Host);
@@ -105,8 +101,6 @@ fn plain_arm(shape: u32, slot: u16) -> StoreArm {
         shape,
         slot,
         holds: None,
-        raw_double: false,
-        unformed: false,
         layout: false,
     }
 }
@@ -174,8 +168,6 @@ fn a_word_no_register_names_stores_through_the_sites_plan_with_the_fact_it_is_gi
         shape,
         slot: 0,
         holds: None,
-        raw_double: false,
-        unformed: false,
         layout: false,
     }]));
     let plan = StorePlan::of(arms, StoreJoin::Host);
@@ -248,32 +240,4 @@ fn an_immediate_store_into_a_marked_record_passes_unlogged() {
     let open =
         super::slot_store::gate_open(&mut stage, record_id as u64, (number, Type::INT32), ());
     assert!(open.is_some());
-}
-
-#[test]
-fn a_store_plan_derives_which_words_its_arms_store_once() {
-    let raw = StoreArm {
-        raw_double: true,
-        ..plain_arm(1, 0)
-    };
-    let mixed: &'static [StoreArm] = Box::leak(Box::new([raw, plain_arm(2, 1)]));
-    assert_eq!(
-        StorePlan::of(mixed, StoreJoin::Host),
-        StorePlan::Own {
-            arms: mixed,
-            join: StoreJoin::Host,
-            raw_double: true,
-            tagged: true,
-        }
-    );
-    let only_raw: &'static [StoreArm] = Box::leak(Box::new([raw]));
-    assert_eq!(
-        StorePlan::of(only_raw, StoreJoin::Add),
-        StorePlan::Own {
-            arms: only_raw,
-            join: StoreJoin::Add,
-            raw_double: true,
-            tagged: false,
-        }
-    );
 }

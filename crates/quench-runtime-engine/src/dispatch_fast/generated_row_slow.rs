@@ -21,8 +21,6 @@ view_handler! {
         };
         match read {
             Some(value) => {
-                // The general read's word decodes as the staged row decodes its value (`own_site_decodes`).
-                let value = if const { crate::dispatch_fast::own_site_decodes(FLAG) } { crate::dispatch_fast::own_site_decode(FLAG, value.to_bits()) } else { value };
                 r.set(i.a, value);
                 next!(script, r, following(ip), Carried::script_in(script, view))
             }
