@@ -11,13 +11,10 @@ use std::{
 const COMPILE_REPORT_VERSION: u64 = 1;
 pub(super) const BOOTSTRAP_WORKER_OPTION: &str = "--bootstrap-worker";
 
-/// The compile worker option that runs a native entry's residual program at build time to its
-/// first wait for input and saves the run there (`build_rest`).
-pub(super) const WAIT_WORKER_OPTION: &str = "--wait-worker";
 #[cfg(unix)]
 const PRIVATE_BUILD_DIRECTORY_MODE: u32 = 0o700;
 
-const USAGE: &str = "quench compile ENTRY -o BINARY [--report FILE] [--profile experiment|release|iteration|aot-compact] [--sdk-report FILE] [--dynamic-source|--static-source] [--target-cpu x86-64-v2|x86-64-v3|armv8|armv8.2|native] [--target TRIPLE]";
+const USAGE: &str = "quench compile ENTRY -o BINARY [--report FILE] [--profile experiment|release|iteration|aot-compact] [--sdk-report FILE] [--dynamic-source|--static-source] [--target-cpu x86-64-v2|x86-64-v3|armv8|armv8.2|native] [--target TRIPLE] [--engine-for-dynamic-code]";
 const RETAINED_SUPPORT: &[&str] = &[
     "unpruned Wasm frontend dependencies",
     "unpruned Node host support",
@@ -38,6 +35,9 @@ struct Options {
     profile: String,
     support: SourceSupport,
     target: NativeTarget,
+    /// `--engine-for-dynamic-code`: a program that runs dynamic code (`residual::dynamic_code`) builds its
+    /// engine image instead of being refused. Nothing else builds one.
+    engine_for_dynamic_code: bool,
 }
 
 /// Stores `value` in `slot`, or fails with `message` when the slot already holds one.
@@ -59,6 +59,7 @@ struct RawOptions {
     support: Option<SourceSupport>,
     target_cpu: Option<String>,
     target_triple: Option<String>,
+    engine_for_dynamic_code: bool,
 }
 
 impl RawOptions {
@@ -88,6 +89,10 @@ impl RawOptions {
                 source_support_flag(&argument),
                 "source support specified more than once",
             ),
+            "--engine-for-dynamic-code" => {
+                self.engine_for_dynamic_code = true;
+                Ok(())
+            }
             option if option.starts_with('-') => {
                 Err(format!("unknown compile option {option}\n{USAGE}"))
             }
@@ -131,6 +136,7 @@ impl Options {
                 raw.target_cpu.as_deref(),
                 raw.target_triple.as_deref(),
             )?,
+            engine_for_dynamic_code: raw.engine_for_dynamic_code,
         })
     }
 }
@@ -173,21 +179,6 @@ enum Work {
         output: PathBuf,
         builtins: Vec<String>,
     },
-    Wait {
-        program: PathBuf,
-        output: PathBuf,
-        assumptions: Vec<String>,
-    },
-    Evaluation {
-        entry: PathBuf,
-        journal: PathBuf,
-        assumptions: Vec<String>,
-    },
-    Resumption {
-        entry: PathBuf,
-        rest: PathBuf,
-        arguments: Vec<String>,
-    },
 }
 
 /// The work `arguments` asks for: a worker's job, or the application's options.
@@ -198,29 +189,6 @@ fn parse_work(arguments: Vec<String>) -> Result<Work, String> {
                 program: program.into(),
                 output: output.into(),
                 builtins: builtins.to_vec(),
-            }
-        }
-        [option, program, output, assumptions @ ..] if option == WAIT_WORKER_OPTION => Work::Wait {
-            program: program.into(),
-            output: output.into(),
-            assumptions: assumptions.to_vec(),
-        },
-        [option, entry, journal, assumptions @ ..]
-            if option == super::strict::EVALUATION_WORKER_OPTION =>
-        {
-            Work::Evaluation {
-                entry: entry.into(),
-                journal: journal.into(),
-                assumptions: assumptions.to_vec(),
-            }
-        }
-        [option, entry, rest, arguments @ ..]
-            if option == super::strict::RESUMPTION_WORKER_OPTION =>
-        {
-            Work::Resumption {
-                entry: entry.into(),
-                rest: rest.into(),
-                arguments: arguments.to_vec(),
             }
         }
         _ => Work::Application(Options::parse(arguments)?),
@@ -243,21 +211,6 @@ pub fn run(arguments: Vec<String>) -> Result<ExitCode, String> {
                 output,
                 builtins,
             } => build_bootstrap(&program, &output, builtins),
-            Work::Wait {
-                program,
-                output,
-                assumptions,
-            } => super::image::build_rest(&program, &output, &assumptions),
-            Work::Evaluation {
-                entry,
-                journal,
-                assumptions,
-            } => super::strict::evaluate(&entry, &journal, &assumptions),
-            Work::Resumption {
-                entry,
-                rest,
-                arguments,
-            } => super::strict::resume(&entry, &rest, arguments),
         })
         .map_err(|error| error.to_string())?
         .join()
@@ -276,11 +229,8 @@ fn build_bootstrap(program: &Path, output: &Path, builtins: Vec<String>) -> Resu
     let mut runtime = quench_runtime::Runtime::new(host);
     let bytes =
         runtime.build_snapshot(&program, |host, writer| host.write_snapshot(writer, false))?;
-    // The host operations the startup heap holds, from which the image's table starts. No
-    // opcodes: the entry's functions lower as they run, to opcodes their bytecode does not name
-    // yet, so an image that runs its entry installs every lane row (`resumes_at_rest`).
-    let (operations, lazy) = runtime.held_host_operations();
-    let held: super::prefix::HeldOperations = (operations, lazy, Vec::new());
+    // The host operations the startup heap holds, from which the image's table starts.
+    let held = runtime.held_host_operations();
     fs::write(
         output.with_extension("operations"),
         serde_json::to_vec(&held).map_err(|error| error.to_string())?,
@@ -297,7 +247,7 @@ fn build_bootstrap(program: &Path, output: &Path, builtins: Vec<String>) -> Resu
 }
 
 /// Compiles the entry to `options.output`, as `quench` runs it. The Typed-Jones gate (`aot::jones`)
-/// decides whether the program is pure: a pure program writes its replay or residual image. Any other
+/// decides whether the program is pure: a pure program writes its residual image. Any other
 /// program writes the engine image, which runs the residual `quench` would run first (`engine_image`).
 /// The source entry and the output file of a compile, which may not be one another.
 fn destinations(options: &Options) -> Result<(PathBuf, PathBuf), String> {
@@ -381,18 +331,54 @@ fn write_image(
         report,
     )?;
     match verdict {
-        jones::Verdict::Replay | jones::Verdict::Residual => publish_pure(
+        jones::Verdict::Residual => publish_pure(
             images.entry,
             &staged,
             images.output,
             images.report_path,
             report,
         ),
-        jones::Verdict::Refused(reason) => {
-            report["engine_fallback"] = json!({"declined": reason});
-            engine_image(images, manifest, report)
-        }
+        jones::Verdict::Refused(reason) => engine_or_refuse(images, manifest, &reason, report),
     }
+}
+
+/// The engine image of a program the projection declined for `reason` when it runs dynamic code and the command
+/// asks for its engine; every other declined program is refused.
+fn engine_or_refuse(
+    images: &EngineImage<'_>,
+    manifest: SourceManifest,
+    reason: &str,
+    report: &mut Value,
+) -> Result<(), String> {
+    // The engine compiles dynamic code at run time, so it is linked only for a program that runs some.
+    let dynamic = super::residual::dynamic_code(images.graph.files.keys().map(PathBuf::as_path));
+    let Some(dynamic) = dynamic.as_ref().filter(|_| images.options.engine_for_dynamic_code) else {
+        return refuse(reason, dynamic.as_deref(), images.report_path, report);
+    };
+    report["engine_image"] = json!({"declined": reason, "dynamic_code": dynamic});
+    engine_image(images, manifest, report)
+}
+
+/// Refuses the program the projection declined for `reason`, with its report: the error names the reason, and
+/// the `dynamic` code it runs where it runs some (which `--engine-for-dynamic-code` builds an engine image for).
+fn refuse(
+    reason: &str,
+    dynamic: Option<&str>,
+    report_path: Option<&Path>,
+    report: &mut Value,
+) -> Result<(), String> {
+    report["status"] = json!("refused");
+    report["reason"] = json!(reason);
+    if let Some(dynamic) = dynamic {
+        report["dynamic_code"] = json!(dynamic);
+    }
+    write_report(report_path, report)?;
+    Err(match dynamic {
+        Some(dynamic) => format!(
+            "refused: {reason}; it runs {dynamic}, which --engine-for-dynamic-code builds an engine image for"
+        ),
+        None => format!("refused: {reason}"),
+    })
 }
 
 /// Publishes the pure image `staged` to `output`, with its report.

@@ -1,5 +1,5 @@
-//! A residual image: a program whose build-time run read a dynamic input (`strict`), compiled
-//! as its typed residual instead of on the engine. Each register's kind is solved over the
+//! A residual image: a program the Typed-Jones gate (`jones`) accepts, compiled as its typed
+//! residual instead of on the engine. Each register's kind is solved over the
 //! program (`kinds`), the program lowers to one object of Cranelift functions (`lower`, `emit`)
 //! that calls the support object's edge rows where a value crosses the edge, and it links
 //! with that support object alone (`image_link::link_object`). A program outside the forms the
@@ -112,31 +112,6 @@ pub(super) fn compile(
             Ok(true)
         }
         Err(reason) => {
-            if quench_runtime::trace::Channel::AotLanes.on() {
-                eprintln!("QUENCH_RESIDUAL declined: {reason}");
-            }
-            report["residual"] = json!({"status": "engine", "reason": reason});
-            Ok(false)
-        }
-    }
-}
-
-/// Writes the residual object an engine image runs before its engine (`engine_object`) to `path`: whether there is
-/// one; `report` names what it holds, or why the engine runs alone.
-pub(super) fn write_engine_object(
-    entry: &Path,
-    target: &quench_runtime::vm::jit_backend::NativeTarget,
-    path: &Path,
-    report: &mut Value,
-) -> Result<bool, String> {
-    match engine_object(entry, target) {
-        Ok((object, provenance)) => {
-            std::fs::write(path, object).map_err(|error| error.to_string())?;
-            report["residual"] =
-                json!({"status": "linked", "instructions": instructions(&provenance)});
-            Ok(true)
-        }
-        Err(reason) => {
             report["residual"] = json!({"status": "engine", "reason": reason});
             Ok(false)
         }
@@ -145,13 +120,12 @@ pub(super) fn write_engine_object(
 
 /// Where a residual object's instructions came from, as a report records it.
 fn instructions(provenance: &emit::Provenance) -> Value {
-    json!({"row": provenance.row, "folded": provenance.folded, "hand": provenance.hand})
+    json!({"row": provenance.row, "folded": provenance.folded})
 }
 
 /// The residual object of a program with its provenance, or why the residual declines (`program_object`).
-/// A program's script `entry` is the path it sees as `process.argv[1]`; `stdin_alone` is the build-time run's
-/// proof that it waited with standard input its sole pending source (`strict::Outcome::Waits`), which a program
-/// that reads standard input's lines needs.
+/// A program's script `entry` is the path it sees as `process.argv[1]`; `stdin_alone` is whether
+/// standard input is the sole pending source a program that reads standard input's lines waits on.
 pub(super) type Built = Result<(Vec<u8>, emit::Provenance), String>;
 
 pub(super) fn program_object(
@@ -163,15 +137,6 @@ pub(super) fn program_object(
         return Err("no bare support object on this target".into());
     }
     object_for(entry, target, kinds::Host::Image { stdin_alone })
-}
-
-/// The residual object of `entry` that its engine's process runs first, as `quench` runs a script (`memory::run`):
-/// the same analysis, whose failed check restarts the run as the engine's. An engine image links it (`run_linked`).
-pub(super) fn engine_object(
-    entry: &Path,
-    target: &quench_runtime::vm::jit_backend::NativeTarget,
-) -> Built {
-    object_for(entry, target, kinds::Host::Engine)
 }
 
 /// The residual object of `entry` for `host`, lowered for `target`.
@@ -250,6 +215,15 @@ fn specialized(entry: &Path) -> Result<quench_runtime::ResidualProgram, String> 
     specialized_source(&source, &entry.display().to_string(), module)
 }
 
+/// The dynamic code one of `files` runs (`ResidualProgram::dynamic_code`), with the file that runs it. `None` where
+/// none runs any, or a file does not compile as the residual reads it.
+pub(super) fn dynamic_code<'p>(files: impl IntoIterator<Item = &'p Path>) -> Option<String> {
+    files.into_iter().find_map(|file| {
+        let construct = specialized(file).ok()?.dynamic_code()?;
+        Some(format!("{construct} in {}", file.display()))
+    })
+}
+
 /// `source`, the text of the script `name`, specialized as an ES module where `module` says so, else as a
 /// CommonJS module; as TypeScript where its extension names it.
 fn specialized_source(
@@ -290,12 +264,6 @@ fn specialized_source(
 /// status, or `None` where the engine runs it.
 pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
     memory::run(entry, arguments)
-}
-
-/// Runs the residual program an engine image links (`engine_object`), whose entry is `main`, with `arguments`
-/// (`process.argv.slice(2)`): its exit status, or `None` in the engine's run after a failed check.
-pub fn run_linked(main: unsafe extern "C" fn() -> i32, arguments: &[String]) -> Option<i32> {
-    fallback::run_entry(main as usize, arguments)
 }
 
 #[cfg(test)]

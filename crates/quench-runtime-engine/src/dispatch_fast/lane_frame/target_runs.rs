@@ -2,14 +2,14 @@
 
 use super::*;
 
-/// The bits of a target run's back edge record's `mode` holding its test's code (`target_comparison`; written by `target_test_word`).
+/// The bits of a target run's back edge record's `mode` holding its test's code (`ComparisonCode::target`; written by `target_test_word`).
 pub(crate) const TARGET_TEST_SHIFT: u32 = 2;
 const _: () = assert!(
     quench_runtime::staged::MODE_DEAD_FIRST < 1 << TARGET_TEST_SHIFT
         && quench_runtime::staged::MODE_BACKWARD < 1 << TARGET_TEST_SHIFT
         && 16 << TARGET_TEST_SHIFT <= quench_runtime::staged::raw_bit(0)
 );
-/// The comparisons a target run's test may fix at install (`target_comparison`), in code order.
+/// The comparisons a target run's test may fix at install (`ComparisonCode::target`), in code order.
 pub(super) const TARGET_COMPARISONS: [u32; 6] = {
     use oxc_ast::ast::BinaryOperator as B;
     [
@@ -54,39 +54,147 @@ pub(crate) fn proven_step_word(
     }
 }
 
-/// The operator and operand form (`true`: a register and a constant; `false`: two registers) of the
-/// fixed comparison code `code` (1 to 12, `target_comparison`).
-/// The bit of a target run's comparison code (`target_comparison`) that marks a proven loop step
-/// (`fused_rows`' `PROVEN_STEP`, `prove_loop_steps`).
+/// The right operand form of a formed comparison or fixed equality.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum RightForm {
+    Register = 0,
+    Int32 = 1,
+    Constant = 2,
+}
+
+/// A statically fixed comparison operator paired with its right operand form (`target_runs` and
+/// fixed equalities in `fused`), packed into `u8` only at template/bitfield boundaries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ComparisonCode {
+    pub(crate) operator: u32,
+    pub(crate) form: RightForm,
+}
+
+impl ComparisonCode {
+    /// Slot of any comparison `operator` among `COMPARE_OPERATORS` (`==, !=, ===, !==, <, <=, >, >=, in, instanceof`).
+    pub(crate) const fn operator_slot(operator: u32) -> Option<u8> {
+        use oxc_ast::ast::BinaryOperator as B;
+        if operator <= B::GreaterEqualThan as u32 {
+            Some(operator as u8)
+        } else if operator == B::In as u32 {
+            Some(IN_SLOT)
+        } else if operator == B::Instanceof as u32 {
+            Some(INSTANCEOF_SLOT)
+        } else {
+            None
+        }
+    }
+
+    /// Inverse of `operator_slot`.
+    pub(crate) const fn slot_operator(slot: u8) -> u32 {
+        use oxc_ast::ast::BinaryOperator as B;
+        match slot {
+            IN_SLOT => B::In as u32,
+            INSTANCEOF_SLOT => B::Instanceof as u32,
+            slot => slot as u32,
+        }
+    }
+
+    /// Fixed comparison of the `JumpBinaryFalse` record `test` (`target_run`'s `$cmp`): its
+    /// operator among `TARGET_COMPARISONS` and operands a register and a register or constant.
+    pub(crate) fn target(test: &crate::dispatch_fast::LaneInstruction) -> Option<Self> {
+        use quench_runtime::bytecode::OperandKind::{Constant, Register};
+        let operator = u32::from(test.a);
+        target_operator_index(operator)?;
+        let form = match (Operand(test.b).kind(), Operand(test.c).kind()) {
+            (Some(Register), Some(Register)) => RightForm::Register,
+            (Some(Register), Some(Constant)) => RightForm::Constant,
+            _ => return None,
+        };
+        Some(Self { operator, form })
+    }
+
+    /// Whether the right operand is a constant (`Constant` or `Int32`).
+    pub(crate) const fn is_constant(self) -> bool {
+        !matches!(self.form, RightForm::Register)
+    }
+
+    /// Packed target comparison code (`1..=12`) for template/mode storage.
+    pub(crate) const fn target_code(self) -> u8 {
+        let Some(index) = target_operator_index(self.operator) else {
+            return 0;
+        };
+        1 + (index * OPERAND_FORMS_INDEX) as u8 + self.is_constant() as u8
+    }
+
+    /// Decodes a packed target comparison code (`1..=12`, defaulting code `0` to the first entry).
+    pub(crate) const fn from_target_code(code: u8) -> Self {
+        let index = code.saturating_sub(1) as usize;
+        let form = if index % OPERAND_FORMS_INDEX == 1 {
+            RightForm::Constant
+        } else {
+            RightForm::Register
+        };
+        Self {
+            operator: TARGET_COMPARISONS[index / OPERAND_FORMS_INDEX],
+            form,
+        }
+    }
+
+    /// Fixed equality of `operator` (one of `EQUALITY_OPERATORS`) and operand `form`.
+    pub(crate) const fn equality(operator: u32, form: RightForm) -> Option<Self> {
+        if equality_operator_index(operator).is_some() {
+            Some(Self { operator, form })
+        } else {
+            None
+        }
+    }
+
+    /// Packed fixed-equality code (`1..=12`) for `EQUALITY_JUMPS` indexing.
+    pub(crate) const fn equality_code(self) -> u8 {
+        let Some(index) = equality_operator_index(self.operator) else {
+            return 0;
+        };
+        1 + EQUALITY_FORMS * index + (self.form as u8)
+    }
+
+    /// Decodes a packed fixed-equality `CMP` code (`1..=12`); `None` for `0`.
+    pub(crate) const fn from_equality_code(code: u8) -> Option<Self> {
+        if code == 0 {
+            return None;
+        }
+        let index = (code - 1) / EQUALITY_FORMS;
+        let form = match (code - 1) % EQUALITY_FORMS {
+            0 => RightForm::Register,
+            1 => RightForm::Int32,
+            _ => RightForm::Constant,
+        };
+        Some(Self {
+            operator: EQUALITY_OPERATORS[index as usize],
+            form,
+        })
+    }
+}
+
+const fn target_operator_index(operator: u32) -> Option<usize> {
+    let mut i = 0;
+    while i < TARGET_COMPARISONS.len() {
+        if TARGET_COMPARISONS[i] == operator {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+const fn equality_operator_index(operator: u32) -> Option<u8> {
+    let mut i = 0;
+    while i < EQUALITY_OPERATORS.len() {
+        if EQUALITY_OPERATORS[i] == operator {
+            return Some(i as u8);
+        }
+        i += 1;
+    }
+    None
+}
+
 pub(crate) const PROVEN_STEP: u8 = 0x40;
-
-pub(crate) const fn target_comparison_of(code: u8) -> (u32, bool) {
-    // Code 0 (no fixed comparison) is evaluated too where its arm is not taken: it reads the first.
-    let index = code.saturating_sub(1) as usize;
-    (
-        TARGET_COMPARISONS[index / OPERAND_FORMS_INDEX],
-        index % OPERAND_FORMS_INDEX == 1,
-    )
-}
-
-/// The fixed comparison code of the `JumpBinaryFalse` record `test` (`target_run`'s `$cmp`): its
-/// operator among `TARGET_COMPARISONS` and its operands a register and a register or a constant.
-/// `0` (the record's own comparison, switched on at run time) for any other.  // AUDIT(TOD-2539 #59) open work order (do it, then delete this comment; never delete it unfixed): Return one ComparisonCode(operator, form) type instead of a raw u8, shared with equality_code and compare_slot.
-pub(crate) fn target_comparison(test: &crate::dispatch_fast::LaneInstruction) -> u8 {
-    use quench_runtime::bytecode::OperandKind::{Constant, Register};
-    let Some(index) = TARGET_COMPARISONS
-        .iter()
-        .position(|operator| *operator == u32::from(test.a))
-    else {
-        return 0;
-    };
-    let constant = match (Operand(test.b).kind(), Operand(test.c).kind()) {
-        (Some(Register), Some(Register)) => false,
-        (Some(Register), Some(Constant)) => true,
-        _ => return 0,
-    };
-    1 + (index * OPERAND_FORMS_INDEX) as u8 + u8::from(constant)
-}
 
 /// The operators a `Binary` fused with a truth jump fixes at install (`fused::equality_fusion`), by index: `==`, `!=`, `===`, `!==`.
 pub(super) const EQUALITY_OPERATORS: [u32; 4] = {
@@ -99,40 +207,22 @@ pub(super) const EQUALITY_OPERATORS: [u32; 4] = {
     ]
 };
 
-/// The right operand forms of a fixed equality: two registers (0); a register and an int32 constant (1), which
-/// the record's `mode` holds from `EQUALITY_IMMEDIATE_SHIFT`; a register and any other constant (2), read from the context.
+/// The number of right operand forms of a fixed equality (`RightForm`).
 pub(crate) const EQUALITY_FORMS: u8 = 3;
 
 /// Where a fixed equality's int32 constant sits in its record's `mode`, above every settings bit (`MODE_RAW_OUT` is the highest).
 pub(crate) const EQUALITY_IMMEDIATE_SHIFT: u32 = 32;
 const _: () = assert!(quench_runtime::staged::MODE_RAW_OUT < 1 << EQUALITY_IMMEDIATE_SHIFT);
 
-/// The `CMP` code of a fixed equality: operator index `index` in `EQUALITY_OPERATORS`, operand form `form`. 1 to 12; 0 is none.  // AUDIT(TOD-2539 #59) open work order (do it, then delete this comment; never delete it unfixed): Return ComparisonCode(operator, form) rather than the packed 1 + EQUALITY_FORMS*index + form code; one type for every comparison.
-pub(crate) const fn equality_code(index: u8, form: u8) -> u8 {
-    1 + EQUALITY_FORMS * index + form
-}
-
-/// The operator (a `BinaryOperator`'s value) and operand form a fixed-equality `CMP` code names (`equality_code`); `None` for 0.
-pub(crate) const fn equality_fixed(code: u8) -> Option<(u32, u8)> {
-    if code == 0 {
-        return None;
-    }
-    let index = (code - 1) / EQUALITY_FORMS;
-    Some((
-        EQUALITY_OPERATORS[index as usize],
-        (code - 1) % EQUALITY_FORMS,
-    ))
-}
-
 /// The `FUSED_TARGET` copy slot of no row: `target_run`'s `$copy` for a target run with no copy.
 pub(super) const NO_COPY: u16 = quench_runtime::staged::NO_LINK;
 lane_handler! {
-    /// A target run's comparison test at its record `ip` with code `CMP` (`target_comparison`), shared by every target run (`TARGET_TESTS`).
+    /// A target run's comparison test at its record `ip` with code `CMP` (`ComparisonCode::target`), shared by every target run (`TARGET_TESTS`).
     #[inline(never)]
     pub(crate) fn target_test_row<CMP: u8>(cx, r, ip, i, view) {
-        let (operator, constant) = const { target_comparison_of(CMP) };
+        let cmp = const { ComparisonCode::from_target_code(CMP) };
         const TEST: u16 = quench_runtime::staged::COMPARE_JUMP_ROW;
-        target_test!(cx, r, ip, i, view, TEST, Some(Comparison::of_operator(operator)), Some(constant), None::<u64>)
+        target_test!(cx, r, ip, i, view, TEST, Some(Comparison::of_operator(cmp.operator)), Some(cmp.is_constant()), None::<u64>)
     }
 }
 

@@ -75,14 +75,9 @@ pub enum CompileLevel {
 }
 
 impl CompileLevel {
-    /// The level a compile uses unless its caller chooses: `Optimized`, or `Quick` while the
-    /// `quick-compile` experiment measures that level.
+    /// The level a compile uses unless its caller chooses.
     pub fn run_default() -> Self {
-        if crate::trace::Dev::QuickCompile.on() {
-            Self::Quick
-        } else {
-            Self::Optimized
-        }
+        Self::Optimized
     }
 
     /// The Cranelift settings a level fixes, applied after the publication's.
@@ -396,12 +391,7 @@ fn compile_held_context<T>(
         )
         .map(|compiled| compiled.code_buffer().len());
     match compiled {
-        Err(error) => {
-            #[cfg(test)]
-            eprintln!("shared native compile rejected by Cranelift: {error:?}");
-            trace_cranelift_rejection(&error);
-            Err(NativeCompileRejection::Cranelift)
-        }
+        Err(_) => Err(NativeCompileRejection::Cranelift),
         Ok(0) => Err(NativeCompileRejection::EmptyCode),
         Ok(size) if max_code_bytes.is_some_and(|limit| size > limit) => {
             Err(NativeCompileRejection::CodeSizeBudget)
@@ -411,28 +401,6 @@ fn compile_held_context<T>(
             &context.func,
         ),
     }
-}
-
-/// Writes a rejected compile's first verifier error, or its Cranelift error, to the AOT-lane trace.
-fn trace_cranelift_rejection(error: &cranelift_codegen::CompileError<'_>) {
-    if !crate::trace::Channel::AotLanes.on() {
-        return;
-    }
-    let text = match &error.inner {
-        cranelift_codegen::CodegenError::Verifier(errors) => errors
-            .0
-            .first()
-            .map(|verifier_error| {
-                format!("{}: {}", verifier_error.location, verifier_error.message)
-            })
-            .unwrap_or_default(),
-        other => format!("{other}"),
-    }
-    .replace('\n', " ");
-    eprintln!(
-        "aot-lanes: Cranelift error: {}",
-        text.chars().take(240).collect::<String>()
-    );
 }
 
 thread_local! {

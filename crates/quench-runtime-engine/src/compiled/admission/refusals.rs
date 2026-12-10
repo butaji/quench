@@ -1,4 +1,4 @@
-//! Refusal accounting for compile admission: each refusal is counted by its slot, and the report of the counts prints once at process exit.
+//! Refusal naming for compile admission: each refusal's report name, by its slot in `NAMES`.
 
 use super::*;
 
@@ -73,26 +73,13 @@ impl Refusal {
     }
 }
 
-/// Refusals counted since the process started, one per `Refusal::slot`. Atomics rather than
-/// thread-local cells, so the exit report sees the compiles of every thread.
-pub(super) static COUNTS: [std::sync::atomic::AtomicU64; Refusal::NAMES.len()] =
-    [const { std::sync::atomic::AtomicU64::new(0) }; Refusal::NAMES.len()];
-pub(super) static REPORT: std::sync::Once = std::sync::Once::new();
-
-/// Counts `refusal`, and registers the exit report on the first count when reporting is on.
+/// Notes `refusal` as an expensive fallback when the fallback report is on.
 pub(crate) fn record(refusal: Refusal) {
-    COUNTS[refusal.slot()].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     if quench_runtime::fallback::on() && refusal.is_fallback() {
         quench_runtime::fallback::note_in_focus(
             quench_runtime::fallback::Fallback::JitReject,
             format_args!("{}", refusal.describe()),
         );
-    }
-    if quench_runtime::vm::switches::refusals() {
-        REPORT.call_once(|| {
-            // SAFETY: `report` is a plain function that outlives the process.
-            unsafe { libc::atexit(report) };
-        });
     }
 }
 
@@ -103,26 +90,4 @@ pub(crate) fn refuse(vm: &Vm, refusal: Refusal) {
     if let Some(reason) = refusal.miss() {
         miss(vm, reason);
     }
-}
-
-/// The refusals counted so far, `QUENCH_REFUSALS {...}`, most frequent first; only the nonzero ones.
-pub fn refusal_report() -> String {
-    let mut counts: Vec<(&str, u64)> = Refusal::NAMES
-        .iter()
-        .zip(COUNTS.iter())
-        .map(|(name, count)| (*name, count.load(std::sync::atomic::Ordering::Relaxed)))
-        .filter(|(_, count)| *count != 0)
-        .collect();
-    counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-    let fields = counts
-        .iter()
-        .map(|(name, count)| format!("\"{name}\":{count}"))
-        .collect::<Vec<_>>()
-        .join(",");
-    format!("QUENCH_REFUSALS {{{fields}}}")
-}
-
-/// Prints `refusal_report` at process exit.
-pub(super) extern "C" fn report() {
-    eprintln!("{}", refusal_report());
 }

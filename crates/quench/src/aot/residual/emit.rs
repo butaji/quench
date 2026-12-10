@@ -45,7 +45,7 @@ pub(super) enum Held {
 
 pub(super) struct Emitter<'a, 'f> {
     pub(super) module: &'a Module<'a>,
-    pub(super) data: &'a mut crate::aot::replay::Data,
+    pub(super) data: &'a mut crate::aot::replay_data::Data,
     pub(super) b: &'a mut FunctionBuilder<'f>,
     pub(super) index: u32,
     pub(super) kinds: &'a FunctionKinds,
@@ -78,29 +78,25 @@ pub(super) struct Emitter<'a, 'f> {
 }
 
 /// Where a residual's instructions came from (the pure-win certificate, measured on the output): lowered by
-/// their staged row (`closed::step`), folded away by a Static fact (`decided`), or by a hand-written arm.
-/// The hand-written lowerings are counted by opcode name, so the report names what is left to derive.
+/// their staged row (`closed::step`) or folded away by a Static fact (`decided`). Nothing else lowers one: an
+/// instruction neither takes declines the program.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Provenance {
     pub(crate) row: usize,
     pub(crate) folded: usize,
-    pub(crate) hand: std::collections::BTreeMap<&'static str, usize>,
 }
 
 impl std::ops::AddAssign for Provenance {
     fn add_assign(&mut self, other: Self) {
         self.row += other.row;
         self.folded += other.folded;
-        for (op, count) in other.hand {
-            *self.hand.entry(op).or_default() += count;
-        }
     }
 }
 
 impl<'a, 'f> Emitter<'a, 'f> {
     pub(super) fn new(
         module: &'a Module<'a>,
-        data: &'a mut crate::aot::replay::Data,
+        data: &'a mut crate::aot::replay_data::Data,
         b: &'a mut FunctionBuilder<'f>,
         index: u32,
         kinds: &'a FunctionKinds,

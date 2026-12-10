@@ -63,58 +63,6 @@ impl Native {
         )
     }
 
-    /// The functions of the `Math` object (`MATH_FUNCTIONS`, which its test keeps equal).
-    pub(super) const fn derive_math_function(self) -> bool {
-        Self::math_unary_function(self)
-            || matches!(
-                self,
-                Self::MathAtan2
-                    | Self::MathHypot
-                    | Self::MathImul
-                    | Self::MathMax
-                    | Self::MathMin
-                    | Self::MathPow
-                    | Self::MathRandom
-                    | Self::MathSumPrecise
-            )
-    }
-
-    /// The `Math` functions of one operand.
-    const fn math_unary_function(self) -> bool {
-        matches!(
-            self,
-            Self::MathAbs
-                | Self::MathAcos
-                | Self::MathAcosh
-                | Self::MathAsin
-                | Self::MathAsinh
-                | Self::MathAtan
-                | Self::MathAtanh
-                | Self::MathCbrt
-                | Self::MathCeil
-                | Self::MathClz32
-                | Self::MathCos
-                | Self::MathCosh
-                | Self::MathExp
-                | Self::MathExpm1
-                | Self::MathF16Round
-                | Self::MathFloor
-                | Self::MathFround
-                | Self::MathLog
-                | Self::MathLog10
-                | Self::MathLog1p
-                | Self::MathLog2
-                | Self::MathRound
-                | Self::MathSign
-                | Self::MathSin
-                | Self::MathSinh
-                | Self::MathSqrt
-                | Self::MathTan
-                | Self::MathTanh
-                | Self::MathTrunc
-        )
-    }
-
     /// The string, RegExp and `Math` functions, which `call_native_table` dispatches
     /// directly.
     pub(crate) fn is_string_regexp_or_math(self) -> bool {
@@ -245,55 +193,6 @@ impl Native {
                 | Self::ArrayFindLastIndex
                 | Self::ArrayReduce
                 | Self::ArrayReduceRight
-        )
-    }
-
-    /// Whether the native observes the frame stack only by calling guest code, capturing an
-    /// error's stack or making a collection due (`Host::host_function_runs_beside_activations`
-    /// for a host's), so a lane calls it with its activations frameless. Each of these reads
-    /// its arguments and the heap, and reaches guest code only through getters, coercions,
-    /// proxy traps, species constructors or a `JSON.parse` reviver, whose calls make the activations frames first
-    /// (`Vm::materialize_deferred_lane`): `assert.deepEqual` calls `Object.prototype.toString`
-    /// on every value it compares (10,210 materializations in the color-convert npm scenario),
-    /// and TypeScript's CommonJS re-export helper (`__createBinding`) reads each export's
-    /// descriptor (208,883 in the typescript-eslint npm scenario), and Express decodes each
-    /// query value with `decodeURIComponent` (one per request). A Wasm export converts its
-    /// arguments with coercions, reaches JavaScript only through its imports' calls and runs
-    /// its own code natively, or pushes a frame for it only after making the activations
-    /// frames (`Vm::call_wasm_exported_function`); its trap becomes an error object where the
-    /// general path raises it (JetStream richards-wasm calls an export 2.1 million times an
-    /// iteration from a frameless activation). A keyed collection's or array's iterator
-    /// creation, `%IteratorPrototype%[@@iterator]`, `concat`, `Array.from` and `Object.isExtensible` belong
-    /// too (MobX's observable set reads `values()` 4,087 times per three proxy-mobx iterations).
-    pub(super) const fn derive_runs_beside_activations(self) -> bool {
-        self.is_reflect_operation()
-            || Self::derive_runs_beside_activations_first(self)
-            || Self::derive_runs_beside_activations_second(self)
-    }
-
-    /// The object, array and callback natives of `derive_runs_beside_activations`.
-    const fn derive_runs_beside_activations_first(self) -> bool {
-        Self::object_and_string_natives(self)
-            || Self::array_and_iterator_natives(self)
-            || Self::callback_natives(self)
-    }
-
-    /// The second half of the natives of `derive_runs_beside_activations`, ored with the other half.
-    const fn derive_runs_beside_activations_second(self) -> bool {
-        matches!(
-            self,
-            Self::SetForEach | Self::RegExpTest | Self::JsonParse | Self::JsonStringify
-                | Self::ParseInt | Self::EncodeUri | Self::EncodeUriComponent | Self::DecodeUri
-                | Self::DecodeUriComponent | Self::ArrayShift | Self::WeakMapSet | Self::FinalizationRegistryRegister
-                | Self::TypedArrayToStringTag | Self::TypedArrayBufferGetter | Self::TypedArrayByteLengthGetter | Self::TypedArrayByteOffsetGetter
-                | Self::TypedArrayLengthGetter | Self::FunctionPrototypeHasInstance | Self::FunctionBind | Self::Array
-                | Self::PromiseResolve | Self::PromiseWithResolvers | Self::WasmExportedFunction
-                // A stack capture reads the activations from the lane's frame walk
-                // (`Vm::stack_sites_in_lane`, frame-switches.md §5): chai's AssertionError calls
-                // `Error.captureStackTrace` on every failure. An error constructor called
-                // without `new` constructs (`Vm::call_native`'s error arm).
-                | Self::ErrorCaptureStackTrace | Self::Error | Self::EvalError | Self::RangeError
-                | Self::ReferenceError | Self::SyntaxError | Self::TypeError | Self::URIError
         )
     }
 

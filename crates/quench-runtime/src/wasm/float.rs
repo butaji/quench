@@ -3,15 +3,19 @@
 use crate::staged::wasm_simd_lanes::wasm_lists::{float_binary_list, float_unary_list};
 
 #[cfg(not(stencil_build))]
+#[cfg(test)]
 use super::WasmValue;
 #[cfg(test)]
 use super::numeric::NumericResult;
 use super::numeric::selectors;
 #[cfg(not(stencil_build))]
+#[cfg(test)]
 use crate::staged::ConcreteWasm;
 #[cfg(not(stencil_build))]
+#[cfg(test)]
 use crate::staged::machine::MachineStage;
 #[cfg(not(stencil_build))]
+#[cfg(test)]
 use crate::staged::wasm_float::{Float, float_binary, is_float_comparison};
 
 macro_rules! binary_family {
@@ -113,6 +117,7 @@ float_binary_list!(float_binary_operators);
 float_unary_list!(float_unary_operators);
 
 impl F64BinaryOperator {
+    #[cfg(test)]
     pub(crate) const fn widen(self) -> Self {
         self
     }
@@ -137,6 +142,7 @@ impl F64BinaryOperator {
 }
 
 impl F64UnaryOperator {
+    #[cfg(test)]
     pub(crate) const fn widen(self) -> Self {
         self
     }
@@ -157,6 +163,7 @@ macro_rules! float_evaluation {
     ($binary:ident, $unary:ident, $float:ty, $bits:ty, $variant:ident, $width:ident) => {
         impl $binary {
             #[inline(always)]
+            #[cfg(test)]
             pub(crate) fn evaluate(self, left: $float, right: $float) -> WasmValue {
                 let operator = self.widen();
                 let word = float_binary(
@@ -176,6 +183,7 @@ macro_rules! float_evaluation {
 
         impl $unary {
             #[inline(always)]
+            #[cfg(test)]
             pub(crate) fn evaluate(self, value: $float) -> WasmValue {
                 let word = ConcreteWasm.operate_float_unary(
                     self.widen(),

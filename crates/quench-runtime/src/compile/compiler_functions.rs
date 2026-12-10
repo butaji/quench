@@ -35,8 +35,6 @@ impl<'a> Compiler<'a> {
             Some(context.parent),
             self.plain_function_options(function, &context, name_binding),
         );
-        #[cfg(feature = "verify-replay")]
-        self.verify_predicted_captures(id, function.span.start, &context.scopes);
         self.record_plain_function(id, entry, private_names, context);
         id
     }

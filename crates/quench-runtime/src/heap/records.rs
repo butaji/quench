@@ -3,8 +3,6 @@ use super::{
     ArrayObject, AwaitState, CollectionRecord, FunctionRecord, IteratorRecord, Object, PromiseCell,
 };
 
-#[cfg(feature = "profile-memory")]
-mod memory_profile;
 mod prefetch;
 mod reservation;
 pub(super) mod sweep_support;
@@ -15,8 +13,6 @@ use crate::value::Value;
 use crate::vm::wtf16::JsString;
 use reservation::Reservation;
 use std::mem::MaybeUninit;
-#[cfg(feature = "profile-memory")]
-use std::mem::size_of;
 use std::ptr::NonNull;
 
 pub(super) type RecordId = u32;
@@ -27,13 +23,6 @@ const HOLE_SPAN_FACTOR: usize = 2;
 /// The reserve beside the high water mark is a share of the live blocks: `1 / RESERVE_SHARE_DIVISOR`
 /// of them, at least `RESERVE_MIN_BLOCKS`.
 const RESERVE_SHARE_DIVISOR: usize = 4;
-
-/// What a record keeps alive, copied out for the reference-count barrier
-/// (`RecordSpace::rc_note`): the values its trace would push, read before a write changes them.
-/// Shape roots are left out.
-pub(super) trait TraceRecord {
-    fn extend_children(&self, properties: &crate::value_vec::ValueArena, out: &mut Vec<Value>);
-}
 
 pub(super) type ObjectRecordSpace = RecordSpace<Object, OBJECT_RECORD_CAPACITY>;
 pub(super) type ArrayRecordSpace = RecordSpace<ArrayObject, ARRAY_RECORD_CAPACITY>;
@@ -96,10 +85,6 @@ pub(super) trait RecordFamily {
     fn occupied_bytes(&self) -> usize;
     /// Visits every live record's id.
     fn for_each_live_id(&self, visit: &mut dyn FnMut(RecordId));
-    #[cfg(feature = "profile-aggregate")]
-    fn high_water(&self) -> usize;
-    #[cfg(feature = "profile-aggregate")]
-    fn remembered_count(&self) -> usize;
     #[cfg(debug_assertions)]
     fn snapshot_marks(&self) -> Vec<u64>;
     #[cfg(debug_assertions)]
@@ -139,14 +124,6 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordFamily for RecordSpace<T
     }
     fn for_each_live_id(&self, visit: &mut dyn FnMut(RecordId)) {
         self.for_each_live(|id, _| visit(id));
-    }
-    #[cfg(feature = "profile-aggregate")]
-    fn high_water(&self) -> usize {
-        RecordSpace::high_water(self)
-    }
-    #[cfg(feature = "profile-aggregate")]
-    fn remembered_count(&self) -> usize {
-        RecordSpace::remembered_count(self)
     }
     #[cfg(debug_assertions)]
     fn snapshot_marks(&self) -> Vec<u64> {
@@ -278,20 +255,6 @@ pub(super) struct RecordSpace<T, const CAPACITY: usize, const HOLE: usize = 0> {
     /// Touches what a dead record's drop will free, before the drop (`release`): the drops of
     /// one occupancy word then wait on their cache misses together, not one after another.
     warm: Option<fn(&T)>,
-    /// Whether counts are kept (`QUENCH_DEV=rc-gc`, `super::rc`): the barrier then copies an
-    /// old record's children before its first write in an epoch (`rc_note`) and logs every
-    /// store into an old record.
-    rc: bool,
-    /// The counts, a block of them per record block while `rc` (`rc_ensure`).
-    rc_blocks: Vec<RcBlock>,
-    /// The references past `RC_STUCK` of each record whose count bits hold it: the exact
-    /// count is `RC_STUCK` plus its entry. Counts above the bits are rare and brief (a record
-    /// held by its live holder and by dead ones not yet freed), so a table holds them.
-    rc_overflow: std::sync::Mutex<rustc_hash::FxHashMap<RecordId, u32>>,
-    /// The children the barrier copied this epoch, for decrements, and the records it logged,
-    /// for increments of their children at the epoch's end.
-    rc_decrements: Vec<Value>,
-    rc_logged: Vec<RecordId>,
     /// The bump cursor the hot spaces allocate from (`RecordCursor`); empty elsewhere.
     pub(super) cursor: RecordCursor,
 }
@@ -320,11 +283,6 @@ impl<T, const CAPACITY: usize, const HOLE: usize> Default for RecordSpace<T, CAP
             aged_fates: AgedFates::default(),
             withheld: 0,
             warm: None,
-            rc: false,
-            rc_blocks: Vec::new(),
-            rc_overflow: std::sync::Mutex::new(rustc_hash::FxHashMap::default()),
-            rc_decrements: Vec::new(),
-            rc_logged: Vec::new(),
         }
     }
 }
@@ -381,10 +339,8 @@ mod block;
 mod marks;
 mod pages;
 mod parallel;
-mod rc;
 mod sweep;
 pub(super) use parallel::ParallelRecordMarks;
-use rc::RcBlock;
 pub(super) use sweep::RecordSweep;
 
 #[cfg(test)]

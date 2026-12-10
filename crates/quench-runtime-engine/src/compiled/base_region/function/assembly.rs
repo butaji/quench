@@ -75,7 +75,7 @@ pub(super) fn assemble(
         holders: &inputs.chain_holders,
         builtins: &inputs.builtins,
     };
-    let placed = place_rows(&layout, spec, &rows, helpers)?;
+    let placed = place_rows(&layout, &rows, helpers)?;
     Ok(body_of(&layout, placed, rows, &sites, spec))
 }
 
@@ -194,11 +194,10 @@ fn argument_proofs<'a>(
 /// Plans the body's rows (`plan_row`, `kernel_entries`, `tile`), then links and counts them (`place_rows`).
 fn place_rows(
     layout: &Layout,
-    spec: &BodySpec,
     rows: &Rows,
     helpers: LaneHelpers,
 ) -> Result<Placed, String> {
-    let mut planned = plan_rows(layout, spec, rows, helpers)?;
+    let mut planned = plan_rows(layout, rows, helpers)?;
     let decoded = &rows.decoded[..];
     let labels = row_labels(decoded);
     let linked = link(layout, &planned, &labels)?;
@@ -222,7 +221,6 @@ fn place_rows(
 /// The rows planned, each on its own or as a tile's kernel (`plan_singles`, `kernel_entries`).
 fn plan_rows(
     layout: &Layout,
-    spec: &BodySpec,
     rows: &Rows,
     helpers: LaneHelpers,
 ) -> Result<Vec<Planned>, String> {
@@ -241,9 +239,6 @@ fn plan_rows(
         &mut singles,
         helpers,
     )?;
-    if helpers == LaneHelpers::Ahead && quench_runtime::trace::Channel::AotLanes.on() {
-        report_steps(layout, spec.known.program, &singles);
-    }
     let mut planned = tile::tiled(layout, decoded, singles);
     // An image body names the process statics its rows take by symbol: their addresses are this process's.
     if helpers == LaneHelpers::Ahead {

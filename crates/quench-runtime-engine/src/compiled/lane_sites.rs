@@ -292,7 +292,7 @@ impl Vm {
         program: &ResidualProgram,
         function: u32,
         code: &[quench_runtime::bytecode::WideInstruction],
-        entered: &quench_runtime::dataflow::BitSet,
+        entered: &quench_runtime::bitset::BitSet,
         member: usize,
     ) -> Option<(
         quench_runtime::value::Value,
@@ -322,7 +322,7 @@ impl Vm {
         program: &ResidualProgram,
         function: u32,
         code: &[quench_runtime::bytecode::WideInstruction],
-        entered: &quench_runtime::dataflow::BitSet,
+        entered: &quench_runtime::bitset::BitSet,
         member: usize,
     ) -> Option<(quench_runtime::value::Value, quench_runtime::bytecode::Atom)> {
         if code[member].op().immediate_role()

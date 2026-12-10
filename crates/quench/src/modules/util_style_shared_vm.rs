@@ -10,9 +10,6 @@ use cache::{CachedStyle, cached_style_text};
 const DEFAULT_FOREGROUND: u16 = 39;
 const BOLD: u16 = 1;
 const DIM: u16 = 2;
-/// The descriptors of the standard output and error streams.
-const STDOUT_DESCRIPTOR: f64 = 1.0;
-const STDERR_DESCRIPTOR: f64 = 2.0;
 /// The `getColorDepth()` value of a terminal without color: two bits, so at most monochrome.
 const MONOCHROME_DEPTH: f64 = 2.0;
 /// `util.styleText`, reading colors from `inspect.colors`.
@@ -367,17 +364,6 @@ pub(crate) fn should_colorize(
     context: &mut NativeContext<'_>,
     stream: RootId,
 ) -> Result<bool, RootedError> {
-    // A build-time run asks it as a question of a standard stream's descriptor.
-    let fd = get(context, stream, "fd")?;
-    if let Some(fd) = context
-        .rooted_value(fd)
-        .and_then(|fd| fd.as_number())
-        .filter(|fd| *fd == STDOUT_DESCRIPTOR || *fd == STDERR_DESCRIPTOR)
-    {
-        if let Some(colorize) = crate::aot::prefix::colorize(context, fd as i32)? {
-            return Ok(colorize);
-        }
-    }
     if let Some(forced) = forced_color(context)? {
         return Ok(forced);
     }

@@ -27,11 +27,11 @@ mod backing_address_tests;
 
 /// A typed array's view of its buffer, as an element access reads it (`Vm::typed_array_view`).
 #[derive(Clone, Copy)]
-struct TypedArrayView {
-    kind: TypedArrayKind,
-    buffer: Value,
-    offset: usize,
-    length: crate::heap::ViewLength,
+pub(in crate::vm) struct TypedArrayView {
+    pub(in crate::vm) kind: TypedArrayKind,
+    pub(in crate::vm) buffer: Value,
+    pub(in crate::vm) offset: usize,
+    pub(in crate::vm) length: crate::heap::ViewLength,
 }
 
 impl TypedArrayView {
@@ -51,36 +51,32 @@ impl TypedArrayView {
     fn element(self, index: usize, byte_length: usize) -> Option<usize> {
         (index < self.length_within(byte_length)).then(|| self.offset + index * self.kind.width())
     }
-}
 
-/// The value of the element of `kind` at `element`, which is inside the cached view (`typed_cached_element`).
-#[inline(always)]
-fn cached_element_value(kind: TypedArrayKind, element: *const u8) -> Option<Value> {
-    macro_rules! element {
-        ($type:ty) => {
-            // SAFETY: as above.
-            unsafe { element.cast::<$type>().read_unaligned() }
-        };
+    /// Element count when `self` is a non-BigInt, fixed-length view on an attached, non-resizable
+    /// buffer in `heap`; `None` for any resizable, detached, tracking, or BigInt view.
+    pub(in crate::vm) fn plain_fixed_length(self, heap: &crate::heap::Heap) -> Option<usize> {
+        if self.kind.is_bigint() {
+            return None;
+        }
+        let length = self.length.get()?;
+        matches!(
+            heap.get(self.buffer),
+            Some(Cell::ArrayBuffer {
+                detached: false,
+                resizable: false,
+                ..
+            })
+        )
+        .then_some(length)
     }
-    Some(match kind {
-        TypedArrayKind::Uint8 | TypedArrayKind::Uint8Clamped => {
-            Value::integer(i32::from(element!(u8)))
-        }
-        TypedArrayKind::Int8 => Value::integer(i32::from(element!(i8))),
-        TypedArrayKind::Uint16 => Value::integer(i32::from(element!(u16))),
-        TypedArrayKind::Int16 => Value::integer(i32::from(element!(i16))),
-        TypedArrayKind::Int32 => Value::integer(element!(i32)),
-        TypedArrayKind::Uint32 => {
-            let element = element!(u32);
-            match i32::try_from(element) {
-                Ok(integer) => Value::integer(integer),
-                Err(_) => Value::number(f64::from(element)),
-            }
-        }
-        TypedArrayKind::Float32 => Value::number(f64::from(element!(f32))),
-        TypedArrayKind::Float64 => Value::number(element!(f64)),
-        _ => return None,
-    })
+
+    /// Byte range `[offset, offset + length * width)` occupied inside the backing buffer.
+    pub(in crate::vm) fn byte_range(self, length: usize) -> std::ops::Range<usize> {
+        let end = self
+            .offset
+            .saturating_add(length.saturating_mul(self.kind.width()));
+        self.offset..end
+    }
 }
 
 /// Writes the first `width` bytes of `encoded` at `start` of `store`, as fixed-width moves:
@@ -198,31 +194,6 @@ impl Vm {
             && entry.epoch == crate::heap::view_epoch()
             && entry.length < i32::MAX as usize)
             .then(|| Value::length(entry.length))
-    }
-
-    /// The element of the typed array `object` at `key` from its cached entry
-    /// (`TypedViewCache`), when `object` has a current one of kind `KIND` (or any kind) and
-    /// `key` is an int32 inside it. `None` otherwise; the caller fills the entry
-    /// (`fill_typed_view`) on its slower path.
-    #[inline(always)]
-    pub(super) fn typed_cached_element<const KIND: usize>(
-        &self,
-        object: Value,
-        key: Value,
-    ) -> Option<Value> {
-        let entry = self.native.typed_views.entry(object);
-        if entry.view != object.to_bits() || entry.epoch != crate::heap::view_epoch() {
-            return None;
-        }
-        let kind = typed_kind::<KIND>(entry.kind)?;
-        let index = key.int_key_offset();
-        if index >= entry.length {
-            return None;
-        }
-        // SAFETY: the entry is current, so `elements` holds `length` elements of `kind`
-        // (`fill_typed_view`), and `index` is below `length`.
-        let element = unsafe { entry.elements.add(index * kind.width()) };
-        cached_element_value(kind, element)
     }
 
     /// A typed element store through the cached entry of `object` (as `typed_cached_element`), of

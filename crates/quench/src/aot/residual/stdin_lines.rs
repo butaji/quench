@@ -5,7 +5,7 @@
 //! the support object's input row answers (`input::quench_input_line`).
 //!
 //! A step is synchronous in the residual: the build-time run proved standard input the program's
-//! sole pending source (`strict::Outcome::Waits`), so an `await` of a step resumes at once with its
+//! sole pending source, so an `await` of a step resumes at once with its
 //! result (`Operation::resumed`). That is Node's order where nothing else runs between the steps:
 //! the async function that awaits them is called once, last, by the module body (`admitted`), and
 //! awaits nothing else (`transfer`). A line is borrowed from the input's buffer until the next step,

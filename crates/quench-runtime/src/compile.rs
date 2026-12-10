@@ -81,8 +81,6 @@ pub const GLOBAL_SCRIPT_SOURCE_NAME: &str = "<global-script>";
 mod binding_time;
 mod call_only;
 mod capture_layout;
-#[cfg(feature = "profile-memory")]
-mod capture_profile;
 mod capture_scope;
 mod class;
 mod class_private;
@@ -100,8 +98,6 @@ mod literal_singletons;
 mod semantic_stats;
 pub(crate) use lazy_bodies::{expire_warm_arena, release_warm_arena};
 pub(crate) mod first_call;
-#[cfg(feature = "verify-replay")]
-mod free_names;
 pub mod liveness;
 mod locals;
 mod promotion;
@@ -124,8 +120,6 @@ mod object_registers;
 pub(crate) mod program_profile;
 pub(crate) mod regexp;
 mod regexp_memo;
-#[cfg(feature = "profile-memory")]
-mod register_profile;
 pub(crate) mod replay;
 mod rest_reads;
 mod settled;
@@ -360,16 +354,3 @@ mod compiler_replay;
 
 #[cfg(test)]
 mod tests;
-
-/// How a lazily compiled function's predicted captures compare with the captures it made
-/// (`verify_predicted_captures`): `same`, a `superset` of the prediction, or `missing` from it.
-#[cfg(feature = "verify-replay")]
-fn capture_verdict(predicted: &[(u32, u16)], actual: &[(u32, u16)]) -> &'static str {
-    if predicted == actual {
-        "same"
-    } else if actual.iter().all(|capture| predicted.contains(capture)) {
-        "superset"
-    } else {
-        "missing"
-    }
-}

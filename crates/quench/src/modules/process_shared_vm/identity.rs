@@ -3,68 +3,6 @@
 use super::*;
 use crate::modules::js::node_state;
 
-/// The process's arguments, executable and ids on `process`. A restored startup snapshot
-/// (`Host::resume`) holds another process's, which these replace in place.
-pub(super) fn install_identity(
-    context: &mut NativeContext<'_>,
-    process: RootId,
-) -> Result<(), RootedError> {
-    // A build-time evaluation keeps them unread until the entry reads them, when its gate
-    // refuses the initializer: they are this process's, not the image's.
-    if crate::aot::prefix::active() {
-        set_text(context, process, "arch", process_state::architecture())?;
-        set_text(context, process, "platform", &process_state::platform())?;
-        let exec_argv = node_state(context).borrow().exec_argv.clone();
-        let exec_argv = exec_argv
-            .iter()
-            .map(|value| context.string_rooted(value))
-            .collect::<Vec<_>>();
-        let exec_argv = context.array_rooted(&exec_argv)?;
-        install(context, process, "execArgv", exec_argv)?;
-        let initializer = context.host_function(crate::host::shared_vm::operation!(
-            "processIdentityInitialize"
-        ))?;
-        return context.define_lazy_data_properties_rooted(process, IDENTITY, true, initializer);
-    }
-    // An image's dumping run leaves them all unread, in their eager order: each run that maps
-    // the image builds its own at the first read (`refresh_identity`), and a run that never
-    // reads them never builds them (38K instructions of its start, 2026-11-29).
-    if crate::aot::image_dump::requested_wait().is_some() {
-        let initializer = context.host_function(crate::host::shared_vm::operation!(
-            "processIdentityInitialize"
-        ))?;
-        return context.define_lazy_data_properties_rooted(
-            process,
-            IMAGE_IDENTITY,
-            true,
-            initializer,
-        );
-    }
-    install_identity_now(context, process)
-}
-
-/// Every member `install_identity_now` defines, in its order: the lazy group a startup image
-/// holds.
-const IMAGE_IDENTITY: &[&str] = &[
-    "argv", "execArgv", "arch", "platform", "execPath", "argv0", "pid", "ppid",
-];
-
-/// The members of `install_identity` that a build-time evaluation keeps lazy: the target's
-/// architecture and platform are the image's too, as are its Node options (`execArgv`: an
-/// image takes none).
-const IDENTITY: &[&str] = &["argv", "execPath", "argv0", "pid", "ppid"];
-
-/// `install_identity`'s lazy initializer.
-pub(crate) fn initialize_identity(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    let process = process_root(context)?;
-    install_identity_now(context, process)?;
-    Ok(context.undefined())
-}
-
 /// The installed `process`.
 pub(crate) fn process_root(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     node_state(context)
@@ -74,7 +12,9 @@ pub(crate) fn process_root(context: &mut NativeContext<'_>) -> Result<RootId, Ro
         .ok_or_else(|| RootedError::host("process is not initialized"))
 }
 
-fn install_identity_now(
+/// The process's arguments, executable and ids on `process`. A restored startup snapshot
+/// (`Host::resume`) holds another process's, which these replace in place.
+pub(super) fn install_identity(
     context: &mut NativeContext<'_>,
     process: RootId,
 ) -> Result<(), RootedError> {
@@ -160,15 +100,8 @@ fn exec_paths() -> Result<(std::path::PathBuf, std::path::PathBuf), RootedError>
 
 /// `install_identity` on the installed `process` (`Host::resume`).
 pub(crate) fn refresh_identity(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
-    let process = node_state(context)
-        .borrow()
-        .process
-        .module
-        .ok_or_else(|| RootedError::host("process is not initialized"))?;
-    // Still unread when the image holds them lazily (`install_identity`).
-    if !context.is_pending_lazy_data_property_rooted(process, IMAGE_IDENTITY[0])? {
-        install_identity(context, process)?;
-    }
+    let process = process_root(context)?;
+    install_identity(context, process)?;
     // The bootstrap's process streams describe the builder's descriptors.
     for (name, fd) in [("stdout", STDOUT_FD), ("stderr", STDERR_FD)] {
         let key = context.string_rooted(name);

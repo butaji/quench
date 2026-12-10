@@ -23,8 +23,6 @@ use crate::ext_traits::*;
 pub(crate) mod base;
 #[path = "aot_image/bound.rs"]
 pub(crate) mod bound;
-#[path = "aot_image/demand.rs"]
-pub(crate) mod demand;
 #[path = "aot_image/file.rs"]
 pub(crate) mod file;
 #[path = "aot_image/join.rs"]
@@ -76,18 +74,8 @@ pub(crate) fn lower(
     let functions = (0..program.function_count() as u32)
         .map(|id| lower_function(program, facts, target, id, (&mut symbols, &mut sites)))
         .collect::<Result<Vec<_>, String>>()?;
-    if quench_runtime::trace::Channel::AotLanes.on() {
-        trace_lanes(program, &functions);
-    }
     let mut image = assemble(program, functions, symbols.finish(), &sites)?;
     image.regexps = regexps(program);
-    if quench_runtime::trace::Channel::AotLanes.on() {
-        eprintln!(
-            "aot-lanes: {} demand: {}",
-            program.source_name,
-            demand::of(&image, program)
-        );
-    }
     Ok(image)
 }
 
@@ -174,13 +162,6 @@ pub(crate) fn lower_wasm(
         &std::collections::BTreeMap::new(),
     )?;
     image.wasm = wasm;
-    if quench_runtime::trace::Channel::AotLanes.on() {
-        eprintln!(
-            "aot-lanes: {} demand: {}",
-            program.source_name,
-            demand::of(&image, program)
-        );
-    }
     Ok(image)
 }
 
@@ -195,9 +176,6 @@ fn wasm_rows(
     symbols: &mut symbols::SymbolTable,
 ) -> Option<quench_runtime::vm::engine_types::WasmRows> {
     let (memory_slot, rows) = crate::compiled::wasm_image::rows(vm, id, program, bindings);
-    if quench_runtime::trace::Channel::AotLanes.on() {
-        trace_wasm_rows(program, &rows);
-    }
     let functions = rows
         .into_iter()
         .map(|rows| rows.map(|rows| relocatable_wasm_rows(rows, symbols)))
@@ -234,26 +212,6 @@ fn relocatable_wasm_rows(
         code: rows.code.into(),
         relocations,
     }
-}
-
-/// Prints what the Wasm rows of `rows` stitch and name, when the `AotLanes` trace channel is on.
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-fn trace_wasm_rows(
-    program: &ResidualProgram,
-    rows: &[Option<crate::compiled::wasm_image::WasmImageRows>],
-) {
-    let (stitched, named) = (
-        rows.iter().flatten().count(),
-        rows.iter()
-            .flatten()
-            .map(|rows| rows.symbols.len())
-            .sum::<usize>(),
-    );
-    eprintln!(
-        "aot-lanes: {} wasm: {stitched} of {} functions stitch, naming {named} symbols",
-        program.source_name,
-        rows.len()
-    );
 }
 
 /// The Wasm rows of program `id` on a target without Wasm stitching: none.
@@ -335,46 +293,6 @@ impl AotImage {
             .map(|function| function.base.generic_rows())
             .sum()
     }
-}
-
-/// Prints the lane bodies and the base records each function of `functions` leaves, when the `AotLanes`
-/// trace channel is on.
-#[cfg(feature = "jit")]
-fn trace_lanes(program: &ResidualProgram, functions: &[AotFunction]) {
-    let lanes = functions
-        .iter()
-        .filter(|function| function.lane.is_some())
-        .count();
-    let leaves: usize = functions
-        .iter()
-        .map(|function| function.base.generic_rows())
-        .sum();
-    eprintln!(
-        "aot-lanes: {} {lanes} of {} functions have a lane body; base bodies leave at {leaves} records",
-        program.source_name,
-        functions.len()
-    );
-    // The opcodes those records stand for, most first: what staging drives the leaves to zero.
-    let mut by_op = std::collections::BTreeMap::<&str, usize>::new();
-    for function in functions {
-        let code: Vec<_> = program
-            .function(function.id as usize)
-            .instructions()
-            .collect();
-        for &pc in function.base.generic.iter() {
-            if let Some(instruction) = code.get(pc as usize) {
-                *by_op
-                    .entry(quench_runtime::bytecode::Op::NAMES[instruction.op() as usize])
-                    .or_default() += 1;
-            }
-        }
-    }
-    let mut by_op: Vec<_> = by_op.into_iter().collect();
-    by_op.sort_by_key(|entry| std::cmp::Reverse(entry.1));
-    eprintln!(
-        "aot-lanes: {} leaves by opcode: {by_op:?}",
-        program.source_name
-    );
 }
 
 /// An execution-only build carries no lowering; the compiler that builds images enables `jit`.

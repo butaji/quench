@@ -50,17 +50,9 @@ impl Emitter<'_, '_> {
     /// Restarts the run as the engine's where control reaches here (`fallback`, `ops::traps`): an operation the image
     /// leaves to the engine. It ends the block: nothing runs past it.
     pub(super) fn trap(&mut self) {
-        if quench_runtime::trace::Channel::AotRestart.on() {
-            let op = self.code.get(self.at).map(|instruction| instruction.op());
-            eprintln!(
-                "QUENCH_TRACE aot-restart: a check at {} ({op:?})",
-                self.site(self.at)
-            );
-        }
         // An image with no exact fallback links no restart: a point it traps at is one its solve proved unreached.
         if super::heap::fallback() {
-            let site = code::constant(self.b, ir::types::I64, restart_site(self.index, self.at));
-            self.edge_call(Edge::Restart, &[site]);
+            self.edge_call(Edge::Restart, &[]);
         }
         code::unreachable(self.b);
     }
@@ -71,8 +63,7 @@ impl Emitter<'_, '_> {
         if !self.module.analysis.facts.restarts {
             return None;
         }
-        // Traced, each row's check has its own block, which names the row's site (`trap`).
-        if self.trap_block.is_none() || quench_runtime::trace::Channel::AotRestart.on() {
+        if self.trap_block.is_none() {
             let (block, current) = (self.b.create_block(), self.b.current_block());
             self.b.switch_to_block(block);
             self.trap();
@@ -354,7 +345,3 @@ impl Emitter<'_, '_> {
     }
 }
 
-/// The site a restart names (`fallback::quench_restart`): the function's index above the pc's 32 bits.
-fn restart_site(function: u32, pc: usize) -> i64 {
-    (i64::from(function) << u32::BITS) | (pc as i64 & i64::from(u32::MAX))
-}

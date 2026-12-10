@@ -174,9 +174,6 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             live &= live - 1;
         }
         block.occupied[word_index] = marked;
-        if self.rc {
-            self.rc_keep(block_index, word_index, marked);
-        }
         (
             marked.count_ones() as usize,
             self.release(id_base, dead, visit),
@@ -212,9 +209,6 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         block.aged[word_index] = stays;
         block.marked[word_index] = marked & !stays;
         block.occupied[word_index] &= !dead;
-        if self.rc {
-            self.rc_keep(block_index, word_index, !dead);
-        }
         if stays != 0 {
             self.aged_words.push(base);
         }

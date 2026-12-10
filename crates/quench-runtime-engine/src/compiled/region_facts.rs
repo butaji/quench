@@ -6,7 +6,7 @@
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_runtime::dataflow::BitSet;
+use quench_runtime::bitset::BitSet;
 
 #[path = "region_facts/builtin_calls.rs"]
 pub(crate) mod builtin_calls;
@@ -48,7 +48,7 @@ pub(crate) fn flat_table<T>(entries: impl IntoIterator<Item = (usize, T)>) -> Ve
 /// The PCs that begin basic blocks: the entry, every jump target and every instruction
 /// after a jump.
 pub(crate) fn leaders(instructions: &[WideInstruction]) -> BitSet {
-    let mut leaders = BitSet::with_capacity(instructions.len());
+    let mut leaders = BitSet::new(instructions.len());
     if !instructions.is_empty() {
         leaders.insert(0);
     }

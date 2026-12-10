@@ -2110,9 +2110,7 @@ dependencies = [
  "base64",
  "brotli",
  "chrono",
- "crc32fast",
  "encoding_rs",
- "foldhash",
  "foreign-types",
  "hex",
  "idna",
@@ -2133,7 +2131,6 @@ dependencies = [
  "oxc_syntax",
  "pkg-config",
  "quench-alloc",
- "quench-js-check",
  "quench-layers",
  "quench-regexp",
  "quench-runtime",
@@ -2149,7 +2146,6 @@ dependencies = [
  "sysinfo",
  "turso_core",
  "turso_parser",
- "unicode-normalization",
  "url",
  "zstd",
 ]
@@ -2176,7 +2172,6 @@ name = "quench-bjit"
 version = "0.1.0"
 dependencies = [
  "iced-x86",
- "libc",
  "object 0.39.1",
  "quench-stencils",
 ]
@@ -2209,16 +2204,6 @@ dependencies = [
  "icu_provider",
  "quench-temporal",
  "unicode-normalization",
-]
-
-[[package]]
-name = "quench-js-check"
-version = "0.1.0"
-dependencies = [
- "oxc_allocator",
- "oxc_parser",
- "oxc_span",
- "syn 2.0.119",
 ]
 
 [[package]]
@@ -2263,7 +2248,6 @@ dependencies = [
  "sha2",
  "tempfile",
  "url",
- "wait-timeout",
  "wast",
 ]
 
@@ -2282,15 +2266,11 @@ dependencies = [
 name = "quench-runtime"
 version = "0.1.0"
 dependencies = [
- "bitflags",
  "chrono",
  "chrono-tz",
  "cranelift-codegen",
  "cranelift-frontend",
- "cranelift-module",
  "cranelift-native",
- "cranelift-object",
- "foldhash",
  "hashbrown 0.16.1",
  "indexmap",
  "itoa",
@@ -2328,7 +2308,6 @@ dependencies = [
  "target-lexicon",
  "unicode-normalization",
  "unicode-segmentation",
- "utf8_iter",
  "wasmparser",
 ]
 
@@ -2339,13 +2318,11 @@ dependencies = [
  "cranelift-codegen",
  "cranelift-frontend",
  "cranelift-module",
- "cranelift-native",
  "cranelift-object",
  "iced-x86",
  "libc",
  "object 0.39.1",
  "oxc_ast",
- "quench-alloc",
  "quench-bjit",
  "quench-macros",
  "quench-regexp",
@@ -2356,7 +2333,6 @@ dependencies = [
  "quench-tier-corpus",
  "rustc-hash",
  "smallvec",
- "target-lexicon",
  "wasmparser",
 ]
 
@@ -2366,7 +2342,6 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "chrono-tz",
- "libm",
  "quench-intl",
  "quench-macros",
  "quench-runtime",
@@ -2404,7 +2379,6 @@ dependencies = [
  "oxc_syntax",
  "quench-layers",
  "quench-runtime",
- "serde",
  "serde_json",
  "tempfile",
  "wait-timeout",

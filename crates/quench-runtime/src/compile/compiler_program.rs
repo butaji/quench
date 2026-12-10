@@ -45,8 +45,6 @@ impl<'a> Compiler<'a> {
         if !self.errors.is_empty() {
             return Err(self.errors);
         }
-        #[cfg(feature = "profile-memory")]
-        self.report_program_tables();
         Ok((self, module_parts))
     }
 

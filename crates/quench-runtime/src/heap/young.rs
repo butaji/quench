@@ -90,7 +90,7 @@ impl YoungSlots {
         self.words.fill(0);
     }
 
-    #[cfg(any(test, feature = "profile-aggregate"))]
+    #[cfg(test)]
     pub(super) fn count(&self) -> usize {
         self.words
             .iter()

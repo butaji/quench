@@ -29,59 +29,6 @@ use crate::units::NANOSECONDS_PER_SECOND_F64;
 /// Where the monotonic clock's virtual origin sits: a day of nanoseconds past zero.
 const VIRTUAL_MONOTONIC_ORIGIN_NS: f64 = 86_400.0 * NANOSECONDS_PER_SECOND_F64;
 
-/// Whether a build-time evaluation watches the program's inputs from its environment
-/// (`watch_inputs`): strict AOT runs an entry at build time, and a run that read the clock
-/// (`CapabilityId::ClockMillis`), the local time zone or `Math.random` computed values a later
-/// run would not. The host's own clock reads (its event loop's) are no input of the program.
-static INPUTS_WATCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// The first input a watched run read (`note_input`).
-static FIRST_INPUT: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
-/// What a watched run does at its first input (`watch_inputs`): the input decides the run's
-/// outcome, so the run ends there.
-static INPUT_REACHED: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
-
-/// Starts watching the process's environment inputs (`note_input`), for the rest of the process,
-/// and runs `reached` at the first input noted.
-pub fn watch_inputs(reached: impl Fn() + Send + Sync + 'static) {
-    INPUT_REACHED.set(Box::new(reached)).ok();
-    INPUTS_WATCHED.store(true, Ordering::Relaxed);
-}
-
-/// Notes a read of an input from the environment, `what`, while inputs are watched: one
-/// relaxed load otherwise.
-#[inline]
-pub fn note_input(what: &'static str) {
-    if INPUTS_WATCHED.load(Ordering::Relaxed) {
-        note_watched_input(what);
-    }
-}
-
-/// The watched half of `note_input`, out of line so a run that watches nothing (every run but a
-/// strict AOT build) pays the one load and branch, not the lock's code in its clock read.
-#[cold]
-#[inline(never)]
-fn note_watched_input(what: &'static str) {
-    let mut first = FIRST_INPUT
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if first.is_some() {
-        return;
-    }
-    *first = Some(what);
-    // Released before the callback, which may read the first input back.
-    drop(first);
-    if let Some(reached) = INPUT_REACHED.get() {
-        reached();
-    }
-}
-
-/// The first environment input a watched run read, if any.
-pub fn first_input() -> Option<&'static str> {
-    *FIRST_INPUT
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
 /// Whether the JavaScript-visible clocks are virtual (`QUENCH_DEV=virtual-clock`), read once.
 pub fn is_virtual() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -222,30 +169,8 @@ pub fn note_lane_run() {
 }
 
 /// Adds `units` of work to the work clock (`now_work`); heaps call it once per collection.
-/// A charge that passes the bound (`bound_work`) runs its callback, once.
 pub fn charge_work(units: u64) {
-    let now = WORK
-        .fetch_add(units, Ordering::Relaxed)
-        .saturating_add(units);
-    if now > WORK_BOUND.load(Ordering::Relaxed)
-        && WORK_BOUND.swap(u64::MAX, Ordering::Relaxed) != u64::MAX
-        && let Some(reached) = WORK_BOUND_REACHED.get()
-    {
-        reached();
-    }
-}
-
-/// The work clock reading past which `charge_work` runs `WORK_BOUND_REACHED`; none by default.
-static WORK_BOUND: AtomicU64 = AtomicU64::new(u64::MAX);
-static WORK_BOUND_REACHED: OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
-
-/// Runs `reached` once the work clock passes `units` more than it reads now: a bound in the
-/// run's own work, charged at the same points on every run and host, so the run it ends is
-/// the same everywhere (a build-time evaluation's, `quench::aot::prefix`).
-pub fn bound_work(units: u64, reached: impl Fn() + Send + Sync + 'static) {
-    if WORK_BOUND_REACHED.set(Box::new(reached)).is_ok() {
-        WORK_BOUND.store(now_work().saturating_add(units), Ordering::Relaxed);
-    }
+    WORK.fetch_add(units, Ordering::Relaxed);
 }
 
 /// Under the virtual clock, moves virtual time forward to `due` (a waiting event loop's next

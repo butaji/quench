@@ -23,7 +23,7 @@ P=$ROOT/quench-bench/primitives; RN=${RN_JS:-$P/../richards-ir.js}
 FIXTURES="richards:$RN p3_mono_call:$P/p3_mono_call.js p4_poly_dispatch:$P/p4_poly_dispatch.js p5_fixed_array:$P/p5_fixed_array.js p1_int_loop:$P/p1_int_loop.js p2_struct_fields:$P/p2_struct_fields.js"
 OUT=$(mktemp)
 # The primitives whose AOT build is a residual image also measure it (mode aot), so the residual compiler's code is
-# gated like every tier's. A fixture outside AOT_FIXTURES would build the engine image (minutes, and the release lib).
+# gated like every tier's. A fixture outside AOT_FIXTURES would be refused by the residual compiler (a pure residual image only).
 AOT_FIXTURES=" p1_int_loop p2_struct_fields p3_mono_call p4_poly_dispatch "
 measure() { # name js -> lines "name mode ir" (and "name mode:miss count", mispredicted branches per run)
   modes="no-jit default b-jit u-jit"; case $AOT_FIXTURES in *" $1 "*) modes="$modes aot";; esac

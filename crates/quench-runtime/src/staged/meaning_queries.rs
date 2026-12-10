@@ -20,12 +20,6 @@ pub const fn reads_element(op: Op) -> bool {
 pub const fn writes_element(op: Op) -> bool {
     matches!(op, Op::SetIndex)
 }
-/// Reads or stores an element by a keyed index (`GetIndex`, `SetIndex`): its key register is read as
-/// a Number index (`element_rows`' `index_key`).
-#[inline]
-pub(crate) const fn keyed_element(op: Op) -> bool {
-    reads_element(op) || writes_element(op)
-}
 /// Accesses an element through its object register as an indexed receiver (`GetIndex`,
 /// `SetIndex`, `RequireObjectCoercible`).
 #[inline]
@@ -255,11 +249,6 @@ pub const fn writes_environment_slot(op: Op) -> bool {
 #[inline]
 pub const fn requires_iterator_result(op: Op) -> bool {
     matches!(op, Op::RequireIteratorResult)
-}
-/// Names a binding (the catalog's name operations).
-#[inline]
-pub(crate) const fn names_binding(op: Op) -> bool {
-    op.is_name_operation()
 }
 /// Stores a field of an object (the catalog's field stores).
 #[inline]

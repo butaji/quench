@@ -252,15 +252,6 @@ impl AtomSequence {
         unsafe { &*name }
     }
 
-    /// The bytes the appended names' records occupy, beside the text they own.
-    #[cfg(feature = "profile-memory")]
-    pub(crate) fn appended_record_bytes(&self) -> usize {
-        // SAFETY: as in `appended_len`.
-        let chunks = unsafe { &*self.appended.get() };
-        chunks.capacity() * size_of::<Vec<JsString>>()
-            + chunks.iter().map(Vec::capacity).sum::<usize>() * size_of::<JsString>()
-    }
-
     pub(crate) fn name(&self, index: usize) -> &str {
         match index.checked_sub(self.base.len()) {
             None => &self.base[index],

@@ -112,7 +112,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     fn object_like(&mut self, _stage: &mut Concrete, word: u64) -> Option<()> {
         let host = self.host?;
         // SAFETY: the test was made for the lane context this frame runs in.
-        unsafe { (host.object_like)(host.cx, Value::from_bits(word)) }.then_some(())
+        unsafe { object_like_in_lane(host.cx, Value::from_bits(word)) }.then_some(())
     }
 
     /// Writes local `slot` of the running activation, its window's where the run holds one (`window`).
@@ -143,7 +143,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     fn iterator_pop(&mut self, _stage: &mut Concrete) -> Option<()> {
         let cleanups = self.cleanups?;
         // SAFETY: as `iterator_push`.
-        unsafe { (cleanups.pop)(cleanups.context) }.then_some(())
+        unsafe { iterator_pop_in_lane(cleanups.context) }.then_some(())
     }
 
     #[inline(always)]
@@ -191,7 +191,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     ) -> Option<quench_runtime::staged::value::TypeofKind> {
         let host = self.host?;
         // SAFETY: the running lane's context, live for the row's step.
-        unsafe { (host.type_of)(host.cx, Value::from_bits(word)) }
+        unsafe { type_of_in_lane(host.cx, Value::from_bits(word)) }
     }
 
     /// The interned `typeof` result string of the name index `name` (`typeof_string_in_lane`).
@@ -199,7 +199,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     fn typeof_string(&mut self, _stage: &mut Concrete, name: u64) -> Option<(u64, Boxing)> {
         let host = self.host?;
         // SAFETY: as `type_of`.
-        unsafe { (host.typeof_name)(host.cx, name) }.map(|text| (text.to_bits(), Boxing::Value))
+        unsafe { typeof_string_in_lane(host.cx, name) }.map(|text| (text.to_bits(), Boxing::Value))
     }
 
     /// SetFunctionName of `function` (`set_function_name_in_lane`), for a naming row.
@@ -213,7 +213,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     ) -> Option<()> {
         let host = self.host?;
         // SAFETY: as `type_of`.
-        unsafe { (host.set_name)(host.cx, Value::from_bits(function), name, site) }
+        unsafe { set_function_name_in_lane(host.cx, Value::from_bits(function), name, site) }
     }
 
     /// A row builds its frame anew, with every capability field set: where a call took its address, every field was
@@ -238,9 +238,12 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
 
     #[inline(always)]
     fn callee_value(&mut self, _stage: &mut Concrete) -> Option<(u64, Boxing)> {
-        let (context, read) = self.callee?;
+        let cx = self.callee?;
         // SAFETY: the running lane's context, live for the row's step.
-        Some((unsafe { read(context) }?.to_bits(), Boxing::Value))
+        Some((
+            unsafe { crate::dispatch_fast::running_callee(cx) }?.to_bits(),
+            Boxing::Value,
+        ))
     }
 
     #[inline(always)]
@@ -262,8 +265,10 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         slot: u16,
         value: u64,
     ) -> Option<()> {
-        let CaptureStores { context, store } = self.captures?;
-        store(context, depth, slot, Value::from_bits(value)).then_some(())
+        let captures = self.captures?;
+        captures
+            .store(depth, slot, Value::from_bits(value))
+            .then_some(())
     }
 
     /// The row of a raw return (`returns_raw_row`) holds the Wasm completion it hands its word to.
@@ -333,7 +338,7 @@ impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete> for LaneFram
     fn for_in_next(&mut self, stage: &mut Concrete, state: Register) -> Option<(u64, Boxing)> {
         let state = Value::from_bits(self.read(stage, state));
         // SAFETY: the running lane's context, live for the row's step.
-        unsafe { names_step::listed_for_in_next(self.names?.0, state) }
+        unsafe { names_step::listed_for_in_next(self.names?, state) }
             .map(|key| (key.to_bits(), Boxing::Value))
     }
     /// ToPropertyKey of a primitive (`primitive_property_key`); an object's conversion is the general step's.
@@ -341,7 +346,7 @@ impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete> for LaneFram
     fn property_key(&mut self, stage: &mut Concrete, source: Register) -> Option<(u64, Boxing)> {
         let value = Value::from_bits(self.read(stage, source));
         // SAFETY: the running lane's context, live for the row's step.
-        unsafe { names_step::primitive_property_key(self.names?.0, value) }
+        unsafe { names_step::primitive_property_key(self.names?, value) }
             .map(|key| (key.to_bits(), Boxing::Value))
     }
 }
@@ -365,9 +370,10 @@ impl<const ACC: u8> EnvironmentFrame<Concrete> for LaneFrame<ACC> {
 
     #[inline(always)]
     fn arguments_length(&mut self, _stage: &mut Concrete, slot: u16) -> Option<(u64, Boxing)> {
-        let (context, count) = self.arguments?;
+        let (cx, flag) = self.arguments?;
         // SAFETY: the running lane's context, live for the row's step.
-        Some((unsafe { count(context, slot) }?.to_bits(), Boxing::Value))
+        let count = unsafe { Self::read_arguments_count(cx, flag, slot) }?;
+        Some((count.to_bits(), Boxing::Value))
     }
 
     /// The kept value at `index` of a keeping activation's `arguments` binding in local `slot`: the

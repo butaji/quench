@@ -3,15 +3,19 @@
 use crate::staged::wasm_simd_lanes::wasm_lists::scalar_conversion_list;
 
 #[cfg(not(stencil_build))]
+#[cfg(test)]
 use super::WasmTrap;
 use super::WasmType;
 #[cfg(not(stencil_build))]
+#[cfg(test)]
 use super::WasmValue;
 use super::numeric::selectors;
 #[cfg(not(stencil_build))]
+#[cfg(test)]
 use crate::staged::ConcreteWasm;
 use crate::staged::wasm::Width;
 #[cfg(not(stencil_build))]
+#[cfg(test)]
 use crate::staged::wasm_float::convert;
 use crate::staged::wasm_float::{Float, Truncation};
 
@@ -87,6 +91,7 @@ impl ScalarConversionOperator {
     /// `apply` through the staged rules (`staged::wasm_float`).
     #[cfg(not(stencil_build))]
     #[inline(always)]
+    #[cfg(test)]
     pub(crate) fn evaluate(self, value: WasmValue) -> Result<WasmValue, WasmTrap> {
         let word = convert(&mut ConcreteWasm, self, value.word())?;
         Ok(WasmValue::from_bits(self.result_type(), word))

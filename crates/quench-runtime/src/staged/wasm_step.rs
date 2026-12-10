@@ -162,26 +162,6 @@ impl Family {
     }
 }
 
-/// The opcodes the lane fusions match by name, where no operator or predicate already gives
-/// them (`I32BinaryOperator`, `Op::is_wasm_*`).
-pub(crate) mod opcodes {
-    use crate::bytecode::Op;
-
-    pub(crate) const I32_ADD: Op = Op::WasmI32Add;
-    pub(crate) const I32_ADD_IMMEDIATE: Op = Op::WasmI32AddImmediate;
-    pub(crate) const I32_ADD_IMMEDIATE_JUMP_NON_ZERO: Op = Op::WasmI32AddImmediateJumpNonZero;
-    pub(crate) const I32_AND_IMMEDIATE: Op = Op::WasmI32AndImmediate;
-    pub(crate) const I32_LOAD: Op = Op::WasmI32Load;
-    pub(crate) const I32_STORE: Op = Op::WasmI32Store;
-    pub(crate) const F64_LOAD: Op = Op::WasmF64Load;
-    pub(crate) const F64_STORE: Op = Op::WasmF64Store;
-    pub(crate) const SELECT: Op = Op::WasmSelect;
-    pub(crate) const BRANCH_TABLE: Op = Op::WasmBranchTable;
-    pub(crate) const SHIFT_LEFT_IMMEDIATE: Op = Op::WasmI32ShiftLeftImmediate;
-    pub(crate) const SHIFT_RIGHT_UNSIGNED_AND_IMMEDIATE: Op =
-        Op::WasmI32ShiftRightUnsignedAndImmediate;
-}
-
 /// The opcode lists the lane fusions in `vm::dispatch_fast` match by name, each keyed by what it
 /// is for. `wasm_lane_list!($m => $key)` applies `$m!` to the list's opcodes;
 /// `wasm_lane_list!($m ($pre) ($post) => $key)` applies it to `$pre`, the opcodes, then `$post`,

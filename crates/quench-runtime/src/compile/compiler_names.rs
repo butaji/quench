@@ -188,8 +188,6 @@ impl<'a> Compiler<'a> {
             constants: SiteTable::default(),
             functions: replay::FunctionTable::default(),
             errors: vec![],
-            #[cfg(feature = "verify-replay")]
-            free_names: FxHashMap::default(),
             deferred_rewrite_code: 0,
             kept_rewrites: Vec::new(),
             scratch: CompileScratch::default(),
@@ -365,11 +363,6 @@ impl<'a> Compiler<'a> {
     }
 
     pub(super) fn finish_early(&mut self, id: u32) {
-        #[cfg(feature = "profile-aggregate")]
-        if crate::vm::switches::profile_retain_bytecode() {
-            // A function-level profile needs each replayable function's instruction records.
-            return;
-        }
         if self.early_finish_blocked(id) {
             return;
         }

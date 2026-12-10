@@ -38,7 +38,6 @@ impl Vm {
         &mut self,
         program: Rc<ResidualProgram>,
     ) -> Option<ProgramId> {
-        crate::vm::engine_types::AheadImages::record(&program);
         let footprint = crate::compile::program_profile::ProgramFootprint::of(&program).total();
         self.heap.charge_reclaimable_program(footprint);
         let id = self

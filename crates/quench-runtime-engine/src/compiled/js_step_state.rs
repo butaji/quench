@@ -51,15 +51,8 @@ impl JsStepDispatch {
 
     /// Records `object`, the empty object `Vm::object` just made for the current realm's prototype,
     /// as the template an inline empty allocation copies: its two record words and the prototype
-    /// they were made for. The words depend on the prototype only (`Object::new`). Nothing is
-    /// captured where allocation is profiled per record, which the inline path would skip.
+    /// they were made for. The words depend on the prototype only (`Object::new`).
     pub(super) fn capture_empty_object(&mut self, vm: &Vm, object: Value) {
-        if cfg!(any(
-            feature = "profile-memory",
-            feature = "profile-aggregate"
-        )) {
-            return;
-        }
         let Some(record) = vm.heap_reads().object_record(object) else {
             return;
         };
@@ -71,14 +64,8 @@ impl JsStepDispatch {
     /// Records `array`, the zero-length array `Vm::hole_array(0)` just made for the current realm's
     /// Array prototype, as the template an inline empty array allocation copies. Its elements are
     /// the static empty header, so the record's two words depend on the prototype only
-    /// (`ArrayObject::fresh`), as an empty object's do. Not captured under per-record profiling.
+    /// (`ArrayObject::fresh`), as an empty object's do.
     pub(super) fn capture_empty_array(&mut self, vm: &Vm, array: Value) {
-        if cfg!(any(
-            feature = "profile-memory",
-            feature = "profile-aggregate"
-        )) {
-            return;
-        }
         let Some(record) = vm.heap_reads().object(array) else {
             return;
         };

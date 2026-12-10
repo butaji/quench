@@ -13,9 +13,13 @@ use super::numeric::selectors;
 #[cfg(not(stencil_build))]
 use crate::staged::ConcreteWasm;
 #[cfg(not(stencil_build))]
+#[cfg(test)]
 use crate::staged::machine::MachineStage;
 #[cfg(not(stencil_build))]
-use crate::staged::wasm::{Width, binary_result, integer_binary, unary_result};
+use crate::staged::wasm::{Width, binary_result, integer_binary};
+#[cfg(not(stencil_build))]
+#[cfg(test)]
+use crate::staged::wasm::unary_result;
 
 macro_rules! binary_family {
     ($(@ $decoded:ident)? $enum:ident, $signed:ty, $unsigned:ty, $variant:ident,
@@ -248,13 +252,6 @@ impl I64BinaryOperator {
 }
 
 impl I32UnaryOperator {
-    /// `apply` as a raw i32 payload, through the staged rules (`staged::wasm`).
-    #[cfg(not(stencil_build))]
-    #[inline(always)]
-    pub(crate) fn evaluate(self, value: i32) -> i32 {
-        ConcreteWasm.operate_unary(self.widen(), Width::I32, u64::from(value as u32)) as i32
-    }
-
     /// The i64 operator of the same name: the i64 selectors extend the i32 ones.
     pub(crate) const fn widen(self) -> I64UnaryOperator {
         match self {
@@ -272,6 +269,7 @@ impl I32UnaryOperator {
 impl I64UnaryOperator {
     /// `apply` through the staged rules (`staged::wasm`).
     #[inline(always)]
+    #[cfg(test)]
     pub(crate) fn evaluate(self, value: i64) -> WasmValue {
         let word = ConcreteWasm.operate_unary(self, Width::I64, value as u64);
         match unary_result(self, Width::I64) {
@@ -279,17 +277,4 @@ impl I64UnaryOperator {
             Width::I64 => WasmValue::I64(word as i64),
         }
     }
-}
-
-/// A bit-field extraction: `(value >>> shift) & mask`, the shared semantics of
-/// the fused `WasmI32ShiftRightUnsignedAndImmediate`.
-#[cfg(not(stencil_build))]
-#[inline(always)]
-pub(crate) fn shift_right_unsigned_and(value: i32, shift: i32, mask: i32) -> i32 {
-    let shifted = I32BinaryOperator::ShiftRightUnsigned
-        .evaluate(value, shift)
-        .expect("shifts do not trap");
-    I32BinaryOperator::And
-        .evaluate(shifted, mask)
-        .expect("and does not trap")
 }

@@ -2,15 +2,16 @@
 //! is (`LaneValues`), so a push or a pop moves one word and no length becomes a division.
 
 use super::engine_types::{Activation, KIND_OFFSET};
+#[path = "raw_bump_stack.rs"]
+pub(super) mod raw_bump_stack;
 use crate::staged::frame::KIND_NATIVE;
+use raw_bump_stack::RawBumpStack;
 
 /// The activations of a lane stack, `base..top`, in an allocation of room up to `end`. An
 /// activation holds no drop glue, so truncation only moves the top.
+#[repr(transparent)]
 pub struct LaneActivations {
-    base: *mut Activation,
-    top: *mut Activation,
-    end: *mut Activation,
-    owner: Vec<Activation>,
+    stack: RawBumpStack<Activation>,
 }
 
 impl Default for LaneActivations {
@@ -20,51 +21,42 @@ impl Default for LaneActivations {
 }
 
 impl LaneActivations {
+    fn end_of(base: *mut Activation, capacity: usize) -> *mut Activation {
+        base.wrapping_add(capacity)
+    }
+
     #[quench_macros::test_visible]
     pub(super) fn with_capacity(capacity: usize) -> Self {
-        let mut owner = Vec::<Activation>::with_capacity(capacity);
-        let base = owner.as_mut_ptr();
-        // SAFETY: the allocation holds `capacity` activations.
         Self {
-            base,
-            top: base,
-            end: unsafe { base.add(owner.capacity()) },
-            owner,
+            stack: RawBumpStack::with_capacity(capacity, 0, Self::end_of),
         }
     }
 
     #[inline(always)]
-    fn distance(from: *mut Activation, to: *mut Activation) -> usize {
-        to.addr().wrapping_sub(from.addr()) / std::mem::size_of::<Activation>()
+    pub(super) fn len(&self) -> usize {
+        self.stack.len()
     }
 
     #[inline(always)]
-    pub(super) fn len(&self) -> usize {
-        Self::distance(self.base, self.top)
-    }
-    #[inline(always)]
     pub fn capacity(&self) -> usize {
-        Self::distance(self.base, self.end)
+        self.stack.capacity()
     }
-    /// The activations that fit above the top.
-    #[inline(always)]
-    pub(super) fn room(&self) -> usize {
-        Self::distance(self.top, self.end)
-    }
+
     /// The address the next activation is written at.
     #[inline(always)]
     pub fn top_ptr(&self) -> *mut Activation {
-        self.top
+        self.stack.top_ptr()
     }
+
     #[inline(always)]
     pub(super) fn is_empty(&self) -> bool {
-        self.top == self.base
+        self.stack.is_empty()
     }
 
     /// The address of the top word, which emitted code bumps through a pointer as the lane does.
     #[inline(always)]
     pub fn top_word(&self) -> *mut *mut Activation {
-        (&raw const self.top).cast_mut()
+        self.stack.top_word()
     }
 
     /// The tag of the kind of `slot`'s activation, read without a reference to the activation:
@@ -82,29 +74,33 @@ impl LaneActivations {
     #[inline(always)]
     pub fn top_is_native(&self) -> bool {
         // SAFETY: a non-empty region's slot below `top` holds at least its tag.
-        !self.is_empty() && unsafe { Self::tag(self.top.sub(1)) } == KIND_NATIVE
+        !self.is_empty() && unsafe { Self::tag(self.top_ptr().sub(1)) } == KIND_NATIVE
     }
 
     /// How many native frames on top are unlinked, which a link walks outermost first.
     pub fn unlinked(&self) -> usize {
-        let mut slot = self.top;
+        let base = self.stack.as_ptr();
+        let top = self.top_ptr();
+        let mut slot = top as *const Activation;
         // SAFETY: each slot below `top` holds at least its tag.
-        while slot != self.base && unsafe { Self::tag(slot.sub(1)) } == KIND_NATIVE {
+        while slot != base && unsafe { Self::tag(slot.sub(1)) } == KIND_NATIVE {
             slot = unsafe { slot.sub(1) };
         }
-        Self::distance(slot, self.top)
+        RawBumpStack::distance(slot, top)
     }
 
     /// How many frames on top belong to a running native body, linked or not: those whose
     /// prefix names a callee, which the lane clears when it continues in them.
     #[inline]
     pub fn native_depth(&self) -> usize {
-        let mut slot = self.top;
+        let base = self.stack.as_ptr();
+        let top = self.top_ptr();
+        let mut slot = top as *const Activation;
         // SAFETY: each slot below `top` holds at least its prefix.
-        while slot != self.base && !unsafe { (*slot.sub(1)).callee.is_null() } {
+        while slot != base && !unsafe { (*slot.sub(1)).callee.is_null() } {
             slot = unsafe { slot.sub(1) };
         }
-        Self::distance(slot, self.top)
+        RawBumpStack::distance(slot, top)
     }
 
     /// Ends the native body of the frames below depth `above` that still name one, from the
@@ -126,20 +122,7 @@ impl LaneActivations {
     /// below `top`: written whole once linked.
     #[inline(always)]
     pub fn slot(&mut self, depth: usize) -> *mut Activation {
-        self.base.wrapping_add(depth)
-    }
-
-    /// The innermost activation, read from the top address: no length is derived.
-    #[inline(always)]
-    pub(super) fn last(&self) -> Option<&Activation> {
-        // SAFETY: a non-empty region's activation below `top` is initialized.
-        (!self.is_empty()).then(|| unsafe { &*self.top.sub(1) })
-    }
-
-    #[inline(always)]
-    pub(super) fn last_mut(&mut self) -> Option<&mut Activation> {
-        // SAFETY: as `last`, and `&mut self` is the only access.
-        (!self.is_empty()).then(|| unsafe { &mut *self.top.sub(1) })
+        self.stack.as_mut_ptr().wrapping_add(depth)
     }
 
     /// Drops the innermost activation, which holds no drop glue; its slot stays as it is,
@@ -149,65 +132,35 @@ impl LaneActivations {
     /// The region is not empty.
     #[inline(always)]
     pub unsafe fn discard_top(&mut self) {
-        // SAFETY: a non-empty region has an activation below `top`.
-        self.top = unsafe { self.top.sub(1) };
+        unsafe { self.stack.discard_top() };
     }
 
     /// # Safety
     /// `len` activations below it are initialized, within the capacity.
     #[inline(always)]
     pub unsafe fn set_len(&mut self, len: usize) {
-        self.top = self.base.wrapping_add(len);
+        unsafe { self.stack.set_len(len) };
     }
 
     /// # Safety
     /// The activations' room holds one more.
     #[inline(always)]
     pub unsafe fn push_unchecked(&mut self, activation: Activation) {
-        // SAFETY: `top` lies below `end`, in the allocation.
-        unsafe {
-            self.top.write(activation);
-            self.top = self.top.add(1);
-        }
+        unsafe { self.stack.push_unchecked(activation) };
     }
 
     #[inline(always)]
     pub fn pop(&mut self) -> Option<Activation> {
-        if self.top == self.base {
-            return None;
-        }
-        // SAFETY: the activation below `top` is initialized.
-        unsafe {
-            self.top = self.top.sub(1);
-            Some(self.top.read())
-        }
+        self.stack.pop()
     }
 
     pub fn truncate(&mut self, len: usize) {
-        if len < self.len() {
-            self.top = self.base.wrapping_add(len);
-        }
+        self.stack.truncate(len);
     }
 
     /// Makes room for `additional` more activations; whether they moved.
     pub fn reserve(&mut self, additional: usize) -> bool {
-        if self.room() >= additional {
-            return false;
-        }
-        let len = self.len();
-        let mut grown = Vec::<Activation>::with_capacity(len + additional);
-        // SAFETY: both allocations hold `len` activations and cannot overlap.
-        unsafe {
-            std::ptr::copy_nonoverlapping(self.base, grown.as_mut_ptr(), len);
-        }
-        self.base = grown.as_mut_ptr();
-        // SAFETY: the new allocation holds `len + additional` activations.
-        unsafe {
-            self.top = self.base.add(len);
-            self.end = self.base.add(grown.capacity());
-        }
-        self.owner = grown;
-        true
+        self.stack.reserve_with(additional, Self::end_of)
     }
 }
 
@@ -215,15 +168,13 @@ impl std::ops::Deref for LaneActivations {
     type Target = [Activation];
     #[inline(always)]
     fn deref(&self) -> &[Activation] {
-        // SAFETY: `base..top` holds initialized activations of the owned allocation.
-        unsafe { std::slice::from_raw_parts(self.base, self.len()) }
+        &self.stack
     }
 }
 
 impl std::ops::DerefMut for LaneActivations {
     #[inline(always)]
     fn deref_mut(&mut self) -> &mut [Activation] {
-        // SAFETY: as `deref`, and `&mut self` is the only access.
-        unsafe { std::slice::from_raw_parts_mut(self.base, self.len()) }
+        &mut self.stack
     }
 }

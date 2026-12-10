@@ -275,7 +275,6 @@ pub use steps::{
     step_wasm_vector,
 };
 pub(crate) mod effects;
-pub(crate) mod function_plan;
 pub mod region;
 pub mod wasm;
 pub(crate) mod wasm_access;
@@ -379,9 +378,6 @@ pub const INC_DEC_ROW: u16 = Op::IncDec as u16;
 pub const ELEMENT_READ_ROW: u16 = Op::GetIndex as u16;
 /// The opcode whose row writes a capture (`StoreCapture`).
 pub const STORE_CAPTURE_ROW: u16 = Op::StoreCapture as u16;
-
-#[path = "staged/emit.rs"]
-pub(crate) mod emit;
 
 #[doc(hidden)]
 pub mod alias_pin_tests;

@@ -15,10 +15,7 @@ pub(super) struct JsJitCounters {
     pub(super) lane_entries: u64,
     pub(super) numeric_entries: u64,
     pub(super) promotions: u64,
-    pub(super) compile_attempts: u64,
-    pub(super) compile_successes: u64,
     pub(super) rejection_reason: Option<&'static str>,
-    pub(super) compile_ns: u64,
     pub(super) native_entries: u64,
     pub(super) field_cache_probes: u64,
     pub(super) field_cache_hits: u64,
@@ -39,7 +36,6 @@ pub(super) struct JsJitCounters {
     pub(super) interpreter_inclusive_ns: u64,
     pub(super) opcode_counts: Vec<(u16, u32)>,
     pub(super) call_sites: Vec<JsJitCallSiteCounters>,
-    pub(super) code_bytes: usize,
 }
 
 #[derive(Default)]

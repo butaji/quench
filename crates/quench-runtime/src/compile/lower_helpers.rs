@@ -2,13 +2,13 @@ use super::*;
 use crate::bitset::BitSet;
 
 /// Whether a load lowers every record it keeps instead of leaving it to the record's first
-/// read: under `verify-replay`, and in tests that compare the two (`LOWER_AT_LOAD`).
+/// read: in tests that compare the two (`LOWER_AT_LOAD`).
 pub(super) fn lowers_at_load() -> bool {
     #[cfg(test)]
     if LOWER_AT_LOAD.with(std::cell::Cell::get) {
         return true;
     }
-    cfg!(feature = "verify-replay")
+    false
 }
 
 #[cfg(test)]

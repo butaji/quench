@@ -103,15 +103,12 @@ impl Heap {
         slot_owners
     }
     pub(crate) fn should_full_collect(&self) -> bool {
-        // Under counts, minor collections free old garbage: the backup trace runs when
-        // `Heap::rc_plan` finds the live records grown, not at an allocation cap.
         self.full_due
-            || !self.rc_active
-                && self.pacing().allocation_cap_reached(
-                    self.live_after_full,
-                    self.allocated_since_full(),
-                    self.pacing_state.cap_backoff,
-                )
+            || self.pacing().allocation_cap_reached(
+                self.live_after_full,
+                self.allocated_since_full(),
+                self.pacing_state.cap_backoff,
+            )
             || self.pacing().program_growth_reached(
                 self.reclaimable_program_bytes_after_full,
                 self.reclaimable_program_bytes_since_full,

@@ -216,14 +216,10 @@ impl Stage for Emit<'_, '_> {
         self.held_value_gate(space, record_id, value)
     }
     /// Whether an immediate store needs no barrier log: the gate word's counts bit is clear. A stage
-    /// with no payload compiles under whether any heap counts (`heap::rc::COUNTS_SEEN`): open
-    /// without counts, else closed, and the store leaves at its miss.
+    /// with no payload is open: no heap keeps counts.
     fn immediate_store_open(&mut self) -> ir::Value {
         let Some(payload) = self.gate else {
-            let seen = quench_runtime::tier_surface::COUNTS_SEEN
-                .load(core::sync::atomic::Ordering::Relaxed);
-            let counted = self.raw_const(Lane::I8, i64::from(seen));
-            return self.raw_compare_imm(Relation::Equal, counted, 0);
+            return self.raw_const(Lane::I8, 1);
         };
         self.counts_clear(payload)
     }

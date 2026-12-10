@@ -427,6 +427,6 @@ impl Drop for LaneProofScope {
     }
 }
 
-#[cfg(all(test, not(feature = "profile-aggregate")))]
+#[cfg(test)]
 #[path = "array_proofs/tests.rs"]
 mod tests;

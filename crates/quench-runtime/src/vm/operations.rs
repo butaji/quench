@@ -257,31 +257,21 @@ pub fn integer_binary(op: u32, left: i32, right: i32) -> Option<Value> {
     numeric_integer_result(numeric_binary_operator(op)?, left, right)
 }
 
-/// A comparison operator on two Numbers, comparing integers as integers, with the value path
-/// that decided it; `None` for any other operator or value.
+/// A comparison operator on two Numbers, comparing integers as integers; `None` for any other
+/// operator or value.
 #[inline(always)]
-pub fn number_relation(
-    op: u32,
-    left: Value,
-    right: Value,
-) -> Option<(bool, crate::profile::BinaryValuePath)> {
+pub fn number_relation(op: u32, left: Value, right: Value) -> Option<bool> {
     if op > LAST_COMPARISON_OPERATOR {
         return None;
     }
     let pair = Value::numeric_pair(left, right);
     if let NumericPair::Ints(a, b) = pair {
-        return Some((
-            number_comparison(op, a, b),
-            crate::profile::BinaryValuePath::IntegerFastPath,
-        ));
+        return Some(number_comparison(op, a, b));
     }
     // Equality, strict equality and the relational operators agree with IEEE 754
     // comparison on numbers: NaN is unordered and unequal, and -0 equals +0.
     let (a, b) = pair.as_doubles()?;
-    Some((
-        number_comparison(op, a, b),
-        crate::profile::BinaryValuePath::NumberFastPath,
-    ))
+    Some(number_comparison(op, a, b))
 }
 
 #[cfg(test)]
@@ -374,18 +364,14 @@ fn bitwise_value_operator<const OP: u32>(pair: NumericPair) -> Option<Value> {
 fn number_arithmetic_values(
     operation: NumberArithmetic,
     pair: NumericPair,
-) -> Option<(Value, crate::profile::BinaryValuePath)> {
+) -> Option<Value> {
     if operation != NumberArithmetic::Divide
         && let NumericPair::Ints(left, right) = pair
     {
-        let value = numeric_integer_arithmetic_result(operation, left, right);
-        return Some((value, crate::profile::BinaryValuePath::IntegerFastPath));
+        return Some(numeric_integer_arithmetic_result(operation, left, right));
     }
     let (left, right) = pair.as_doubles()?;
-    Some((
-        Value::number(number_arithmetic_result(operation, left, right)),
-        crate::profile::BinaryValuePath::NumberFastPath,
-    ))
+    Some(Value::number(number_arithmetic_result(operation, left, right)))
 }
 
 #[inline(always)]

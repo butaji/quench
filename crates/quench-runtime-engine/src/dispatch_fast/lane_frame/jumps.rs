@@ -171,14 +171,8 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
                     (quench_runtime::staged::Comparison::of_operator(const { match compare_flag(FLAG) { Some(operator) => operator, None => 0 } }), left, right)
                 },
             )
-        } else if const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Names)) } {
-            Operation::decode_names(quench_runtime::staged::Fields::wide(fields))
-        } else if const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Generic)) } {
-            Operation::decode_generic(quench_runtime::staged::Fields::wide(fields))
-        } else if const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::WasmJump)) } {
-            Operation::decode_wasm_jump(quench_runtime::staged::Fields::wide(fields))
         } else {
-            Operation::decode_flow(fields, quench_runtime::staged::DecodeContext::EMPTY)
+            row_step!(decode OP, FLAG_UNREAD, fields)
         };
         let Some(operation) = decoded else {
             sibling!(general_step_in_lane, r, ip, view)

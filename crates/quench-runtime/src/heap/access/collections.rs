@@ -22,10 +22,7 @@ impl Heap {
     pub(crate) fn collection_mut(&mut self, value: Value) -> Option<&mut CollectionRecord> {
         let record_id = value.direct_collection_index()?;
         // SAFETY: direct-collection Values name live records; `&mut self` is exclusive.
-        Some(unsafe {
-            self.collection_records
-                .get_live_mut(record_id, &self.properties)
-        })
+        Some(unsafe { self.collection_records.get_live_mut(record_id) })
     }
 
     /// The entries of a Map or Set, mutably, past the write barrier.
@@ -146,10 +143,7 @@ impl Heap {
             return None;
         }
         // SAFETY: a live direct Wasm GC Value names an initialized record; `&mut self` is exclusive.
-        Some(unsafe {
-            self.wasm_gc_records
-                .get_live_mut(record_id, &self.properties)
-        })
+        Some(unsafe { self.wasm_gc_records.get_live_mut(record_id) })
     }
 
     /// A new Map with `object` as its ordinary object part and `entries`.
@@ -175,13 +169,6 @@ impl Heap {
     /// `COLLECTION_RECORD_CAPACITY` (2^28) records, so a full space is a panic.
     fn alloc_collection(&mut self, record: CollectionRecord) -> Value {
         let payload = record.entries.payload_bytes();
-        #[cfg(feature = "profile-aggregate")]
-        let (kind, variant) = match record.entries {
-            CollectionStorage::Map(_) => (super::super::CellKind::Map, "map"),
-            CollectionStorage::Set(_) => (super::super::CellKind::Set, "set"),
-        };
-        #[cfg(feature = "profile-aggregate")]
-        let bytes = record.object.allocated_extra_bytes() + payload;
         self.admit_object_contents(&record.object);
         self.mark_prototype(record.object.proto());
         self.allocated += 1;
@@ -189,15 +176,7 @@ impl Heap {
             panic!("collection records exhausted: the collection space holds 2^28 records");
         };
         let value = Value::direct_collection(record_id);
-        #[cfg(feature = "profile-aggregate")]
-        {
-            self.profile_record_allocation(kind, variant, bytes);
-            self.charge_allocation(payload, 0);
-        }
-        #[cfg(not(feature = "profile-aggregate"))]
         self.charge_payload_growth(payload);
-        #[cfg(feature = "profile-memory")]
-        self.profile_allocation(value);
         value
     }
 
@@ -210,10 +189,7 @@ impl Heap {
         let Ok(record_id) = self.wasm_gc_records.try_insert(record) else {
             panic!("Wasm GC records exhausted: the space holds 2^28 records");
         };
-        let value = Value::direct_wasm_gc(record_id);
-        #[cfg(feature = "profile-memory")]
-        self.profile_allocation(value);
-        value
+        Value::direct_wasm_gc(record_id)
     }
 
     /// A new Symbol, as a symbol record. Its description is external bytes, charged as a
@@ -228,9 +204,6 @@ impl Heap {
         let Ok(record_id) = self.symbol_records.try_insert(symbol) else {
             panic!("symbol records exhausted: the symbol space holds 2^27 records");
         };
-        let value = Value::direct_symbol(record_id);
-        #[cfg(feature = "profile-memory")]
-        self.profile_allocation(value);
-        value
+        Value::direct_symbol(record_id)
     }
 }

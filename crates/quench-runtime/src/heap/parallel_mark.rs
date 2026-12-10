@@ -25,7 +25,7 @@ mod visit;
 
 use super::records::{ParallelRecordMarks, RecordId};
 use super::{
-    ArrayObject, AwaitState, Cell, CellKind, CollectionRecord, EnvironmentRecord, EnvironmentTrace,
+    ArrayObject, AwaitState, Cell, CollectionRecord, EnvironmentRecord, EnvironmentTrace,
     FunctionRecord, GcTraceKind, Heap, IteratorRecord, MarkBits, Object, PARALLEL_MARK_MAX_THREADS,
     PARALLEL_MARK_SPLIT_THRESHOLD, PARALLEL_MARK_STACK_SIZE_BYTES, ParallelObjectRootTrace,
     PromiseCell, PushedProtos, SlotArena, SmallParts, SparseElements, SymbolData, WasmGcRecord,
@@ -110,7 +110,7 @@ unsafe impl Send for ParallelMarkView<'_> {}
 unsafe impl Sync for ParallelMarkView<'_> {}
 
 /// What one worker marked and what it left for the collector (see the module documentation).
-#[cfg_attr(not(feature = "profile-aggregate"), derive(Default))]
+#[derive(Default)]
 struct ParallelMarkBatch {
     /// Shape roots, as `(owner, shape, prototype)`, without a shareable trace.
     object_roots: Vec<(Value, u32, bool)>,
@@ -120,38 +120,6 @@ struct ParallelMarkBatch {
     environments: Vec<Value>,
     /// Newly marked weak maps and awaited keys.
     ephemeron_owners: Vec<Value>,
-    #[cfg(feature = "profile-aggregate")]
-    work_items: u64,
-    #[cfg(feature = "profile-aggregate")]
-    max_worklist: usize,
-    #[cfg(feature = "profile-aggregate")]
-    marked_kinds: [u64; CellKind::COUNT],
-}
-
-#[cfg(feature = "profile-aggregate")]
-impl Default for ParallelMarkBatch {
-    fn default() -> Self {
-        Self {
-            object_roots: Vec::new(),
-            closures: Vec::new(),
-            environments: Vec::new(),
-            ephemeron_owners: Vec::new(),
-            work_items: 0,
-            max_worklist: 0,
-            marked_kinds: [0; CellKind::COUNT],
-        }
-    }
-}
-
-impl ParallelMarkBatch {
-    /// Counts a value of `kind` newly marked, as the serial mark counts it.
-    #[inline(always)]
-    fn count_marked(&mut self, _kind: CellKind) {
-        #[cfg(feature = "profile-aggregate")]
-        {
-            self.marked_kinds[_kind as usize] += 1;
-        }
-    }
 }
 
 /// The process's mark pool, when it has workers: the collector thread marks too, so the
@@ -244,7 +212,7 @@ impl<'heap> ParallelMarkView<'heap> {
         last_proto: &mut PushedProtos,
         work: &mut Vec<Value>,
     ) -> bool {
-        if cfg!(feature = "profile-aggregate") || self.sparse_arrays.is_some() {
+        if self.sparse_arrays.is_some() {
             return false;
         }
         let Some(roots) = roots else { return false };
@@ -305,19 +273,6 @@ impl Heap {
         trace_kind: GcTraceKind,
         environments: &mut EnvironmentTrace<'_>,
     ) {
-        #[cfg(feature = "profile-aggregate")]
-        {
-            self.gc_profile.aggregate.work_items += batch.work_items;
-            self.gc_profile.aggregate.max_worklist = self
-                .gc_profile
-                .aggregate
-                .max_worklist
-                .max(batch.max_worklist as u64);
-            for (kind, count) in batch.marked_kinds.iter().copied().enumerate() {
-                self.gc_profile.aggregate.marked += count;
-                self.gc_profile.aggregate.marked_kinds[kind] += count;
-            }
-        }
         for (owner, shape, prototype) in batch.object_roots {
             object_roots(trace_kind, owner, shape, prototype, work);
         }

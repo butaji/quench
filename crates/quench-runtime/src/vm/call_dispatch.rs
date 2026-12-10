@@ -217,7 +217,6 @@ impl Vm {
         };
         match target {
             CallTarget::Native(native) => {
-                self.profile.call_target(0, args.len());
                 // Every caller holds `args`: `call_value_with_target` roots them, and the
                 // `_from_frame` calls pass the registers of a frame parked at the call, which
                 // the collector scans at the call's liveness, or values their caller roots.
@@ -274,27 +273,12 @@ impl Vm {
         let program = self.programs.get(program_id).ok_or_else(|| {
             self.type_error(p, "function belongs to an unavailable program".into())
         })?;
-        self.profile_user_target(&program, id, args.len());
         let active_program = self.replace_active_program(program_id);
         let current_global = self.enter_callee_realm(callee);
         let result = self.run_user_body(p, &program, (callee, this, args), (id, env));
         self.restore_active_program(active_program);
         self.switch_realm_global(current_global);
         result
-    }
-
-    /// The profile's user targets count general and numeric bodies apart.
-    pub(in crate::vm) fn profile_user_target(
-        &mut self,
-        program: &ResidualProgram,
-        id: u32,
-        arguments: usize,
-    ) {
-        let numeric = program
-            .function_get(id as usize)
-            .is_some_and(|function| function.dispatch == DispatchClass::Numeric);
-        self.profile
-            .call_target(1 + usize::from(numeric), arguments);
     }
 
     /// Switches to the realm of `callee`, returning the global it leaves.

@@ -237,7 +237,7 @@ pub(super) fn functions<T>(
         module.declared[*index as usize] = Some(((DEFINED_FROM + order) as u32, signature));
     }
     let functions = imports(&module);
-    let mut data = crate::aot::replay::Data::default();
+    let mut data = crate::aot::replay_data::Data::default();
     let (defined, provenance) = define_functions(&module, &mut data, &reached, define)?;
     data.finish_roots();
     let sites = data.sites.map(|index| index as usize);
@@ -248,7 +248,7 @@ pub(super) fn functions<T>(
 /// where their instructions came from. Past the first refusal nothing more is defined: the program declines.
 fn define_functions<T>(
     module: &Module<'_>,
-    data: &mut crate::aot::replay::Data,
+    data: &mut crate::aot::replay_data::Data,
     reached: &[(u32, &FunctionKinds)],
     mut define: impl FnMut(usize, String, ir::Function) -> Result<T, String>,
 ) -> Result<(Vec<T>, Provenance), String> {
@@ -271,9 +271,6 @@ fn define_functions<T>(
             true => entry_symbol().to_owned(),
             false => super::symbol_name(module, index),
         };
-        if quench_runtime::trace::Channel::AotIr.on() {
-            eprintln!("QUENCH_TRACE aot-ir: {name}\n{}", function.display());
-        }
         if refusals.is_empty() {
             defined[at] = Some(define(DEFINED_FROM + at, name, function)?);
         }
@@ -287,14 +284,14 @@ fn define_functions<T>(
 /// The function `index` as a Cranelift function, with its provenance. A call the field table cannot summarize (the
 /// emitter reports it) makes the function re-emitted without the table: every call then kills every cached field.
 /// Clears what an aborted emission leaves behind: the builder context's state and the data's symbols.
-fn forget(context: &mut FunctionBuilderContext, data: &mut crate::aot::replay::Data) {
+fn forget(context: &mut FunctionBuilderContext, data: &mut crate::aot::replay_data::Data) {
     *context = FunctionBuilderContext::new();
     data.forget_symbols();
 }
 
 fn emit_function(
     module: &Module<'_>,
-    data: &mut crate::aot::replay::Data,
+    data: &mut crate::aot::replay_data::Data,
     context: &mut FunctionBuilderContext,
     index: u32,
     kinds: &FunctionKinds,
@@ -316,7 +313,7 @@ fn emit_function(
 
 fn emit_with(
     module: &Module<'_>,
-    data: &mut crate::aot::replay::Data,
+    data: &mut crate::aot::replay_data::Data,
     context: &mut FunctionBuilderContext,
     index: u32,
     kinds: &FunctionKinds,

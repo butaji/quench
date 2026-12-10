@@ -17,14 +17,6 @@ impl Vm {
             .filter(|value| !value.is_deleted())
     }
 
-    /// `object[key]` where the key is an integer and the element is a present dense element or a non-BigInt
-    /// typed array's (`dense_element`, `typed_array_number_element`): no guest code, no allocation. `None`
-    /// leaves the read to `get_index`, which decides every other case.
-    #[inline(always)]
-    pub(in crate::vm) fn element_read_fast(&self, object: Value, key: Value) -> Option<Value> {
-        self.element_read_kind(object, key).map(|(value, _)| value)
-    }
-
     /// `element_read_fast` with the element kind it read (`DENSE` or `TYPED`), for the site's feedback.
     #[inline(always)]
     pub fn element_read_kind(&self, object: Value, key: Value) -> Option<(Value, OperandKinds)> {
@@ -48,8 +40,6 @@ impl Vm {
         index: usize,
     ) -> Option<Result<Value, JsError>> {
         if let Some(value) = self.dense_element(object, index) {
-            #[cfg(feature = "profile-aggregate")]
-            self.profile.index_get(ARRAY_INDEX_GET_DENSE);
             return Some(Ok(value));
         }
         if let Some(read) = self.proxy_index_get(p, object, key) {
@@ -86,8 +76,6 @@ impl Vm {
                 .sparse_get(object, index)
                 .filter(|value| !value.is_deleted())
         {
-            #[cfg(feature = "profile-aggregate")]
-            self.profile.index_get(ARRAY_INDEX_GET_SPARSE);
             return Some(Ok(value));
         }
         None

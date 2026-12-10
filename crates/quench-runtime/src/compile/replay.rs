@@ -7,24 +7,17 @@
 //! nothing to the program: each table entry the function makes already exists at the index
 //! the replay reaches, and each function nested in it already has its id and its range.
 
-#[cfg(feature = "verify-replay")]
-mod method_entries;
 mod recompile;
 mod wrappers;
 pub(super) use wrappers::*;
-mod verify_replay;
 pub(crate) use super::settled::Settled;
 use crate::bytecode::Atom;
 use crate::compile::StartSet;
-#[cfg(feature = "verify-replay")]
-use method_entries::method_site_entries;
 #[cfg(feature = "source")]
 pub(crate) use recompile::recompile_source;
 pub(super) use recompile::{wrapped_arrow, wrapped_function};
 use rustc_hash::FxHashMap;
 use std::ops::{Index, IndexMut};
-#[cfg(feature = "verify-replay")]
-pub(crate) use verify_replay::verify;
 mod chunk_names;
 mod contexts;
 mod program;
@@ -36,9 +29,8 @@ pub(crate) use contexts::{
     ArrowContext, ClassMethodContext, ObjectMethodContext, PlainFunctionContext, ReplayCall,
 };
 pub(crate) use recompiled::Recompiled;
-#[cfg(any(feature = "jit", feature = "verify-replay", test))]
+#[cfg(any(feature = "jit", test))]
 pub(crate) use recompiled::recompile;
-use recompiled::replay_entries;
 pub(crate) use rewrites::{FunctionReplay, Rewrite, RewriteRanges, RewriteStart};
 use setup::{
     ReplayAtoms, ReplaySnippet, configure_replay, configure_sites, finish_replayed, parse_wrapped,
@@ -163,19 +155,6 @@ impl<'a, T: Clone> SiteTable<'a, T> {
             Self::Replay { .. } | Self::Grow(_) => Vec::new(),
             Self::Delta { added, .. } => added,
         }
-    }
-
-    /// The entries a replay wrote, by index.
-    #[cfg(feature = "verify-replay")]
-    pub(super) fn written(&self) -> impl Iterator<Item = (usize, &T)> {
-        match self {
-            Self::Owned(_) | Self::Grow(_) | Self::Delta { .. } => None,
-            Self::Replay { written, .. } => {
-                Some(written.iter().map(|(index, value)| (*index, value)))
-            }
-        }
-        .into_iter()
-        .flatten()
     }
 }
 
@@ -422,9 +401,6 @@ pub(crate) struct ProgramReplay {
     pub(super) direct_stubs: bool,
     /// The name-shared sites the program's chunks give out after its load's.
     pub(super) chunk_name_sites: ChunkNameSites,
-    /// In verifying builds, the records of released functions, which their replays must equal.
-    #[cfg(feature = "verify-replay")]
-    pub(super) released: crate::dense_map::DenseMap<crate::bytecode::Function>,
     pub(super) views: ReplayViews,
 }
 

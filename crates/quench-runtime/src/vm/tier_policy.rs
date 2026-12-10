@@ -25,7 +25,6 @@ const REGEXP_STITCH_DIVISOR: u32 = 32;
 pub struct Tiers {
     pub loops: Loops,
     pub lane_body: LaneBody,
-    pub(crate) js_function: JsFunction,
     pub wasm: Wasm,
     pub stitch: Stitch,
     pub priors: Priors,
@@ -215,16 +214,6 @@ pub struct LaneBody {
     pub compile_poll_interval: u16,
 }
 
-/// The per-function JavaScript tier: the numeric optimizing tier.
-#[quench_macros::test_visible]
-pub(crate) struct JsFunction {
-    /// Prespecified looks for the Number-entry profile. Critical counts are the exact
-    /// one-sided Binomial( n, 0.80 ) cutoffs at alpha = 0.05 / 4 per look. A union bound caps
-    /// false promotion at 5% across looks for one function under a stationary Bernoulli model;
-    /// it is not a VM-wide multiple-test bound.
-    pub(crate) promotion_looks: [(u8, u8); 4],
-}
-
 /// The Wasm function and module tiers.
 #[quench_macros::test_visible]
 pub struct Wasm {
@@ -279,15 +268,11 @@ impl TierRows {
         Self::Measured
     };
 
-    /// The rows a VM made now holds: `PROCESS`, or the floor rows under `QUENCH_DEV=floor-rows`,
-    /// admitting every compile where a test forced it.
+    /// The rows a VM made now holds: `PROCESS`, admitting every compile where a test forced it.
     pub(crate) fn made() -> &'static Tiers {
         #[cfg(any(test, feature = "test-support"))]
         if FORCED_ADMISSION.get() {
             return &ADMITTING;
-        }
-        if crate::trace::Dev::FloorRows.on() {
-            return &FLOOR;
         }
         Self::PROCESS.table()
     }

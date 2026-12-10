@@ -10,7 +10,6 @@ fn ambiguous_or_incomplete_compile_commands_are_rejected() {
         vec!["entry.js", "other.js", "-o", "a"],
         vec!["entry.js", "-o", "a", "--profile", "unknown"],
         vec!["entry.js", "-o", "a", "--static-source", "--dynamic-source"],
-        vec!["entry.js", "-o", "a", "--strict-aot"],
     ] {
         assert!(Options::parse(args.into_iter().map(str::to_owned).collect()).is_err());
     }
@@ -33,6 +32,7 @@ fn unresolved_graphs_are_refused_before_execution_and_do_not_replace_output() {
         profile: "iteration".into(),
         support: SourceSupport::Static,
         target: NativeTarget::default(),
+        engine_for_dynamic_code: false,
     });
     assert!(result.is_err());
     assert!(!effect.exists());
@@ -63,6 +63,7 @@ fn report_and_output_aliases_cannot_replace_source_or_each_other() {
                 profile: "iteration".into(),
                 support: SourceSupport::Static,
                 target: NativeTarget::default(),
+                engine_for_dynamic_code: false,
             })
             .is_err()
         );

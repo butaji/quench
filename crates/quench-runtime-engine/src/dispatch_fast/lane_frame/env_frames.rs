@@ -30,6 +30,15 @@ pub(super) unsafe fn environment_of(
         // SAFETY: the running environment activation's window starts `window` registers into its file.
         return Some(unsafe { window_environment(registers, window) });
     }
+    unsafe { frame_environment_of(cx, store) }
+}
+
+/// Captured-frame fallback for `environment_of` when the activation holds no window environment.
+#[inline]
+unsafe fn frame_environment_of(
+    cx: *mut LaneContext,
+    store: Option<u16>,
+) -> Option<(*mut quench_runtime::tier_surface::EnvironmentSlots, Value)> {
     let storage = super::super::frame_storage_in_lane(cx)?;
     let vm = unsafe { vm(cx) };
     let frame = &vm.frames[unsafe { (*cx).frame() }];
@@ -109,8 +118,7 @@ unsafe fn window_storage<'a>(
 /// # Safety
 /// `cx` is the running lane's context.
 #[inline(never)]
-pub(super) unsafe fn environment_slot_read(cx: *mut (), slot: u16) -> Option<Value> {
-    let cx = cx.cast::<LaneContext>();
+pub(super) unsafe fn environment_slot_read(cx: *mut LaneContext, slot: u16) -> Option<Value> {
     if !unsafe { (*cx).registers }.env().is_deleted() {
         let (storage, _, function) = unsafe { window_storage(cx) }?;
         return staged_slot(storage, function, slot)?.map(Value::from_bits);
@@ -193,7 +201,7 @@ unsafe fn uncaptured_read(cx: *mut LaneContext, slot: u16) -> Option<Option<Valu
 ///
 /// # Safety
 /// As `uncaptured_local`.
-unsafe fn uncaptured_store(
+pub(crate) unsafe fn uncaptured_store(
     cx: *mut LaneContext,
     slot: u16,
     value: Value,
@@ -217,12 +225,11 @@ unsafe fn uncaptured_store(
 /// `cx` is the running lane's context.
 #[inline(never)]
 pub(super) unsafe fn environment_slot_write(
-    cx: *mut (),
+    cx: *mut LaneContext,
     slot: u16,
     value: Value,
     define: bool,
 ) -> bool {
-    let cx = cx.cast::<LaneContext>();
     let vm = unsafe { vm(cx) };
     if vm.scope.with_entered {
         return false;
@@ -241,7 +248,7 @@ pub(super) unsafe fn environment_slot_write(
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-unsafe fn owned_slot_write(
+pub(crate) unsafe fn owned_slot_write(
     vm: &mut Vm,
     cx: *mut LaneContext,
     slot: u16,
@@ -268,21 +275,12 @@ unsafe fn owned_slot_write(
     vm.store_environment_slot_ordinary(env, usize::from(slot), value)
 }
 
-/// `InitializeTdz` of `slot` where the running activation's environment keeps it: the hole defined there
-/// (`environment_slot_write`); `false`, nothing written, where the lane does not reach the slot.
-///
-/// # Safety
-/// `cx` is the running lane's context.
-pub(crate) unsafe fn open_environment_slot(cx: *mut LaneContext, slot: u16) -> bool {
-    unsafe { environment_slot_write(cx.cast(), slot, Value::DELETED, true) }
-}
-
 /// `environment_slot_write` for an activation that is an environment window: the store into the storage the
 /// window keeps, which takes no barrier while the storage is held in place and the made environment's after.
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-unsafe fn window_slot_write(
+pub(crate) unsafe fn window_slot_write(
     vm: &mut Vm,
     cx: *mut LaneContext,
     slot: u16,
@@ -318,10 +316,10 @@ unsafe fn window_slot_write(
 /// # Safety
 /// `cx` is the running lane's context.
 pub(super) unsafe fn environment_read(
-    cx: *mut (),
+    cx: *mut LaneContext,
     window: u16,
 ) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots> {
-    unsafe { environment_of(cx.cast(), None, window) }.map(|(storage, _)| storage)
+    unsafe { environment_of(cx, None, window) }.map(|(storage, _)| storage)
 }
 
 /// `EnvironmentReads::write`: the storage `environment_of` finds for a store to `slot`, after the
@@ -330,14 +328,14 @@ pub(super) unsafe fn environment_read(
 /// # Safety
 /// `cx` is the running lane's context.
 pub(super) unsafe fn environment_write_storage(
-    cx: *mut (),
+    cx: *mut LaneContext,
     slot: u16,
     window: u16,
 ) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots> {
-    let (storage, environment) = unsafe { environment_of(cx.cast(), Some(slot), window) }?;
+    let (storage, environment) = unsafe { environment_of(cx, Some(slot), window) }?;
     // Storage a window holds in place takes no barrier; a made environment's does.
     if !environment.is_deleted() {
-        unsafe { vm(cx.cast::<LaneContext>()) }.write_barrier(environment);
+        unsafe { vm(cx) }.write_barrier(environment);
     }
     Some(storage)
 }
@@ -394,11 +392,11 @@ pub(super) unsafe fn global_lexical_assign_in_lane(
 /// # Safety
 /// `cx` is the running lane's context.
 pub(super) unsafe fn global_name_store(
-    cx: *mut (),
+    cx: *mut LaneContext,
     hint: quench_runtime::vm::FieldCache,
     atom: u32,
     value: Value,
 ) -> bool {
-    let vm = unsafe { vm(cx.cast::<LaneContext>()) };
+    let vm = unsafe { vm(cx) };
     vm.hinted_own_field_store_hit(hint, vm.realm.globals, atom, value)
 }

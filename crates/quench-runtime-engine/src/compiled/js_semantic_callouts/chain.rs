@@ -104,7 +104,7 @@ unsafe fn decode_entry(
         .get(pc)
         .ok_or_else(|| JsError::validation("native JS PC is outside function".into()))?;
     // SAFETY: as the caller promises.
-    unsafe { semantic_instruction(site, operation, arguments, pc, packed) }
+    unsafe { semantic_instruction(site, operation, arguments, packed) }
 }
 
 /// The callout's stop at `pc`, the PC an entry resumes at (`stop_pc`): the frame resumes there.
@@ -142,30 +142,13 @@ fn enter_instruction(site: &mut Site<'_>, pc: usize, next_pc: usize) -> Option<J
 ///
 /// # Safety
 /// `arguments` is a live `NativeJsOperands` of this compiler build, or null.
-#[cfg_attr(not(feature = "profile-native-ops"), allow(unused_variables))]
 unsafe fn semantic_instruction(
     site: &Site<'_>,
     operation: Option<&StaticJsOperation>,
     arguments: *const u64,
-    pc: usize,
     packed: quench_runtime::bytecode::Instr,
 ) -> Result<WideInstruction, JsError> {
     let selected = checked_semantic_operation(site, operation, arguments, packed)?;
-    #[cfg(feature = "profile-native-ops")]
-    {
-        let source_instruction = site.body.widened(packed);
-        quench_runtime::vm::native_op_profile::record_site(
-            site.dispatch.program_id.raw(),
-            site.vm.frames[site.dispatch.frame].function,
-            pc,
-            source_instruction,
-            site.body
-                .name
-                .or(site.body.inferred_name)
-                .and_then(|atom| site.program.atoms.get(atom as usize)),
-            || native_operation_fallback_kind(site.vm, site.dispatch.frame, source_instruction),
-        );
-    }
     // SAFETY: linked code supplies resolved operands under the entry's
     // ABI contract; the source opcode check precedes all guest effects.
     Ok(

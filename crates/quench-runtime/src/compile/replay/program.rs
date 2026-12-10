@@ -49,8 +49,6 @@ impl ProgramReplay {
             name_shared_sites: Self::named_access_sites(name_shared).collect(),
             direct_stubs,
             chunk_name_sites: ChunkNameSites::new(next_site),
-            #[cfg(feature = "verify-replay")]
-            released: crate::dense_map::DenseMap::default(),
             views: ReplayViews::default(),
         }
     }

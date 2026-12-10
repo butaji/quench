@@ -17,7 +17,7 @@ view_handler! {
         let read = if const { crate::dispatch_fast::private_field_site(FLAG) } {
             LaneFrame::<ACC>::private_value(script, ip.addr(), code, receiver, i.imm())
         } else {
-            crate::dispatch_fast::general_field_read(script.cast(), ip.addr(), const { !crate::dispatch_fast::own_site_this(FLAG) }, receiver, i.imm(), i.c)
+            crate::dispatch_fast::general_field_read(script, ip.addr(), const { !crate::dispatch_fast::own_site_this(FLAG) }, receiver, i.imm(), i.c)
         };
         match read {
             Some(value) => {

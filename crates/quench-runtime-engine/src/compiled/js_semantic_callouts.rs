@@ -23,8 +23,6 @@ pub unsafe extern "C" fn native_js_operation_entry<const OPCODE: usize>(
     arguments: *const u64,
     result: *mut u64,
 ) -> i64 {
-    #[cfg(feature = "profile-native-ops")]
-    quench_runtime::vm::native_op_profile::record(OPCODE);
     // SAFETY: forwarded from this entry's native ABI contract. Invalid opcode
     // constants are reported inside the shared exception boundary.
     unsafe { js_semantic_callout::<OPCODE>(context.cast(), pc, arguments, result) }

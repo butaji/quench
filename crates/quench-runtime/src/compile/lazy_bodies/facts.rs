@@ -9,12 +9,10 @@ use std::cell::RefCell;
 mod check;
 mod parse;
 mod released;
-mod verify;
 
 use parse::deep_or_misplaced_target;
 pub(in crate::compile) use parse::{parse_collecting, parse_free_names};
 use released::{Released, ReleasedInside};
-use verify::verify_early;
 
 /// What the whole program's analysis would have found inside its lazily parsed bodies, with
 /// every position an offset into the program's text.
@@ -87,9 +85,9 @@ impl BodyFacts {
     }
 
     /// Whether a body's parse verdict stands for its check (`checked_by_parse`): not where every
-    /// body is checked (`checks_every_body`), nor under `QUENCH_DEV=early-verify`.
+    /// body is checked (`checks_every_body`).
     fn takes_parse_verdict(&self) -> bool {
-        !self.checks_every_body && !verify_early()
+        !self.checks_every_body
     }
 
     /// Records the native source requests of a body whose scoping is `scoping`, when the

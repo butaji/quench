@@ -45,10 +45,8 @@ impl Vm {
         f: usize,
         i: WideInstruction,
         value: Value,
-        terminal: TerminalCall,
     ) -> StepResult {
         if i.returns_from_frame() {
-            self.profile.terminal_call(terminal);
             return StepResult::Return(value);
         }
         self.write(f, i.result_register(), value);
@@ -63,12 +61,11 @@ impl Vm {
         i: WideInstruction,
         pc: usize,
     ) -> Result<StepResult, JsError> {
-        self.profile.call_source(CallSource::Method);
         let this = self.read(f, i.register_b());
         self.frames[f].pc = pc;
         self.frames[f].pc_is_resume = true;
         let value = self.call_method_site_safe(p, f, i.method_site_index(), this)?;
-        Ok(self.call_completion(f, i, value, TerminalCall::Method))
+        Ok(self.call_completion(f, i, value))
     }
 
     /// A method call on the activation's `this` (`CallThisMethod`), its receiver read through the site's path.
@@ -79,7 +76,6 @@ impl Vm {
         i: WideInstruction,
         pc: usize,
     ) -> Result<StepResult, JsError> {
-        self.profile.call_source(CallSource::ThisMethod);
         let method_site = i.method_site_index();
         let path = p.method_sites[method_site].receiver_path.get();
         let this = if let Some((atom, cache)) = path {
@@ -90,7 +86,7 @@ impl Vm {
         self.frames[f].pc = pc;
         self.frames[f].pc_is_resume = true;
         let value = self.call_method_site_safe(p, f, method_site, this)?;
-        Ok(self.call_completion(f, i, value, TerminalCall::ThisMethod))
+        Ok(self.call_completion(f, i, value))
     }
 
     /// A construction: a plain one with its arguments in registers or an array, which a plain user function
@@ -103,7 +99,6 @@ impl Vm {
         pc: usize,
         allow_inline_calls: bool,
     ) -> Result<StepResult, JsError> {
-        self.profile.call_source(CallSource::Construct);
         // A returned construction is pushed too; its caller returns it (`PendingGeneralCall::returns`).
         if allow_inline_calls && let Some(step) = self.try_inline_construct(p, f, i, pc) {
             return step;

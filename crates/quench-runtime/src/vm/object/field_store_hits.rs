@@ -26,14 +26,7 @@ impl Vm {
     pub fn record_field_entry_hit(&self, cache: FieldCache, object: Value) -> Option<Value> {
         let receiver = self.heap.object_record_by_id(object.direct_object_index()?);
         if cache.holder == NO_FIELD_HOLDER {
-            let value = self.own_field_entry_hit(cache, receiver);
-            #[cfg(feature = "profile-field-primitives")]
-            if value.is_some() {
-                self.profile
-                    .field_primitives
-                    .hit(crate::profile::field_primitives::Path::HintOwnRead);
-            }
-            return value;
+            return self.own_field_entry_hit(cache, receiver);
         }
         let holder = self
             .heap
@@ -42,10 +35,6 @@ impl Vm {
         {
             return None;
         }
-        #[cfg(feature = "profile-field-primitives")]
-        self.profile
-            .field_primitives
-            .hit(crate::profile::field_primitives::Path::HintHolderRead);
         // SAFETY: as `cached_ordinary_holder_field_value`.
         Some(unsafe {
             self.heap
@@ -81,13 +70,6 @@ impl Vm {
         if !stored {
             return false;
         }
-        #[cfg(feature = "profile-field-primitives")]
-        self.profile.field_primitives.hit(if LOGS {
-            crate::profile::field_primitives::Path::PrimaryStoreLogged
-        } else {
-            crate::profile::field_primitives::Path::PrimaryStoreNoLog
-        });
-        self.profile.field_cache_hit(0, 0);
         true
     }
 
@@ -204,11 +186,6 @@ impl Vm {
         if !self.hinted_store::<TRACKED>(record_id, hint, value) {
             return false;
         }
-        #[cfg(feature = "profile-field-primitives")]
-        self.profile
-            .field_primitives
-            .hit(crate::profile::field_primitives::Path::HintedPrimaryStore);
-        self.profile.field_cache_hit(0, 0);
         true
     }
 
@@ -286,7 +263,6 @@ impl Vm {
                     .cell_property_set_exact(object, shape, slot, value, layout)
             }
             && {
-                self.profile.field_cache_hit(0, 0);
                 true
             }
     }
@@ -323,11 +299,6 @@ impl Vm {
         } {
             return None;
         }
-        self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
-        #[cfg(feature = "profile-field-primitives")]
-        self.profile
-            .field_primitives
-            .hit(crate::profile::field_primitives::Path::PolymorphicStore);
         Some(FieldCache::own(shape, slot))
     }
 
@@ -356,11 +327,6 @@ impl Vm {
         ) {
             return false;
         }
-        #[cfg(feature = "profile-field-primitives")]
-        self.profile
-            .field_primitives
-            .hit(crate::profile::field_primitives::Path::HintedStore);
-        self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
         true
     }
 }

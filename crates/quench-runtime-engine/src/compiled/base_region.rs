@@ -1,5 +1,5 @@
 //! A Number loop region built from BaseJIT stencils (`quench-bjit`) instead of Cranelift IR,
-//! behind `QUENCH_DEV=bjit`, as the same stitched program of rows a function's body is
+//! behind `--b-jit`, as the same stitched program of rows a function's body is
 //! (`function`, `stitch`): the loop's span of its function, its small monomorphic calls inlined.
 //! The registers the region touches most live in pinned machine registers through the whole chain
 //! of stencils and the rest stay tagged `Value` words in the activation's register file; every exit
@@ -205,8 +205,6 @@ static TOTALS: Mutex<Totals> = Mutex::new(Totals {
     helper_calls: 0,
 });
 static REJECTS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
-static LEAVES: Mutex<BTreeMap<(u32, u32), (quench_runtime::bytecode::Op, u64)>> =
-    Mutex::new(BTreeMap::new());
 static REPORT: std::sync::Once = std::sync::Once::new();
 
 /// What a loop site did in the lane, counted under `QUENCH_TRACE=js-jit` (printed with the totals): the
@@ -271,42 +269,12 @@ pub(crate) fn inlined_sites() -> u64 {
 static EVENTS: [std::sync::atomic::AtomicU64; EVENT_COUNT] =
     [const { std::sync::atomic::AtomicU64::new(0) }; EVENT_COUNT];
 
-/// The most frequent leave sites a run reports.
-const TOP_LEAVES: usize = 40;
-
-/// Counts a region run leaving at `pc` of `function` (an instruction of operation `op`), where the trace channel is on.
-pub(crate) fn leave(function: u32, pc: u32, op: quench_runtime::bytecode::Op) {
-    if !quench_runtime::trace::Channel::BjitLeave.on() {
-        return;
-    }
-    REPORT.call_once(|| {
-        // SAFETY: `report` is an `extern "C" fn()` that touches only statics.
-        unsafe { libc::atexit(report) };
-    });
-    if let Ok(mut leaves) = LEAVES.lock() {
-        leaves.entry((function, pc)).or_insert((op, 0)).1 += 1;
-    }
-}
-
-/// Whether regions and events are counted: a report that reads them is on (`report`, `census`).
+/// Whether regions and events are counted: the js-jit report that reads them is on (`report`).
 fn counted() -> bool {
     static COUNTED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
-        quench_runtime::trace::Channel::JsJit.on() || quench_runtime::trace::Channel::Census.on()
+        quench_runtime::trace::Channel::JsJit.on()
     });
     *COUNTED
-}
-
-/// What regions did, for the tier census: regions built, the instructions they cover, and runs that
-/// entered published code. All zero unless a report is on.
-pub(crate) fn census() -> (u64, u64, u64) {
-    let regions = TOTALS
-        .lock()
-        .map_or((0, 0), |totals| (totals.regions, totals.ops));
-    (
-        regions.0,
-        regions.1,
-        EVENTS[Event::Entered as usize].load(std::sync::atomic::Ordering::Relaxed),
-    )
 }
 
 /// Counts `event` where a report is on.
@@ -330,9 +298,6 @@ extern "C" fn report() {
     };
     report_totals(&totals);
     report_events();
-    if let Ok(leaves) = LEAVES.lock() {
-        report_leaves(&leaves);
-    }
     report_rejects(&rejects);
 }
 
@@ -384,15 +349,6 @@ fn report_events() {
     eprintln!(
         "lane-body-attempts started={bodies} recurrent={recurrent} published={published} short={short} declined={body_declined} base={base}"
     );
-}
-
-/// Prints the top leaves by count.
-fn report_leaves(leaves: &BTreeMap<(u32, u32), (quench_runtime::bytecode::Op, u64)>) {
-    let mut ranked: Vec<_> = leaves.iter().collect();
-    ranked.sort_by(|a, b| (b.1).1.cmp(&(a.1).1).then(a.0.cmp(b.0)));
-    for ((function, pc), (op, count)) in ranked.into_iter().take(TOP_LEAVES) {
-        eprintln!("bjit-leave {function}:{pc} {op:?} {count}");
-    }
 }
 
 /// Prints the rejects by count.

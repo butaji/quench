@@ -253,13 +253,6 @@ fn poll_io(
     program: &quench_runtime::ResidualProgram,
     shared_state: &Rc<RefCell<crate::host::SharedNodeState>>,
 ) -> Result<bool, String> {
-    // A build-time evaluation ends where the run would first wait for stdin (`aot::prefix`).
-    if crate::aot::prefix::armed()
-        && crate::modules::process_stdin_shared_vm::has_work(&shared_state.borrow().stdin)
-    {
-        let alone = !has_work_besides_stdin(shared_state);
-        return Err(crate::aot::prefix::reach_wait(runtime, program, alone));
-    }
     let mut progressed = poll_host_sources(runtime, program, shared_state)?;
     progressed |= poll_transport_sources(runtime, program, shared_state)?;
     progressed |= poll_watch_sources(runtime, program, shared_state)?;
@@ -427,7 +420,7 @@ pub(super) fn has_referenced_shared_work(
 }
 
 /// Whether referenced work other than standard input is pending: a polled source, a timer or an
-/// immediate. A build-time run that waits with none proves stdin its sole source (`aot::prefix::reach_wait`).
+/// immediate.
 fn has_work_besides_stdin(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
     has_polled_work_besides_stdin(shared_state)
         || shared_state.borrow().scheduler.has_refed_shared_timers()

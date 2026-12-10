@@ -3,6 +3,7 @@
 use super::*;
 
 impl Vm {
+    #[cfg(test)]
     pub(crate) fn evaluate_embedding_specialized_script(
         &mut self,
         source: &str,

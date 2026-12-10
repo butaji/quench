@@ -259,7 +259,6 @@ crate::vm::layer_hooks::engine_hooks! {
         direct: &[DirectCallee],
         live: &dyn Fn(Value) -> bool,
     ) -> bool;
-    safe fn quench_engine_fn_census() -> (u64, u64, u64);
     safe fn quench_engine_fn_jit_wasm_selective_enabled() -> bool;
     safe fn quench_engine_fn_candidate_rejection_reason(
         program: &ResidualProgram,
@@ -320,11 +319,6 @@ pub fn names_dead_callee(
 }
 
 #[inline(always)]
-pub fn census() -> (u64, u64, u64) {
-    quench_engine_fn_census()
-}
-
-#[inline(always)]
 pub fn jit_wasm_selective_enabled() -> bool {
     quench_engine_fn_jit_wasm_selective_enabled()
 }
@@ -377,8 +371,6 @@ pub unsafe extern "C" fn native_js_operation_entry<const OPCODE: usize>(
     arguments: *const u64,
     result: *mut u64,
 ) -> i64 {
-    #[cfg(feature = "profile-native-ops")]
-    crate::vm::native_op_profile::record(OPCODE);
     // The opcode resolves its operation statically; the boundary around the step is one body
     // for every opcode, in the engine (`js_semantic_callout_with`).
     let operation = const { static_operation::<OPCODE>() };

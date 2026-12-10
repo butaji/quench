@@ -199,40 +199,6 @@ impl<'a, 'live> Lane<'a, 'live> {
             )
         })
         .flatten();
-        if !self.facts.wasm {
-            self.plain_operator_rows();
-        }
-    }
-
-    /// A plain `Binary` record with no accumulator field runs its operator's row rather than fusing
-    /// (`operator_row`): its operator and operand tests fold, which a fused pair's or chain's run-time
-    /// operator does not. A record whose handler changes here runs its new handler as selected.
-    fn plain_operator_rows(&mut self) {
-        let before: Vec<*const ()> = self
-            .scanned
-            .records
-            .iter()
-            .map(|record| record.handler)
-            .collect();
-        specialize_plain_operators(
-            &self.facts.decoded,
-            self.facts.constants,
-            &mut self.scanned.records,
-            true,
-            self.spec.int_kinds.as_ref(),
-            &mut self.spec.int_speculating,
-        );
-        for ((record, selected), before) in self
-            .scanned
-            .records
-            .iter()
-            .zip(self.scanned.selected.iter_mut())
-            .zip(before)
-        {
-            if record.handler != before {
-                *selected = record.handler;
-            }
-        }
     }
 
     /// The fusion passes, then the loop step and compare proofs. Returns the fused spans.
@@ -336,8 +302,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 &self.facts.decoded,
                 self.facts.constants,
                 &mut self.scanned.records,
-                false,
-                None,
+                self.spec.int_kinds.as_ref(),
                 &mut self.spec.int_speculating,
             );
             specialize_register_operands(&mut self.scanned.records);

@@ -18,16 +18,12 @@ pub(super) enum FunctionEntry {
 /// equal.
 pub(super) struct ReleasedFunction {
     pub(super) header: crate::bytecode::FunctionHeader,
-    #[cfg(feature = "verify-replay")]
-    pub(super) record: crate::bytecode::Function,
 }
 
 impl ReleasedFunction {
     pub(super) fn of(function: crate::bytecode::Function) -> Box<Self> {
         Box::new(Self {
             header: crate::bytecode::FunctionHeader::of(&function),
-            #[cfg(feature = "verify-replay")]
-            record: function,
         })
     }
 }
@@ -176,10 +172,6 @@ impl<'a> FunctionTable<'a> {
     pub(super) fn name_released(&mut self, id: u32, name: Atom) {
         if let Some(FunctionEntry::Released(released)) = self.entry_mut(id) {
             released.header.inferred_name = Some(name);
-            #[cfg(feature = "verify-replay")]
-            {
-                released.record.inferred_name = Some(name);
-            }
         }
     }
 
@@ -299,8 +291,4 @@ impl<T: Clone + Default> FunctionRecords<T> {
         self.entries
     }
 
-    #[cfg(feature = "profile-memory")]
-    pub(super) fn capacity(&self) -> usize {
-        self.entries.capacity()
-    }
 }

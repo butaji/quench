@@ -20,8 +20,6 @@ pub(super) struct Analysis<'r> {
     pub(super) prototype_unobservable: StartSet,
     pub(super) private_aliases: crate::dense_map::DenseMap<String>,
     pub(super) native_requests: NativeRequests<'r>,
-    #[cfg(feature = "verify-replay")]
-    pub(super) free_names: free_names::FreeNames,
 }
 
 /// The semantic analysis of the parsed program: the private names, the functions whose
@@ -74,8 +72,6 @@ fn analyze_semantics<'r>(
         program,
         &Default::default(),
     );
-    #[cfg(feature = "verify-replay")]
-    let free_names = free_names::free_names(&semantic.semantic, program);
     let inherited = wrapped_eval.then(|| inherited_class_private_ids(program, &private_name_ids));
     let private_aliases = private_name_aliases(
         request.private_name_overrides,
@@ -91,8 +87,6 @@ fn analyze_semantics<'r>(
         prototype_unobservable,
         private_aliases,
         native_requests,
-        #[cfg(feature = "verify-replay")]
-        free_names,
     };
     (analysis, type_only_imports)
 }

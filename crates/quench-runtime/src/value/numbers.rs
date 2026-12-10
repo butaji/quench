@@ -205,6 +205,7 @@ impl Value {
     }
 
     #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     /// Both operands as Numbers.
     #[inline(always)]
     pub(crate) fn number_pair(left: Self, right: Self) -> Option<(f64, f64)> {

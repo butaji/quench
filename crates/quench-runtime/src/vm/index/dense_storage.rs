@@ -50,16 +50,11 @@ impl Vm {
         {
             return false;
         }
-        #[cfg(feature = "profile-aggregate")]
-        self.profile
-            .array_write_ownership(array.elements().owner_count() != 1);
         // A backing the array owns alone is written in place, which changes no backing (so
         // no array storage proof retires); a shared one is copied first.
         if !array.replace_in_place(index, value) {
             mutable_array_elements(array.elements_mut()).set(index, value);
         }
-        #[cfg(feature = "profile-aggregate")]
-        self.profile.index_set(0);
         true
     }
 
@@ -128,14 +123,9 @@ impl Vm {
         {
             return false;
         }
-        let replaced = self.heap.array_record_base().is_some_and(|records| {
+        self.heap.array_record_base().is_some_and(|records| {
             crate::staged::element_rows::concrete_record_replace(records, object, index, value)
-        });
-        #[cfg(feature = "profile-aggregate")]
-        if replaced {
-            self.profile.index_set(0);
-        }
-        replaced
+        })
     }
 
     /// The lane's store of `value` at an index a record array does not hold, as [[Set]] adds
@@ -181,15 +171,10 @@ impl Vm {
         // Only a mapped arguments object mirrors its elements into parameter bindings.
         let mapped = array_object.arguments_map().is_some();
         let elements = array_object.elements_mut();
-        #[cfg(feature = "profile-aggregate")]
-        self.profile
-            .array_write_ownership(elements.owner_count() != 1);
         set_dense_element(elements, index, value);
         if mapped {
             self.sync_mapped_argument(object, index, value);
         }
-        #[cfg(feature = "profile-aggregate")]
-        self.profile.index_set(0);
     }
 
     pub(super) fn array_index_uses_sparse_storage(

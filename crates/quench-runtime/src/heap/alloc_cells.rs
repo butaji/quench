@@ -8,9 +8,6 @@ impl Heap {
     /// cell is built in the slot it takes rather than moved through `alloc_cell`'s match.
     #[inline(always)]
     pub(crate) fn alloc_regexp(&mut self, object: Object, meta: std::rc::Rc<RegExpMeta>) -> Value {
-        if cfg!(feature = "profile-aggregate") {
-            return self.alloc(Cell::RegExp { object, meta });
-        }
         self.admit_object_contents(&object);
         self.mark_prototype(object.proto());
         self.charge_payload_allocation(0);
@@ -55,20 +52,13 @@ impl Heap {
     /// record is (`alloc_object_record`).
     #[inline(always)]
     pub(super) fn insert_function_record(&mut self, function: FunctionRecord) -> Value {
-        #[cfg(feature = "profile-aggregate")]
-        let bytes = function.object.allocated_extra_bytes() + size_of::<FunctionRecord>();
         self.admit_object_contents(&function.object);
         let Some(record_id) = self.function_records.bump_id(&mut self.allocated) else {
             panic!("function records exhausted: the function space holds 2^30 records");
         };
         // SAFETY: the id is claimed uninitialized and written whole here, before any safepoint.
         unsafe { self.function_records.record_ptr(record_id).write(function) };
-        let value = Value::direct_function(record_id);
-        #[cfg(feature = "profile-aggregate")]
-        self.profile_record_allocation(CellKind::Function, "function", bytes);
-        #[cfg(feature = "profile-memory")]
-        self.profile_allocation(value);
-        value
+        Value::direct_function(record_id)
     }
 
     /// `alloc(Cell::Promise(..))` without boxing the promise first: a promise record while
@@ -76,9 +66,6 @@ impl Heap {
     /// `alloc(Cell::AwaitState(..))` without boxing the state first: an await record while
     /// one is free. An await state is internal: no prototype, payload or external bytes.
     pub(crate) fn alloc_await_state(&mut self, state: AwaitState) -> Value {
-        if cfg!(feature = "profile-aggregate") {
-            return self.alloc(Cell::AwaitState(Box::new(state)));
-        }
         self.allocated += 1;
         match self.await_records.try_insert(state) {
             Ok(record_id) => Value::direct_await(record_id),
@@ -92,9 +79,6 @@ impl Heap {
     /// an immutable leaf with no prototype, payload or external bytes.
     #[inline]
     pub fn alloc_v128(&mut self, bytes: [u8; crate::wasm::V128_BYTES]) -> Value {
-        if cfg!(feature = "profile-aggregate") {
-            return self.alloc(Cell::WasmV128(bytes));
-        }
         self.allocated += 1;
         match self.v128_records.try_insert(bytes) {
             Ok(record_id) => Value::direct_v128(record_id),
@@ -119,36 +103,13 @@ impl Heap {
     /// The iterator space holds `ITERATOR_RECORD_CAPACITY` (2^28) records, so a full space is a
     /// panic.
     pub fn alloc_iterator(&mut self, iterator: IteratorRecord) -> Value {
-        #[cfg(feature = "profile-aggregate")]
-        let bytes = iterator.object.allocated_extra_bytes();
         self.admit_object_contents(&iterator.object);
         self.mark_prototype(iterator.object.proto());
         self.allocated += 1;
         let Ok(record_id) = self.iterator_records.try_insert(iterator) else {
             panic!("iterator records exhausted: the iterator space holds 2^28 records");
         };
-        let value = Value::direct_iterator(record_id);
-        #[cfg(feature = "profile-aggregate")]
-        self.profile_record_allocation(CellKind::Iterator, "iterator", bytes);
-        #[cfg(feature = "profile-memory")]
-        self.profile_allocation(value);
-        value
-    }
-
-    /// The aggregate profile's counts for a record allocated without a cell, as `alloc_cell`
-    /// counts a cell: its kind, its variant name, and the bytes it owns beyond its slot.
-    #[cfg(feature = "profile-aggregate")]
-    pub(super) fn profile_record_allocation(
-        &mut self,
-        kind: CellKind,
-        variant: &'static str,
-        bytes: usize,
-    ) {
-        self.gc_profile.aggregate.allocated_kinds[kind as usize] += 1;
-        *self.allocated_variants.entry(variant).or_default() += 1;
-        self.gc_profile.aggregate.allocated_payload_bytes[kind as usize] += bytes as u64;
-        self.gc_profile.aggregate.allocated_size_buckets[kind as usize]
-            [crate::profile::size_bucket(bytes)] += 1;
+        Value::direct_iterator(record_id)
     }
 
     /// Allocates `record`, an object kind with its own record space: admitted and charged as one
@@ -163,28 +124,13 @@ impl Heap {
         direct: impl FnOnce(u32) -> Value,
         cell: impl FnOnce(T) -> Cell,
     ) -> Value {
-        if cfg!(feature = "profile-aggregate") {
-            return self.alloc(cell(record));
-        }
         self.admit_object_contents(object(&record));
         self.mark_prototype(object(&record).proto());
         self.allocated += 1;
         match insert(self, record) {
-            Ok(record_id) => {
-                let value = direct(record_id);
-                #[cfg(feature = "profile-memory")]
-                self.profile_allocation(value);
-                value
-            }
+            Ok(record_id) => direct(record_id),
             Err(record) => self.alloc_in_slot(cell(record), self.tracks_young_cells()),
         }
-    }
-
-    /// Allocations per cell variant.
-    #[cfg(feature = "profile-aggregate")]
-    #[inline]
-    pub(crate) fn allocated_variants(&self) -> &std::collections::BTreeMap<&'static str, u64> {
-        &self.allocated_variants
     }
 
     #[inline]
@@ -227,8 +173,6 @@ impl Heap {
             self.young_weak.push(index);
             self.weak_cells.push(index);
         }
-        #[cfg(feature = "profile-memory")]
-        self.profile_allocation(Value::heap(index));
         Value::heap(index)
     }
 
@@ -298,8 +242,6 @@ impl Heap {
         if self.free_by_slab.len() == slab {
             self.free_by_slab.push(FreeSlotBitmap::default());
         }
-        #[cfg(feature = "profile-memory")]
-        self.profile_allocation(Value::heap(index as u32));
         if slot_bit(index).0 == self.marks.len() {
             self.marks.push(AtomicU64::new(0));
         }

@@ -2,15 +2,6 @@
 
 use super::*;
 
-/// Traces a tagged-register rejection at `offset` (`QUENCH_TRACE=osr-reject`).
-pub(crate) fn trace_tagged_reject(header: u32, offset: usize, result: Register, reason: &str) {
-    if quench_runtime::trace::Channel::OsrReject.on() {
-        eprintln!(
-            "QUENCH_JS_JIT_OSR_TAGGED_REJECT header={header} offset={offset} reason={reason} result={result}"
-        );
-    }
-}
-
 /// Registers whose bytecode definitions must stay tagged because a nullish comparison
 /// branch observes them. Propagate that fact along moves and through constants; other
 /// definitions need a general value denotation before they can be admitted.
@@ -19,7 +10,6 @@ pub(crate) fn tagged_registers_with_failure(
     constants: &[Value],
     held: &std::collections::BTreeSet<Register>,
     dynamic_arrays: &std::collections::BTreeSet<Register>,
-    header: u32,
 ) -> Result<std::collections::BTreeSet<Register>, usize> {
     let numeric_uses: std::collections::BTreeSet<Register> = instructions
         .iter()
@@ -33,7 +23,7 @@ pub(crate) fn tagged_registers_with_failure(
             .chain(callee_and_receiver_tags(instructions))
             .chain(store_tags(instructions))
             .collect();
-    propagate_tagged(instructions, constants, header, &mut tagged)?;
+    propagate_tagged(instructions, constants, &mut tagged)?;
     Ok(tagged)
 }
 
@@ -185,14 +175,13 @@ pub(crate) fn store_tags(instructions: &[WideInstruction]) -> impl Iterator<Item
 pub(crate) fn propagate_tagged(
     instructions: &[WideInstruction],
     constants: &[Value],
-    header: u32,
     tagged: &mut std::collections::BTreeSet<Register>,
 ) -> Result<(), usize> {
     let boxed = boxed(instructions);
     loop {
         let before = tagged.len();
         for (offset, instruction) in instructions.iter().copied().enumerate().rev() {
-            tag_definition(instruction, offset, (constants, header, &boxed), tagged)?;
+            tag_definition(instruction, offset, (constants, &boxed), tagged)?;
         }
         if tagged.len() == before {
             return Ok(());
@@ -204,7 +193,7 @@ pub(crate) fn propagate_tagged(
 pub(crate) fn tag_definition(
     instruction: WideInstruction,
     offset: usize,
-    (constants, header, boxed): (&[Value], u32, &std::collections::BTreeSet<Register>),
+    (constants, boxed): (&[Value], &std::collections::BTreeSet<Register>),
     tagged: &mut std::collections::BTreeSet<Register>,
 ) -> Result<(), usize> {
     let Some(result) = number_definition(instruction) else {
@@ -223,37 +212,31 @@ pub(crate) fn tag_definition(
         return Ok(());
     }
     match tagged_operand(instruction, constants) {
-        Ok(operand) => tagged.extend(operand),
-        Err(reason) => {
-            trace_tagged_reject(header, offset, result, &reason);
-            return Err(offset);
-        }
+        Some(operand) => tagged.extend(operand),
+        None => return Err(offset),
     }
     Ok(())
 }
 
-/// The register a tagged number definition `instruction` tags in turn (a type test's operand), or the
-/// reason it cannot be admitted: only a definition that may carry a boxed value can be tagged.
+/// The register a tagged number definition `instruction` tags in turn (a type test's operand), or `None`
+/// where it cannot be admitted: only a definition that may carry a boxed value can be tagged.
 pub(crate) fn tagged_operand(
     instruction: WideInstruction,
     constants: &[Value],
-) -> Result<Option<Register>, String> {
+) -> Option<Option<Register>> {
     let op = instruction.op();
     if quench_runtime::staged::loads_constant(op) {
-        return constants
-            .get(instruction.constant_index())
-            .map(|_| None)
-            .ok_or_else(|| "missing_constant".to_owned());
+        return constants.get(instruction.constant_index()).map(|_| None);
     }
     if carries_boxed(instruction) {
-        return Ok(None);
+        return Some(None);
     }
     // A type test reads its operand's tag, and the VM's cell of a heap value
     // (the type-name index exits for one instead).
     if quench_runtime::staged::computes_unary(op) && reads_type(instruction) {
-        return Ok(Some(instruction.register_b()));
+        return Some(Some(instruction.register_b()));
     }
-    Err(format!("unsupported_tagged_definition op={op:?}"))
+    None
 }
 
 /// Whether `instruction` defines a register that may carry an arbitrary boxed value: an entry

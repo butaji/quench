@@ -183,10 +183,6 @@ fn configure_names(
     program: &Program<'_>,
 ) {
     compiler.prototype_unobservable = std::mem::take(&mut analysis.prototype_unobservable);
-    #[cfg(feature = "verify-replay")]
-    {
-        compiler.free_names = std::mem::take(&mut analysis.free_names);
-    }
     compiler.names.private_name_labels = std::mem::take(&mut analysis.private_name_labels);
     compiler.names.private_name_overrides = std::mem::take(&mut analysis.private_aliases);
     // Only an eval's caller forbids names (its lexical bindings); without one no function

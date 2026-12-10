@@ -162,24 +162,6 @@ impl Heap {
         Some(unsafe { self.environment_records.get_live(record_id) })
     }
 
-    /// `reachable_environment`, mutably, past the write barrier.
-    #[inline(always)]
-    pub(crate) fn reachable_environment_mut(
-        &mut self,
-        value: Value,
-    ) -> Option<&mut EnvironmentRecord> {
-        let record_id = value.direct_environment_index()?;
-        debug_assert!(
-            self.environment_records.is_live(record_id),
-            "a reachable environment is live"
-        );
-        // SAFETY: as `reachable_environment`; `&mut self` is exclusive.
-        Some(unsafe {
-            self.environment_records
-                .get_live_mut(record_id, &self.properties)
-        })
-    }
-
     /// `environment`, mutably, past the write barrier.
     #[inline(always)]
     pub fn environment_mut(&mut self, value: Value) -> Option<&mut EnvironmentRecord> {
@@ -188,9 +170,6 @@ impl Heap {
             return None;
         }
         // SAFETY: occupied, so initialized; `&mut self` is exclusive.
-        Some(unsafe {
-            self.environment_records
-                .get_live_mut(record_id, &self.properties)
-        })
+        Some(unsafe { self.environment_records.get_live_mut(record_id) })
     }
 }

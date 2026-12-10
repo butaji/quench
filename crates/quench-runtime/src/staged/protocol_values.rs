@@ -35,11 +35,6 @@ pub(crate) enum ValueStep {
 }
 
 impl ValueStep {
-    /// Whether the step resolves a name through the running activation's scope (`Vm::resolve_name`,
-    /// `Vm::delete_name`), which its owner names (`LocalStep::names_activation`).
-    pub(crate) const fn names_activation(self) -> bool {
-        matches!(self, Self::ResolveName { .. } | Self::DeleteName { .. })
-    }
 }
 
 #[cfg(not(stencil_build))]

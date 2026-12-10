@@ -12,17 +12,12 @@ pub(super) struct Cycle {
     /// A minor collection that leaves survivors young carries the old owners that may point at
     /// them to the next one (`carried_owners`).
     pub(super) carries_owners: bool,
-    pub(super) trace_started: Option<std::time::Instant>,
     /// The mark stack: the roots, then a minor collection's remembered writes.
     pub(super) work: Vec<Value>,
     /// Under `carries_owners`, the old owners that may point at what stays young.
     pub(super) remembered_owners: Vec<Value>,
     /// Whether a full collection traces closure environments through what closures read.
     pub(super) trims_environments: bool,
-    #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-    pub(super) mark_started: std::time::Instant,
-    #[cfg(feature = "profile-aggregate")]
-    pub(super) allocations_between_collections: u64,
     #[cfg(debug_assertions)]
     pub(super) verify_roots: Vec<Value>,
     /// The records the debug verifier of a minor collection pins (`debug_verify_minor`).
@@ -33,33 +28,20 @@ pub(super) struct Cycle {
 impl Heap {
     /// Opens a collection after `start_collection`: the accounting and the shared state its marks
     /// must not keep, then the counts and clears its marking starts from.
-    pub(super) fn open_collection(
-        &mut self,
-        full: bool,
-        trace_started: Option<std::time::Instant>,
-    ) -> Cycle {
+    pub(super) fn open_collection(&mut self, full: bool) -> Cycle {
         // No reference to a small string's view outlives the shared borrow it came from.
         self.small_views.clear();
         let age = self.promotion_age();
         self.release_shared_state();
         self.enter_marking(full);
-        #[cfg(feature = "profile-aggregate")]
-        let allocations_between_collections = self.allocated_since_collection() as u64;
-        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        let mark_started = std::time::Instant::now();
         self.reset_for_marking(full);
         Cycle {
             full,
             age,
             carries_owners: !full && age.ages(),
-            trace_started,
             work: Vec::new(),
             remembered_owners: Vec::new(),
             trims_environments: false,
-            #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-            mark_started,
-            #[cfg(feature = "profile-aggregate")]
-            allocations_between_collections,
             #[cfg(debug_assertions)]
             verify_roots: Vec::new(),
             #[cfg(debug_assertions)]
@@ -97,22 +79,6 @@ impl Heap {
     /// The counts a collection makes by kind, the reference-count start of a full one, and, for a
     /// full one, the marks and remembered sets it clears.
     fn reset_for_marking(&mut self, full: bool) {
-        #[cfg(feature = "profile-aggregate")]
-        let mark_clear_started = std::time::Instant::now();
-        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        if full {
-            self.gc_profile.full_collections += 1;
-        } else {
-            self.gc_profile.minor_collections += 1;
-            #[cfg(feature = "profile-aggregate")]
-            {
-                self.gc_profile.aggregate.remembered_owner_scans += self.remembered.len() as u64;
-                self.gc_profile.aggregate.young_cells_swept += self.young.count() as u64;
-            }
-        }
-        if full && self.rc_active {
-            self.rc_full_start();
-        }
         if full {
             Self::clear_marks(&self.marks);
             self.remembered.clear();
@@ -124,10 +90,6 @@ impl Heap {
                 family.clear_marks();
                 family.forget_ages();
             }
-        }
-        #[cfg(feature = "profile-aggregate")]
-        if full {
-            self.gc_profile.mark_clear_nanos += mark_clear_started.elapsed().as_nanos() as u64;
         }
     }
 
@@ -154,14 +116,6 @@ impl Heap {
     /// What a minor collection starts from besides its roots: the owners it carries, and the
     /// writes the barriers logged (`carried_owners`).
     pub(super) fn carry_remembered(&mut self, cycle: &mut Cycle) {
-        #[cfg(feature = "profile-aggregate")]
-        {
-            self.gc_profile.aggregate.remembered_owner_scans +=
-                self.record_families()
-                    .iter()
-                    .map(|(family, _)| family.remembered_count())
-                    .sum::<usize>() as u64;
-        }
         // What the barriers logged since the last collection is carried to the next one
         // (`carried_owners`); what the last one carried is traced, then dropped.
         if cycle.carries_owners {
@@ -195,12 +149,6 @@ impl Heap {
                     .remembered_owners
                     .extend_from_slice(&cycle.work[first..first + written]);
             }
-        }
-        if self.rc_active {
-            let started = std::time::Instant::now();
-            self.rc_marking = true;
-            self.rc_pre_mark(&mut cycle.work);
-            self.rc_trace[0] = started.elapsed().as_micros() as u64;
         }
     }
 
@@ -270,15 +218,6 @@ impl Heap {
     ) {
         let full = cycle.full;
         let work = &mut cycle.work;
-        #[cfg(feature = "profile-aggregate")]
-        {
-            self.gc_profile.aggregate.roots += work.len() as u64;
-            self.gc_profile.aggregate.max_worklist = self
-                .gc_profile
-                .aggregate
-                .max_worklist
-                .max(work.len() as u64);
-        }
         let mut ephemerons = weak::EphemeronWork::default();
         if !full {
             self.visit_remembered_owners(work, object_roots, &mut ephemerons);
@@ -304,7 +243,6 @@ impl Heap {
         closure_reads: Option<&dyn ClosureReadSource>,
         environment_reads: EnvironmentReads,
     ) {
-        let rc_marking = std::mem::replace(&mut self.rc_marking, false);
         if cycle.full {
             self.debug_verify_full(
                 &cycle.verify_roots,
@@ -315,76 +253,20 @@ impl Heap {
         } else {
             self.debug_verify_minor(&cycle.verify_roots, &cycle.pinned, object_roots);
         }
-        self.rc_marking = rc_marking;
-    }
-
-    /// The reference-counting check of the marks: a full collection judges its suspects, and a
-    /// minor one marks through the candidates it leaves for the next full collection to judge.
-    pub(super) fn rc_verify_marks(
-        &mut self,
-        cycle: &mut Cycle,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
-        environments: &mut EnvironmentTrace<'_>,
-    ) {
-        if self.rc_active && crate::trace::Dev::RcVerify.on() {
-            if cycle.full {
-                self.rc_check_suspects();
-            } else {
-                // The candidates the mark left are kept, and marked through, for the next
-                // full collection to judge.
-                let suspects = self.rc_unmarked_candidates();
-                cycle.work.extend(suspects.iter().copied());
-                self.rc_suspects.extend(suspects);
-                let mut ephemerons = weak::EphemeronWork::default();
-                self.mark_work(
-                    &mut cycle.work,
-                    object_roots,
-                    None,
-                    &mut ephemerons,
-                    GcTraceKind::Collection,
-                    environments,
-                );
-            }
-        }
     }
 
     /// Ends the mark: the environments' unread slots are cleared, the mark stack is handed to the
-    /// next collection, the weak entries are pruned, the reference counts close their epoch, and
-    /// the mark's time is recorded. Returns the finalization jobs the prune found.
+    /// next collection, the weak entries are pruned, and the mark's time is recorded. Returns the
+    /// finalization jobs the prune found.
     pub(super) fn finish_marking(
         &mut self,
         cycle: &mut Cycle,
         environments: EnvironmentTrace<'_>,
     ) -> Vec<(Value, Value)> {
-        self.rc_marking = false;
         self.clear_unread_environment_slots(environments);
         let mut work = std::mem::take(&mut cycle.work);
         work.clear();
         self.mark_stack = work;
-        let finalization_jobs = self.prune_weak_entries(cycle.full, cycle.age);
-        if self.rc_active {
-            let started = std::time::Instant::now();
-            if cycle.full {
-                self.rc_full_end()
-            } else {
-                self.rc_epoch()
-            }
-            self.rc_trace[1] = started.elapsed().as_micros() as u64;
-        }
-        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        self.record_mark_time(cycle.full, cycle.mark_started);
-        finalization_jobs
-    }
-
-    /// The mark's time, in total and by collection kind (`GcProfile`).
-    #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-    fn record_mark_time(&mut self, full: bool, mark_started: std::time::Instant) {
-        let mark_nanos = mark_started.elapsed().as_nanos() as u64;
-        self.gc_profile.mark_nanos += mark_nanos;
-        *if full {
-            &mut self.gc_profile.full_mark_nanos
-        } else {
-            &mut self.gc_profile.minor_mark_nanos
-        } += mark_nanos;
+        self.prune_weak_entries(cycle.full, cycle.age)
     }
 }

@@ -44,10 +44,6 @@ pub struct ShapeLayouts {
     pub(super) bound_parts_layout: std::cell::Cell<Option<(u32, [u16; 3])>>,
     /// The layouts and strings JSON parses share within a collection epoch.
     pub(super) json_parse_cache: json::JsonParseCache,
-    /// Under reference counts: the shapes whose edges are pinned (`Heap::rc_pin`), and the
-    /// heap's pin epoch they were pinned in.
-    pub(super) rc_pinned: usize,
-    pub(super) rc_pin_epoch: u64,
     /// The shapes an ordinary closure's own properties step through, without and with a
     /// `prototype` (`construction::ClosureShapes`); derived from shapes, so field-cache
     /// invalidation clears it.
@@ -100,8 +96,6 @@ impl ShapeLayouts {
             enumerable_key_value_lists: Vec::new(),
             bound_parts_layout: std::cell::Cell::new(None),
             json_parse_cache: Default::default(),
-            rc_pinned: 0,
-            rc_pin_epoch: u64::MAX,
             closure: [None; CLOSURE_SHAPE_SLOTS],
             resolver_function: None,
             bound_function: None,
@@ -238,8 +232,6 @@ pub struct MethodSites {
     /// The inline method-cache sites that may hold an entry for each atom: a superset, pushed
     /// when a site first records the atom, so invalidating an atom visits only its sites.
     pub(super) cache_sites: FxHashMap<Atom, Vec<u32>>,
-    #[cfg(feature = "profile-aggregate")]
-    pub(super) invalidated: FxHashMap<MethodCacheKey, InvalidatedMethod>,
 }
 
 /// Job queue state: the running queue's programs and flags, async waiters and kept-alive targets.

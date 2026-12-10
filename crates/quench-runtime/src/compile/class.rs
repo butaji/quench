@@ -32,8 +32,6 @@ const FUNCTION_NAME_KEY_SET: Op = the_op(Traits::FUNCTION_NAME_KEY_SET);
 const PRIVATE_FIELD_DEFINE: Op = the_op(Traits::PRIVATE_FIELD_DEFINE);
 /// The op that defines a computed-key field on an instance.
 const COMPUTED_FIELD_DEFINE: Op = the_op(Traits::COMPUTED_FIELD_DEFINE);
-/// The op that defines a named field on an instance.
-const FIELD_DEFINE: Op = the_op(Traits::FIELD_DEFINE);
 /// The op that stores a value into a local binding slot.
 const LOCAL_BINDING_STORE: Op = the_op(Traits::LOCAL_BINDING_STORE);
 /// The op that defines a property from a definition record.

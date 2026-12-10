@@ -83,31 +83,10 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         ))
     }
 
-    /// A read row's frame takes no element steps (`element_frame`): its host read is its miss sibling.
+    /// Element rows keep no host step on `LaneFrame`: both reads and writes miss to their miss siblings.
     #[inline(always)]
     fn reads_index_host(&self) -> bool {
-        self.elements.is_some()
-    }
-
-    /// `base[key]` past the dense and any-backing reads: the VM's element read at the row's site
-    /// (`row_index_read`), which serves a hole, a symbol or string key, a typed or string element.
-    #[inline(always)]
-    fn index_get_host(
-        &mut self,
-        _stage: &mut Concrete,
-        base: u64,
-        key: u64,
-        _miss: (),
-    ) -> Option<u64> {
-        let steps = self.elements?;
-        // SAFETY: the steps were made for the lane context this frame runs in.
-        (steps.read)(
-            steps.context,
-            steps.site,
-            Value::from_bits(base),
-            Value::from_bits(key),
-        )
-        .map(Value::to_bits)
+        false
     }
 
     /// The intrinsic geometry getter of `atom` on the receiver `object` (`geometry_read_in_lane`).
@@ -120,16 +99,15 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         _miss: (),
     ) -> Option<u64> {
         let steps = self.geometry?;
-        // SAFETY: the steps were made for the lane context this frame runs in.
-        (steps.geometry)(steps.context, Value::from_bits(object), atom).map(Value::to_bits)
+        geometry_read_in_lane(unsafe { vm(steps.context) }, Value::from_bits(object), atom)
+            .map(Value::to_bits)
     }
 
     /// The `length` of a receiver that is no array or string (`length_read`).
     #[inline(always)]
     fn length_read(&mut self, _stage: &mut Concrete, object: u64, _miss: ()) -> Option<u64> {
         let steps = self.geometry?;
-        // SAFETY: as `geometry_read`.
-        (steps.length)(steps.context, Value::from_bits(object)).map(Value::to_bits)
+        length_read(unsafe { vm(steps.context) }, Value::from_bits(object)).map(Value::to_bits)
     }
 
     /// The VM's entry lookup of `kind` for `object` (`EntryReads`): the polymorphic, hashed, holder
@@ -148,7 +126,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         // The row names the lookup its own `kind` reads, so each runs as a direct call the
         // compiler can inline into the row: an erased call per field read costs more than the hit.
         // SAFETY: the context is the lane context this frame runs in, and `site` its live record.
-        let cx = entries.context.cast::<LaneContext>();
+        let cx = entries.context;
         let object = Value::from_bits(object);
         let value = match kind {
             EntryKind::Polymorphic => super::super::polymorphic_entry(cx, entries.site, object),
@@ -181,11 +159,11 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         match self.plan.and_then(|plan| plan.store)? {
             quench_runtime::staged::property::StorePlan::Layout { .. }
             | quench_runtime::staged::property::StorePlan::Hinted { .. } => {
-                self.stored = Some((stores.own)(stores.context, object, atom, site, value)?);
+                self.stored = Some(field_own_store(stores.context, object, atom, site, value)?);
                 Some(())
             }
             quench_runtime::staged::property::StorePlan::Host => {
-                (stores.general)(stores.context, object, atom, site, value).then_some(())
+                field_general_store(stores.context, object, atom, site, value).then_some(())
             }
             _ => None,
         }
@@ -209,7 +187,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
             return None;
         }
         let hint = quench_runtime::vm::FieldCache::own(hint.0, hint.1);
-        (stores.hinted)(
+        field_hinted_store(
             stores.context,
             object,
             atom,
@@ -239,14 +217,16 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         }
         let value = Value::from_bits(value);
         let hint = quench_runtime::vm::FieldCache::own(hint.0, hint.1);
-        if (stores.hinted_own)(stores.context, object, atom, value, hint) {
+        if super::hosts::field_hinted_own_store(stores.context, object, atom, value, hint) {
             return Some(());
         }
-        if let Some(own) = (stores.polymorphic)(stores.context, object, atom, site, value) {
+        if let Some(own) =
+            super::hosts::field_polymorphic_store(stores.context, object, atom, site, value)
+        {
             self.stored = Some(own);
             return Some(());
         }
-        (stores.proved)(stores.context, object, atom, site, value).then_some(())
+        super::hosts::field_proved_store(stores.context, object, atom, site, value).then_some(())
     }
 
     /// The VM's add of `value` to `atom` of `object` through `site` (`LaneHelper::FieldAdd`): the
@@ -267,8 +247,8 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
             return None;
         }
         let value = Value::from_bits(value);
-        let added = (stores.proved)(stores.context, object, atom, site, value)
-            || (stores.primary)(stores.context, object, atom, site, value);
+        let added = super::hosts::field_proved_store(stores.context, object, atom, site, value)
+            || super::hosts::field_primary_store(stores.context, object, atom, site, value);
         added.then_some(())
     }
 
@@ -283,12 +263,13 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         arguments: [u64; 2],
         count: usize,
     ) -> Option<u64> {
-        let MathCalls { context, call } = self.math?;
+        let math = self.math?;
         let arguments = [
             Value::from_bits(arguments[0]),
             Value::from_bits(arguments[1]),
         ];
-        call(context, Value::from_bits(callee), &arguments[..count]).map(Value::to_bits)
+        math.call(Value::from_bits(callee), &arguments[..count])
+            .map(Value::to_bits)
     }
 
     /// The VM's own-field store of `value` to `atom` on `this` through `site` (`FieldStores`'s
@@ -306,7 +287,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         if self.this.is_deleted() {
             return None;
         }
-        (stores.sink)(
+        super::hosts::field_sink_store(
             stores.context,
             self.this,
             atom,
@@ -327,8 +308,13 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     ) -> Option<(u64, Boxing)> {
         let host = self.host?;
         // SAFETY: the deleter was made for the lane context this frame runs in.
-        let deleted =
-            unsafe { (host.delete)(host.cx, Value::from_bits(base), Value::from_bits(key)) }?;
+        let deleted = unsafe {
+            super::lane_values::delete_value_in_lane(
+                host.cx,
+                Value::from_bits(base),
+                Value::from_bits(key),
+            )
+        }?;
         Some((deleted.to_bits(), Boxing::Value))
     }
 }
@@ -344,29 +330,6 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
             .map(|heap| unsafe { &*heap }.heap_reads().live_array_records() as u64)
     }
 
-    /// The VM's element store at the row's site (`row_index_write`): an added element, a hole, a
-    /// typed or string-keyed store, a symbol or a plain index property. A refusal leaves to `miss`.
-    #[inline(always)]
-    fn index_set_host(
-        &mut self,
-        _stage: &mut Concrete,
-        base: u64,
-        key: u64,
-        value: u64,
-        _miss: (),
-    ) -> Option<()> {
-        let steps = self.elements?;
-        // SAFETY: as `index_get_host`.
-        (steps.write)(
-            steps.context,
-            steps.site,
-            Value::from_bits(base),
-            Value::from_bits(key),
-            Value::from_bits(value),
-        )
-        .then_some(())
-    }
-
     /// The lane keeps no views: a read takes the element of any backing in place.
     #[inline(always)]
     fn reads_any_backing(&self) -> bool {
@@ -379,7 +342,7 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
         true
     }
 
-    /// The array a proof of the lane's span gives (`proof_span`), where the row is one a proof names;
+    /// The array a proof of the lane's span gives (`proof_span`), where the row is one a proof names (`FLAG_SET`);
     /// `None` where the slot does not prove the array, which proves it on the access's own check.
     #[inline(always)]
     fn proved_view(
@@ -388,10 +351,10 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
         base: Register,
         writable: bool,
     ) -> Option<quench_runtime::staged::elements::DenseView<u64>> {
-        let (context, span) = self.element_span?;
+        let cx = self.element_span?;
         let object = self.read_value(base);
         // SAFETY: the context and its proofs are the running lane's, live for the row.
-        let (values, length) = unsafe { span(context, base, object, writable) }?;
+        let (values, length) = unsafe { super::super::proof_span(cx.cast(), base, object, writable) }?;
         Some(quench_runtime::staged::elements::DenseView {
             values: values.as_ptr() as u64,
             length: length as u64,
@@ -470,8 +433,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     ) -> Option<quench_runtime::staged::ic::Reached<u64, bool>> {
         if self.trust_this
             && object == self.this.to_bits()
-            && let Some(records) =
-                Frame::object_records(self, stage)
+            && let Some(records) = Frame::object_records(self, stage)
         {
             return Some(quench_runtime::staged::ic::Reached::bare(
                 quench_runtime::staged::object::object_record_at(

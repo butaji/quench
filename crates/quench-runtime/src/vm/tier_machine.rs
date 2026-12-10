@@ -119,7 +119,6 @@ pub fn withdraw(cell: &EntryCell, from: TierState, event: TierEvent) -> TierStat
 pub fn js_tier_state(state: Option<&JsTierState>) -> TierState {
     match state {
         None => Interpreter,
-        Some(JsTierState::Hot { .. } | JsTierState::PromotionPending) => Warming,
         Some(JsTierState::Compiled(_)) => UJit,
         Some(JsTierState::Rejected { .. }) => Retired,
         Some(JsTierState::Unsupported) => Declined,

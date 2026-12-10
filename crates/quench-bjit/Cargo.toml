@@ -28,7 +28,6 @@ object = { version = "=0.39.1", default-features = false, features = ["read_core
 workspace = true
 
 [dev-dependencies]
-libc = "0.2"
 # The stencil tables the library tests read (`rustc::stencil`).
 quench-stencils = { path = "../quench-stencils" }
 # The build's layout tests (`build/layout.rs`) run in the lib's test binary.

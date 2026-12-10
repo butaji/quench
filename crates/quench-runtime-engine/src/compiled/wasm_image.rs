@@ -210,8 +210,5 @@ pub(crate) fn linked(
     for relocation in rows.relocations.iter() {
         patch_wasm_relocation(image, relocation, (cells, callable), &mut code)?;
     }
-    if quench_runtime::trace::Channel::AotLanes.on() {
-        eprintln!("aot-lanes: wasm function {index}: image rows");
-    }
     Some(code)
 }

@@ -2,7 +2,7 @@
 //! one source the Wasm plan reads (`Analysis::binding`), whether an instance answers it (from its cells)
 //! or the module alone does (ahead of any instance, for an image).
 
-use super::{WasmGlobal, WasmModule, WasmType};
+use super::{WasmModule, WasmType};
 
 /// The kind of a data segment binding in the environment layout (`WasmLayout::slot`).
 const BINDING_KIND_DATA: usize = 2;
@@ -124,32 +124,5 @@ impl WasmModule {
             tags: &self.tags,
         }
         .layout()
-    }
-
-    /// The binding types of an instance of this module, by environment slot (`WasmLayout`). An
-    /// imported memory or table has its declared type; a shared memory is direct only over a reservation
-    /// (`addressable_in_place`), which no declaration promises.
-    pub fn binding_types(&self) -> Vec<WasmBindingType> {
-        self.layout()
-            .bindings()
-            .map(|binding| match binding {
-                WasmBinding::Global(index) => WasmGlobal::value_type(&self.globals, index)
-                    .map_or(WasmBindingType::Other, WasmBindingType::Global),
-                WasmBinding::Memory(index) => {
-                    let ty = self.memories[index].ty;
-                    WasmBindingType::Memory {
-                        ty,
-                        direct: super::memory::addressable_in_place(ty.shared, false),
-                    }
-                }
-                WasmBinding::Table(index) => WasmBindingType::Table {
-                    table64: self.tables[index].ty.table64,
-                },
-                WasmBinding::Data(_)
-                | WasmBinding::Element(_)
-                | WasmBinding::Tag(_)
-                | WasmBinding::Instance => WasmBindingType::Other,
-            })
-            .collect()
     }
 }

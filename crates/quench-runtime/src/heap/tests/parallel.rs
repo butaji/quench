@@ -216,20 +216,11 @@ impl RecordScenario {
 #[test]
 fn parallel_full_mark_follows_records_and_ephemerons_like_the_serial_mark() {
     // Each mode's mark counts, which must agree: both count each value once, when marked.
-    #[cfg(feature = "profile-aggregate")]
-    let mut marked_counts = Vec::new();
     for_each_mark_mode(|heap| {
         let scenario = RecordScenario::build(heap);
         scenario.mark_from_roots(heap);
-        #[cfg(feature = "profile-aggregate")]
-        marked_counts.push((heap.gc_profile().marked, heap.gc_profile().marked_kinds));
         scenario.release_unreachable(heap);
     });
-    #[cfg(feature = "profile-aggregate")]
-    assert_eq!(
-        marked_counts[0], marked_counts[1],
-        "parallel and serial marks count alike"
-    );
 }
 
 #[test]

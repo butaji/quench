@@ -153,24 +153,6 @@ impl Types {
             .guessed()
     }
 
-    /// The classes the solve found, for the trace.
-    pub(super) fn class_trace(&self) -> Vec<(Key, Class)> {
-        self.classes
-            .iter()
-            .filter(|(_, class)| **class != Class::Many)
-            .map(|(key, class)| (*key, *class))
-            .chain(self.receiver_classes.iter().map(|(function, class)| {
-                (
-                    Key::Slot {
-                        owner: function,
-                        slot: u16::MAX,
-                    },
-                    *class,
-                )
-            }))
-            .collect()
-    }
-
     /// The class a read of field `atom` off class `class`'s instances (`instance`) or static object holds, a
     /// guess: the join of that class's stores of it (`Key::MemberOn`), none where none is seen.
     pub(super) fn class_on(&self, class: u32, instance: bool, atom: u32) -> Option<Class> {
@@ -211,11 +193,6 @@ impl Types {
     /// recorded call reaches it.
     pub(super) fn this(&self, function: u32) -> Type {
         self.receivers.get(&function).copied().unwrap_or(Type::ANY)
-    }
-
-    /// The parameter types of every function they type, for the solve's trace.
-    pub(super) fn parameter_types(&self) -> &DenseMap<Vec<Type>> {
-        &self.params
     }
 
     /// The type parameter `index` of `function` takes at entry: the join of the arguments its calls

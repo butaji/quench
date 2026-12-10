@@ -18,7 +18,7 @@ pub(super) fn row_frame_of<const OP: u16, const ACC: u8, const FLAG: u8>(
 ) -> LaneFrame<ACC> {
     wasm_return_frame::<OP, ACC>(cx, r, view)
         .or_else(|| heap_truth_frame::<OP, ACC>(cx, r, view))
-        .or_else(|| element_frame::<OP, ACC, FLAG>(r, ip, view))
+        .or_else(|| element_frame::<OP, ACC, FLAG>(r, view))
         .or_else(|| name_frame::<OP, ACC, FLAG>(cx, r, ip, i, view))
         .or_else(|| gc_frame::<OP, ACC>(cx, r, ip, view))
         .or_else(|| names_frame::<OP, ACC, FLAG>(cx, r, ip, i, view))
@@ -46,10 +46,8 @@ fn wasm_return_frame<const OP: u16, const ACC: u8>(
     if !(const { returns_raw_row(LaneFields::<OP>::OPCODE) }) {
         return None;
     }
-    let complete: unsafe fn(*mut (), Value) -> Option<Resumed> =
-        |context, value| super::super::lane_complete_wasm_activation(context.cast(), value);
     Some(LaneFrame::<ACC> {
-        wasm_return: Some((cx.cast(), complete)),
+        wasm_return: Some(cx),
         ..LaneFrame::<ACC>::new(r, view)
     })
 }
@@ -97,12 +95,11 @@ fn heap_frame<const ACC: u8>(cx: *mut LaneContext, r: Registers, view: Carried) 
     }
 }
 
-/// An element row reads and stores its array through the heap; a read's host path is its miss sibling
-/// (`get_index_miss`), so a read of a result register takes no element steps.
-#[inline]
+/// An element row reads and stores its array through the heap; its host path is its miss sibling
+/// (`get_index_miss` / `set_index_miss`), so it takes no element steps.
+#[inline(always)]
 fn element_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     r: Registers,
-    ip: super::super::Ip,
     view: Carried,
 ) -> Option<LaneFrame<ACC>> {
     if !(const {
@@ -116,21 +113,9 @@ fn element_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     // A JavaScript view carries its context (`script_handler!`), so no thread-local load.
     let script = view.memory.bytes.cast::<LaneContext>();
     let heap: *const Vm = unsafe { vm(script) };
-    // A call inside the row would cost its fast path a stack frame.
-    let reads = const {
-        matches!(
-            LaneFields::<OP>::OPCODE.field_layout(quench_runtime::bytecode::InstructionField::A),
-            quench_runtime::bytecode::FieldLayout::ResultRegister
-        )
-    };
-    let elements = (!reads).then(|| ElementSteps::of(script, ip));
-    // A row a proof names (`FLAG_SET`, `proved_row`) reads and stores its array through the proof's span.
-    let element_span = (FLAG == FLAG_SET)
-        .then_some((script.cast::<u8>(), super::super::proof_span as ElementSpan));
     Some(LaneFrame::<ACC> {
         heap: Some(heap),
-        elements,
-        element_span,
+        element_span: (FLAG == FLAG_SET).then_some(script),
         ..LaneFrame::<ACC>::new(r, view)
     })
 }
@@ -187,7 +172,7 @@ fn gc_frame<const OP: u16, const ACC: u8>(
     // The step of this row's opcode (`wasm_gc_in_lane::<OP>`), so only its arm is compiled.
     let step: GcValueStep = super::super::wasm_gc::wasm_gc_in_lane::<OP>;
     Some(LaneFrame::<ACC> {
-        gc_values: Some((cx.cast(), next, step)),
+        gc_values: Some((cx, next, step)),
         ..LaneFrame::<ACC>::new(r, view)
     })
 }
@@ -217,66 +202,21 @@ fn names_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
         return None;
     }
     let heap: *const Vm = unsafe { vm(cx) };
-    // An element read names the running function's register count, which its kept values follow.
-    let kept = if const { OP == quench_runtime::staged::ARGUMENT_GET_ROW } {
-        i.c
-    } else {
-        0
-    };
-    let names: NamesStep = fast_protocol_step;
+    let is_arg_get = const { OP == quench_runtime::staged::ARGUMENT_GET_ROW };
+    let kept = if is_arg_get { i.c } else { 0 };
+    let window = quench_runtime::staged::window_base(i.imm());
     Some(LaneFrame::<ACC> {
         heap: Some(heap),
-        arguments: Some((cx.cast(), arguments_count_of::<FLAG>())),
+        arguments: Some((cx, FLAG)),
         kept,
-        environment: Some(environment_reads_of(
-            cx,
-            quench_runtime::staged::window_base(i.imm()),
-        )),
+        environment: Some(EnvironmentReads::of(cx, window)),
         global_store: global_store_of::<OP, FLAG>(cx, i),
-        names: Some((cx.cast(), names)),
+        names: Some(cx),
         clones: clone_window_of::<OP>(cx, i),
-        cleanups: Some(iterator_cleanups_of(cx)),
+        cleanups: Some(IteratorCleanups { context: cx }),
         scope: scope_reads::<FLAG>(cx, ip, i),
         ..LaneFrame::<ACC>::hosted(r, view, cx)
     })
-}
-
-/// The count of a function's arguments: one the view proved to read its function's kept arguments (`FLAG_SET`)
-/// takes a keeping activation's count without finding the function; an environment window's (`FLAG_WINDOW`), its
-/// activation's.
-#[inline(always)]
-fn arguments_count_of<const FLAG: u8>() -> unsafe fn(*mut (), u16) -> Option<Value> {
-    if FLAG == FLAG_WINDOW {
-        |context, _| unsafe { super::super::window_arguments_count(context.cast()) }
-    } else if FLAG == FLAG_SET {
-        |context, slot| unsafe { super::super::arguments_count::<true>(context.cast(), slot) }
-    } else {
-        |context, slot| unsafe { super::super::arguments_count::<false>(context.cast(), slot) }
-    }
-}
-
-/// The environment of the running lane's `cx`: its reads and writes, and its slot reads and writes;
-/// `window` is the register the record's window starts at (`staged::window_base`).
-#[inline(always)]
-fn environment_reads_of(cx: *mut LaneContext, window: u16) -> EnvironmentReads {
-    EnvironmentReads {
-        context: cx.cast(),
-        window,
-        read: environment_read,
-        write: environment_write_storage,
-        slot_read: environment_slot_read,
-        slot_write: environment_slot_write,
-    }
-}
-
-/// The iterator cleanup stack of the running lane (`iterator_push_in_lane`, `iterator_pop_in_lane`).
-#[inline(always)]
-fn iterator_cleanups_of(cx: *mut LaneContext) -> IteratorCleanups {
-    IteratorCleanups {
-        context: cx.cast(),
-        push: iterator_push_in_lane,
-        pop: iterator_pop_in_lane,
-    }
 }
 
 /// A global-name store writes through the record's own hint (`global_name_store`), which a window's store does
@@ -288,9 +228,8 @@ fn global_store_of<const OP: u16, const FLAG: u8>(
 ) -> Option<GlobalStore> {
     if const { OP == quench_runtime::staged::GLOBAL_WRITE_ROW && FLAG != FLAG_SCOPE } {
         Some(GlobalStore {
-            cx: cx.cast(),
+            cx,
             hint: i.field_hint(),
-            store: global_name_store,
         })
     } else {
         None
@@ -305,9 +244,8 @@ fn clone_window_of<const OP: u16>(
 ) -> Option<EnvironmentClones> {
     if const { OP == quench_runtime::staged::CLONE_ENV_ROW } {
         Some(EnvironmentClones {
-            context: cx.cast(),
+            context: cx,
             window: (i.imm() >> super::super::ENVIRONMENT_WINDOW_SHIFT) as u16,
-            run: super::super::clone_environment_of,
         })
     } else {
         None
@@ -315,7 +253,7 @@ fn clone_window_of<const OP: u16>(
 }
 
 /// A prologue record enters the activation's function in the lane context `cx` (`tier_prologue_resumed`,
-/// `body_calls::enter_published_body`), erased of its host so the frame names no `H`.
+/// `body_calls::enter_published_body`).
 #[inline(always)]
 fn entry_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
@@ -329,18 +267,8 @@ fn entry_frame<const OP: u16, const ACC: u8>(
     }) {
         return None;
     }
-    let entry = EntryHost {
-        cx: cx.cast(),
-        ip,
-        tier: |context, r, view, function, parameters| {
-            tier_prologue_resumed(context.cast(), r, view, function, parameters)
-        },
-        body: |context, ip, r, view, function, binds_this| {
-            body_calls::enter_published_body(context.cast(), ip, r, view, function, binds_this)
-        },
-    };
     Some(LaneFrame::<ACC> {
-        entry: Some(entry),
+        entry: Some(EntryHost { cx, ip }),
         ..LaneFrame::<ACC>::new(r, view)
     })
 }
@@ -393,8 +321,7 @@ fn string_cases_of<const FLAG: u8>(
         std::ptr::null()
     };
     Some(StringCases {
-        context: cx.cast(),
+        context: cx,
         filter,
-        index: super::super::string_case_filter::case_index_in_lane,
     })
 }

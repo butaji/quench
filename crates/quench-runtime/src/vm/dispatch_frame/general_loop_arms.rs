@@ -39,30 +39,7 @@ impl Vm {
         ins: WideInstruction,
         instruction_pc: usize,
     ) -> Option<Result<StepResult, JsError>> {
-        #[cfg(feature = "profile-memory")]
-        self.heap.set_memory_allocation_site(
-            s.cursor.program.raw(),
-            s.cursor.function,
-            instruction_pc,
-        );
         s.pc += 1;
-        #[cfg(feature = "profile-aggregate")]
-        self.profile.opcode(
-            ins.op() as usize,
-            s.frame,
-            s.cursor.program.raw(),
-            s.cursor.function,
-            instruction_pc,
-        );
-        #[cfg(feature = "profile-aggregate")]
-        self.profile.object_literal_instruction(
-            s.cursor.program.raw(),
-            s.cursor.function,
-            instruction_pc,
-            ins.op(),
-        );
-        #[cfg(not(feature = "profile-aggregate"))]
-        self.profile.opcode(ins.op() as usize);
         let arm = crate::staged::frame_arm::arm(ins.op());
         if self.fast_arm(s, arm, ins, instruction_pc) {
             return None;
@@ -182,9 +159,6 @@ impl Vm {
                 // ToBoolean runs no guest code.
                 let value = self.read(s.frame, ins.register_a());
                 let truthy = self.truthy(value);
-                #[cfg(feature = "profile-aggregate")]
-                self.profile
-                    .branch_value(value.profile_kind() as usize, truthy);
                 if truthy == crate::staged::frame_arm::jump_taken(ins) {
                     self.take_jump(s, ins, instruction_pc);
                 }
@@ -220,8 +194,6 @@ impl Vm {
         else {
             return false;
         };
-        self.profile
-            .binary(operator as usize, ins.operand_b().0, ins.operand_c().0);
         if !truthy {
             self.take_jump(s, ins, instruction_pc);
         }
@@ -374,17 +346,8 @@ impl Vm {
         let Some(value) = self.number_binary(ins.binary_operator(), left, right) else {
             return false;
         };
-        self.profile.binary(
-            ins.binary_operator() as usize,
-            ins.operand_b().0,
-            ins.operand_c().0,
-        );
         if let Some(local) = ins.numeric_local_target() {
             self.frames[frame].locals[usize::from(local)] = value;
-            self.profile.virtual_opcode(
-                self.frames[frame].program.raw(),
-                crate::staged::STORE_LOCAL_PLAIN_ROW as usize,
-            );
         } else {
             self.write(frame, ins.result_register(), value);
         }

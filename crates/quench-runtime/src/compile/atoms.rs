@@ -80,18 +80,6 @@ impl<'a> CompilerAtoms<'a> {
         }
     }
 
-    /// The names this compilation interned, and the table's capacity
-    /// (`profile-memory`'s compiler report).
-    #[cfg(feature = "profile-memory")]
-    pub(super) fn index_len(&self) -> usize {
-        self.index.len()
-    }
-
-    #[cfg(feature = "profile-memory")]
-    pub(super) fn index_capacity(&self) -> usize {
-        self.index.capacity()
-    }
-
     /// The count of atoms the host's prefix had when the compilation began.
     pub(super) fn prefix_len(&self) -> usize {
         self.prefix_len

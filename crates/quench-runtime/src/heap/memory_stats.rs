@@ -75,14 +75,6 @@ pub struct HeapMemoryComposition {
 }
 
 impl Heap {
-    #[cfg(feature = "profile-memory")]
-    pub(crate) fn report_record_pages(&self, phase: &str) {
-        self.object_records.report_pages("object", phase);
-        self.array_records.report_pages("array", phase);
-        self.function_records.report_pages("function", phase);
-        self.string_records.report_pages("string", phase);
-    }
-
     /// The `CellKind` a live value's cell counts as in `memory_composition`.
     fn live_cell_kind(&self, identity: Value, cell: Option<&Cell>) -> usize {
         let flags = DirectFlags::of(identity);

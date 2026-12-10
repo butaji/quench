@@ -14,7 +14,8 @@ W=$(mktemp -d)
 # in default). The measurement compiles synchronously (QUENCH_DEV=sync-compile) with ASLR off (setarch -R:
 # address-keyed hashing), which pins a run to within ~100 Ir.
 export QUENCH_STARTUP_SNAPSHOT=off QUENCH_DEV=sync-compile
-case " $MODES " in *" aot "*) XDG_CACHE_HOME=$W/xdg-aot "$Q" compile "$JS" -o "$W/aot.image" > "$W/aot.compile" 2>&1 ;; esac
+case " $MODES " in *" aot "*) XDG_CACHE_HOME=$W/xdg-aot "$Q" compile "$JS" -o "$W/aot.image" > "$W/aot.compile" 2>&1 || true
+  [ -e "$W/aot.image" ] || { echo "FAIL aot: compile refused or failed: $(head -n 1 "$W/aot.compile")"; MODES=$(echo " $MODES " | sed 's/ aot / /'); } ;; esac
 for m in $MODES; do
   flag="--$m"; [ "$m" = default ] && flag=""
   run="$Q $flag $JS"; [ "$m" = aot ] && run="$W/aot.image"

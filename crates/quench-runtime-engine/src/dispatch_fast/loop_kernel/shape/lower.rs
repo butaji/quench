@@ -15,12 +15,12 @@ impl Lowering<'_> {
         // scalar pass, one Rust loop over the iterations (C-shaped code runs as C).
         let mut nodes = Vec::with_capacity(graph.nodes.len());
         for &node in &graph.nodes {
-            nodes.push(traced(self.node(node), "a node's operands")?);
+            nodes.push(self.node(node)?);
         }
-        let stores = traced(self.stores(&graph), "a store")?;
-        let (counter, relation, bound) = traced(self.test(test), "the loop test")?;
-        let inductions = traced(self.inductions(file), "an induction")?;
-        let (phis, temps, guarded) = traced(self.finals(file), "a written register's final value")?;
+        let stores = self.stores(&graph)?;
+        let (counter, relation, bound) = self.test(test)?;
+        let inductions = self.inductions(file)?;
+        let (phis, temps, guarded) = self.finals(file)?;
         self.affine_steps(&inductions, &stores)?;
         mark_dead(&mut nodes, &phis, &temps, &stores);
         let seq = sequential(&mut nodes, &phis);
@@ -51,10 +51,7 @@ impl Lowering<'_> {
                 .find(|(register, _)| *register == affine.register)
                 .map_or(Stride::Const(0), |&(_, step)| step);
         }
-        traced(
-            disjoint_stores(stores, &self.affines).then_some(()),
-            "stores into one array",
-        )
+        disjoint_stores(stores, &self.affines).then_some(())
     }
 
     /// The body's stores.
@@ -144,11 +141,8 @@ fn mark_dead(nodes: &mut [Node], phis: &[(u16, Arg)], temps: &[(u16, Arg)], stor
         );
     }
     for (index, node) in nodes.iter_mut().enumerate() {
-        node.dead = !live.contains(index)
-            && matches!(
-                node.op,
-                NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_) | NodeOp::Iota { .. }
-            );
+        node.dead =
+            !live.contains(index) && matches!(node.op, NodeOp::Number(_) | NodeOp::Iota { .. });
     }
 }
 
@@ -220,14 +214,6 @@ fn lagged_next(
             _ => None,
         })
         .collect()
-}
-
-/// `value`, reporting what has no kernel model when it is `None` (`Channel::LoopKernel`).
-pub(crate) fn traced<T>(value: Option<T>, what: &str) -> Option<T> {
-    if value.is_none() && quench_runtime::trace::Channel::LoopKernel.on() {
-        eprintln!("loop-kernel:   no model for {what}");
-    }
-    value
 }
 
 /// The most iterations late a lagged recurrence reads its column.

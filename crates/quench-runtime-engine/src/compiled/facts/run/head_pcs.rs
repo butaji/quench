@@ -4,10 +4,10 @@ use super::*;
 /// fallthrough, and every handler an exception edge enters.
 pub(super) fn heads(text: &Text<'_>) -> Vec<usize> {
     let length = text.instructions.len();
-    let mut heads: quench_runtime::dataflow::BitSet = text.leaders.clone();
+    let mut heads: quench_runtime::bitset::BitSet = text.leaders.clone();
     let mut add = |pc: usize| {
         if pc < length {
-            heads.insert(pc);
+            heads.insert_growing(pc);
         }
     };
     add(text.entry);

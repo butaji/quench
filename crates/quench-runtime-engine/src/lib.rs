@@ -106,14 +106,11 @@ pub(crate) mod engine_prelude {
         NEW_TARGET_BINDING, Op, Operand, Register, ResidualProgram, WideInstruction,
     };
     pub use quench_runtime::host::{CapabilityId, Host, HostContext};
-    pub use quench_runtime::profile::{CallSource, Profile, TerminalCall};
     pub use quench_runtime::staged::add_plan::{
         AddSite, Transition, concrete_add_property, concrete_set_function_name,
     };
     pub use quench_runtime::staged::field_cache_layout::FieldCacheWords;
     pub use quench_runtime::staged::layout_offsets::NATIVE_FIELD_CACHE_LAYOUT;
-    #[cfg(feature = "profile-memory")]
-    pub use quench_runtime::tier_surface::CellKind;
     pub use quench_runtime::tier_surface::{
         CallSiteLocation, CallSiteName, CallSiteRecord, Cell, CollectionStorage, FunctionKind,
         FunctionRecord, GcTraceKind, IteratorConsumer, IteratorHelper, IteratorKind,

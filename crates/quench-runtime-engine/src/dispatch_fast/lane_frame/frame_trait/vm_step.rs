@@ -25,7 +25,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         let host = self.host?;
         let receiver = self.read_value(receiver);
         // SAFETY: the host's context is the running lane's.
-        let held = unsafe { (host.constant_fields)(host.cx, receiver, site) };
+        let held = unsafe { constant_fields_value(host.cx, receiver, site) };
         Some((Value::boolean(held).to_bits(), Boxing::Value))
     }
 
@@ -46,14 +46,14 @@ impl<const ACC: u8> LaneFrame<ACC> {
         // registers, inlined, so a row of one opcode keeps only that opcode's arm. A trap or miss, which
         // writes nothing, is the row's miss: the general step raises it. The frame carries `gc_values` only
         // for a GC value row (`row_frame_of`), whose opcode the step is instantiated for, so the test folds.
-        if let Some((context, next, gc_step)) = self.gc_values
+        if let Some((cx, next, gc_step)) = self.gc_values
             && let Some(instruction) = protocol.wasm_instruction()
         {
             // SAFETY: the running lane's context and register file, live for the row's step.
-            return unsafe { gc_step(context.cast(), self.registers, instruction, next) }
+            return unsafe { gc_step(cx, self.registers, instruction, next) }
                 .map(|value| (value.to_bits(), Boxing::Value));
         }
-        let (context, step) = self.names?;
+        let cx = self.names?;
         // Element by element, not `<[_; 2]>::map`, whose closure left out of line takes the
         // frame's address and keeps every field of the frame in memory on each row entry.
         let operands = [
@@ -61,7 +61,8 @@ impl<const ACC: u8> LaneFrame<ACC> {
             self.step_operand(stage, second),
         ];
         // SAFETY: the running lane's context, live for the row's step.
-        unsafe { step(context, protocol, operands) }.map(|value| (value.to_bits(), Boxing::Value))
+        unsafe { fast_protocol_step(cx, protocol, operands) }
+            .map(|value| (value.to_bits(), Boxing::Value))
     }
 
     /// The value of a protocol step's operand register, where the step names one.
@@ -91,24 +92,19 @@ impl<const ACC: u8> LaneFrame<ACC> {
     ) -> Option<(u64, Boxing)> {
         match step {
             LocalStep::Load { slot } => {
-                let EnvironmentReads {
-                    context, slot_read, ..
-                } = self.environment?;
+                let EnvironmentReads { context, .. } = self.environment?;
                 // SAFETY: the running lane's context, live for the row's step.
-                unsafe { slot_read(context, slot) }.map(|value| (value.to_bits(), Boxing::Value))
+                unsafe { environment_slot_read(context, slot) }
+                    .map(|value| (value.to_bits(), Boxing::Value))
             }
             LocalStep::Store {
                 slot,
                 initialize: false,
             } if self.scope.is_none() => {
-                let EnvironmentReads {
-                    context,
-                    slot_write,
-                    ..
-                } = self.environment?;
+                let EnvironmentReads { context, .. } = self.environment?;
                 let value = self.registers.get(operand?);
                 // SAFETY: the running lane's context, live for the row's step.
-                unsafe { slot_write(context, slot, value, false) }
+                unsafe { environment_slot_write(context, slot, value, false) }
                     .then_some((value.to_bits(), Boxing::Value))
             }
             LocalStep::Clone { plan } => self.frame_environment_clone(plan),
@@ -120,13 +116,9 @@ impl<const ACC: u8> LaneFrame<ACC> {
     /// placeholder the row does not write.
     #[inline(always)]
     fn frame_environment_clone(&mut self, plan: u32) -> Option<(u64, Boxing)> {
-        let EnvironmentClones {
-            context,
-            window,
-            run,
-        } = self.clones?;
+        let EnvironmentClones { context, window } = self.clones?;
         // SAFETY: the running lane's context and register file, live for the row's step.
-        unsafe { run(context, self.registers, window, plan) }
+        unsafe { super::super::clone_environment_of(context, self.registers, window, plan) }
             .then_some((Value::UNDEFINED.to_bits(), Boxing::Value))
     }
 }

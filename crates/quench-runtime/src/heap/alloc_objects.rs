@@ -69,9 +69,6 @@ impl Heap {
         len: usize,
     ) -> Value {
         self.properties.assert_shape_length(header.shape(), len);
-        if cfg!(feature = "profile-aggregate") {
-            return self.alloc_object_with_properties(prototype, header.shape(), &values[..len]);
-        }
         match self
             .properties
             .young_run_padded(values, len, header.shape())
@@ -127,9 +124,6 @@ impl Heap {
         header: InlineObjectHeader,
         first: Value,
     ) -> Option<Value> {
-        if cfg!(feature = "profile-aggregate") {
-            return None;
-        }
         let mut inline = [Value::UNDEFINED; INLINE_PROPERTY_COUNT];
         inline[0] = first;
         let object = Object::from_inline_header(header, inline)?;
@@ -144,9 +138,6 @@ impl Heap {
     /// take the record space's slow path.
     #[inline(always)]
     pub(crate) fn claim_function_record(&mut self) -> Option<Value> {
-        if cfg!(feature = "profile-aggregate") {
-            return None;
-        }
         if let Some(id) = self.function_records.cursor_take() {
             return Some(Value::direct_function(id));
         }
@@ -170,8 +161,6 @@ impl Heap {
         self.admit_object_contents(&function.object);
         // SAFETY: the claim made the id occupied with its record uninitialized, written once here.
         unsafe { self.function_records.record_ptr(id).write(function) };
-        #[cfg(feature = "profile-memory")]
-        self.profile_allocation(claimed);
     }
 
     /// An object of the run header `header` (`InlineObjectHeader::of_run`) over a new young
@@ -185,9 +174,6 @@ impl Heap {
         len: usize,
     ) -> Option<Object> {
         self.properties.assert_shape_length(header.shape(), len);
-        if cfg!(feature = "profile-aggregate") {
-            return None;
-        }
         let start = self
             .properties
             .young_run_padded(values, len, header.shape())?;
@@ -210,7 +196,7 @@ impl Heap {
             ..
         } = &mut *self;
         // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
-        let data = unsafe { object_records.get_live_mut_storing(record_id, value, properties) };
+        let data = unsafe { object_records.get_live_mut_storing(record_id, value) };
         if !data.properties().has_inline_property_storage()
             || !data.store_inline_narrow(slot, value)
         {
@@ -242,17 +228,12 @@ impl Heap {
     pub(super) fn insert_object_record(&mut self, object: Object) -> Value {
         // An object owns no payload or external bytes: its record is the whole charge, made
         // with its cursor run (`RecordSpace::bump_id`), with no `charge_allocation` on the hot path.
-        #[cfg(feature = "profile-aggregate")]
-        self.profile_record_allocation(CellKind::Object, "object", 0);
         let Some(record_id) = self.object_records.bump_id(&mut self.allocated) else {
             panic!("object records exhausted: the object space holds 2^30 records");
         };
         // SAFETY: the id is claimed uninitialized and written whole here, before any safepoint.
         unsafe { self.object_records.record_ptr(record_id).write(object) };
-        let value = Value::direct_object(record_id);
-        #[cfg(feature = "profile-memory")]
-        self.profile_allocation(value);
-        value
+        Value::direct_object(record_id)
     }
 
     /// Admit initial named properties before any object-bearing cell or record

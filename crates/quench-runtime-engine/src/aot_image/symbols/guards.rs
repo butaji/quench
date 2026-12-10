@@ -115,7 +115,6 @@ pub(crate) fn guarded_shape(
         _ => {}
     }
     let shape = shape(image, vm, recipe);
-    trace_guard(key, access, shape, slot, vm);
     let shape = shape?;
     // A store's class joins the slot's type before the store is exposed (`Vm::admit_slot_writes_as`),
     // as a JIT body's writer's domain does: a field the construction made `null` holds objects
@@ -128,15 +127,6 @@ pub(crate) fn guarded_shape(
     (access.stored().is_none_or(|stored| stored.is_subtype(ty))
         && access.read().is_none_or(|read| ty.is_subtype(read)))
     .then_some((shape, slot, ty))
-}
-
-fn trace_guard(key: u32, access: GuardAccess, shape: Option<u32>, slot: u16, vm: &Vm) {
-    if quench_runtime::trace::Channel::AotLanes.on() {
-        eprintln!(
-            "aot-lanes: guard {key:#x} ({access:?}) resolves to shape {shape:?}, slot {slot} type {:?}",
-            shape.map(|shape| vm.tagged_slot_type(shape, slot))
-        );
-    }
 }
 
 fn admit_access_class(vm: &mut Vm, shape: u32, slot: u16, access: GuardAccess) {
@@ -182,11 +172,7 @@ fn holder_shape(
     };
     let holder = heap_value(image, vm, holder)?;
     let atom = vm.intern_atom(image.atoms.get(*atom as usize)?);
-    let found = vm.holder_data_field(holder, atom);
-    if quench_runtime::trace::Channel::AotLanes.on() {
-        eprintln!("aot-lanes: holder guard of slot {slot} finds {found:?}");
-    }
-    let (shape, at) = found?;
+    let (shape, at) = vm.holder_data_field(holder, atom)?;
     let ty = vm.tagged_slot_type(shape, slot)?;
     (at == usize::from(slot)).then_some((shape, slot, ty))
 }

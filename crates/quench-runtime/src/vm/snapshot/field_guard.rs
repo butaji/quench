@@ -14,7 +14,6 @@ macro_rules! vm_field_guard {
                 table: _,
                 stack_frames: _,
                 root_lists: _,
-                js_contexts: _,
                 roots: _,
                 execution_rejections: _,
                 js_tier_pending: _,
@@ -162,7 +161,6 @@ macro_rules! vm_field_guard {
                 prepared_roots: _,
                 registers: _,
                 pending_row: _,
-                row_stop: _,
                 context: _,
                 field_entries: _,
                 program: _,
@@ -175,7 +173,6 @@ macro_rules! vm_field_guard {
             },
             programs: _,
             cache_epochs: _,
-            profile: _,
             shapes: _,
             shape: ShapeLayouts {
                 constructors: _,
@@ -199,8 +196,6 @@ macro_rules! vm_field_guard {
                 enumerable_key_value_lists: _,
                 bound_parts_layout: _,
                 json_parse_cache: _,
-                rc_pinned: _,
-                rc_pin_epoch: _,
                 closure: _,
                 resolver_function: _,
                 bound_function: _,
@@ -263,8 +258,6 @@ macro_rules! vm_field_guard {
                 megamorphic: _,
                 cache_atoms: _,
                 cache_sites: _,
-                #[cfg(feature = "profile-aggregate")]
-                invalidated: _,
             },
             descriptors: _,
             module: ModuleState {

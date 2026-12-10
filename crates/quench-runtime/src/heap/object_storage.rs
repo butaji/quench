@@ -58,7 +58,7 @@ impl Heap {
         slots: usize,
     ) -> Value {
         let shape = header.shape();
-        if values.len() <= INLINE_PROPERTY_COUNT || cfg!(feature = "profile-aggregate") {
+        if values.len() <= INLINE_PROPERTY_COUNT {
             return self.alloc_object_with_properties(proto, shape, values);
         }
         self.properties.assert_shape_length(shape, values.len());
@@ -84,10 +84,7 @@ impl Heap {
         let previous =
             array.replace_property_storage(properties, inline_properties, &mut self.properties);
         self.properties.release(previous);
-        let value = self.alloc_array(array);
-        #[cfg(feature = "profile-memory")]
-        self.note_object_slots(value, values.len());
-        value
+        self.alloc_array(array)
     }
 
     pub(crate) fn initialize_object_properties(
@@ -111,8 +108,6 @@ impl Heap {
             object.replace_property_storage(properties, inline_properties, arena)
         };
         self.properties.release(previous);
-        #[cfg(feature = "profile-memory")]
-        self.note_object_slots(owner, values.len());
     }
 
     #[quench_macros::test_visible]
@@ -154,6 +149,7 @@ impl Heap {
     #[quench_macros::test_visible]
     /// Keeps slot representations from now on (`ValueArena::track`), over the shape table
     /// `layouts` (`register_shape_layouts`), from what live objects hold.
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn track_slot_representations(&mut self, layouts: &[(usize, Option<(u32, usize)>)]) {
         self.properties.track();
         self.refresh_store_watch();

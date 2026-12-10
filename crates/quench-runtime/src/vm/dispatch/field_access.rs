@@ -60,8 +60,6 @@ impl Vm {
         frame: usize,
         operand: Operand,
     ) -> Result<Value, JsError> {
-        let tag = operand.tag();
-        self.profile.operand(tag as usize);
         match operand.kind() {
             Some(crate::bytecode::OperandKind::Register) => {
                 Ok(self.read(frame, operand.payload() as Register))

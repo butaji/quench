@@ -405,9 +405,6 @@ pub const SAFE_INTEGER_LIMIT: i64 = 1 << 53;
 /// The sign bit of a binary64 word, the one bit a zero remainder keeps from its dividend.
 const BINARY64_SIGN_BIT: u64 = 1 << 63;
 
-/// The magnitude from which the portable truncation returns `i64::MIN`: just under 2^63, the i64 range's edge.
-const PORTABLE_TRUNCATION_BOUND: f64 = 9.2e18;
-
 /// The truncation of a binary64 word to an i64, `i64::MIN` where it is out of range or NaN. `cvttsd2si` (SSE2, the x86-64
 /// baseline) is one instruction with no constant pool, so a stencil may hold it, as it may not a saturating `as`.
 #[cfg(target_arch = "x86_64")]

@@ -31,10 +31,6 @@ impl Heap {
         if let Some(age) = self.promotion_age_for_test {
             return age;
         }
-        if self.rc_active {
-            // Under counts every survivor of a minor collection is old, and counted, at once.
-            return PromotionAge::First;
-        }
         self.pacing_state.promotion_age(&self.pacing())
     }
     #[quench_macros::test_visible]
@@ -94,9 +90,8 @@ impl Heap {
         &self,
         object_roots: Option<&'a ParallelObjectRootTrace<'a>>,
     ) -> Option<parallel_mark::ParallelMark<'a>> {
-        let traces_records_in_parallel = !self.rc_marking
-            && (self.collection_state == CollectionState::FullMarking
-                || !self.has_direct_records());
+        let traces_records_in_parallel =
+            self.collection_state == CollectionState::FullMarking || !self.has_direct_records();
         let forced = self.parallel_mark_forced();
         if !traces_records_in_parallel || !forced && self.live_slots() < PARALLEL_MARK_MINIMUM_CELLS
         {
@@ -176,17 +171,6 @@ impl Heap {
                 if let Some(Cell::WasmTable { elements, .. }) = &mut slot.cell {
                     visit(elements);
                 }
-            }
-        }
-    }
-
-    /// Every live legacy cell, without needing `&mut` (census and diagnostics).
-    #[cfg(feature = "profile-gc-time")]
-    #[inline]
-    pub(crate) fn for_each_live_cell(&self, mut visit: impl FnMut(&Cell)) {
-        for slot in self.slots.iter() {
-            if let Some(cell) = &slot.cell {
-                visit(cell);
             }
         }
     }

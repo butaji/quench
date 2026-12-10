@@ -51,9 +51,11 @@ fn brand(
         context.undefined()
     };
     if is_undefined(context, state) {
-        let error = context.type_error_rooted(&format!(
-            "Cannot read private member #{member} from an object whose class did not declare it"
-        ))?;
+        let error = context.type_error_rooted(
+            &quench_runtime::private_refusals::undeclared_private_read_message(&format!(
+                "#{member}"
+            )),
+        )?;
         return Err(context.throw(error));
     }
     Ok(state)

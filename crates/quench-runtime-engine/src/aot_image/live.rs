@@ -412,7 +412,7 @@ fn resolve(
     let symbol = SymbolTable::decode(image, namespace, key)?;
     match symbol {
         // The linked image's helpers are the ones its object names, so the linker keeps no other; an image placed in
-        // process takes the process's table, which only a build with the JIT holds (`quench compile`, a `.qimg`).
+        // process takes the process's table, which only a build with the JIT holds (`quench compile`).
         Symbol::Helper(helper) => helper_address(places, helper),
         Symbol::CallRecord { .. } => places
             .calls

@@ -2,34 +2,6 @@
 
 use super::*;
 
-#[cfg(feature = "profile-field-primitives")]
-mod primitive_census;
-
-#[cfg(all(
-    feature = "profile-field-primitives",
-    not(any(feature = "profile-aggregate", feature = "profile-memory"))
-))]
-#[test]
-fn field_primitive_census_keeps_warmed_lane_reads() {
-    use crate::profile::field_primitives::Path;
-    const ITERATIONS: i32 = 1024;
-    const FIELD_VALUE: i32 = 3;
-    let source = format!(
-        "function sum(o, n) {{ var s = 0; for (var i = 0; i < n; i++) s += o.value; return s; }}
-         var result = sum({{value: {FIELD_VALUE}}}, {ITERATIONS});"
-    );
-    let program = Engine::specialize(&source, "field-primitive-lanes.js").unwrap();
-    let mut vm = Vm::new(TestHost::default());
-    vm.set_execution_mode(crate::ExecutionMode::Interpreted);
-    vm.execute(&program).unwrap();
-    let result = vm.lookup_atom("result").unwrap();
-    assert_eq!(
-        vm.own_property(vm.realm.globals, result),
-        Some(Value::integer(ITERATIONS * FIELD_VALUE))
-    );
-    assert!(vm.profile.field_primitives.count(Path::HintOwnRead) > 0);
-}
-
 #[test]
 fn warmed_field_stores_follow_descriptor_transitions() {
     let source = r#"

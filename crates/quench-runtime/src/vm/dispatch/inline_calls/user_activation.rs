@@ -54,7 +54,6 @@ impl CallActivation<Concrete> for UserActivation<'_> {
     /// calls and explicit host safepoints, none of which can run while a frame is pushed; afterwards
     /// the new frame roots the callee, receiver and arguments.
     fn push(&mut self, _: &mut Concrete, target: Self::Target) -> Option<Self::Out> {
-        self.vm.profile.call_source(CallSource::Dynamic);
         let array_arguments = match self.vm.call_array_values(self.f, self.i) {
             Ok(arguments) => arguments,
             Err(error) => return Some(Err(error)),

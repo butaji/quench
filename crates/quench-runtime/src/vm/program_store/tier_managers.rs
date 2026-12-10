@@ -4,13 +4,6 @@ use super::*;
 
 #[derive(Clone)] // AUDIT(TOD-2542 #45) open work order (do it, then delete this comment; never delete it unfixed): delete this parallel tier enum; use the one TierState transition table in vm/tier_machine.rs for JS tiers.
 pub enum JsTierState {
-    Hot {
-        observations: u8,
-        numeric: u8,
-    },
-    /// The numeric profile passed its look, so wait for a numeric entry before
-    /// compiling the specialized artifact.
-    PromotionPending,
     Rejected {
         entries: u64,
         reason: &'static str,
@@ -19,27 +12,6 @@ pub enum JsTierState {
     /// bytecode lowers to the same code), so a retry only repeats the compile.
     Unsupported,
     Compiled(Rc<crate::vm::engine_types::CompiledJsFunction>),
-}
-
-/// What one entry of a function does past counting it: whether it promotes the function's
-/// tier state (a diagnostic event) and whether it compiles the function now. All four occur:
-/// a pending numeric promotion compiles at a later numeric entry without promoting again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum JsEntryStep {
-    Count,
-    Promote,
-    Compile,
-    PromoteAndCompile,
-}
-
-impl JsEntryStep {
-    pub(super) fn promotes(self) -> bool {
-        matches!(self, Self::Promote | Self::PromoteAndCompile)
-    }
-
-    pub(super) fn compiles(self) -> bool {
-        matches!(self, Self::Compile | Self::PromoteAndCompile)
-    }
 }
 
 /// One tier-state table per program, indexed by function. Frontend-specific transitions and

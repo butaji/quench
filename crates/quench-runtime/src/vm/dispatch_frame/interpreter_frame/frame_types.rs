@@ -12,14 +12,11 @@ pub(in crate::vm) enum InterpreterFact {
 }
 
 /// Where the interpreter frame's row goes beyond an edge: a return or a raise (the frame's
-/// completion), or a suspension of the running activation. The value a suspension carries is
-/// stashed in the frame.
+/// completion).
 pub(in crate::vm) enum InterpreterControl {
     Edge(Edge),
     Return(Value),
     Throw(Value),
-    Await,
-    Yield,
 }
 
 /// How a staged row ends in the general loop: the edge it takes, that the arm's own path runs the
@@ -49,10 +46,6 @@ pub(in crate::vm) struct InterpreterFrame<'a> {
     /// The error a VM call raised. The row answers `None` after raising, and the runner throws
     /// this rather than running the operation again on its miss path.
     pub(super) raised: Option<JsError>,
-    /// The value an `Await` or `Yield` suspends the run on.
-    pub(super) stashed: Value,
-    /// The register an `Await` resumes into.
-    pub(super) resume: Option<Register>,
     /// Whether a read's getter may run as an in-place activation (`Vm::load_field_step`): the caller's
     /// `allow_inline_calls`, which `step` passes down.
     pub(super) allow_inline_calls: bool,

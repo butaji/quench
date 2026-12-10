@@ -13,7 +13,6 @@ impl Vm {
         i: WideInstruction,
         pc: usize,
     ) -> Result<StepResult, JsError> {
-        self.profile.call_source(CallSource::Known);
         // The native entry the lane makes first, by the same rule (`wasm_activation::enter_native`).
         let mut call = GeneralWasmCall {
             vm: self,

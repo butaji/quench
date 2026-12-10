@@ -144,11 +144,9 @@ pub(super) fn fixed_comparison(form: TargetForm, test: &LaneInstruction) -> Hand
     if !form.fixes_comparison {
         return form.handler;
     }
-    match lane_frame::target_comparison(test) {
-        code @ FIRST_FIXED_COMPARISON..=LAST_FIXED_COMPARISON => {
-            FIXED_COMPARISON_ROWS[usize::from(code - FIRST_FIXED_COMPARISON)]
-        }
-        _ => form.handler,
+    match lane_frame::ComparisonCode::target(test) {
+        Some(cmp) => FIXED_COMPARISON_ROWS[usize::from(cmp.target_code() - FIRST_FIXED_COMPARISON)],
+        None => form.handler,
     }
 }
 
@@ -415,9 +413,10 @@ pub(super) fn target_test_word<'a>(run: impl Fn(usize) -> Option<&'a LaneInstruc
         .map_while(&run)
         .find(|record| !passes(record.handler))
         .filter(|record| plain_row::<TEST>(record.handler));
-    test.map_or(0, |record| {
-        u64::from(lane_frame::target_comparison(record)) << lane_frame::TARGET_TEST_SHIFT
-    })
+    test.and_then(lane_frame::ComparisonCode::target)
+        .map_or(0, |cmp| {
+            u64::from(cmp.target_code()) << lane_frame::TARGET_TEST_SHIFT
+        })
 }
 
 /// The handler of the `IncDec` record `update` that the record `jump` follows, where `jump` is an

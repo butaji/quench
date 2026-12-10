@@ -37,23 +37,6 @@ impl Vm {
         self.run_frame_general_until::<false>(p, frame, None, None, None)
     }
 
-    /// Runs frame `frame` on from the transition its linked native body made at its entry.
-    #[cfg(feature = "native-execution")]
-    pub(in crate::vm) fn run_frame_general_after(
-        &mut self,
-        p: &ResidualProgram,
-        frame: usize,
-        entered: crate::vm::engine_types::JsNativeStep,
-    ) -> Result<FrameOutcome, JsError> {
-        self.run_frame_general_until::<false>(
-            p,
-            frame,
-            None,
-            None,
-            Some(GeneralResume::Native(entered)),
-        )
-    }
-
     /// Runs the general loop. `STOPS` monomorphizes the parameter-initialization variant, the
     /// only caller with a `stop_pc`, so ordinary dispatch carries no per-instruction stop test.
     pub(in crate::vm) fn run_frame_general_until<const STOPS: bool>(

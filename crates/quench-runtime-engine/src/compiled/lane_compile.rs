@@ -52,11 +52,9 @@ pub(crate) type BodyWork = fn(
 
 #[quench_macros::ext(CompiledLaneCompileVm)]
 impl Vm {
-    /// The lane helpers of this process, noted for the coverage census.
+    /// The lane helpers of this process.
     fn process_helpers() -> LaneHelpers {
-        let helpers = LaneHelper::addresses();
-        quench_runtime::jit_coverage::note_native_helpers(helpers);
-        LaneHelpers::Process(helpers)
+        LaneHelpers::Process(LaneHelper::addresses())
     }
 
     /// The unit PCs of stores whose sites added their property to some receiver (they hold
@@ -122,7 +120,7 @@ impl Vm {
         let _ = (targets, trips, captures, direct);
         // A function with an ahead-of-time body takes it where a first compile would; every other
         // body is BaseJIT's, which the entry stitches (`Vm::base_body_work`).
-        if let Some(unit) = super::admission::ahead_unit(function)
+        if let Some(unit) = super::admission::ahead_unit()
             && !caller.optimize_due()
             && let Some(published) =
                 self.install_ahead_body(unit, program, function, entry, &generic)

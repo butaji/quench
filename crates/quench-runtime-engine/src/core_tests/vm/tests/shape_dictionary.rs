@@ -35,13 +35,6 @@ fn dictionary_shapes_fall_back_after_deletion_and_prototype_use() {
         vm.collect_now(&program);
         assert_dictionary_survives_collection(&mut vm, mode);
         assert_eq!(output.borrow().as_slice(), ["42", "42", "7"], "{mode}");
-        #[cfg(feature = "profile-aggregate")]
-        for trigger in [
-            super::super::DictionaryTrigger::DeletionPattern,
-            super::super::DictionaryTrigger::PrototypeUse,
-        ] {
-            assert!(vm.profile.dictionary_transitions[trigger.index()] > 0);
-        }
     }
 }
 
@@ -183,10 +176,5 @@ fn dictionary_shape_starts_when_property_slots_exceed_cache_encoding() {
     assert_eq!(
         vm.shapes[shape as usize].storage_len(),
         super::super::object::FIELD_CACHE_SLOT_CAPACITY + 1
-    );
-    #[cfg(feature = "profile-aggregate")]
-    assert_eq!(
-        vm.profile.dictionary_transitions[super::super::DictionaryTrigger::PropertyCount.index()],
-        1
     );
 }

@@ -118,13 +118,12 @@ impl StringCaseFilter {
 /// constants retain.
 #[inline(always)]
 pub(crate) unsafe fn case_index_in_lane(
-    cx: *mut (),
+    cx: *mut LaneContext,
     filter: *const StringCaseFilter,
     value: Value,
     start: usize,
     count: usize,
 ) -> u32 {
-    let cx = cx.cast::<LaneContext>();
     let filter = unsafe { filter.as_ref() };
     let start = filter.map_or(start, |filter| filter.start as usize);
     // SAFETY: the original selector's validated run of constants is unchanged.

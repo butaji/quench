@@ -5,7 +5,6 @@ mod environment_slots;
 mod finalization_registry;
 mod memory_census;
 mod minor_collection;
-mod reference_counts;
 mod shape_readers;
 mod slab_and_identity;
 mod symbols_and_strings;

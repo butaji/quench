@@ -19,12 +19,8 @@ impl Vm {
     ) -> Option<Rc<PublishedLaneMethod>> {
         // The unit is the gate's proof that the trace range admits `function` (`admission::ahead_unit`).
         let _ = unit;
-        let traced = quench_runtime::trace::Channel::AotLanes.on();
-        let images = self.ahead_images_for_install(program, function, entry, generic, traced)?;
-        let method = self.install_lane_method(program, &images, function, traced)?;
-        if traced {
-            trace_lane_census(program, &images, function);
-        }
+        let images = self.ahead_images_for_install(program, entry, generic)?;
+        let method = self.install_lane_method(program, &images, function)?;
         let published = {
             let (mut facts, programs) = self.fact_watch();
             programs.publish_lane_method(method, &mut facts)
@@ -41,41 +37,22 @@ impl Vm {
     fn ahead_images_for_install(
         &self,
         program: &ResidualProgram,
-        function: u32,
         entry: Option<u32>,
         generic: &[LaneExit],
-        traced: bool,
     ) -> Option<Rc<AheadImages>> {
         if entry.is_some() || !generic.is_empty() {
-            if traced {
-                eprintln!(
-                    "aot-lanes: install function {function}: refused, entry {entry:?}, {} generic leaves",
-                    generic.len()
-                );
-            }
             return None;
         }
-        let Some(images) = self.programs.ahead_images(self.active.program, program) else {
-            if traced {
-                eprintln!(
-                    "aot-lanes: install function {function}: refused, no image for the program"
-                );
-            }
-            return None;
-        };
+        let images = self.programs.ahead_images(self.active.program, program)?;
         // An image's lane bodies test `== null` by the value's word alone (`VmFacts::html_dda` false in
         // `closed_lane_image`): a host that makes IsHTMLDDA objects (`document.all`) runs none of them.
         if self.vm_facts().html_dda {
-            refuse_lane(
-                function,
-                "the host makes IsHTMLDDA objects, which the image's nullish tests assume absent",
-            );
             return None;
         }
         Some(images)
     }
 
-    /// The lane method `function` installs from `images`, where its trace range admits it. An image's base body does not
+    /// The lane method `function` installs from `images`. An image's base body does not
     /// run a lane activation (`fbits9`), so it installs nothing: a function without a usable lane body runs its records in
     /// the general loop, which resumes the lane at the next record it can take (`ExecutionMode::NativeOnly` admits that
     /// one step, `Vm::may_run_in_lane`).
@@ -84,17 +61,8 @@ impl Vm {
         program: &ResidualProgram,
         images: &AheadImages,
         function: u32,
-        traced: bool,
     ) -> Option<LaneMethod> {
-        let lanes_allowed =
-            super::admission::within_trace_range(quench_runtime::trace::Dev::AotLanes, function);
-        let method = lanes_allowed
-            .then(|| self.ahead_lane_method(program, images, function))
-            .flatten();
-        if method.is_none() && traced {
-            eprintln!("aot-lanes: install function {function}: no lane body, its records step");
-        }
-        method
+        self.ahead_lane_method(program, images, function)
     }
 
     /// `function`'s lane body from `images`, linked at the address it will run.
@@ -104,38 +72,23 @@ impl Vm {
         images: &AheadImages,
         function: u32,
     ) -> Option<LaneMethod> {
-        let refused = |why: &str| refuse_lane(function, why);
-        let Some(linked_live) = images.linked.as_ref() else {
-            refused("the image did not link");
-            return None;
-        };
-        let Some(lane) = images
+        let linked_live = images.linked.as_ref()?;
+        let lane = images
             .image
             .functions
             .get(function as usize)
-            .and_then(|function| function.lane.as_ref())
-        else {
-            refused("the image holds no lane body for it");
-            return None;
-        };
-        let Some(unit) = unit_of(
+            .and_then(|function| function.lane.as_ref())?;
+        let unit = unit_of(
             program,
             function,
             images.facts.get_or_init(|| {
                 quench_runtime::compile::aot_facts::analyze_as(program, images.image.world)
             }),
-        ) else {
-            refused("no unit");
-            return None;
-        };
+        )?;
         let (memory, roots) = self.place_ahead_lane(images, linked_live, function, lane)?;
         let facts =
             self.ahead_lane_facts(program, images, linked_live, function, lane, unit, roots);
-        let method = lane_compile::finish_lane_method(memory, None, None, facts);
-        if method.is_none() {
-            refuse_lane(function, "finish_lane_method");
-        }
-        method
+        lane_compile::finish_lane_method(memory, None, None, facts)
     }
 
     /// `lane`'s code and value table, placed and linked at the address it will run, with the heap
@@ -169,13 +122,7 @@ impl Vm {
                 },
             )
         });
-        match memory {
-            Ok(memory) => Some((memory, roots.unwrap_or_default())),
-            Err(error) => {
-                refuse_lane(function, &format!("link_lane_at: {error}"));
-                None
-            }
-        }
+        Some((memory.ok()?, roots.unwrap_or_default()))
     }
 
     /// The facts `function`'s lane body compiles under: its unit, the slots and holders its code folded,
@@ -251,82 +198,48 @@ impl Vm {
         (function, pc): (u32, u32),
         (argc, target): (u16, crate::dispatch_fast::ScriptCallTarget),
     ) {
-        let why = self.rebound_ahead_call(program, (function, pc), (argc, target));
-        // The common answers (no proof of the site, the record already names the callee) are not traced: every helper call makes one.
-        if (!matches!(why, "unproven-site" | "already-named")
-            || quench_runtime::trace::Channel::AotLanes.on())
-            && quench_runtime::trace::Channel::BodyLeave.on()
-        {
-            trace_rebind(function, pc, target.function, why);
-        }
-    }
-
-    /// `rebind_ahead_call`, answering what it did.
-    fn rebound_ahead_call(
-        &mut self,
-        program: &ResidualProgram,
-        (function, pc): (u32, u32),
-        (argc, target): (u16, crate::dispatch_fast::ScriptCallTarget),
-    ) -> &'static str {
         let Some(images) = self.programs.ahead_images(self.active.program, program) else {
-            return "no-image";
+            return;
         };
         let Some(live) = images.linked.as_ref() else {
-            return "unlinked";
+            return;
         };
         // A call of a closed set has a record per function of the set: the one of the callee's function binds.
         let Some(key) = live.calls.key((function, pc, target.function)) else {
-            return "unproven-site";
+            return;
         };
-        let mut direct = match self.rebound_callee((function, pc), (argc, target)) {
-            Ok(direct) => direct,
-            Err(why) => return why,
+        let Some(mut direct) = self.rebound_callee((function, pc), (argc, target)) else {
+            return;
         };
         (direct.method, direct.body) = (None, None);
         if live.calls.names(key, direct.callee) {
-            return if live.calls.refresh(key) {
-                "refreshed"
-            } else {
-                "already-named"
-            };
+            live.calls.refresh(key);
+            return;
         }
         if !admits_proven(program, target.function, &direct) {
-            return "not-admitted";
+            return;
         }
         live.calls.bind(key, direct, self);
-        "bound"
     }
 
     /// The direct callee a rebound call of `function` at `pc` binds to, in the lane view of the
-    /// function, or why there is none.
+    /// function, or none.
     fn rebound_callee(
         &self,
         (function, pc): (u32, u32),
         (argc, target): (u16, crate::dispatch_fast::ScriptCallTarget),
-    ) -> Result<DirectCallee, &'static str> {
-        let Some(views) = self.programs.views_in_lane(self.active.program) else {
-            return Err("no-views");
-        };
-        let Some(view) = views
+    ) -> Option<DirectCallee> {
+        let views = self.programs.views_in_lane(self.active.program)?;
+        let view = views
             .get(function as usize)
-            .and_then(quench_runtime::vm::program_store::derived_lane_view)
-        else {
-            return Err("no-view");
-        };
+            .and_then(quench_runtime::vm::program_store::derived_lane_view)?;
         crate::dispatch_fast::direct_callee_in_lane(self, view, function, pc as usize, argc, target)
-            .ok_or("no-direct")
     }
 
     /// Takes `images`, links them into this VM, and keeps them for the program they were
     /// compiled from, whenever it runs.
     pub fn load_ahead_images(&mut self, mut images: AheadImages) {
-        let linked = live::install(&images.image, self);
-        if let Err(why) = &linked
-            && quench_runtime::trace::Channel::AotLanes.on()
-        {
-            eprintln!("aot-lanes: image did not link: {why}");
-        }
-        images.linked = linked.ok();
+        images.linked = live::install(&images.image, self).ok();
         // A linked image's bodies are compiled already: they enter under `--no-jit` too, as a
         // system-linked image's do (`load_linked_image`).
         // Their activations' `this` is no binding the lane checked, so the lane trusts none (`note_lane_this`).
@@ -389,40 +302,4 @@ fn lane_is_closed(
     !crosses_bodies(unit, |pc| {
         !proven_sites(program, unit, function, &image.calls, pc).is_empty()
     })
-}
-
-/// `install_ahead_body`'s census trace: the function's name and its lane body's exit sites by fact.
-fn trace_lane_census(program: &ResidualProgram, images: &AheadImages, function: u32) {
-    let name = program
-        .functions
-        .get(function as usize)
-        .and_then(|f| f.header().name.or_else(|| f.header().inferred_name))
-        .and_then(|atom| program.atoms.get(atom as usize))
-        .map_or("", |name| name);
-    let mut facts = [0usize; quench_runtime::vm::fact_edge::ExitFact::NAMES.len()];
-    let sites = images
-        .image
-        .functions
-        .get(function as usize)
-        .and_then(|f| f.lane.as_ref())
-        .map_or(&[][..], |lane| &lane.exits.sites[..]);
-    for site in sites {
-        facts[site.fact as usize] += 1;
-    }
-    let census: Vec<_> = quench_runtime::vm::fact_edge::ExitFact::NAMES
-        .iter()
-        .zip(facts)
-        .filter(|(_, count)| *count > 0)
-        .collect();
-    eprintln!(
-        "aot-lanes: install function {function} ({name}): lane body, {} exit sites {census:?}",
-        sites.len()
-    );
-}
-
-/// `rebind_ahead_call`'s trace line: only a traced run reaches it, so it is kept out of the helpers' frames.
-#[cold]
-#[inline(never)]
-fn trace_rebind(function: u32, pc: u32, callee: u32, why: &str) {
-    eprintln!("QUENCH_REBIND function={function} pc={pc} callee={callee} {why}");
 }

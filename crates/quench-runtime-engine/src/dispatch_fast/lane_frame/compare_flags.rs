@@ -16,26 +16,12 @@ pub(super) const INSTANCEOF_SLOT: u8 = 9;
 /// The slot of comparison `operator` among `COMPARE_OPERATORS`; `None` for an arithmetic operator,
 /// which no comparison jump tests.
 pub(super) const fn compare_slot(operator: u32) -> Option<u8> {
-    use oxc_ast::ast::BinaryOperator as B;
-    if operator <= B::GreaterEqualThan as u32 {
-        Some(operator as u8)
-    } else if operator == B::In as u32 {
-        Some(IN_SLOT)
-    } else if operator == B::Instanceof as u32 {
-        Some(INSTANCEOF_SLOT)
-    } else {
-        None
-    }
+    ComparisonCode::operator_slot(operator)
 }
 
 /// `compare_slot`'s inverse.
 pub(super) const fn slot_operator(slot: u8) -> u32 {
-    use oxc_ast::ast::BinaryOperator as B;
-    match slot {
-        IN_SLOT => B::In as u32,
-        INSTANCEOF_SLOT => B::Instanceof as u32,
-        slot => slot as u32,
-    }
+    ComparisonCode::slot_operator(slot)
 }
 
 /// The comparisons whose jumps also have instances that fix their operand kinds (`FLAG_COMPARE_FORMED`):

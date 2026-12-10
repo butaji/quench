@@ -394,9 +394,6 @@ impl Vm {
                 unreachable!()
             };
             let elements = array_object.elements_mut();
-            #[cfg(feature = "profile-aggregate")]
-            self.profile
-                .array_write_ownership(elements.owner_count() != 1);
             set_dense_element(elements, index, value);
             self.sync_mapped_argument(object, index, value);
             return true;
@@ -419,11 +416,6 @@ impl Vm {
         if sparse {
             self.heap.sparse_set(object, index, value);
         } else {
-            #[cfg(feature = "profile-aggregate")]
-            if let Some(array_object) = self.heap.array(object) {
-                self.profile
-                    .array_write_ownership(array_object.elements().owner_count() != 1);
-            }
             self.heap.grow_array_elements(object, |elements| {
                 elements.resize(index + 1, Value::DELETED);
                 elements.set(index, value);

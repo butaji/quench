@@ -14,37 +14,23 @@ impl Vm {
         if NumberArithmetic::from_operator(op).is_none() && !is_numeric_binary_operator(op) {
             return None;
         }
-        self.number_binary_classified(op, left, right, Value::numeric_pair(left, right))
+        self.number_binary_classified(op, Value::numeric_pair(left, right))
     }
 
     /// `number_binary` of operands whose classification `pair` is `Value::numeric_pair(left,
     /// right)`, which the caller made once and reuses here rather than classifying them again.
     /// Its result is `number_binary`'s for the same operands.
     #[inline(always)]
-    pub fn number_binary_classified(
-        &mut self,
-        op: u32,
-        left: Value,
-        right: Value,
-        pair: NumericPair,
-    ) -> Option<Value> {
+    pub fn number_binary_classified(&mut self, op: u32, pair: NumericPair) -> Option<Value> {
         let Some(operation) = NumberArithmetic::from_operator(op) else {
-            return self.tabled_number_binary(op, left, right, pair);
+            return self.tabled_number_binary(op, pair);
         };
-        let (value, path) = number_arithmetic_values(operation, pair)?;
-        self.record_binary_value_path(op, left, right, path);
-        Some(value)
+        number_arithmetic_values(operation, pair)
     }
 
     /// `number_binary_classified` for the operators past the four arithmetic ones.
     #[inline(always)]
-    pub(super) fn tabled_number_binary(
-        &mut self,
-        op: u32,
-        left: Value,
-        right: Value,
-        pair: NumericPair,
-    ) -> Option<Value> {
+    pub(super) fn tabled_number_binary(&mut self, op: u32, pair: NumericPair) -> Option<Value> {
         if !is_numeric_binary_operator(op) {
             return None;
         }
@@ -53,21 +39,9 @@ impl Vm {
         if let NumericPair::Ints(a, b) = pair
             && let Some(value) = numeric_integer_result(operator, a, b)
         {
-            self.record_binary_value_path(
-                op,
-                left,
-                right,
-                crate::profile::BinaryValuePath::IntegerFastPath,
-            );
             return Some(value);
         }
         let (left_number, right_number) = pair.as_doubles()?;
-        self.record_binary_value_path(
-            op,
-            left,
-            right,
-            crate::profile::BinaryValuePath::NumberFastPath,
-        );
         Some(Value::number(numeric_number_result(
             operator,
             left_number,
@@ -97,7 +71,6 @@ impl Vm {
             let result = self.compare_relational(p, operator, left, right)?;
             return Ok(Self::integrity_bool(result));
         }
-        self.record_binary_value_path(op, left, right, crate::profile::BinaryValuePath::Fallback);
         self.binary_slow(p, op, left, right)
     }
 
@@ -115,7 +88,6 @@ impl Vm {
         if operator == BinaryOperator::Addition {
             return self.addition_binary(p, op, left, right);
         }
-        self.record_binary_value_path(op, left, right, crate::profile::BinaryValuePath::Fallback);
         self.with_coerced_operands(
             p,
             OperandCoercion::Numeric,
@@ -141,7 +113,6 @@ impl Vm {
         left: Value,
         right: Value,
     ) -> Result<Value, JsError> {
-        self.record_binary_value_path(op, left, right, crate::profile::BinaryValuePath::Fallback);
         // ToPrimitive of a string is the string itself and concatenation never
         // collects, so string + string needs neither coercion nor extra roots.
         if self.heap.is_string(left) && self.heap.is_string(right) {

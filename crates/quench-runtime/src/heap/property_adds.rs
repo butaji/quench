@@ -63,7 +63,7 @@ impl Heap {
                 ..
             } = &mut *self;
             // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
-            let data = unsafe { object_records.get_live_mut_storing(record_id, value, properties) };
+            let data = unsafe { object_records.get_live_mut_storing(record_id, value) };
             let slot = properties.len(data.properties());
             append_property(data, properties, slot, value, shape, 0);
             slot
@@ -76,8 +76,6 @@ impl Heap {
             slot
         };
         self.settle_widened();
-        #[cfg(feature = "profile-memory")]
-        self.note_object_slots(object, _slot + 1);
     }
 
     /// `property_add` to a direct object's record at `slot`, which the caller proved its
@@ -113,12 +111,10 @@ impl Heap {
             ..
         } = &mut *self;
         // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
-        let data = unsafe { object_records.get_live_mut_storing(record_id, value, properties) };
+        let data = unsafe { object_records.get_live_mut_storing(record_id, value) };
         debug_assert_eq!(slot, properties.len(data.properties()));
         append_property(data, properties, slot, value, shape, want);
         self.settle_widened();
-        #[cfg(feature = "profile-memory")]
-        self.note_object_slots(object, slot + 1);
     }
 
     /// `record_property_add_at` out of line, for an add whose storage moves or whose store
@@ -163,8 +159,6 @@ impl Heap {
         let data = unsafe { object_records.get_live_mut_unbarriered(record_id) };
         data.append_plain(properties, slot, value, shape);
         self.settle_widened();
-        #[cfg(feature = "profile-memory")]
-        self.note_object_slots(Value::direct_object(record_id), slot + 1);
         true
     }
 }

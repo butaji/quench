@@ -96,7 +96,6 @@ impl Vm {
             programs: ProgramStore::default(),
             module: ModuleState::default(),
             cache_epochs: Default::default(),
-            profile: Default::default(),
             shapes: Shape::table(),
             shape: ShapeLayouts::new(),
             well_known_symbols: WellKnownSymbols::default(),
@@ -128,14 +127,11 @@ impl Vm {
         }
     }
 
-    /// What a VM needs once its fields exist: the idle context active, the `typeof` names
-    /// interned, and reference counting on where the `RcGc` switch asks for it.
+    /// What a VM needs once its fields exist: the idle context active and the `typeof` names
+    /// interned.
     fn initialized(mut self) -> Self {
         self.active.context = &*self.program.idle_context;
         self.intern_typeof_names();
-        if crate::trace::Dev::RcGc.on() {
-            self.heap.set_rc(true);
-        }
         self
     }
 }

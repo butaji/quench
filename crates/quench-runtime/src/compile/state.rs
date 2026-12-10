@@ -80,10 +80,6 @@ pub(super) struct Compiler<'a> {
     pub(super) constants: SiteTable<'a, Constant>,
     pub(super) functions: replay::FunctionTable<'a>,
     pub(super) errors: Vec<Diagnostic>,
-    /// Each function's free names (`free_names`), which `verify_predicted_captures` checks
-    /// against what the function's compilation captured.
-    #[cfg(feature = "verify-replay")]
-    pub(super) free_names: free_names::FreeNames,
     /// The instructions of the functions whose rewrites the load left to their first compile
     /// (`Compiler::defers_rewrites`), which bound the sites those add.
     pub(super) deferred_rewrite_code: usize,

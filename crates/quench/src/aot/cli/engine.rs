@@ -1,5 +1,5 @@
 //! The engine image `quench compile` builds for a program the Typed-Jones gate declined: the
-//! runtime and its sources, linked against the variant's support, with the residual `quench` runs first.
+//! runtime and its sources, linked against the variant's support.
 use super::*;
 
 /// The paths and choices an engine image is built from.
@@ -40,14 +40,12 @@ pub(super) fn engine_image(
         .0
         .join("images")
         .join(format!("{}.bin", super::super::compiler::NATIVE_ENTRY_UNIT));
-    let (inputs, held, saved_waits) = super::super::image::stage_image(
+    let (inputs, held) = super::super::image::stage_image(
         images.core(),
-        false,
         images.graph,
         &images.work.0,
         &native_entry,
         inputs,
-        &[],
         report,
     )?;
     let support = native_support(images, report)?;
@@ -63,7 +61,7 @@ pub(super) fn engine_image(
         report,
     )?;
     record_audit(&audit, report);
-    publish_engine(images, &staged, &saved_waits, report)
+    publish_engine(images, &staged, report)
 }
 
 /// The native support the image links against, its cargo report read or built, and recorded.
@@ -102,36 +100,10 @@ fn emit_sources(
         &images.options.target,
         super::super::compiler::ImageHost::of(images.core()),
     )?;
-    let inputs = with_residual(images, inputs, report)?;
     // A program that loads no native addon and nothing at run time needs no dynamic interface.
     let inputs = without_unneeded_interface(images.graph, inputs);
     report["self_contained"] = json!(inputs.is_self_contained());
     Ok(inputs)
-}
-
-/// `inputs` with the residual object `quench` would run the entry as, which the image runs before its engine
-/// (`residual::engine_object`): one entry file on this compiler's own triple, beside the Node host. `report` records
-/// why an image runs the engine alone.
-fn with_residual(
-    images: &EngineImage<'_>,
-    inputs: NativeImageInputs,
-    report: &mut Value,
-) -> Result<NativeImageInputs, String> {
-    if images.core() || images.graph.files.len() != 1 || !images.options.target.on_host_triple() {
-        report["residual"] =
-            json!({"status": "engine", "reason": "no residual runs before this image's engine"});
-        return Ok(inputs);
-    }
-    let path = images.work.0.join("residual.o");
-    match super::super::residual::write_engine_object(
-        images.entry,
-        &images.options.target,
-        &path,
-        report,
-    )? {
-        true => Ok(inputs.with_residual(path)),
-        false => Ok(inputs),
-    }
 }
 
 /// The report's counts of the sources the image's manifest holds.
@@ -142,19 +114,14 @@ fn record_sources(manifest: &SourceManifest, report: &mut Value) {
     report["sdk_source_views"] = json!(manifest.assets().views.len());
 }
 
-/// Removes the staged image's offline symbols, records its dependencies, and publishes it with
-/// its saved runs dumped, `engine_image`'s last step.
+/// Removes the staged image's offline symbols, records its dependencies, and publishes it,
+/// `engine_image`'s last step.
 fn publish_engine(
     images: &EngineImage<'_>,
     staged: &Path,
-    saved_waits: &[super::super::image::SavedWait],
     report: &mut Value,
 ) -> Result<(), String> {
-    let dumps = super::super::image::dump_saved_waits(staged, saved_waits, &images.work.0, report);
     remove_offline_symbols_unless_kept(staged, report)?;
-    if !dumps.is_empty() {
-        super::super::image_dump::append(staged, &dumps)?;
-    }
     report["native_dependencies"] = json!(super::super::image::native_dependencies(staged)?);
     report["status"] = json!("compiled");
     publish_image(staged, images.output, images.report_path, report)?;

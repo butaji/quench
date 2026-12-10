@@ -27,8 +27,7 @@ mod platform {
 
     impl State {
         /// A snapshot keeps the stream and whether a read is wanted, but nothing read: a
-        /// startup snapshot is taken before anything reads stdin, and a build-time evaluation
-        /// stops where the event loop would first wait for it (`aot::prefix::reach_wait`).
+        /// startup snapshot is taken before anything reads stdin.
         pub(crate) fn write_snapshot(
             &self,
             writer: &mut quench_runtime::SnapshotWriter<'_>,
@@ -176,12 +175,6 @@ mod platform {
             if matches!(state.stdin.phase, Stdin::Idle) {
                 state.stdin.phase = Stdin::Wanted;
             }
-        }
-        // A build-time evaluation saves the run at its wait for this read (`aot::prefix`): the
-        // Buffer constructor every chunk is delivered through is built now, into the saved
-        // runtime, not on the image's first chunk.
-        if crate::aot::prefix::armed() {
-            crate::host::shared_vm::commonjs::buffer_module(context)?;
         }
         Ok(context.undefined())
     }

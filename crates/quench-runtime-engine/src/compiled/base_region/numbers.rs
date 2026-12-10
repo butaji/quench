@@ -17,7 +17,7 @@ use super::repr::{Variant, variant_of};
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_runtime::dataflow::BitSet;
+use quench_runtime::bitset::BitSet;
 
 /// The frame slots (original registers) that hold a Number on every path into a row.
 type Held = BitSet;
@@ -67,10 +67,10 @@ fn checked_web(homes: &Homes, reads: &EntryReads, row: usize, web: usize) -> boo
 
 /// The state an entry at `row` holds: the slots of its live webs that its guards check.
 fn entry_state(span: &Span, homes: &Homes, webs: &Webs, reads: &EntryReads, row: usize) -> Held {
-    let mut held = Held::with_capacity(homes.orig.len().max(1));
+    let mut held = Held::new(homes.orig.len().max(1));
     for web in webs.live_at(span, row as u32) {
         if checked_web(homes, reads, row, web) {
-            held.insert(usize::from(homes.orig[web]));
+            held.insert_growing(usize::from(homes.orig[web]));
         }
     }
     held
@@ -91,9 +91,9 @@ pub(crate) fn proven_operands(
     kinds: &[Option<OperandKinds>],
     ending: Ending,
     entries: &[(u32, u32)],
-) -> quench_runtime::bitset::BitSet {
+) -> BitSet {
     let state = operand_states(span, decoded, homes, webs, reads, kinds, ending, entries);
-    quench_runtime::bitset::BitSet::from_fn(decoded.len(), |k| {
+    BitSet::from_fn(decoded.len(), |k| {
         let row = &decoded[k];
         let (true, Some(Source::Register(web))) = (reached.contains(k) && row.checked, row.a)
         else {
@@ -251,10 +251,10 @@ fn solve(
 /// The int32 state an entry at `row` holds: the slots of its live webs whose home is an int32 (a MemInt slot or an
 /// int32 pin), which the entry holds as an int32 word.
 fn int_entry_state(span: &Span, homes: &Homes, webs: &Webs, row: usize) -> Held {
-    let mut held = Held::with_capacity(homes.orig.len().max(1));
+    let mut held = Held::new(homes.orig.len().max(1));
     for web in webs.live_at(span, row as u32) {
         if homes.place(web as Register).holds_int32() {
-            held.insert(usize::from(homes.orig[web]));
+            held.insert_growing(usize::from(homes.orig[web]));
         }
     }
     held
@@ -322,7 +322,7 @@ fn write_state(
         out.remove(slot(written));
     }
     if let (true, Some(dst)) = (value, row.dst) {
-        out.insert(slot(dst));
+        out.insert_growing(slot(dst));
     }
     out
 }
@@ -392,7 +392,7 @@ pub(crate) fn self_checking(row: &Decoded, kinds: Option<&OperandKinds>) -> bool
 /// The slots of `from` in `into`.
 fn union(into: &mut Held, from: &Held) {
     for slot in from.iter() {
-        into.insert(slot);
+        into.insert_growing(slot);
     }
 }
 
@@ -409,9 +409,9 @@ pub(crate) fn entry_reads(
     let count = decoded.len();
     let capacity = homes.orig.len().max(1);
     let slot = |web: Register| usize::from(homes.orig[usize::from(web)]);
-    let mut live: Vec<Held> = vec![Held::with_capacity(capacity); count];
+    let mut live: Vec<Held> = vec![Held::new(capacity); count];
     // One scratch set, swapped in where a row's set changed: a pass allocates nothing.
-    let mut before = Held::with_capacity(capacity);
+    let mut before = Held::new(capacity);
     let mut changed = true;
     while changed {
         changed = false;
@@ -424,7 +424,7 @@ pub(crate) fn entry_reads(
             }
             if !self_checking(row, kinds.get(k).and_then(Option::as_ref)) {
                 for read in row.registers() {
-                    before.insert(slot(read));
+                    before.insert_growing(slot(read));
                 }
             }
             if !before.iter().eq(live[k].iter()) {
@@ -453,9 +453,9 @@ fn union_successors(
 
 /// The set of the frame slots `registers` name.
 fn slots(capacity: usize, registers: impl Iterator<Item = Register>) -> Held {
-    let mut held = Held::with_capacity(capacity);
+    let mut held = Held::new(capacity);
     for register in registers {
-        held.insert(usize::from(register));
+        held.insert_growing(usize::from(register));
     }
     held
 }

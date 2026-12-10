@@ -42,11 +42,7 @@ impl Vm {
         if function_receiver && !cache.function_links {
             return None;
         }
-        let hit = |value| FieldCacheHit {
-            value,
-            tier: 0,
-            depth: u16::from(cache.depth),
-        };
+        let hit = |value| FieldCacheHit { value };
         if cache.proved && cache.proved_prototype == receiver.proto_link() {
             let value = self.proved_inherited_answer(cache)?;
             return Some((hit(value), index, None));
@@ -77,11 +73,7 @@ impl Vm {
             holder: holder_value,
             depth: cache.depth,
         };
-        let hit = FieldCacheHit {
-            value,
-            tier: 0,
-            depth: u16::from(cache.depth),
-        };
+        let hit = FieldCacheHit { value };
         Some((hit, index, Some(proof)))
     }
 

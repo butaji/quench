@@ -14,9 +14,6 @@ pub(in crate::vm) enum ThenCapability {
     /// gives a fresh promise the reaction settles directly (`settle_reaction`); any other
     /// species gives a capability whose resolving functions the reaction calls.
     Species,
-    /// The caller proved the species intrinsic without guest code (`promise_species_intrinsic`):
-    /// a fresh promise, as `Species` would make, without the read.
-    ProvedIntrinsic,
     /// An internal continuation that skips the species read: a fresh intrinsic promise that
     /// the reaction settles through its own resolving functions.
     Resolving,
@@ -98,7 +95,6 @@ impl Vm {
                 Some(next) => Ok(next),
                 None => self.fresh_derived_promise(promise),
             },
-            ThenCapability::ProvedIntrinsic => self.fresh_derived_promise(promise),
             ThenCapability::Resolving => {
                 let next = self.fresh_derived_promise(promise)?;
                 let resolving = self.promise_resolving_functions(next);

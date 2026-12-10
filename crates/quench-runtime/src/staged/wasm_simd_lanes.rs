@@ -407,6 +407,7 @@ macro_rules! define_simd_operators {
             pub const ALL: &'static [Self] = &[$(Self::$name,)*];
 
             /// The operator whose tag is `tag`, in a const context (a row's OP folds to it).
+            #[cfg(stencil_build)]
             #[inline(always)]
             pub(crate) const fn from_tag(tag: u32) -> Option<Self> {
                 let mut index = 0;

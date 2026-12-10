@@ -33,7 +33,6 @@ impl Heap {
     pub(crate) fn alloc_ascii_run(&mut self, bytes: &[u8]) -> Value {
         if bytes.len() == 1
             || bytes.len() > crate::vm::wtf16::SHORT_ASCII_CAPACITY
-            || cfg!(feature = "profile-aggregate")
         {
             return self.alloc_unit_run(crate::vm::wtf16::Units::Ascii(bytes));
         }
@@ -130,19 +129,6 @@ impl Heap {
 
     #[inline]
     fn alloc_string_record(&mut self, string: JsString) -> Value {
-        #[cfg(feature = "profile-aggregate")]
-        {
-            let kind = CellKind::String as usize;
-            // Do not materialize ropes in the profiler: production charges the flat payload
-            // only when it already exists. `capacity()` flattens a rope and perturbs the
-            // allocation shape the profile is meant to observe.
-            let bytes = string.flat_unit_bytes();
-            self.gc_profile.aggregate.allocated_kinds[kind] += 1;
-            *self.allocated_variants.entry("string").or_default() += 1;
-            self.gc_profile.aggregate.allocated_payload_bytes[kind] += bytes as u64;
-            self.gc_profile.aggregate.allocated_size_buckets[kind]
-                [crate::profile::size_bucket(bytes)] += 1;
-        }
         self.charge_materialized_text();
         let payload = string.flat_unit_bytes();
         let weight = 1 + payload / payload_unit();

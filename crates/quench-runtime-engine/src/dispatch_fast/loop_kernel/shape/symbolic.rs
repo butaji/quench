@@ -22,15 +22,10 @@ pub(super) enum Sym {
     Poison,
 }
 
+use quench_runtime::staged::BinaryClass;
+
 /// A symbolic pass's operation, before lowering.
-#[derive(Clone, Copy, Debug, PartialEq)] // AUDIT(TOD-2539 #49) open work order (do it, then delete this comment; never delete it unfixed): Replace SymOp with the one number-op type derived from staged BinaryClass; delete its converter to and from NodeOp.
-pub(super) enum SymOp {
-    Arith(NumberArithmetic),
-    Bits(NumberBitwise),
-    Load { base: u16, index: (u16, i32) },
-    Iota { index: (u16, i32) },
-    Cmp(NumberRelation),
-}
+pub(super) type SymOp = KernelOp<u16, (u16, i32)>;
 
 /// Every register as its own start value (`Affine(register, 0)`).
 pub(super) fn identity(registers: usize) -> Vec<Sym> {
@@ -65,12 +60,18 @@ pub(super) fn shifted(kind: SymOp, a: Sym, b: Sym) -> Option<Sym> {
         _ => None,
     };
     let (register, offset, other, operation) = match (kind, a, b) {
-        (SymOp::Arith(operation @ NumberArithmetic::Add), Sym::Affine(register, offset), other)
-        | (SymOp::Arith(operation @ NumberArithmetic::Add), other, Sym::Affine(register, offset)) => {
-            (register, offset, other, operation)
-        }
         (
-            SymOp::Arith(operation @ NumberArithmetic::Subtract),
+            SymOp::Number(BinaryClass::Arithmetic(operation @ NumberArithmetic::Add)),
+            Sym::Affine(register, offset),
+            other,
+        )
+        | (
+            SymOp::Number(BinaryClass::Arithmetic(operation @ NumberArithmetic::Add)),
+            other,
+            Sym::Affine(register, offset),
+        ) => (register, offset, other, operation),
+        (
+            SymOp::Number(BinaryClass::Arithmetic(operation @ NumberArithmetic::Subtract)),
             Sym::Affine(register, offset),
             other,
         ) => (register, offset, other, operation),

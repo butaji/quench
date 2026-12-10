@@ -70,14 +70,6 @@ impl Stream {
         }
     }
 
-    /// The descriptor the stream writes to.
-    fn descriptor(self) -> i32 {
-        match self {
-            Stream::Stdout => libc::STDOUT_FILENO,
-            Stream::Stderr => libc::STDERR_FILENO,
-        }
-    }
-
     fn cache_key(self) -> &'static str {
         match self {
             Stream::Stdout => STDOUT,
@@ -318,9 +310,6 @@ pub(crate) use layout::{ENTRY_INDENTATION, SEPARATOR_SPACE, SINGLE_LINE_START};
 /// Whether the SDK console could colorize `stream` (`shouldColorize`): `FORCE_COLOR` is set
 /// or the stream is a terminal.
 fn may_colorize(context: &mut NativeContext<'_>, stream: Stream) -> Result<bool, RootedError> {
-    if let Some(colorize) = crate::aot::prefix::colorize(context, stream.descriptor())? {
-        return Ok(colorize);
-    }
     let process = node_state(context)
         .borrow()
         .process
@@ -328,7 +317,7 @@ fn may_colorize(context: &mut NativeContext<'_>, stream: Stream) -> Result<bool,
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     // `process.env` unread still holds this process's environment, which the variable is read
     // from directly: building the object read every variable (1.35M instructions at start-up).
-    let forced = if crate::aot::prefix::environment_unread(context)? {
+    let forced = if context.is_pending_lazy_data_property_rooted(process, "env")? {
         std::env::var_os(FORCE_COLOR).is_some()
     } else {
         let key = context.string_rooted("env");

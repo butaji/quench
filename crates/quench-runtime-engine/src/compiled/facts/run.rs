@@ -71,7 +71,7 @@ impl<'a> Seeds<'a> {}
 pub(crate) struct Text<'a> {
     pub(crate) entry: usize,
     pub(crate) instructions: &'a [WideInstruction],
-    pub(crate) leaders: &'a quench_runtime::dataflow::BitSet,
+    pub(crate) leaders: &'a quench_runtime::bitset::BitSet,
     pub(crate) constants: &'a [Constant],
     pub(crate) written: &'a dyn Fn(WideInstruction) -> super::Writes,
     pub(crate) own_shape: &'a dyn Fn(usize) -> Option<(Register, u32)>,

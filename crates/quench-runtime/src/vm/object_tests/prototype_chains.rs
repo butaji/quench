@@ -57,8 +57,6 @@ fn inherited_field_cache_reads_live_object_prototype_data() {
             .any(|entry| entry.holder != NO_FIELD_HOLDER),
         "ordinary receivers should cache an immediate-prototype data property"
     );
-    #[cfg(feature = "profile-aggregate")]
-    assert!(vm.profile.field_cache_depths[1] > 0);
 }
 
 /// The `source` text of `direct_object_field_cache_probes_nonordinary_prototype_holder`.
@@ -83,8 +81,6 @@ fn direct_object_field_cache_probes_nonordinary_prototype_holder() {
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
         let program = compile(source, "direct-object-holder-cache.js").unwrap();
         program.compile_released();
-        #[cfg(feature = "profile-aggregate")]
-        let depth_one_hits_before = vm.profile.field_cache_depths[1];
         vm.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), ["41", "41", "41"], "{mode}");
 
@@ -102,8 +98,6 @@ fn direct_object_field_cache_probes_nonordinary_prototype_holder() {
                     .iter()
                     .any(|entry| entry.holder != NO_FIELD_HOLDER)
             );
-            #[cfg(feature = "profile-aggregate")]
-            assert!(vm.profile.field_cache_depths[1] - depth_one_hits_before >= 2);
         }
     }
 }
@@ -137,8 +131,6 @@ fn direct_object_field_cache_probes_megamorphic_prototype_holders() {
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(source, "direct-object-megamorphic-holder-cache.js").unwrap();
     program.compile_released();
-    #[cfg(feature = "profile-aggregate")]
-    let tier_two_hits_before = vm.profile.field_cache_tiers[2];
     vm.execute(&program).unwrap();
     assert_eq!(output.borrow().as_slice(), ["41", "42", "43", "42", "43"]);
 
@@ -158,8 +150,6 @@ fn direct_object_field_cache_probes_megamorphic_prototype_holders() {
     holder_shapes.dedup();
     assert!(holder_shapes.len() >= 3, "{holder_shapes:?}");
 
-    #[cfg(feature = "profile-aggregate")]
-    assert!(vm.profile.field_cache_tiers[2] > tier_two_hits_before);
 }
 
 #[test]

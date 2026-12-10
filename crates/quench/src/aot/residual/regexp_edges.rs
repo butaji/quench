@@ -201,7 +201,6 @@ impl Site {
 }
 
 /// Starts literal site `site`'s new object: its `lastIndex` is 0.
-#[unsafe(no_mangle)]
 pub(super) extern "C" fn quench_regexp_reset(site: i64) {
     let Ok(site) = usize::try_from(site) else {
         return;
@@ -218,7 +217,6 @@ pub(super) extern "C" fn quench_regexp_reset(site: i64) {
 ///
 /// # Safety
 /// `pattern`, `flags` and `subject` address string values.
-#[unsafe(no_mangle)]
 pub(super) unsafe extern "C" fn quench_regexp_find(
     site: i64,
     pattern: *const u8,
@@ -256,7 +254,6 @@ pub(super) unsafe extern "C" fn quench_regexp_find(
 ///
 /// # Safety
 /// `pattern`, `flags`, `subject` and `replacement` address string values.
-#[unsafe(no_mangle)]
 pub(super) unsafe extern "C" fn quench_regexp_replace(
     site: i64,
     pattern: *const u8,

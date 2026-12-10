@@ -144,7 +144,7 @@ impl Vm {
         }
     }
 
-    pub(super) fn typed_array_view(&self, object: Value) -> Option<TypedArrayView> {
+    pub(in crate::vm) fn typed_array_view(&self, object: Value) -> Option<TypedArrayView> {
         match self.heap.get(object) {
             Some(Cell::TypedArray {
                 object,

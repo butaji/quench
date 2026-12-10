@@ -12,7 +12,7 @@ use crate::heap::PrivateBrand;
 
 /// The TypeErrors of invalid private-name access over the slots this module stores.
 #[path = "private_refusals.rs"]
-pub(in crate::vm) mod refusals;
+pub(crate) mod refusals;
 
 /// The bit of a private key's name that marks a brand-only entry (a private method or
 /// accessor the object carries); atoms stay below it.

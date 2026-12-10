@@ -84,16 +84,6 @@ fn store_capture_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     }
 }
 
-/// `step_of` for any operation.
-#[inline(always)]
-pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

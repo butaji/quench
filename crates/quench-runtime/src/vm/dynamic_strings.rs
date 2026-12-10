@@ -17,6 +17,7 @@ impl Vm {
     }
 
     #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn intern_dynamic_value(&mut self, text: JsString) -> Value {
         let hash = text.units().text_hash();
         if let Some(value) = self.dynamic_string(hash)
@@ -25,8 +26,6 @@ impl Vm {
                 .string(value)
                 .is_some_and(|candidate| candidate == &text)
         {
-            #[cfg(feature = "profile-aggregate")]
-            self.profile.dynamic_string(true);
             return value;
         }
         self.insert_dynamic_string(text, hash)
@@ -44,8 +43,6 @@ impl Vm {
     /// Allocates and interns `text`, whose text hash is `hash`; the record keeps the hash
     /// unless its text is inline, whose hash is made on each use.
     fn insert_dynamic_string(&mut self, text: JsString, hash: TextHash) -> Value {
-        #[cfg(feature = "profile-aggregate")]
-        self.profile.dynamic_string(false);
         let kept = !text.hashes_inline();
         let value = self.heap.alloc_string(text);
         if kept {

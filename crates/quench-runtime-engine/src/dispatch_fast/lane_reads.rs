@@ -21,15 +21,13 @@ pub(crate) struct Reads {
 /// The running function's plain local slots, read as the general loop reads them.
 #[derive(Clone, Copy)]
 struct LocalReads {
-    context: *mut (),
-    read: fn(*mut (), u16) -> Option<Value>,
+    context: *mut LaneContext,
 }
 
 /// The capture slots past the running function's own, read by the lane's lookups.
 #[derive(Clone, Copy)]
 struct CaptureReads {
-    context: *mut (),
-    read: fn(*mut (), u16, u16, bool) -> Option<Value>,
+    context: *mut LaneContext,
 }
 
 impl Reads {
@@ -44,14 +42,10 @@ impl Reads {
     /// The reads of a comparison jump of the running lane's `cx`, whose record holds `immediate`.
     #[inline(always)]
     pub(crate) fn of_jump(cx: *mut LaneContext, immediate: Option<Value>) -> Self {
-        let context: *mut () = cx.cast();
         Self {
             constants: unsafe { (*cx).constants },
             immediate,
-            locals: Some(LocalReads {
-                context,
-                read: |context, slot| plain_local_operand(context.cast::<LaneContext>(), slot),
-            }),
+            locals: Some(LocalReads { context: cx }),
             captures: None,
         }
     }
@@ -70,12 +64,7 @@ impl Reads {
     #[inline(always)]
     pub(crate) fn of_captures(cx: *mut LaneContext) -> Self {
         Self {
-            captures: Some(CaptureReads {
-                context: cx.cast(),
-                read: |context, depth, slot, root| {
-                    capture_slot_read(context.cast::<LaneContext>(), depth, slot, root)
-                },
-            }),
+            captures: Some(CaptureReads { context: cx }),
             ..Self::NONE
         }
     }
@@ -93,8 +82,8 @@ impl Reads {
                     .copied()
             }),
             OperandKind::Local => {
-                let LocalReads { context, read } = self.locals?;
-                read(context, operand.payload())
+                let LocalReads { context } = self.locals?;
+                plain_local_operand(context, operand.payload())
             }
             OperandKind::Register | OperandKind::Field => None,
         }
@@ -105,22 +94,21 @@ impl Reads {
     /// makes no call; anything else is the lane's walk (`capture_slot_read`).
     #[inline(always)]
     pub(crate) fn capture(&self, depth: u16, slot: u16, root: bool) -> Option<Value> {
-        let CaptureReads { context, read } = self.captures?;
+        let CaptureReads { context } = self.captures?;
         // The function's own scope is the walk handler's (`capture_slot_read`): no call, so a row
         // whose read misses only tail-calls its miss and keeps no stack frame.
         if !root && depth == 0 {
             return None;
         }
         if !root {
-            let cx = context.cast::<LaneContext>();
-            let env = unsafe { (*cx).registers }.env();
+            let env = unsafe { (*context).registers }.env();
             if !env.is_deleted()
-                && let Some(value) = linked_capture(unsafe { vm(cx) }, env, depth, slot)
+                && let Some(value) = linked_capture(unsafe { vm(context) }, env, depth, slot)
             {
                 return Some(value);
             }
         }
-        read(context, depth, slot, root)
+        capture_slot_read(context, depth, slot, root)
     }
 }
 

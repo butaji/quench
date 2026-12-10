@@ -20,10 +20,6 @@ pub enum OperandKind {
     Field = 2,
     Local = 3,
 }
-#[cfg(feature = "profile-aggregate")]
-impl OperandKind {
-    pub(crate) const COUNT: usize = Self::Local as usize + 1;
-}
 
 impl Operand {
     const TAG_SHIFT: u16 = 14;
@@ -67,6 +63,7 @@ impl Operand {
         Self::new(OperandKind::Local, slot)
     }
 
+    #[cfg(test)]
     #[inline]
     pub(crate) fn tag(self) -> u16 {
         self.0 >> Self::TAG_SHIFT

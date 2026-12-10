@@ -78,13 +78,6 @@ impl Vm {
         ))
     }
 
-    /// The encoded `prototype` link `instanceof constructor` tests a chain for, where the steady case proved
-    /// the constructor (`proved_constructor`).
-    pub(super) fn instanceof_link(&self, constructor: Value) -> Option<u32> {
-        self.proved_constructor(constructor)
-            .map(|(_, link, _)| link)
-    }
-
     /// The facts a lowering may take of `instanceof constructor` as Stable, from what the steady case
     /// remembers of the constructor (`proved_constructor`): `None` where the steady case has not proved them.
     pub fn instanceof_fact(

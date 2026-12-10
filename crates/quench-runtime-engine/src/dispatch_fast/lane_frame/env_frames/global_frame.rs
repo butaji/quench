@@ -37,7 +37,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
             return None;
         };
         // SAFETY: the reader was made for the lane context this frame runs in.
-        let value = unsafe { (host.read_name)(host.cx, read, atom) }?;
+        let value = unsafe { super::lane_values::name_value_in_lane(host.cx, read, atom) }?;
         self.registers.set(destination, value);
         Some(())
     }
@@ -56,7 +56,9 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
         let value = match host.name? {
             NameBinding::Undefined => Value::UNDEFINED,
             // SAFETY: the reader was made for the lane context this frame runs in.
-            NameBinding::Read(read) => unsafe { (host.read_name)(host.cx, read, atom) }?,
+            NameBinding::Read(read) => {
+                unsafe { super::lane_values::name_value_in_lane(host.cx, read, atom) }?
+            }
         };
         self.registers.set(destination, value);
         Some(())
@@ -71,9 +73,9 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
         value: u64,
         _initialize: bool,
     ) -> Option<()> {
-        let GlobalStore { cx, hint, store } = self.global_store?;
+        let GlobalStore { cx, hint } = self.global_store?;
         // SAFETY: the store was made for the lane context this frame runs in.
-        unsafe { store(cx, hint, atom, Value::from_bits(value)) }.then_some(())
+        unsafe { global_name_store(cx, hint, atom, Value::from_bits(value)) }.then_some(())
     }
 
     /// `LoadGlobalLexical`'s read in the lane context (`global_lexical_in_lane`).
@@ -85,7 +87,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
     ) -> Option<(u64, Boxing)> {
         let host = self.host?;
         // SAFETY: the host's context is the running lane's.
-        let value = unsafe { global_lexical_in_lane(host.cx.cast(), declaration) }?;
+        let value = unsafe { global_lexical_in_lane(host.cx, declaration) }?;
         Some((value.to_bits(), Boxing::Value))
     }
 
@@ -100,7 +102,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
         let host = self.host?;
         let value = self.read_value(source);
         // SAFETY: the host's context is the running lane's.
-        unsafe { global_lexical_assign_in_lane(host.cx.cast(), declaration, value) }
+        unsafe { global_lexical_assign_in_lane(host.cx, declaration, value) }
             .then_some(value.to_bits())
     }
 }

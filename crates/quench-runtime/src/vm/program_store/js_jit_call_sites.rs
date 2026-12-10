@@ -134,24 +134,6 @@ impl ProgramStore {
         attempts % JS_JIT_CALL_DIAGNOSTIC_SAMPLE_INTERVAL == 0
     }
 
-    #[cfg(any(all(test, not(quench_profiled)), feature = "test-support"))]
-    pub(in crate::vm) fn js_jit_call_site_counts(
-        &self,
-        id: ProgramId,
-        function: u32,
-    ) -> Option<Vec<JsJitCallSiteCountRow>> {
-        self.js_jit_diagnostics
-            .as_ref()?
-            .get(&(id.raw(), function))
-            .map(|counters| {
-                counters
-                    .call_sites
-                    .iter()
-                    .map(call_site_count_row)
-                    .collect()
-            })
-    }
-
     pub fn record_js_jit_fallback_entry(&mut self, id: ProgramId, function: u32) {
         if let Some(counters) = self
             .js_jit_diagnostics
@@ -179,38 +161,6 @@ impl ProgramStore {
                 .saturating_add(inclusive_ns);
         }
     }
-}
-
-/// One call site as the diagnostics probe reports it: `pc`, `opcode`, attempts, outcomes,
-/// direct target, its call counts, sampled calls and sampled nanoseconds.
-#[cfg(any(all(test, not(quench_profiled)), feature = "test-support"))]
-type JsJitCallSiteCountRow = (
-    u32,
-    u16,
-    u64,
-    [u64; JsJitCallOutcome::COUNT],
-    Option<(u32, u32)>,
-    u64,
-    u64,
-    u64,
-    u64,
-    [u64; JsJitCallOutcome::COUNT],
-);
-
-#[cfg(any(all(test, not(quench_profiled)), feature = "test-support"))]
-fn call_site_count_row(site: &JsJitCallSiteCounters) -> JsJitCallSiteCountRow {
-    (
-        site.pc,
-        site.opcode,
-        site.attempts,
-        site.outcomes,
-        site.direct_target,
-        site.direct_target_calls,
-        site.alternate_target_calls,
-        site.other_target_calls,
-        site.sampled_calls,
-        site.sampled_call_ns,
-    )
 }
 
 /// The row for `(pc, opcode)`, inserted in key order the first time it is counted.

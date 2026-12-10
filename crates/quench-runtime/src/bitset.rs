@@ -147,6 +147,13 @@ impl BitSet {
         }
     }
 
+    /// Removes and returns the lowest member.
+    pub fn pop_first(&mut self) -> Option<usize> {
+        let index = self.iter().next()?;
+        self.remove(index);
+        Some(index)
+    }
+
     /// Raises the bound to `len`; new positions are not members.
     pub(crate) fn grow(&mut self, len: usize) {
         if len > self.len {
@@ -156,7 +163,7 @@ impl BitSet {
     }
 
     /// Removes every member, keeping the bound.
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.words.fill(0);
     }
 

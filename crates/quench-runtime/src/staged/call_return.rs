@@ -99,6 +99,24 @@ pub fn step_activation_return_of<S: ScriptReturn>(
     step_return_past_header_of(stage, value)
 }
 
+/// Primitives for completing a constant return (`LoadConst` paired with `Return`): tries the
+/// common script activation completion, else the remaining activation completion forms.
+#[cfg(not(stencil_build))]
+pub trait ConstantReturn: ScriptReturn {
+    fn complete_other(&mut self, value: Self::Value) -> Option<Self::Returned>;
+}
+
+/// Completes a constant return with `value`, falling back to `None` when the paired `Return`
+/// record should run (e.g., implicit constructor receiver substitution).
+#[cfg(not(stencil_build))]
+#[inline]
+pub fn step_constant_return_of<S: ConstantReturn>(
+    stage: &mut S,
+    value: S::Value,
+) -> Option<S::Returned> {
+    step_activation_return_of(stage, value).or_else(|| stage.complete_other(value))
+}
+
 /// What a script frame's completion is to a returning chain (`step_returning_chain_of`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ChainCompletion {

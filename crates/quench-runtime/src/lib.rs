@@ -1,7 +1,7 @@
 #![deny(warnings)]
-// The v2-merged sync left items both sides added in different places, one copy unused, and AOT items
-// named in wider interfaces than their types: allowed until the merge's dead copies are removed.
-#![allow(dead_code, private_interfaces, private_bounds, unused_features)]
+#![allow(private_interfaces, private_bounds, unused_features)]
+// A static image's support leaves out the front end (`source`): the compiler is then unreachable.
+#![cfg_attr(not(feature = "source"), allow(dead_code))]
 #![feature(rust_preserve_none_cc)]
 // Lane handlers dispatch their successor with `become`, so every dispatch is a sibling jump
 // whatever the handler body keeps on its stack (`vm::dispatch_fast`).
@@ -52,6 +52,13 @@ pub mod property_names {
     pub use crate::const_text::same_text;
 }
 
+/// Private-member and foreign-receiver TypeError wording shared with host builtin modules.
+pub mod private_refusals {
+    pub use crate::vm::private_slots::refusals::{
+        receiver_instance_message, undeclared_private_read_message,
+    };
+}
+
 pub use execution_interrupt::ExecutionInterrupt;
 #[cfg(unix)]
 pub use vm::NativeFaultHandler;
@@ -80,15 +87,6 @@ pub mod heap;
 #[doc(hidden)]
 #[cfg(not(feature = "test-support"))]
 pub(crate) mod heap;
-#[cfg_attr(
-    not(all(
-        target_os = "linux",
-        any(target_arch = "x86_64", target_arch = "aarch64")
-    )),
-    allow(dead_code)
-)]
-#[doc(hidden)]
-pub mod jit_coverage;
 #[doc(hidden)]
 pub mod jit_mode;
 /// What the runtime's library layers may name of the heap (`library_surface`).
@@ -100,16 +98,12 @@ pub mod webs;
 pub use jit_mode::JitMode;
 pub mod clock;
 mod const_text;
-mod fact_stats;
 pub mod fallback;
 #[doc(hidden)]
 pub mod host;
 #[doc(hidden)]
 pub mod integer_conversion;
 mod line_terminators;
-#[cfg(any(feature = "profile-memory", feature = "profile-allocator"))]
-#[doc(hidden)]
-pub mod memory_edge;
 #[doc(hidden)]
 pub mod module_identity;
 /// `toFixed` and `toPrecision` text, shared with the AOT image.
@@ -122,8 +116,6 @@ mod number_radix;
 mod number_shortest;
 #[doc(hidden)]
 pub mod number_to_string;
-#[doc(hidden)]
-pub mod profile;
 #[doc(hidden)]
 pub mod snapshot;
 #[doc(hidden)]
@@ -165,14 +157,12 @@ pub use compile::{CompilePhase, Diagnostic, Engine, set_compile_phase_boundary};
 pub use heap::layouts::fixed_table_range as fixed_layout_table_range;
 pub use heap::{
     HeapMemoryComposition, MemoryPolicy, RootId, double_read_run, double_stores_present,
-    double_word, double_write_run, memory_mix_has, word_read_run, word_stores_present,
+    double_word, double_write_run, word_read_run, word_stores_present,
 };
 pub use host::{
     CapabilityId, Host, HostContext, HostExecutionContext, HostGlobal, ModuleLoadError,
     ModuleLoadErrorKind, ModuleSource, SystemHost, WasmFrontend, WasmHostFunctionId, WasmHostValue,
 };
-#[cfg(any(feature = "profile-memory", feature = "profile-allocator"))]
-pub use memory_edge::report_allocator_memory;
 pub use module_identity::normalized_text as normalized_module_name;
 pub use snapshot::{SnapshotReader, SnapshotWriter};
 pub use stack::{STACK_BUDGET_BYTES, STACK_HEADROOM_BYTES, WORKER_STACK_SIZE};

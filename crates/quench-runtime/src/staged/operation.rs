@@ -256,12 +256,6 @@ impl Operation<u64, ()> {
         super::calls(instruction.op())
     }
 
-    /// Whether `instruction` is an ordinary call through its callee register, with a window or a
-    /// spread array of arguments (`Call`, `CallArray`).
-    pub(crate) fn is_ordinary_call(instruction: WideInstruction) -> bool {
-        instruction.op().is_ordinary_call()
-    }
-
     /// Whether `instruction` constructs (`Construct`), with its callee and arguments in registers.
     pub(crate) fn is_construction(instruction: WideInstruction) -> bool {
         super::constructs(instruction.op())

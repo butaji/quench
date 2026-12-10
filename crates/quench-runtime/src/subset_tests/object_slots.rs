@@ -230,6 +230,7 @@ const FORWARDING_CONSTRUCTOR_OUTPUT: &str = r##"{"x":2}
 {"z":3,"w":1}
 {"z":3,"w":1}"##;
 
+#[test]
 fn forwarding_constructors_keep_their_initializers_constant_fields() {
     // Two closures of one forwarding constructor (`this.initialize.apply(this, arguments)`)
     // whose initializers differ: the plan a forwarded construction records keeps which of

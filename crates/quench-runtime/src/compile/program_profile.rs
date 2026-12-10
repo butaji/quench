@@ -1,5 +1,5 @@
 //! A compiled program's owned bytes (`ProgramFootprint`): what the collector weighs a
-//! reclaimable program by, and what `QUENCH_TRACE=memory` attributes, one JSON line per program.
+//! reclaimable program by.
 use crate::bytecode::{
     Atom, BindingSite, Constant, EnvironmentClone, FieldSite, Function, FunctionSlot, Handler,
     Instr, LocalRegister, MethodSite, ObjectSite, RegExpLiteralSite, Register, ResidualProgram,
@@ -118,43 +118,6 @@ impl ProgramFootprint {
             + self.constants
             + self.sites
             + self.register_roots
-    }
-
-    #[cfg(feature = "profile-memory")]
-    pub(super) fn report(program: &ResidualProgram) {
-        let footprint = Self::of(program);
-        eprintln!(
-            "{{\"kind\":\"quench-program-memory\",\"name\":{:?},\"source_bytes\":{},\"functions\":{},\
-             \"function_record_size\":{},\"function_records\":{},\"code\":{},\"wide\":{},\
-             \"positions\":{},\"handlers\":{},\"atom_lists\":{},\"layout\":{},\"constants\":{},\
-             \"sites\":{},\"register_roots\":{}}}",
-            program.source_name,
-            footprint.source,
-            program.functions.len(),
-            size_of::<Function>(),
-            footprint.function_records,
-            footprint.code,
-            footprint.wide,
-            footprint.positions,
-            footprint.records.handlers,
-            footprint.atom_lists,
-            footprint.layout,
-            footprint.constants,
-            footprint.sites,
-            footprint.register_roots,
-        );
-    }
-}
-
-/// The arena a compilation parsed its program into, reported when `QUENCH_TRACE=memory` is set.
-#[cfg(feature = "profile-memory")]
-pub(super) fn report_parse_arena(allocator: &oxc_allocator::Allocator) {
-    if crate::trace::Channel::Memory.on() {
-        eprintln!(
-            "{{\"kind\":\"quench-oxc-memory\",\"used\":{},\"capacity\":{}}}",
-            allocator.used_bytes(),
-            allocator.capacity(),
-        );
     }
 }
 

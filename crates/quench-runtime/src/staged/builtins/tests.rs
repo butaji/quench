@@ -201,7 +201,7 @@ fn is_integral_takes_integers_and_leaves_fractions_nan_and_infinities() {
         (Value::NULL, false),
     ] {
         assert_eq!(
-            concrete_is_integral(value),
+            concrete_number_predicate(crate::staged::call_native::NumberNative::IsInteger, value),
             expected,
             "{:#x}",
             value.to_bits()

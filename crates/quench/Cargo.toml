@@ -22,17 +22,9 @@ native-execution = ["quench-runtime/native-execution", "quench-layers/native-exe
 intl = ["quench-runtime/intl", "quench-layers/intl"]
 tzdb = ["quench-runtime/tzdb", "quench-layers/tzdb"]
 wasm = ["quench-runtime/wasm", "quench-layers/wasm"]
-# Compatibility alias: AOT code is always compiled.
-aot = ["bundled-sources", "native-execution"]
-profile-memory = ["quench-runtime/profile-memory", "quench-layers/profile-memory"]
-profile-gc-time = ["quench-runtime/profile-gc-time", "quench-layers/profile-gc-time"]
-profile-native-ops = ["native-execution", "quench-runtime/profile-native-ops", "quench-layers/profile-native-ops"]
-verify-replay = ["quench-runtime/verify-replay", "quench-layers/verify-replay"]
 tier-stress = ["quench-runtime/tier-stress", "quench-layers/tier-stress"]
-profile-allocator = ["quench-runtime/profile-allocator", "quench-layers/profile-allocator"]
 
 [dependencies]
-quench-js-check = { path = "../quench-js-check" }
 quench-runtime = { path = "../quench-runtime", default-features = false }
 quench-regexp = { path = "../quench-regexp" }
 quench-layers = { path = "../quench-layers", default-features = false }
@@ -47,7 +39,6 @@ base64 = "0.22"
 hex = "0.4"
 memchr = "2"
 rustc-hash = "2.1"
-foldhash = "0.2"
 openssl = "0.10"
 openssl-sys = "0.9"
 foreign-types = "0.3"
@@ -63,10 +54,8 @@ quench-stack = { path = "../quench-stack" }
 url = { version = "2", features = ["expose_internals"] }
 brotli = "7"
 encoding_rs = "0.8"
-crc32fast = "1"
 libm = "=0.2.16"
 idna = "1"
-unicode-normalization = "0.1"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 libc = "0.2"
 socket2 = { version = "0.6", features = ["all"] }

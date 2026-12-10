@@ -65,22 +65,69 @@ lane_handler! {
     }
 }
 
+struct ConstantReturnStage<const LEAF: u8> {
+    script: completions::LaneScriptReturn<LEAF>,
+    next: Ip,
+}
+
+impl<const LEAF: u8> quench_runtime::staged::call_return::ScriptReturn
+    for ConstantReturnStage<LEAF>
+{
+    type Value = Value;
+    type Returned = Resumed;
+    fn leaf(&self) -> bool {
+        self.script.leaf()
+    }
+    fn leaf_header(&mut self, value: Value) -> Option<Resumed> {
+        self.script
+            .leaf_header(value)
+            .map(|res| completions::resumed_script(self.script.cx, res))
+    }
+    fn complete_leaf(&mut self, value: Value) -> Option<Resumed> {
+        self.script
+            .complete_leaf(value)
+            .map(|res| completions::resumed_script(self.script.cx, res))
+    }
+    fn plain_header(&mut self, value: Value) -> Option<Resumed> {
+        self.script
+            .plain_header(value)
+            .map(|res| completions::resumed_script(self.script.cx, res))
+    }
+    fn returning_run(&mut self) -> Option<usize> {
+        self.script.returning_run()
+    }
+    fn pop_returning(&mut self, above: usize) {
+        self.script.pop_returning(above);
+    }
+    fn side_return(&mut self, value: Value) -> Option<Resumed> {
+        self.script
+            .side_return(value)
+            .map(|res| completions::resumed_script(self.script.cx, res))
+    }
+}
+
+impl<const LEAF: u8> quench_runtime::staged::call_return::ConstantReturn
+    for ConstantReturnStage<LEAF>
+{
+    fn complete_other(&mut self, value: Value) -> Option<Resumed> {
+        complete_returning_in_lane(self.script.cx, self.next, value)
+    }
+}
+
 return_handler! {
     /// `LoadConst` of the register the next record, a `Return`, returns
-    /// (`specialize_constant_returns`): the constant's return in one record, as `return;` and
-    /// `return null;` compile. Any return past the common one completes as the `Return` record
-    /// after it does (`return_other_in_lane`): a constructor's implicit `return;` substitutes its
-    /// receiver in the lane, where the general step materialized every activation to run it.
+    /// (`specialize_constant_returns`): the constant's return in one record (`step_constant_return_of`).
+    /// Any return past the common one completes as the `Return` record after it does: a
+    /// constructor's implicit `return;` substitutes its receiver in the lane.
     pub(super) fn return_constant_miss<LEAF: u8>(cx, r, ip, i, view) {
         let value = i.constant();
-        // The common return is the `Return` row's own staged step (`step_activation_return_of`).
-        if let Some(returned) = quench_runtime::staged::call_return::step_activation_return_of(
-            &mut completions::LaneScriptReturn::<LEAF>::running(cx),
-            value,
-        ) {
-            resume!(cx, completions::resumed_script(cx, returned))
-        }
-        if let Some(resumed) = complete_returning_in_lane(cx, following(ip), value) {
+        let mut stage = ConstantReturnStage {
+            script: completions::LaneScriptReturn::<LEAF>::running(cx),
+            next: following(ip),
+        };
+        if let Some(resumed) =
+            quench_runtime::staged::call_return::step_constant_return_of(&mut stage, value)
+        {
             resume!(cx, resumed)
         }
         // The `LoadConst`, then its `Return` record (`specialize_constant_returns` pairs them on

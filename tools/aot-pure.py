@@ -29,6 +29,12 @@ def benches():
     return [(row[0], int(row[1])) for row in rows]
 
 
+def first_line(done):
+    """The first line of a refused or failed compile's output, or a note that it printed none."""
+    lines = (done.stdout + done.stderr).strip().splitlines()
+    return (lines[0] if lines else "no output")[:300]
+
+
 def ir_per_run(quench, bench, work):
     """The image's Ir per run (module docstring), or a problem string."""
     source = os.path.join(work, bench + "-k.js")
@@ -38,7 +44,7 @@ def ir_per_run(quench, bench, work):
     env = dict(board.CLEAN_ENV, XDG_CACHE_HOME=tempfile.mkdtemp(dir=work), QUENCH_STARTUP_SNAPSHOT="off")
     built = subprocess.run([quench, "compile", source, "-o", image], env=env, capture_output=True, text=True, timeout=600)
     if built.returncode != 0 or not os.path.exists(image):
-        return "K runner refused: " + (built.stdout + built.stderr).strip()[:300]
+        return "K runner refused: " + first_line(built)
     runs = {}
     for k in (LO, HI):
         job = (f"{bench}-{k}", [breakdown.fresh_copy(work, image), str(k)], os.path.join(work, f"{bench}-{k}.cg"),
@@ -56,7 +62,7 @@ def check(quench, bench, work):
     env = dict(board.CLEAN_ENV, XDG_CACHE_HOME=tempfile.mkdtemp(dir=work), QUENCH_STARTUP_SNAPSHOT="off")
     built = subprocess.run([quench, "compile", source, "-o", image], env=env, capture_output=True, text=True, timeout=600)
     if built.returncode != 0 or not os.path.exists(image):
-        return "refused: " + (built.stdout + built.stderr).strip().splitlines()[0][:300]
+        return "refused: " + first_line(built)
     ran = subprocess.run([image], env=env, capture_output=True, text=True, timeout=600)
     if ran.returncode != 0 or "ERR " in ran.stdout or "Score " not in ran.stdout:
         return "image failed: status %d %s" % (ran.returncode, (ran.stdout + ran.stderr)[-300:])

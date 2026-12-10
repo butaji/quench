@@ -17,9 +17,6 @@ pub(crate) unsafe extern "C" fn body_construct_helper(
 ) -> u64 {
     let cx = context as usize as *mut LaneContext;
     let mut moved = true;
-    if quench_runtime::trace::Channel::BodyLeave.on() {
-        crate::dispatch_fast::lane_body_stats::take_decline();
-    }
     let status = native_frames::in_innermost_frame(cx, || unsafe {
         body_construct_in_lane(cx, call_pc, &mut moved)
     });
@@ -29,7 +26,6 @@ pub(crate) unsafe extern "C" fn body_construct_helper(
     if moved {
         unsafe { refresh_body_bases(context) };
     }
-    note_call_status(cx, "construct", call_pc, status);
     status
 }
 

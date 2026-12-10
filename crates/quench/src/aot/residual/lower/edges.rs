@@ -46,7 +46,7 @@ pub(in crate::aot::residual) const EDGES: [(&str, &[T], &[T]); 45] = [
     ("quench_array_reserve", &[T::P, T::I64, T::I64, T::I64], &[]),
     ("quench_input_line", &[], &[T::P, T::I64]),
     ("quench_withhold", &[], &[]),
-    ("quench_restart", &[T::I64], &[]),
+    ("quench_restart", &[], &[]),
     ("quench_strings_equal", &[T::P, T::P], &[T::I8]),
     (
         "quench_regexp_find",

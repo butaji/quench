@@ -5,8 +5,6 @@ pub(super) const DICTIONARY_TRIGGER_MODULE_NAMESPACE: u16 = 4;
 /// The closure and descriptor shape caches of a realm: one slot per way.
 pub(super) const CLOSURE_SHAPE_SLOTS: usize = 2;
 pub(super) const DESCRIPTOR_SHAPE_SLOTS: usize = 2;
-/// The rows of the register-width report: the most dispatching functions it names.
-pub(super) const REPORTED_DISPATCH_ROWS: usize = 15;
 /// The argument positions the natives read by meaning (`args.get(position)`), shared by the
 /// natives that take the same argument at the same position.
 pub(super) const ARGUMENTS_LIST_ARGUMENT: usize = 2;
