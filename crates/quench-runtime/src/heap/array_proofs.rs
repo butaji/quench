@@ -177,7 +177,7 @@ impl ArrayStorageProofs {
             && !array.is_frozen()
             && array.arguments_map().is_none()
             && !array.was_used_as_prototype();
-        let double = array.elements().is_double();
+        let double = !array.is_inline_elements() && array.elements().is_double();
         self.declined = self.declined & !(1 << slot) | u8::from(double) << slot;
         self.bases[slot] = MaybeUninit::new(base);
         if double {

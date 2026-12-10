@@ -109,14 +109,14 @@ impl Vm {
 
     pub(super) fn has_own_array_index(&self, target: Value, index: usize) -> bool {
         self.array_descriptor(target, index).is_some()
-            || self.heap.array_elements(target).is_some() && self.own_element_present(target, index)
+            || self.heap.array(target).is_some() && self.own_element_present(target, index)
     }
 
     /// Whether `holder` stores an element at `index`, densely or sparsely.
     pub(super) fn own_element_present(&self, holder: Value, index: usize) -> bool {
         self.heap
-            .array_elements(holder)
-            .is_some_and(|elements| elements.get(index).is_some_and(|value| !value.is_deleted()))
+            .array(holder)
+            .is_some_and(|array| array.element_at(index).is_some_and(|value| !value.is_deleted()))
             || self
                 .heap
                 .sparse_get(holder, index)
@@ -165,14 +165,14 @@ impl Vm {
     }
 
     pub(super) fn array_present_indices(&self, target: Value) -> Vec<usize> {
-        let Some(elements) = self.heap.array_elements(target) else {
+        let Some(array) = self.heap.array(target) else {
             return Vec::new();
         };
-        let length = self.heap.sparse_length(target).unwrap_or(elements.len());
+        let length = self.heap.sparse_length(target).unwrap_or(array.element_len());
         let mut indices = (0..length)
             .filter(|index| {
-                elements
-                    .get(*index)
+                array
+                    .element_at(*index)
                     .filter(|value| !value.is_deleted())
                     .or_else(|| {
                         self.heap
@@ -293,8 +293,8 @@ impl Vm {
     /// The element of `target` at `index`, held in its elements or its sparse part, if present.
     fn array_existing_element(&self, target: Value, index: usize) -> Option<Value> {
         self.heap
-            .array_elements(target)
-            .and_then(|elements| elements.get(index).filter(|value| !value.is_deleted()))
+            .array(target)
+            .and_then(|array| array.element_at(index).filter(|value| !value.is_deleted()))
             .or_else(|| {
                 self.heap
                     .sparse_get(target, index)
@@ -334,11 +334,11 @@ impl Vm {
     /// Whether `index` lies past the length of `target` while its `length` is read-only, so that
     /// no new element can be added there.
     fn index_past_read_only_length(&self, target: Value, index: usize) -> bool {
-        let current_len = self.heap.array_elements(target).map_or(0, |elements| {
+        let current_len = self.heap.array(target).map_or(0, |array| {
             self.heap
                 .sparse_length(target)
                 .unwrap_or(0)
-                .max(elements.len())
+                .max(array.element_len())
         });
         index >= current_len
             && self
@@ -389,11 +389,10 @@ impl Vm {
     }
 
     pub(super) fn delete_array_index(&mut self, target: Value, index: usize) -> Value {
-        let present = self.heap.array_elements(target).is_some_and(|elements| {
-            elements
-                .get(index)
-                .filter(|value| !value.is_deleted())
-                .is_some()
+        let present = self.heap.array(target).is_some_and(|array| {
+            array
+                .element_at(index)
+                .is_some_and(|value| !value.is_deleted())
         }) || self.heap.sparse_get(target, index).is_some();
         let key = self.lookup_array_index_atom(index).map(PropertyKey::string);
         let has_descriptor = key.is_some_and(|key| self.descriptors.contains_key(&(target, key)));

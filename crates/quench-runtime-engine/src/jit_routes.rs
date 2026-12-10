@@ -60,13 +60,7 @@ fn quench_layer_enable_jit() {
     #[cfg(feature = "lane")]
     {
         install_all_lane_rows();
-        let _ = LANE_FUSION.set(|records, decoded, constants, live, loop_tier, raw_results| {
-            use crate::dispatch_fast::{fuse_target_backedges, lane_frame::{fuse_chains, fuse_rows}};
-            let mut fused = fuse_chains(records, decoded, live, raw_results);
-            fuse_target_backedges(records, loop_tier);
-            fused.extend(fuse_rows(records, decoded, constants, live, loop_tier, raw_results));
-            fused
-        });
+        install_lane_fusion();
     }
     #[cfg(feature = "jit")]
     {
@@ -101,6 +95,11 @@ impl LaneRow {
             entry += 1;
         }
         Self(op, row)
+    }
+
+    /// The bytecode opcode index this lane row belongs to.
+    pub const fn opcode(&self) -> u16 {
+        self.0
     }
 }
 
@@ -164,6 +163,22 @@ static LANE_ROWS: std::sync::OnceLock<
 pub fn install_all_lane_rows() {
     #[cfg(feature = "lane")]
     let _ = LANE_ROWS.set(&ALL_LANE_ROWS);
+}
+
+/// Installs the lane's superinstruction fusion pass (`fuse_chains`, `fuse_target_backedges`,
+/// `fuse_rows`); the first installation holds.
+pub fn install_lane_fusion() {
+    #[cfg(feature = "lane")]
+    let _ = LANE_FUSION.set(|records, decoded, constants, live, loop_tier, raw_results| {
+        use crate::dispatch_fast::{
+            fuse_target_backedges,
+            lane_frame::{fuse_chains, fuse_rows},
+        };
+        let mut fused = fuse_chains(records, decoded, live, raw_results);
+        fuse_target_backedges(records, loop_tier);
+        fused.extend(fuse_rows(records, decoded, constants, live, loop_tier, raw_results));
+        fused
+    });
 }
 
 /// Installs only `rows` and the plain jump every view relies on: a program's image names the

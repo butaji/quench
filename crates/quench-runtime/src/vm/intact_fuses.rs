@@ -163,7 +163,8 @@ impl Vm {
     /// read answers what `array_iteration_intact` and `present_dense_elements` answer apart.
     pub fn intact_spread_length(&mut self, list: Value) -> Option<usize> {
         let array = self.heap.array(list)?;
-        if array.is_arguments_object()
+        if array.is_inline_elements()
+            || array.is_arguments_object()
             || array.has_side_descriptors()
             || array.has_indexed_descriptors()
             || array.proto() != self.proto.array

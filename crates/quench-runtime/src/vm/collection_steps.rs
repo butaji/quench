@@ -181,7 +181,8 @@ impl Vm {
         position: usize,
     ) -> Option<Option<Value>> {
         let array = self.heap.array(source)?;
-        if array.has_indexed_descriptors()
+        if array.is_inline_elements()
+            || array.has_indexed_descriptors()
             || array.is_arguments_object()
             || self.heap.sparse_length(source).is_some()
         {

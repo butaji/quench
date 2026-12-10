@@ -86,6 +86,10 @@ impl Host for LuaHost {
         LUA_HOST_FUNCTIONS
     }
 
+    fn host_function_runs_beside_activations(&self, index: usize) -> bool {
+        registry::runs_beside_activations(index)
+    }
+
     fn initialize(cx: &mut NativeContext<'_>) -> Result<(), RootedError> {
         cx.register_meta_hooks(METAMETHOD_NAMES);
         let globals = cx.global_object();

@@ -22,7 +22,7 @@ impl Heap {
     /// Whether `indices` is everything from the array's dense length to its end, which a
     /// whole-tail fill replaces (`fill_array_tail`) within the longest resize.
     pub(crate) fn fills_sparse_tail(&self, array: Value, indices: &std::ops::Range<usize>) -> bool {
-        let dense = self.array_elements(array).map_or(0, |dense| dense.len());
+        let dense = self.array(array).map_or(0, ArrayObject::element_len);
         indices.start <= dense
             && indices.end > dense
             && indices.end == self.sparse_length(array).unwrap_or(dense)
@@ -37,7 +37,7 @@ impl Heap {
         self.write_barrier(array);
         let length = self
             .sparse_length(array)
-            .or_else(|| self.array_elements(array).map(|dense| dense.len()));
+            .or_else(|| self.array(array).map(ArrayObject::element_len));
         if let Some(arrays) = &mut self.sparse_arrays {
             arrays.remove(&array);
             if arrays.is_empty() {

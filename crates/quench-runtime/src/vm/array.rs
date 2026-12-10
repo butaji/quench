@@ -37,9 +37,9 @@ impl Vm {
 
     #[quench_macros::test_visible]
     pub(super) fn array_value_at(&self, array: Value, index: usize) -> Value {
-        let value = self.heap.array_elements(array).and_then(|elements| {
-            elements
-                .get(index)
+        let value = self.heap.array(array).and_then(|object| {
+            object
+                .element_at(index)
                 .filter(|value| !value.is_deleted())
                 .or_else(|| {
                     self.heap
@@ -74,7 +74,7 @@ impl Vm {
     pub fn dense_array_length(&self, this: Value) -> Option<usize> {
         let object = self.heap.array(this)?;
         if object.holds_ordinary_elements() {
-            return Some(object.elements().len());
+            return Some(object.element_len());
         }
         if object.has_indexed_descriptors()
             || object.is_frozen()
@@ -84,7 +84,7 @@ impl Vm {
         {
             return None;
         }
-        let length = object.elements().len();
+        let length = object.element_len();
         // An array's `length` keeps non-default attributes only as a recorded descriptor.
         if object.has_length_descriptor()
             && self

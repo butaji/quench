@@ -38,6 +38,43 @@ macro_rules! hf {
     };
 }
 
+/// Prefix identifying coroutine host functions that inspect or manipulate activations.
+const COROUTINE_HOST_PREFIX: &[u8] = b"co_";
+
+const fn starts_with_bytes(haystack: &[u8], prefix: &[u8]) -> bool {
+    if haystack.len() < prefix.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < prefix.len() {
+        if haystack[i] != prefix[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Compile-time bitset of `LUA_HOST_FUNCTIONS` entries safe to run beside frameless lane activations.
+const HOST_BESIDE_MASK: u128 = {
+    let mut mask = 0_u128;
+    let mut i = 0;
+    while i < LUA_HOST_FUNCTIONS.len() {
+        if !starts_with_bytes(LUA_HOST_FUNCTIONS[i].name.as_bytes(), COROUTINE_HOST_PREFIX) {
+            mask |= 1_u128 << i;
+        }
+        i += 1;
+    }
+    mask
+};
+
+const _: () = assert!(LUA_HOST_FUNCTIONS.len() <= u128::BITS as usize);
+
+#[inline(always)]
+pub(super) const fn runs_beside_activations(index: usize) -> bool {
+    index < LUA_HOST_FUNCTIONS.len() && ((HOST_BESIDE_MASK >> index) & 1) != 0
+}
+
 /// Indices in `LUA_HOST_FUNCTIONS` used directly for stateful native closures.
 pub(crate) const CO_WRAP_CALL_ID: HostFunctionId = HostFunctionId(56);
 pub(crate) const GMATCH_NEXT_ID: HostFunctionId = HostFunctionId(57);

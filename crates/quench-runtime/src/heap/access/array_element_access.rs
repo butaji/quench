@@ -89,7 +89,7 @@ impl Heap {
 
     /// An array's dense element backing, whether it lives in a record or a slot.
     pub fn array_elements(&self, value: Value) -> Option<&super::super::ArrayElements> {
-        self.array(value).map(ArrayObject::elements)
+        self.array(value).and_then(ArrayObject::elements_if_backed)
     }
 
     pub(crate) fn array_elements_mut(
