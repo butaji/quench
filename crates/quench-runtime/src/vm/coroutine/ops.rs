@@ -13,10 +13,23 @@ impl Vm {
             .is_some_and(|active| active.host_call_depth == self.call.coroutines.host_call_depth)
     }
 
-    /// Returns the currently executing coroutine cell if inside a coroutine.
+    /// Returns the currently executing coroutine cell and whether it is the root VM thread.
     #[inline]
-    pub fn running_coroutine(&self) -> Option<Value> {
-        self.call.coroutines.active.last().map(|active| active.cell)
+    pub fn running_coroutine(&mut self) -> (Value, bool) {
+        if let Some(active) = self.call.coroutines.active.last() {
+            return (active.cell, false);
+        }
+        let root = match self.call.coroutines.root_cell {
+            Some(root) => root,
+            None => {
+                let root = self
+                    .heap
+                    .alloc(Cell::Coroutine(Box::new(CoroutineState::new_root())));
+                self.call.coroutines.root_cell = Some(root);
+                root
+            }
+        };
+        (root, true)
     }
 
     /// Reads the status of `co`.
@@ -124,7 +137,13 @@ impl Vm {
             return Err(JsError(non_suspended_message(state.status).into()));
         }
         let (entry_callee, started) = (state.entry_callee, state.started);
-        let caller_cell = self.call.coroutines.active.last().map(|active| active.cell);
+        let caller_cell = self
+            .call
+            .coroutines
+            .active
+            .last()
+            .map(|active| active.cell)
+            .or(self.call.coroutines.root_cell);
         self.set_coroutine_status(caller_cell, CoroutineStatus::Normal);
         self.set_coroutine_status(Some(co), CoroutineStatus::Running);
         Ok((caller_cell, entry_callee, started))

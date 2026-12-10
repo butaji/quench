@@ -21,6 +21,12 @@ impl Vm {
         if let Some(descriptor) = next_meta {
             self.mark_descriptor_object(descriptor);
             self.unify_descriptor_prototype(target, descriptor);
+            if self
+                .object_data(target)
+                .is_some_and(|data| data.was_used_as_prototype() && data.proto().is_null())
+            {
+                self.invalidate_after_prototype_change(target, false);
+            }
         } else {
             self.sync_meta_prototype(target, Value::NULL);
         }
@@ -63,7 +69,11 @@ impl Vm {
                 let slot = self.shape_slot(data.shape(), atom)?;
                 self.slot_data_value(data, slot)
             })
-            .filter(|value| !self.atom.meta_hooks.index_mutated && self.object_data(*value).is_some())
+            .filter(|value| {
+                !self.atom.meta_hooks.index_mutated
+                    && self.call_target(*value).is_err()
+                    && self.object_data(*value).is_some()
+            })
             .filter(|value| !self.prototype_chain_reaches(*value, target))
             .unwrap_or(Value::NULL);
         self.sync_meta_prototype(target, index_hook);

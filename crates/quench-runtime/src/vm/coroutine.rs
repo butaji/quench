@@ -70,6 +70,18 @@ impl CoroutineState {
         }
     }
 
+    pub(crate) fn new_root() -> Self {
+        Self {
+            status: CoroutineStatus::Running,
+            entry_callee: Value::UNDEFINED,
+            saved_frames: Vec::new(),
+            saved_pending: Vec::new(),
+            yield_destination: None,
+            yield_returns: false,
+            started: true,
+        }
+    }
+
     /// Traces all GC references held by the suspended coroutine (delegating frame tracing to `FrameRecord`).
     pub(crate) fn extend_roots(&self, out: &mut Vec<Value>) {
         out.push(self.entry_callee);
@@ -127,6 +139,7 @@ pub(in crate::vm) struct CoroutineYieldCapture {
 /// Per-VM coroutine execution state (`Vm::coroutines`).
 pub(in crate::vm) struct CoroutineRuntime {
     pub active: Vec<ActiveCoroutine>,
+    pub root_cell: Option<Value>,
     pub host_call_depth: u32,
     pub pending_yield: Option<CoroutineYieldCapture>,
 }
@@ -135,6 +148,7 @@ impl CoroutineRuntime {
     pub(in crate::vm) fn new() -> Self {
         Self {
             active: Vec::new(),
+            root_cell: None,
             host_call_depth: 0,
             pending_yield: None,
         }
@@ -142,6 +156,7 @@ impl CoroutineRuntime {
 
     pub(in crate::vm) fn clear(&mut self) {
         self.active.clear();
+        self.root_cell = None;
         self.host_call_depth = 0;
         self.pending_yield = None;
     }

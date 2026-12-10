@@ -41,6 +41,9 @@ impl Vm {
         roots.extend(self.atom.meta_hooks.last_deleted_named.map(|(object, _)| object));
         roots.extend(self.call.extra_returns.iter().copied());
         roots.extend(self.call.coroutines.active.iter().map(|active| active.cell));
+        if let Some(root) = self.call.coroutines.root_cell {
+            roots.push(root);
+        }
         if let Some(pending) = &self.call.coroutines.pending_yield {
             roots.extend(pending.values.iter().copied());
         }

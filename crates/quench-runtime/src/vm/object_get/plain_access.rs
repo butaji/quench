@@ -219,7 +219,7 @@ impl Vm {
         if data.has_side_descriptors() && self.descriptors.contains_key(&(current, key)) {
             return ControlFlow::Break(None);
         }
-        if data.has_meta_descriptor() && (self.atom.meta_hooks.index_mutated || data.proto().is_null()) {
+        if self.needs_meta_index_fallback(data) {
             return ControlFlow::Break(None);
         }
         let proto = data.proto();

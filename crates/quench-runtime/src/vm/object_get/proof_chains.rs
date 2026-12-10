@@ -187,7 +187,7 @@ impl Vm {
         };
         // A proof's layout is an ordinary one, so the receiver is no namespace, deferred
         // module or arguments object; side descriptors could name the key outside its shape.
-        let inherits = !data.has_side_descriptors();
+        let inherits = !data.has_side_descriptors() && !self.needs_meta_index_fallback(data);
         match word.kind() {
             // SAFETY: the proof recorded this slot for an own data property of this shape.
             KIND_OWN => Some(Some(unsafe {
@@ -324,7 +324,7 @@ impl Vm {
     /// The step past `link` where its shape holds no own slot for the key: the walk stops where a
     /// side descriptor may name the key, else goes on to the prototype.
     fn prove_unslotted_link(&self, link: &crate::heap::Object) -> LinkStep {
-        if link.has_side_descriptors() {
+        if link.has_side_descriptors() || self.needs_meta_index_fallback(link) {
             return LinkStep::Stop(ProvedLoad::Unproved);
         }
         proto_link_step(link.proto())

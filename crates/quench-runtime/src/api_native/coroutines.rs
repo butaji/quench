@@ -78,14 +78,10 @@ impl<'a> NativeContext<'a> {
             .map_err(|error| self.error(error))
     }
 
-    /// Returns the currently executing coroutine handle and whether it is yieldable (`(None, false)` at root).
-    pub fn running_coroutine(&mut self) -> (Option<RootId>, bool) {
-        let yieldable = self.vm.is_yieldable();
-        let running = self
-            .vm
-            .running_coroutine()
-            .map(|value| self.scoped_value(value));
-        (running, yieldable)
+    /// Returns the currently executing coroutine handle and whether it is the root thread.
+    pub fn running_coroutine(&mut self) -> (RootId, bool) {
+        let (cell, is_root) = self.vm.running_coroutine();
+        (self.scoped_value(cell), is_root)
     }
 
     /// Reports whether the active execution can yield without crossing a host boundary.

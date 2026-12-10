@@ -219,6 +219,9 @@ impl Vm {
     #[inline(always)]
     fn proved_inherited_entry_value(&mut self, index: u32, object: Value) -> Option<Value> {
         let (receiver, kind) = self.inherited_receiver(object)?;
+        if self.needs_meta_index_fallback(receiver) {
+            return None;
+        }
         let function_receiver = kind == super::super::field_cache::InheritedReceiver::Function;
         self.inherited_entry_answers(kind, index).then_some(())?;
         let layout = receiver.layout_id();

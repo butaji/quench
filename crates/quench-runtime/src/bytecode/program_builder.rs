@@ -2,7 +2,8 @@
 
 use super::{
     Atom, AtomTable, Constant, DispatchClass, EnvironmentClones, Function, Handler, KeyRule,
-    MethodSite, ObjectSite, ProgramKind, Register, ResidualProgram, SHARED_UNCACHED_SITE,
+    MethodSite, ObjectSite, ProgramKind, ProgramSource, Register, ResidualProgram,
+    SHARED_UNCACHED_SITE, SourceOffset, SourcePositions, SourcePositionsBuilder, SourceText,
     WideInstruction,
 };
 use rustc_hash::FxHashMap;
@@ -25,6 +26,7 @@ pub struct FunctionDraft {
     pub selective_capture_slots: Option<Vec<u16>>,
     pub environment_clones: EnvironmentClones,
     pub handlers: Vec<Handler>,
+    pub source_offsets: Vec<(u32, u32)>,
     pub code: Vec<super::Instr>,
     pub wide: Vec<WideInstruction>,
 }
@@ -36,6 +38,7 @@ struct FloatBits(u64);
 pub struct ProgramBuilder {
     key_rule: KeyRule,
     source_name: String,
+    source: Option<ProgramSource>,
     atoms: Vec<Rc<str>>,
     atom_ids: FxHashMap<String, Atom>,
     constants: Vec<Constant>,
@@ -58,6 +61,7 @@ impl ProgramBuilder {
         Self {
             key_rule,
             source_name: source_name.into(),
+            source: None,
             atoms: Vec::new(),
             atom_ids: FxHashMap::default(),
             constants: Vec::new(),
@@ -73,6 +77,19 @@ impl ProgramBuilder {
             method_arguments: Vec::new(),
             object_sites: Vec::new(),
         }
+    }
+
+    /// Attaches source text for mapping bytecode `source_offsets` back to line/column locations.
+    pub fn set_source_text(&mut self, text: impl Into<String>) {
+        self.source = Some(ProgramSource {
+            text: SourceText::Owned(Rc::new(text.into())),
+            typescript: false,
+            base: 0,
+            line_offset: 0,
+            column_offset: 0,
+            layout: Default::default(),
+            call_sites: Default::default(),
+        });
     }
 
     /// Interns `name` in the program atom table and returns its index.
@@ -227,7 +244,7 @@ impl ProgramBuilder {
             module_link_plan: None,
             declared_types: None,
             source_name: self.source_name,
-            source: None,
+            source: self.source,
             atoms: AtomTable::from_rcs(&self.atoms),
             constants: self.constants.into(),
             functions: functions.into(),
@@ -261,7 +278,20 @@ impl ProgramBuilder {
     }
 }
 
+fn freeze_source_positions(offsets: &[(u32, u32)]) -> SourcePositions {
+    let mut builder = SourcePositionsBuilder::with_capacity(offsets.len() * 2);
+    let mut prev_pc: Option<u32> = None;
+    for &(pc, offset) in offsets {
+        if prev_pc.is_none_or(|prev| pc > prev) {
+            builder.push(SourceOffset { pc, offset });
+            prev_pc = Some(pc);
+        }
+    }
+    builder.freeze()
+}
+
 fn assemble_function(draft: FunctionDraft) -> Function {
+    let source_positions = freeze_source_positions(&draft.source_offsets);
     Function {
         parent: draft.parent,
         name: draft.name,
@@ -281,6 +311,7 @@ fn assemble_function(draft: FunctionDraft) -> Function {
         registers: draft.registers,
         dispatch: DispatchClass::General,
         handlers: draft.handlers.into(),
+        source_positions,
         ..Function::default()
     }
 }

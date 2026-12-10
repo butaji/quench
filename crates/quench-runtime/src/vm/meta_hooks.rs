@@ -133,4 +133,10 @@ impl Vm {
         let slot = self.shape_slot(data.shape(), atom)?;
         self.slot_data_value(data, slot)
     }
+
+    /// Reports whether an absent own slot on `data` must fall back to `MetaHook::Index`.
+    #[inline]
+    pub(in crate::vm) fn needs_meta_index_fallback(&self, data: &Object) -> bool {
+        data.has_meta_descriptor() && (self.atom.meta_hooks.index_mutated || data.proto().is_null())
+    }
 }

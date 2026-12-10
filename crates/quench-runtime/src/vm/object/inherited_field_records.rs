@@ -38,6 +38,9 @@ impl Vm {
         receiver: &Object,
         function_receiver: bool,
     ) -> Option<(FieldCacheHit, u32, Option<InheritedChainProof>)> {
+        if self.needs_meta_index_fallback(receiver) {
+            return None;
+        }
         let (index, cache) = self.inherited_entry_for(site, receiver.shape())?;
         if function_receiver && !cache.function_links {
             return None;
@@ -240,6 +243,7 @@ impl Vm {
         shape_holds_own
             && !object.is_arguments_object()
             && !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
+            && !self.needs_meta_index_fallback(object)
     }
 
     /// The entry `inherited_field` starts from for a receiver of `shape` reading `atom`: no chain
@@ -335,6 +339,9 @@ impl Vm {
             if let Some(slot) = self.shape_slot(shape, atom) {
                 let value = self.inherited_slot_answer(&mut cache, depth, data, slot)?;
                 return Some((cache, shapes, value));
+            }
+            if self.needs_meta_index_fallback(data) {
+                return None;
             }
             prototype = data.proto();
         }
