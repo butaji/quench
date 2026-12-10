@@ -16,13 +16,25 @@ impl Vm {
         // A method cache naming `atom` declines the own-store probes before running them, so
         // only then is the store half still owed to the polymorphic path.
         let store_owed = self.method_caches_may_name(atom);
-        let bypass_fast = (p.key_rule == crate::bytecode::KeyRule::TypedValue
-            && value.is_undefined())
-            || self.is_meta_index_atom(atom);
+        let typed = p.key_rule == crate::bytecode::KeyRule::TypedValue;
+        let bypass_fast = self.is_meta_hook_write_atom(atom)
+            || (typed && self.typed_store_needs_general(object, atom, value, false));
         if !bypass_fast && !store_owed && self.cached_own_store_hit(p, object, value, site) {
             return Ok(());
         }
-        self.set_field_polymorphic(p, object, atom, value, site, strict, store_owed && !bypass_fast)
+        let allow_store = !self.is_meta_hook_write_atom(atom)
+            && !(typed
+                && value.is_undefined()
+                && self.typed_undefined_store_needs_general(object, atom));
+        self.set_field_polymorphic(
+            p,
+            object,
+            atom,
+            value,
+            site,
+            strict,
+            store_owed && allow_store,
+        )
     }
 
     /// Stores `value` when it is an own-data store hit that no method cache can observe,
@@ -37,9 +49,10 @@ impl Vm {
         value: Value,
         site: u16,
     ) -> bool {
-        !(p.key_rule == crate::bytecode::KeyRule::TypedValue && value.is_undefined())
-            && !self.is_meta_index_atom(atom)
+        !self.is_meta_hook_write_atom(atom)
             && !self.method_caches_may_name(atom)
+            && !(p.key_rule == crate::bytecode::KeyRule::TypedValue
+                && self.typed_store_needs_general(object, atom, value, false))
             && self.cached_own_store_hit(p, object, value, site)
     }
 
@@ -59,7 +72,9 @@ impl Vm {
         let Some(data) = self.heap.object(object) else {
             return false;
         };
-        if data.has_exotic_access() {
+        if data.has_exotic_access()
+            || (self.atom.meta_hooks.newindex_installed && data.has_meta_descriptor())
+        {
             return false;
         }
         let index = self.field_cache_index(site);
@@ -224,14 +239,14 @@ impl Vm {
         if !(self.specialized && p.specialized)
             || !self.field_add_atom_eligible(atom)
             || (p.key_rule == crate::bytecode::KeyRule::TypedValue && value.is_undefined())
-            || self.is_meta_index_atom(atom)
+            || self.is_meta_hook_write_atom(atom)
         {
             return false;
         }
         let Some(data) = self.heap.ordinary_object(object) else {
             return false;
         };
-        if !data.admits_cached_add() || data.has_meta_descriptor() {
+        if !self.object_admits_cached_add(data) {
             return false;
         }
         let (shape, link) = (data.shape(), data.proto_link());

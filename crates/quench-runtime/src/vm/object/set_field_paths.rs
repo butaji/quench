@@ -72,10 +72,12 @@ impl Vm {
                 self.set_field_on_primitive(p, object, atom, value, strict)
             });
         }
-        let own = self.own_property(object, atom).is_some();
+        let own_val = self.own_property(object, atom);
+        let own = own_val.is_some();
+        let own_live = own_val.is_some_and(|v| !v.is_undefined());
         let typed_meta = p.key_rule == crate::bytecode::KeyRule::TypedValue
             && (value.is_undefined()
-                || (!own && self.raw_meta_hook(object, super::MetaHook::NewIndex).is_some()));
+                || (!own_live && self.raw_meta_hook(object, super::MetaHook::NewIndex).is_some()));
         // Private initialization owns the receiver's hidden storage. A Proxy
         // in its public prototype chain cannot observe or mediate that write.
         let chain_proxy = !own && !self.is_private_name(atom) && self.prototype_chain_contains_proxy(object);
@@ -100,7 +102,7 @@ impl Vm {
         }
         if !self.specialized
             || !p.specialized
-            || self.is_meta_index_atom(atom)
+            || self.is_meta_hook_write_atom(atom)
             || (p.key_rule == crate::bytecode::KeyRule::TypedValue && value.is_undefined())
         {
             return self.set_property_with_program(p, object, atom, value);
@@ -186,11 +188,36 @@ impl Vm {
         add_prototype_guard: Option<AddPrototypeGuard>,
     ) {
         let data = self.object_data(object).unwrap();
-        let slot = self
-            .shape_slot(data.shape(), atom)
-            .expect("property transition records the new shape slot");
         let data_shape = data.shape();
+        let slot = self
+            .shape_slot(data_shape, atom)
+            .expect("property transition records the new shape slot");
+        if (self.proto_mutated_after_nil() || self.meta_newindex_installed())
+            && data.has_meta_descriptor()
+        {
+            return;
+        }
+        let admits_add = self.object_admits_cached_add(data);
         if slot <= u16::MAX as usize && !self.shape_is_dictionary(data_shape) {
+            self.record_field_write_caches(
+                site,
+                atom,
+                (admits_add, added, shape, layout),
+                (data_shape, slot),
+                add_prototype_guard,
+            );
+        }
+    }
+
+    fn record_field_write_caches(
+        &mut self,
+        site: usize,
+        atom: Atom,
+        (admits_add, added, shape, layout): (bool, bool, u32, u32),
+        (data_shape, slot): (u32, usize),
+        add_prototype_guard: Option<AddPrototypeGuard>,
+    ) {
+        if admits_add {
             self.record_store_add(
                 site,
                 atom,
@@ -198,16 +225,16 @@ impl Vm {
                 (data_shape, slot),
                 add_prototype_guard,
             );
-            self.record_field_cache(
-                site,
-                FieldCache {
-                    receiver: data_shape,
-                    holder: NO_FIELD_HOLDER,
-                    slot: slot as u16,
-                    holder_id: NO_FIELD_HOLDER_LAYOUT,
-                },
-            );
         }
+        self.record_field_cache(
+            site,
+            FieldCache {
+                receiver: data_shape,
+                holder: NO_FIELD_HOLDER,
+                slot: slot as u16,
+                holder_id: NO_FIELD_HOLDER_LAYOUT,
+            },
+        );
     }
 
     /// Records the add entry of a store that added `atom` from `shape` (`record_added_field`),
@@ -333,6 +360,7 @@ impl Vm {
         debug_assert_eq!(slot as usize, self.shapes[shape as usize].storage_len());
         self.heap
             .record_property_add_at(object, usize::from(slot), value, target_shape);
+        self.sync_prototype_nil_invalidation();
         if self.method_caches_may_name(atom) {
             self.invalidate_method_caches_for_prototype_add(object, atom);
         }

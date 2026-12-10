@@ -226,6 +226,10 @@ pub(crate) fn host_take_extra(cx: &mut NativeContext<'_>, _this: RootId, _args: 
     Ok(arr)
 }
 
+pub(crate) fn host_take_extra1(cx: &mut NativeContext<'_>, _this: RootId, _args: &[RootId]) -> Result<RootId, RootedError> {
+    Ok(cx.take_first_extra_return())
+}
+
 pub(crate) fn host_pack_tail(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let last_count = cx.last_return_count();
     let extra = cx.take_extra_returns();

@@ -15,17 +15,19 @@ pub(super) const HELPER_RET: &str = "\0host:qlua_ret";
 pub(super) const HELPER_RET_TAIL: &str = "\0host:qlua_ret_tail";
 pub(super) const HELPER_RET_SPREAD: &str = "\0host:qlua_ret_spread";
 pub(super) const HELPER_TAKE_EXTRA: &str = "\0host:qlua_take_extra";
+pub(super) const HELPER_TAKE_EXTRA1: &str = "\0host:qlua_take_extra1";
 pub(super) const HELPER_PACK_TAIL: &str = "\0host:qlua_pack_tail";
 pub(super) const HELPER_PACK_SPREAD: &str = "\0host:qlua_pack_spread";
 pub(super) const HELPER_APPEND_TAIL: &str = "\0host:qlua_append_tail";
 pub(super) const HELPER_APPEND_SPREAD: &str = "\0host:qlua_append_spread";
 pub(super) const HELPER_FOR_PREP_CHECK: &str = "\0host:qlua_for_prep";
 pub(super) const HELPER_CLOSE_VAR: &str = "\0host:qlua_close_var";
-pub(super) const HELPER_NAMES: [&str; 10] = [
+pub(super) const HELPER_NAMES: [&str; 11] = [
     HELPER_RET,
     HELPER_RET_TAIL,
     HELPER_RET_SPREAD,
     HELPER_TAKE_EXTRA,
+    HELPER_TAKE_EXTRA1,
     HELPER_PACK_TAIL,
     HELPER_PACK_SPREAD,
     HELPER_APPEND_TAIL,

@@ -297,7 +297,7 @@ impl Vm {
             if depth == FIELD_ADD_CACHE_MAX_PROTO_DEPTH {
                 return None;
             }
-            let data = self.heap.object_record(prototype)?;
+            let data = self.heap.object(prototype)?;
             let shape = data.shape();
             if data.has_exotic_access()
                 || self.shape_is_dictionary(shape)
@@ -344,7 +344,7 @@ impl Vm {
         };
         // Entries record no dictionary source, which `exact_shape` never names.
         let (shape, link) = (data.exact_shape(), data.proto_link());
-        if !data.admits_cached_add()
+        if !self.object_admits_cached_add(data)
             || data.has_side_descriptors()
             || !self.field_add_atom_eligible(atom)
         {

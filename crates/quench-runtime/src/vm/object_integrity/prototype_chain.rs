@@ -179,5 +179,14 @@ impl Vm {
             self.invalidate_field_caches();
             self.invalidate_method_caches();
         }
+        if (!keeps_shape
+            || self
+                .object_data(target)
+                .is_some_and(|data| data.was_used_as_prototype()))
+            && self.atom.meta_hooks.nil_retained_proto_epoch.is_some()
+            && !self.atom.meta_hooks.proto_mutated_after_nil
+        {
+            self.note_prototype_mutation_after_nil();
+        }
     }
 }

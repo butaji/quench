@@ -118,6 +118,7 @@ pub(super) fn number(
             destination,
             left,
             right,
+            mode: numeric::ArithmeticMode::Canonical,
             ..
         }) => Some(
             integral_remainder(destination, (left, right), kinds, constants)
@@ -186,6 +187,7 @@ fn integral_remainder(
         domain: Domain::Int32,
         zero: NegativeZero::Ignore,
         divisor_nonzero: true,
+        mode: numeric::ArithmeticMode::Canonical,
     });
     Some((remainder, kind))
 }

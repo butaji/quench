@@ -121,6 +121,18 @@ const fn shift_right_u64(value: u64, amount: u64) -> i64 {
     }
 }
 
+#[inline]
+const fn extended_bitwise_i64(op: u32, left: i64, right: i64) -> i64 {
+    match op {
+        BINARY_OP_INT64_AND => left & right,
+        BINARY_OP_INT64_OR => left | right,
+        BINARY_OP_INT64_XOR => left ^ right,
+        BINARY_OP_INT64_SHL => shift_left_i64(left, right),
+        BINARY_OP_INT64_SHR => shift_right_i64(left, right),
+        _ => panic!("bitwise operator already matched"),
+    }
+}
+
 /// Exact integer value of an `f64` that is finite, integral, and in `[i64::MIN, i64::MAX]`.
 #[inline]
 pub(crate) fn float_to_exact_int64(float: f64) -> Option<i64> {
@@ -249,6 +261,65 @@ impl Vm {
         fast_extended_f64(op, a, b)
     }
 
+    /// Zero-allocation fast path for extended binary operators without guest calls or throws.
+    #[inline]
+    pub(in crate::vm) fn extended_binary_without_guest(
+        &mut self,
+        p: &ResidualProgram,
+        op: u32,
+        left: Value,
+        right: Value,
+    ) -> Option<Value> {
+        if let Some(value) = self.extended_number_binary(op, left, right) {
+            return Some(value);
+        }
+        match op {
+            BINARY_OP_CONCAT => self.extended_concat_without_guest(p, left, right),
+            BINARY_OP_INT64_AND
+            | BINARY_OP_INT64_OR
+            | BINARY_OP_INT64_XOR
+            | BINARY_OP_INT64_SHL
+            | BINARY_OP_INT64_SHR => {
+                let (l, r) = (self.value_to_integer(left)?, self.value_to_integer(right)?);
+                Some(self.exact_int64(extended_bitwise_i64(op, l, r)))
+            }
+            _ => self.extended_arith_without_guest(op, left, right),
+        }
+    }
+
+    fn extended_arith_without_guest(
+        &mut self,
+        op: u32,
+        left: Value,
+        right: Value,
+    ) -> Option<Value> {
+        if let (Some(l), Some(r)) = (self.as_exact_int64(left), self.as_exact_int64(right)) {
+            let result = exact_int64_binary(op, l, r)?.ok()?;
+            return Some(self.exact_int64(result));
+        }
+        let (l, r) = (
+            self.exact_number_as_f64(left)?,
+            self.exact_number_as_f64(right)?,
+        );
+        fast_extended_f64(op, l, r)
+    }
+
+    fn extended_concat_without_guest(
+        &mut self,
+        p: &ResidualProgram,
+        left: Value,
+        right: Value,
+    ) -> Option<Value> {
+        if self.heap.is_string(left) && self.heap.is_string(right) {
+            return self.concatenate(p, left, right).ok();
+        }
+        let (l, r) = (
+            self.value_to_concat_string(left)?,
+            self.value_to_concat_string(right)?,
+        );
+        Some(self.heap.alloc_string(l.concat(&r)))
+    }
+
     /// Full evaluator for extended binary operators (`BINARY_OP_VALUE_EQUAL..=LAST_BINARY_OPERATOR`).
     #[inline(never)]
     pub(in crate::vm) fn extended_binary(
@@ -311,15 +382,7 @@ impl Vm {
         right: Value,
     ) -> Result<Value, JsError> {
         if let (Some(l), Some(r)) = (self.value_to_integer(left), self.value_to_integer(right)) {
-            let result = match op {
-                BINARY_OP_INT64_AND => l & r,
-                BINARY_OP_INT64_OR => l | r,
-                BINARY_OP_INT64_XOR => l ^ r,
-                BINARY_OP_INT64_SHL => shift_left_i64(l, r),
-                BINARY_OP_INT64_SHR => shift_right_i64(l, r),
-                _ => unreachable!("bitwise operator already matched"),
-            };
-            return Ok(self.exact_int64(result));
+            return Ok(self.exact_int64(extended_bitwise_i64(op, l, r)));
         }
         if let Some(hook) = extended_op_meta_hook(op)
             && let Some(result) = self.try_binary_meta_hook(p, hook, left, right)
@@ -335,14 +398,8 @@ impl Vm {
         left: Value,
         right: Value,
     ) -> Result<Value, JsError> {
-        if self.heap.is_string(left) && self.heap.is_string(right) {
-            return self.concatenate(p, left, right);
-        }
-        if let (Some(l), Some(r)) = (
-            self.value_to_concat_string(left),
-            self.value_to_concat_string(right),
-        ) {
-            return Ok(self.heap.alloc_string(l.concat(&r)));
+        if let Some(res) = self.extended_concat_without_guest(p, left, right) {
+            return Ok(res);
         }
         if let Some(result) = self.try_binary_meta_hook(p, super::MetaHook::Concat, left, right) {
             return result;

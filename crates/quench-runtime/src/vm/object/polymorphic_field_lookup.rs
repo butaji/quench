@@ -18,6 +18,9 @@ impl Vm {
         // Any record receiver, an array's too: entries name only shape slots, which an
         // array's length and elements are not.
         let receiver = self.heap.record_object_value(object)?;
+        if self.proto_mutated_after_nil() && receiver.has_meta_descriptor() {
+            return None;
+        }
         // Exact shapes: a match proves a layout outside dictionary storage, so each hit
         // reads its slot flat (`Object::exact_shape`).
         // The hint is a layout id (`form_hint`); the entries record exact shapes.

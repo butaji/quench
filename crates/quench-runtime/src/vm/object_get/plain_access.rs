@@ -200,22 +200,40 @@ impl Vm {
     /// One link of `plain_property_lookup`: its own slot answers `key` (`Break`), a shape that
     /// leaves it to the general path ends the lookup with `None`, and a link without it continues
     /// to its prototype (`Continue`), where a null prototype answers `undefined`.
+    fn plain_slot_step(
+        &self,
+        data: &crate::heap::Object,
+        key: PropertyKey,
+    ) -> ControlFlow<Option<Option<Value>>, ()> {
+        let shape = data.shape();
+        let Some(slot) = self.property_shape_slot(shape, key) else {
+            return ControlFlow::Continue(());
+        };
+        if self.shape_may_have_accessors(shape) {
+            match self.slot_attributes(data, slot) {
+                Some(attributes) if !attributes.accessor => {}
+                _ => return ControlFlow::Break(None),
+            }
+        }
+        match self.heap.property_get(data, slot) {
+            Some(value)
+                if self.proto_mutated_after_nil()
+                    && data.has_meta_descriptor()
+                    && value.is_undefined() =>
+            {
+                ControlFlow::Continue(())
+            }
+            other => ControlFlow::Break(other.map(Some)),
+        }
+    }
+
     fn plain_link_step(
         &self,
         current: Value,
         data: &crate::heap::Object,
         key: PropertyKey,
     ) -> ControlFlow<Option<Option<Value>>, Value> {
-        let shape = data.shape();
-        if let Some(slot) = self.property_shape_slot(shape, key) {
-            if self.shape_may_have_accessors(shape) {
-                match self.slot_attributes(data, slot) {
-                    Some(attributes) if !attributes.accessor => {}
-                    _ => return ControlFlow::Break(None),
-                }
-            }
-            return ControlFlow::Break(self.heap.property_get(data, slot).map(Some));
-        }
+        self.plain_slot_step(data, key)?;
         if data.has_side_descriptors() && self.descriptors.contains_key(&(current, key)) {
             return ControlFlow::Break(None);
         }

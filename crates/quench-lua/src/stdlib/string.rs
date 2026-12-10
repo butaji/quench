@@ -4,7 +4,7 @@ use super::helpers::{ARG_2, ARG_3, alloc_lua_bytes, bad_arg, check_arg, coerce_b
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
 pub(crate) fn install_string(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
-    let tbl = cx.create_indexed_table(0, true);
+    let tbl = cx.create_bare_object();
     for &(pub_name, host_name) in &[
         ("byte", "\0host:qlua_str_byte"),
         ("char", "\0host:qlua_str_char"),
@@ -28,7 +28,7 @@ pub(crate) fn install_string(cx: &mut NativeContext<'_>, globals: RootId) -> Res
     let sk = cx.string_rooted("string");
     cx.raw_set(globals, sk, tbl)?;
 
-    let str_mt = cx.create_indexed_table(0, true);
+    let str_mt = cx.create_bare_object();
     let idx_k = cx.string_rooted("__index");
     cx.raw_set(str_mt, idx_k, tbl)?;
     super::string_arith::install_string_arith_mt(cx, globals, str_mt)?;

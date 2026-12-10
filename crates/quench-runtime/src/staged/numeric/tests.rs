@@ -243,6 +243,7 @@ fn concrete_remainder(left: NumberWord, right: NumberWord, domain: Domain) -> Op
         domain,
         zero: NegativeZero::Exit,
         divisor_nonzero: false,
+        mode: ArithmeticMode::Canonical,
     }));
     match step(&mut stage, &mut frame, operation) {
         Step::Value(_) => Some(frame.values[2]),

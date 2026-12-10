@@ -2,7 +2,7 @@
 
 use super::Compiler;
 use super::expr::peel_parens;
-use super::scope::{HELPER_TAKE_EXTRA, VarLookup, resolve_var};
+use super::scope::{HELPER_TAKE_EXTRA, HELPER_TAKE_EXTRA1, VarLookup, resolve_var};
 use crate::ast::{BinOp, Expr, LValue};
 use quench_runtime::bytecode::{ImmediateLayout, Op, Register};
 
@@ -205,33 +205,42 @@ impl Compiler {
                 let saved = self.fn_mut().next_reg;
                 let helper = self.fn_mut().alloc_reg();
                 let undef = self.fn_mut().alloc_reg();
-                let extra = self.fn_mut().alloc_reg();
-                self.emit_load_helper(HELPER_TAKE_EXTRA, helper);
                 let cu = self.prog.const_undefined();
                 self.fn_mut().emit(Op::LoadConst, undef, 0, 0, cu);
-                self.compile_call_expr(call, regs[0], false);
-                self.emit_direct_call(helper, undef, 0, 0, extra, false);
-                let idx_r = self.fn_mut().alloc_reg();
-                for (offset, &r) in regs[1..].iter().enumerate() {
-                    let ci = self.prog.const_exact_int(offset as i64);
-                    self.fn_mut().emit(Op::LoadConst, idx_r, 0, 0, ci);
-                    self.fn_mut().emit(Op::GetIndex, r, extra, idx_r, 0);
+                const SINGLE_EXTRA_TARGET_COUNT: usize = 2;
+                if regs.len() == SINGLE_EXTRA_TARGET_COUNT {
+                    self.emit_load_helper(HELPER_TAKE_EXTRA1, helper);
+                    self.compile_call_expr(call, regs[0], false);
+                    self.emit_direct_call(helper, undef, 0, 0, regs[1], false);
+                } else {
+                    let extra = self.fn_mut().alloc_reg();
+                    self.emit_load_helper(HELPER_TAKE_EXTRA, helper);
+                    self.compile_call_expr(call, regs[0], false);
+                    self.emit_direct_call(helper, undef, 0, 0, extra, false);
+                    let idx_r = self.fn_mut().alloc_reg();
+                    for (offset, &r) in regs[1..].iter().enumerate() {
+                        let ci = self.prog.const_exact_int(offset as i64);
+                        self.fn_mut().emit(Op::LoadConst, idx_r, 0, 0, ci);
+                        self.fn_mut().emit(Op::GetIndex, r, extra, idx_r, 0);
+                    }
                 }
                 self.fn_mut().next_reg = saved;
             }
-            Expr::Vararg(_) => {
-                let saved = self.fn_mut().next_reg;
-                let arr = self.fn_mut().alloc_reg();
-                let idx_r = self.fn_mut().alloc_reg();
-                self.emit_load_vararg_slot(arr);
-                for (offset, &r) in regs.iter().enumerate() {
-                    let ci = self.prog.const_exact_int(offset as i64);
-                    self.fn_mut().emit(Op::LoadConst, idx_r, 0, 0, ci);
-                    self.fn_mut().emit(Op::GetIndex, r, arr, idx_r, 0);
-                }
-                self.fn_mut().next_reg = saved;
-            }
+            Expr::Vararg(_) => self.fill_trailing_vararg(regs),
             _ => unreachable!("is_multival checked"),
         }
+    }
+
+    fn fill_trailing_vararg(&mut self, regs: &[Register]) {
+        let saved = self.fn_mut().next_reg;
+        let arr = self.fn_mut().alloc_reg();
+        let idx_r = self.fn_mut().alloc_reg();
+        self.emit_load_vararg_slot(arr);
+        for (offset, &r) in regs.iter().enumerate() {
+            let ci = self.prog.const_exact_int(offset as i64);
+            self.fn_mut().emit(Op::LoadConst, idx_r, 0, 0, ci);
+            self.fn_mut().emit(Op::GetIndex, r, arr, idx_r, 0);
+        }
+        self.fn_mut().next_reg = saved;
     }
 }

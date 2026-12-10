@@ -20,6 +20,17 @@ impl Vm {
             .set_meta_descriptor(next_meta);
         if let Some(descriptor) = next_meta {
             self.mark_descriptor_object(descriptor);
+            if self
+                .meta_hook_atom(MetaHook::NewIndex)
+                .and_then(|atom| {
+                    let d = self.object_data(descriptor)?;
+                    let slot = self.shape_slot(d.shape(), atom)?;
+                    self.slot_data_value(d, slot)
+                })
+                .is_some_and(|v| !v.is_undefined())
+            {
+                self.record_meta_newindex_installed();
+            }
             self.unify_descriptor_prototype(target, descriptor);
             if self
                 .object_data(target)
@@ -30,7 +41,7 @@ impl Vm {
         } else {
             self.sync_meta_prototype(target, Value::NULL);
         }
-        self.purge_undefined_named_properties(target);
+        self.purge_shadowing_undefined_properties(target);
         Ok(())
     }
 
@@ -88,6 +99,8 @@ impl Vm {
         }
         let keeps_shape = self.prototype_change_keeps_shape(target);
         if !proto.is_null() {
+            self.purge_undefined_named_properties(proto);
+            self.mark_prototype_shape_atoms(proto);
             self.heap.mark_prototype(proto);
         }
         self.object_data_mut(target)
@@ -96,9 +109,8 @@ impl Vm {
         self.invalidate_after_prototype_change(target, keeps_shape);
     }
 
-    fn purge_undefined_named_properties(&mut self, target: Value) {
-        let undefined_atoms: Vec<Atom> = self
-            .own_named_slots(target)
+    fn undefined_named_atoms(&self, target: Value) -> Vec<Atom> {
+        self.own_named_slots(target)
             .into_iter()
             .filter(|&(_, slot)| {
                 self.object_data(target)
@@ -106,9 +118,34 @@ impl Vm {
                     .is_some_and(Value::is_undefined)
             })
             .map(|(atom, _)| atom)
-            .collect();
-        for atom in undefined_atoms.into_iter().rev() {
+            .collect()
+    }
+
+    fn purge_undefined_named_properties(&mut self, target: Value) {
+        for atom in self.undefined_named_atoms(target).into_iter().rev() {
             self.delete_typed_named_property(target, atom);
+        }
+    }
+
+    fn purge_shadowing_undefined_properties(&mut self, target: Value) {
+        let undefined_atoms = self.undefined_named_atoms(target);
+        if undefined_atoms.is_empty() {
+            return;
+        }
+        let retain_nil = !self.atom.meta_hooks.index_mutated
+            && self
+                .object_data(target)
+                .is_some_and(|d| !d.was_used_as_prototype() && !d.proto().is_null());
+        let mut kept_nil = false;
+        for atom in undefined_atoms.into_iter().rev() {
+            if !retain_nil || self.prototype_chain_defines_atom(target, atom) {
+                self.delete_typed_named_property(target, atom);
+            } else {
+                kept_nil = true;
+            }
+        }
+        if kept_nil {
+            self.note_nil_retained_on_object(target);
         }
     }
 
@@ -125,7 +162,27 @@ impl Vm {
         self.delete_shape_slot(object, slot, key);
     }
 
-    /// Handles `NewIndex` interception and `undefined` deletion on named writes under `KeyRule::TypedValue`.
+    pub(super) fn prototype_chain_defines_atom(&self, receiver: Value, atom: Atom) -> bool {
+        let key = PropertyKey::string(atom);
+        let mut current = self
+            .object_data(receiver)
+            .map_or(Value::NULL, Object::proto);
+        for _ in 0..super::MAX_META_CHAIN {
+            let Some(data) = self.object_data(current) else {
+                return false;
+            };
+            if self.property_shape_slot(data.shape(), key).is_some() {
+                return true;
+            }
+            current = data.proto();
+            if current.is_null() {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Handles `NewIndex` interception and `undefined` retention/deletion on named writes under `KeyRule::TypedValue`.
     pub(in crate::vm) fn handle_typed_named_write(
         &mut self,
         p: &ResidualProgram,
@@ -137,16 +194,26 @@ impl Vm {
         let own_slot = self
             .object_data(receiver)
             .and_then(|data| self.property_shape_slot(data.shape(), key));
-        if own_slot.is_none()
-            && self.raw_meta_hook(receiver, MetaHook::NewIndex).is_some()
-        {
+        let own_live = own_slot.is_some_and(|slot| {
+            self.object_data(receiver)
+                .and_then(|data| self.slot_data_value(data, slot))
+                .is_some_and(|v| !v.is_undefined())
+        });
+        if !own_live && self.raw_meta_hook(receiver, MetaHook::NewIndex).is_some() {
             let key_value = self.atom_string(atom);
             return self.invoke_meta_newindex(p, receiver, key_value, value);
         }
         if value.is_undefined() {
             if let Some(slot) = own_slot {
-                self.atom.meta_hooks.last_deleted_named = Some((receiver, atom));
-                self.delete_shape_slot(receiver, slot, key);
+                if !self.typed_undefined_store_needs_general(receiver, atom)
+                    && !self.prototype_chain_defines_atom(receiver, atom)
+                {
+                    self.write_shape_slot(receiver, key, slot, None, Value::UNDEFINED);
+                    self.note_nil_retained_on_object(receiver);
+                } else {
+                    self.atom.meta_hooks.last_deleted_named = Some((receiver, atom));
+                    self.delete_shape_slot(receiver, slot, key);
+                }
             }
             return Ok(true);
         }

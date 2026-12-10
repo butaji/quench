@@ -13,6 +13,9 @@ impl Vm {
         site: usize,
     ) -> Option<Value> {
         let receiver = self.shape_property_lookup(object, atom)?;
+        if self.proto_mutated_after_nil() && receiver.has_meta_descriptor() {
+            return None;
+        }
         let function_receiver =
             object.direct_object_index().is_none() && self.heap.function(object).is_some();
         if let Some((hit, _, proof)) =

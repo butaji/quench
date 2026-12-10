@@ -323,9 +323,20 @@ impl Vm {
         if let Some(value) = self.typed_array_own_read(object, atom) {
             return Some(Ok(value));
         }
+        self.own_data_or_string_value(object, atom, own_slot).map(Ok)
+    }
+
+    fn own_data_or_string_value(
+        &mut self,
+        object: Value,
+        atom: Atom,
+        own_slot: Option<usize>,
+    ) -> Option<Value> {
+        let hidden_retained_nil = self.proto_mutated_after_nil()
+            && self.object_data(object).is_some_and(Object::has_meta_descriptor);
         self.own_property_at(object, atom, own_slot)
+            .filter(|v| !(hidden_retained_nil && v.is_undefined()))
             .or_else(|| self.string_wrapper_unit(object, PropertyKey::string(atom)))
-            .map(Ok)
     }
 
     /// The read of an own accessor `atom` holds at `own_slot`, through its getter with `receiver`. A

@@ -7,7 +7,7 @@ use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(crate) fn install_io_os_utf8(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
-    let io_tbl = cx.create_indexed_table(0, true);
+    let io_tbl = cx.create_bare_object();
     for &(k, h) in &[
         ("write", "\0host:qlua_io_write"),
         ("flush", "\0host:qlua_io_flush"),
@@ -17,7 +17,7 @@ pub(crate) fn install_io_os_utf8(cx: &mut NativeContext<'_>, globals: RootId) ->
     }
     set_global(cx, globals, "io", io_tbl)?;
 
-    let os_tbl = cx.create_indexed_table(0, true);
+    let os_tbl = cx.create_bare_object();
     for &(k, h) in &[
         ("clock", "\0host:qlua_os_clock"),
         ("time", "\0host:qlua_os_time"),
@@ -28,7 +28,7 @@ pub(crate) fn install_io_os_utf8(cx: &mut NativeContext<'_>, globals: RootId) ->
     }
     set_global(cx, globals, "os", os_tbl)?;
 
-    let u8_tbl = cx.create_indexed_table(0, true);
+    let u8_tbl = cx.create_bare_object();
     for &(k, h) in &[
         ("char", "\0host:qlua_utf8_char"),
         ("len", "\0host:qlua_utf8_len"),

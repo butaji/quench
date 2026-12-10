@@ -20,7 +20,7 @@ impl Vm {
         let Some(data) = self.heap.object_record(object) else {
             return false;
         };
-        if !data.admits_cached_add() {
+        if !self.object_admits_cached_add(data) {
             return false;
         }
         let (shape, link) = (data.shape(), data.proto_link());
@@ -83,7 +83,8 @@ impl Vm {
         (first.layouts[0] == receiver.layout_id()
             && first.atom == atom
             && first.proof_holds(receiver.proto_link())
-            && !self.method_caches_may_name(atom))
+            && !self.method_caches_may_name(atom)
+            && !(self.atom.meta_hooks.newindex_installed && receiver.has_meta_descriptor()))
         .then(|| first.transition())
     }
 
@@ -107,7 +108,8 @@ impl Vm {
             receiver.layout_id(),
         );
         let (_, cache, proved) = self.field_add_entry_for(site, shape, atom, link)?;
-        if !proved || !receiver.admits_cached_add() || self.method_caches_may_name(atom) {
+        if !proved || !self.object_admits_cached_add(receiver) || self.method_caches_may_name(atom)
+        {
             return None;
         }
         let transition = cache.transition();
@@ -127,6 +129,18 @@ impl Vm {
     /// (`Heap::record_property_add_moving`).
     #[inline(always)]
     pub(super) fn add_by_transition(
+        &mut self,
+        object: Value,
+        record_id: u32,
+        transition: Transition,
+        value: Value,
+    ) {
+        self.add_by_transition_step(object, record_id, transition, value);
+        self.sync_prototype_nil_invalidation();
+    }
+
+    #[inline(always)]
+    fn add_by_transition_step(
         &mut self,
         object: Value,
         record_id: u32,
@@ -278,7 +292,7 @@ impl Vm {
             return false;
         };
         let receiver = self.heap.object_record_by_id(record_id);
-        if !Self::receiver_admits_cached_add(receiver) {
+        if !self.receiver_admits_cached_add(receiver) {
             return false;
         }
         let (shape, layout) = (receiver.exact_shape(), receiver.layout_id());
@@ -300,8 +314,8 @@ impl Vm {
 
     /// Whether a receiver's extras and kind admit a cached add: boxed primitive, stack and error
     /// data live in the extras, which most receivers lack.
-    fn receiver_admits_cached_add(receiver: &Object) -> bool {
-        receiver.admits_cached_add()
+    fn receiver_admits_cached_add(&self, receiver: &Object) -> bool {
+        self.object_admits_cached_add(receiver)
             && !(receiver.has_extras()
                 && (receiver.boxed_primitive().is_some()
                     || receiver.stack_data().is_some()

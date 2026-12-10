@@ -164,6 +164,7 @@ fn push_remainder_and_increment_rows(rng: &mut Rng, cases: usize, rows: &mut Vec
                 domain,
                 zero: NegativeZero::Exit,
                 divisor_nonzero: false,
+                mode: quench_runtime::staged::ArithmeticMode::Canonical,
             }),
         });
     }

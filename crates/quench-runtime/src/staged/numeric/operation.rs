@@ -91,6 +91,7 @@ pub struct RemainderOperation {
     pub domain: Domain,
     pub zero: NegativeZero,
     pub divisor_nonzero: bool,
+    pub mode: ArithmeticMode,
 }
 
 /// `source ± 1` (`++`, or `--` where `decrement`) of an int32 `source`.

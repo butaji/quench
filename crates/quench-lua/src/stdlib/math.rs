@@ -35,7 +35,7 @@ const MATH_FUNCS: &[(&str, &str)] = &[
 ];
 
 pub(crate) fn install_math(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
-    let tbl = cx.create_indexed_table(0, true);
+    let tbl = cx.create_bare_object();
     for &(pub_name, host_name) in MATH_FUNCS {
         let k_h = cx.string_rooted(host_name);
         let f_val = cx.raw_get(globals, k_h);

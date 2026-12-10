@@ -198,6 +198,12 @@ impl Vm {
         else {
             return false;
         };
+        if *function == super::super::ROOT_FUNCTION_ID {
+            return scope.program() == Some(program.raw())
+                && self.programs.root_slots_are_bindings(program)
+                && p.function_get(0)
+                    .is_some_and(owner_admits_every_direct_store);
+        }
         direct_store_owner(p, program, *function, scope)
             .is_some_and(owner_admits_every_direct_store)
     }

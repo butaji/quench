@@ -163,6 +163,12 @@ impl<'a> NativeContext<'a> {
             .collect()
     }
 
+    /// Takes the first trailing return value past the primary value without allocating a vector.
+    pub fn take_first_extra_return(&mut self) -> RootId {
+        let value = self.vm.take_first_extra_return();
+        self.scoped_value(value)
+    }
+
     /// Returns the total value count produced by the most recent multi-return call or resumption.
     pub fn last_return_count(&self) -> u32 {
         self.vm.last_return_count()

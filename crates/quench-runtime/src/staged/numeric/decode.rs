@@ -59,7 +59,12 @@ pub fn binary_operation(
             Domain::Float64,
         ));
     }
-    if operator == binary_operator::Remainder {
+    if operator == binary_operator::Remainder || operator == BINARY_OP_FLOOR_REMAINDER {
+        let mode = if operator == BINARY_OP_FLOOR_REMAINDER {
+            ArithmeticMode::Exact
+        } else {
+            ArithmeticMode::Canonical
+        };
         return Some(NumberOperation::Remainder(RemainderOperation {
             destination,
             left,
@@ -67,6 +72,7 @@ pub fn binary_operation(
             domain: Domain::Float64,
             zero: NegativeZero::Exit,
             divisor_nonzero: false,
+            mode,
         }));
     }
     bitwise_or_relation(operator, destination, left, right)
@@ -143,7 +149,10 @@ pub(crate) fn binary64_value<S: NumericStage>(
             exact = mode == ArithmeticMode::Exact;
             stage.float_arithmetic(operation, left.word(), right.word())
         }
-        Some(NumberOperation::Remainder(_)) => stage.float_remainder(left.word(), right.word()),
+        Some(NumberOperation::Remainder(RemainderOperation {
+            mode: ArithmeticMode::Canonical,
+            ..
+        })) => stage.float_remainder(left.word(), right.word()),
         Some(NumberOperation::Bitwise(BitwiseOperation { operation, .. })) => {
             binary64_bitwise_value(stage, operation, left, right, miss)?
         }
@@ -166,6 +175,17 @@ pub(crate) fn binary64_value<S: NumericStage>(
 /// and the remainder in `Int32`, leaving at a zero divisor and a negative zero. A division has no int32
 /// result, and the other operators are `binary_operation`'s own.
 #[inline(always)]
+fn remainder_mode_for_operator(operator: u32) -> Option<ArithmeticMode> {
+    if operator == binary_operator::Remainder {
+        Some(ArithmeticMode::Canonical)
+    } else if operator == BINARY_OP_FLOOR_REMAINDER {
+        Some(ArithmeticMode::Exact)
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
 pub fn int32_binary_operation(
     operator: u32,
     destination: Register,
@@ -182,17 +202,18 @@ pub fn int32_binary_operation(
             right,
             Domain::Int32,
         )),
-        None if operator == binary_operator::Remainder => {
-            Some(NumberOperation::Remainder(RemainderOperation {
+        None => match remainder_mode_for_operator(operator) {
+            Some(mode) => Some(NumberOperation::Remainder(RemainderOperation {
                 destination,
                 left,
                 right,
                 domain: Domain::Int32,
                 zero: NegativeZero::Exit,
                 divisor_nonzero: false,
-            }))
-        }
-        None => None,
+                mode,
+            })),
+            None => None,
+        },
     };
     int32.or_else(|| binary_operation(operator, destination, left, right))
 }

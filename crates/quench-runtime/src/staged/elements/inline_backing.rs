@@ -26,8 +26,31 @@ pub(super) fn inline_array_element<S: Stage>(
         None => super::super::object::decode_narrow(stage, narrow),
     };
     let present = stage.ne_imm(value, crate::Value::DELETED.to_bits());
-    stage.guard(present, miss)?;
-    Some(value)
+    stage.choose_leaving(
+        present,
+        #[inline(always)]
+        |_| Some(value),
+        #[inline(always)]
+        |stage| empty_inline_slot_value(stage, object, aux, miss),
+    )
+}
+
+#[inline(always)]
+fn empty_inline_slot_value<S: Stage>(
+    stage: &mut S,
+    object: S::Word,
+    aux: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    use crate::heap::{DENSE_ORIGIN_ONE_SHIFT, NATIVE_OBJECT_LAYOUT as OBJECT};
+    let dense_origin_one = 1u32 << DENSE_ORIGIN_ONE_SHIFT;
+    let bad_aux = stage.and_imm(aux, u64::from(!(OBJECT.inline_form | dense_origin_one)));
+    let plain_aux = stage.eq_imm(bad_aux, 0u64);
+    stage.guard(plain_aux, miss)?;
+    let proto = super::super::object::proto_link(stage, object);
+    let null_proto = stage.eq_imm(proto, u64::from(OBJECT.proto_mask));
+    stage.guard(null_proto, miss)?;
+    Some(stage.constant(crate::Value::UNDEFINED.to_bits()))
 }
 
 #[inline(always)]

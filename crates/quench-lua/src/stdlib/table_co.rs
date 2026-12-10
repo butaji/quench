@@ -6,7 +6,7 @@ use super::helpers::{
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
 pub(crate) fn install_table_and_coroutine(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
-    let tbl = cx.create_indexed_table(0, true);
+    let tbl = cx.create_bare_object();
     for &(pub_name, host_name) in &[
         ("insert", "\0host:qlua_tbl_insert"),
         ("remove", "\0host:qlua_tbl_remove"),
@@ -21,7 +21,7 @@ pub(crate) fn install_table_and_coroutine(cx: &mut NativeContext<'_>, globals: R
     let tbl_k = cx.string_rooted("table");
     cx.raw_set(globals, tbl_k, tbl)?;
 
-    let co = cx.create_indexed_table(0, true);
+    let co = cx.create_bare_object();
     for &(pub_name, host_name) in &[
         ("create", "\0host:qlua_co_create"),
         ("resume", "\0host:qlua_co_resume"),

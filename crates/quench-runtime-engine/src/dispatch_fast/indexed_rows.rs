@@ -60,7 +60,7 @@ fn index_read(vm: &mut Vm, ip: Ip, base: Value, key: Value, typed: TypedRead) ->
     ) {
         return vm
             .dense_array_element(base, key)
-            .or_else(|| named_key_element(vm, base, key))
+            .or_else(|| key.as_int().is_none().then(|| named_key_element(vm, base, key)).flatten())
             .or_else(|| vm.absent_array_element(base, key))
             .or_else(|| site_keyed_get_in_lane(vm, ip, base, key))
             .or_else(|| vm.keyed_array_length(base, key));

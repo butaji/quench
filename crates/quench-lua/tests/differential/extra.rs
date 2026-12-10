@@ -307,3 +307,142 @@ fn diff_36_nested_numeric_for_register_liveness() {
     "#,
     );
 }
+
+#[test]
+fn diff_37_floor_modulo_and_hot_positive_int() {
+    assert_matches_lua(
+        "floor_modulo",
+        r#"
+        local r = 0
+        for i = 1, 80 do r = r + (i % 7) end
+        local a = 5.0 % 0.0
+        local ok = pcall(function() return 5 % 0 end)
+        print(-7 % 3, 7 % -3, -7 % -3, 5.5 % 2, -5.5 % 2, ok, a ~= a, math.mininteger % -1, r)
+    "#,
+    );
+}
+
+#[test]
+fn diff_38_nil_deletion_prototype_and_newindex_reactivity() {
+    assert_matches_lua(
+        "nil_proto_newindex",
+        r#"
+        local P = { x = 10 }
+        P.__index = P
+        local t = setmetatable({}, P)
+        local function rd_x(o) return o.x end
+        local function wr_x(o, v) o.x = v end
+        t.x = 20
+        local before = rd_x(t)
+        t.x = nil
+        local after_nil = rd_x(t)
+
+        local function rd_foo(o) return o.foo end
+        t.foo = 1
+        t.foo = nil
+        local acc = 0
+        for i = 1, 40 do if rd_foo(t) == nil then acc = acc + 1 end end
+        P.foo = 99
+        for i = 1, 40 do acc = acc + rd_foo(t) end
+
+        local hits, mt = 0, {}
+        local o = setmetatable({}, mt)
+        for i = 1, 30 do wr_x(o, i); wr_x(o, nil) end
+        mt.__newindex = function() hits = hits + 1 end
+        for i = 1, 10 do wr_x(o, i) end
+
+        local d = { a = 1 }
+        d.b = nil
+        local cnt, ok_next = 0, pcall(next, d, "b")
+        for _ in pairs(d) do cnt = cnt + 1 end
+        print(before, after_nil, acc, hits, o.x, cnt, ok_next)
+    "#,
+    );
+}
+
+#[test]
+fn diff_39_pairs_nil_and_multi_return_targets() {
+    assert_matches_lua(
+        "multi_ret_iter",
+        r#"
+        local m = { a = 10, b = 20, c = 30 }
+        m.b = nil
+        local keys, sum = {}, 0
+        for k in pairs(m) do keys[#keys + 1] = k end
+        table.sort(keys)
+        for _, v in pairs(m) do sum = sum + v end
+
+        local function it(_, s)
+            if s < 3 then return s + 1, (s + 1) * 10, (s + 1) * 100 end
+        end
+        local s1, s2, s3 = 0, 0, 0
+        for a, b, c in it, nil, 0 do
+            s1, s2, s3 = s1 + a, s2 + b, s3 + c
+        end
+        local function ret3() return 7, 8, 9 end
+        local x, y = ret3()
+        local u, v
+        u, v = ret3()
+        print(table.concat(keys, ","), sum, s1, s2, s3, x, y, u, v)
+    "#,
+    );
+}
+
+#[test]
+fn diff_40_oob_inline_array_and_index_fallback() {
+    assert_matches_lua(
+        "oob_inline_array",
+        r#"
+        local empty, one = {}, { 10 }
+        local nils = 0
+        for i = 1, 40 do
+            if empty[0] == nil and empty[1] == nil and one[0] == nil and one[2] == nil and one[-1] == nil then
+                nils = nils + 1
+            end
+        end
+        local fallback = setmetatable({ 10 }, { __index = function(_, k) return k * 100 end })
+        local sum = 0
+        for i = 1, 40 do
+            sum = sum + fallback[0] + fallback[1] + fallback[2]
+        end
+        print(nils, sum)
+    "#,
+    );
+}
+
+#[test]
+fn diff_41_wave3_retained_nil_one_field_record_and_root_capture() {
+    assert_matches_lua(
+        "wave3_fixes",
+        r#"
+        local P = { x = 10 }
+        P.__index = P
+        local t = setmetatable({ x = nil, y = nil }, P)
+        local r1, r2 = t.x, t.y
+        P.y = 77
+        local r3 = t.y
+
+        local fn_mt = setmetatable({ k = nil }, { __index = function(_, k) return "fn_" .. k end })
+        local r4 = fn_mt.k
+
+        local mt = {}
+        mt.__index = mt
+        function mt:bump(d) self.v = self.v + d; return self.v end
+        local acc = 0
+        for i = 1, 50 do
+            local rec = setmetatable({ v = i }, mt)
+            acc = acc + rec:bump(2)
+        end
+
+        local top = 42
+        local function tick(d)
+            local y = (top * 3 + d) % 1000
+            top = y
+            return y
+        end
+        local s = 0
+        for i = 1, 50 do s = s + tick(i) end
+        print(r1, r2, r3, r4, acc, top, s)
+    "#,
+    );
+}

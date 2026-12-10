@@ -59,6 +59,7 @@ impl Vm {
             HostIntrinsic::ExactAbs => self.intrinsic_exact_abs(args),
             HostIntrinsic::ReturnMulti => Some(self.set_return_values(args)),
             HostIntrinsic::TakeExtraReturns => Some(self.intrinsic_take_extra_returns()),
+            HostIntrinsic::TakeFirstExtraReturn => Some(self.take_first_extra_return()),
             _ => None,
         }
     }
@@ -182,10 +183,7 @@ impl Vm {
     }
 
     fn build_concat_one_based_bytes(&self, args: &[Value]) -> Option<Vec<u8>> {
-        if args.is_empty() || args.len() > CONCAT_MAX_ARGS {
-            return None;
-        }
-        let tbl = args[0];
+        let &tbl = args.first()?;
         let arr = self.heap.array(tbl)?;
         if !arr.is_one_based()
             || arr.has_meta_descriptor()
@@ -203,12 +201,20 @@ impl Vm {
             Some(Units::Ascii(bytes)) => bytes,
             Some(_) => return None,
         };
-        let i_start = self.concat_bound(args.get(CONCAT_START_ARG).copied(), FIRST_ONE_BASED)?;
-        let i_end = self.concat_bound_or_border(args.get(CONCAT_END_ARG).copied(), tbl)?;
+        let (i_start, i_end) = self.concat_bounds(args, tbl)?;
         if i_start > i_end {
             return Some(Vec::new());
         }
         self.collect_concat_range(arr, sep, i_start, i_end)
+    }
+
+    fn concat_bounds(&self, args: &[Value], tbl: Value) -> Option<(i64, i64)> {
+        if args.len() > CONCAT_MAX_ARGS {
+            return None;
+        }
+        let i_start = self.concat_bound(args.get(CONCAT_START_ARG).copied(), FIRST_ONE_BASED)?;
+        let i_end = self.concat_bound_or_border(args.get(CONCAT_END_ARG).copied(), tbl)?;
+        Some((i_start, i_end))
     }
 
     fn concat_bound(&self, arg: Option<Value>, default: i64) -> Option<i64> {

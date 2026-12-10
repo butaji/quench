@@ -166,7 +166,7 @@ impl Compiler {
 }
 
 fn unique_record_fields(fields: &[TableField], prog: &mut ProgramBuilder) -> Option<Vec<Atom>> {
-    if fields.len() < RECORD_PAIR_COUNT || fields.len() > u16::MAX as usize {
+    if fields.is_empty() || fields.len() > u16::MAX as usize {
         return None;
     }
     let mut seen = FxHashSet::default();

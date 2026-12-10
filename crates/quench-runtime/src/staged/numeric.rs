@@ -6,8 +6,9 @@ use crate::bytecode::{FieldLookup, Operand, Register};
 use crate::vm::operations::binary_operator;
 use crate::vm::operations::{
     BINARY_OP_EXACT_ADD, BINARY_OP_EXACT_MUL, BINARY_OP_EXACT_SUB, BINARY_OP_FLOAT_DIV,
-    CheckedInt32Stage, NumberArithmetic, NumberArithmeticStage, NumberBitwise, NumberF64Stage,
-    NumberRelation, NumberUnary, PartialOrderStage, int32_bitwise_bits,
+    BINARY_OP_FLOOR_REMAINDER, CheckedInt32Stage, NumberArithmetic, NumberArithmeticStage,
+    NumberBitwise, NumberF64Stage, NumberRelation, NumberUnary, PartialOrderStage,
+    int32_bitwise_bits,
 };
 
 /// The representation both operands and the result of a Number operation have.
@@ -337,6 +338,14 @@ fn unary_step<const KIND: u8, S: NumericStage, F: ArithFrame<S>>(
 /// operator's. A relation's value is left out where it is `==` or `===`, which one relation names both of: the
 /// `Binary` row of that record asks the VM for it.
 #[cfg(not(stencil_build))]
+fn remainder_operator(mode: ArithmeticMode) -> u32 {
+    match mode {
+        ArithmeticMode::Canonical => binary_operator::Remainder,
+        ArithmeticMode::Exact => BINARY_OP_FLOOR_REMAINDER,
+    }
+}
+
+#[cfg(not(stencil_build))]
 #[cold]
 #[inline(never)]
 fn binary_parts(operation: &NumberOperation) -> Option<(Register, Operand, Operand, u32)> {
@@ -353,8 +362,9 @@ fn binary_parts(operation: &NumberOperation) -> Option<(Register, Operand, Opera
             destination,
             left,
             right,
+            mode,
             ..
-        }) => (destination, left, right, binary_operator::Remainder),
+        }) => (destination, left, right, remainder_operator(mode)),
         NumberOperation::Bitwise(BitwiseOperation {
             destination,
             left,

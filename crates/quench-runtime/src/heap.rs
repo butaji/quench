@@ -411,6 +411,10 @@ impl Heap {
             ..Self::default()
         }
     }
+    #[inline(always)]
+    pub(crate) fn prototype_shape_mutations(&self) -> u64 {
+        self.properties.prototype_shape_mutations()
+    }
     for_each_record_space!(record_families_fns,);
     for_each_record_space!(reset_record_spaces,);
 }

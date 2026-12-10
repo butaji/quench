@@ -26,6 +26,20 @@ impl Vm {
         std::mem::take(&mut self.call.extra_returns)
     }
 
+    /// Returns the first trailing return value past the primary value (`Value::UNDEFINED` if none)
+    /// and resets multi-return state without reallocating `extra_returns`.
+    #[inline]
+    pub fn take_first_extra_return(&mut self) -> Value {
+        let first = self
+            .call
+            .extra_returns
+            .first()
+            .copied()
+            .unwrap_or(Value::UNDEFINED);
+        self.reset_extra_returns_if_set();
+        first
+    }
+
     /// Number of values produced by the most recent multi-return call or resumption (`1` by default).
     #[inline]
     pub fn last_return_count(&self) -> u32 {

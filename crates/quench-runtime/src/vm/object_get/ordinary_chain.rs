@@ -66,11 +66,17 @@ impl Vm {
                 return Some(ChainRead::Exotic(object));
             }
             match self.property_shape_slot(data.shape(), key) {
-                Some(slot) => return Some(self.chain_slot_read(object, data, slot)),
-                None if data.has_side_descriptors() || self.needs_meta_index_fallback(data) => {
+                Some(slot)
+                    if !(self.proto_mutated_after_nil()
+                        && data.has_meta_descriptor()
+                        && self.slot_data_value(data, slot).is_some_and(Value::is_undefined)) =>
+                {
+                    return Some(self.chain_slot_read(object, data, slot));
+                }
+                _ if data.has_side_descriptors() || self.needs_meta_index_fallback(data) => {
                     return Some(ChainRead::Exotic(object));
                 }
-                None => {}
+                _ => {}
             }
             object = data.proto();
             if object.is_null() {
@@ -91,6 +97,9 @@ impl Vm {
         let Some(data) = self.proved_read_receiver(object, key) else {
             return self.ordinary_chain_read(object, atom);
         };
+        if self.proto_mutated_after_nil() && data.has_meta_descriptor() {
+            return self.ordinary_chain_read(object, atom);
+        }
         // A proof's shape is an ordinary one; side descriptors could name the key off it.
         let inherits = !data.has_side_descriptors() && !self.needs_meta_index_fallback(data);
         if let Some(read) = self.proved_answer(data, key, inherits)? {

@@ -280,6 +280,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                     domain,
                     zero,
                     divisor_nonzero,
+                    mode: quench_runtime::staged::ArithmeticMode::Canonical,
                 },
             )),
             float: true,

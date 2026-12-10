@@ -20,6 +20,9 @@ impl Vm {
                 .relation_without_guest(operator, left, right)
                 .map(Value::boolean);
         }
+        if operator >= BINARY_OP_EXACT_ADD {
+            return self.extended_binary_without_guest(p, operator, left, right);
+        }
         binary_probes(operator)
             .iter()
             .find_map(|probe| self.binary_probe(p, *probe, operator, [left, right]))

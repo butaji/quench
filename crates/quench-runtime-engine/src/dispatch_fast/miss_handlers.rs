@@ -207,6 +207,16 @@ script_handler! {
                 resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
             }
         }
+        if vm.heap_reads().record_object_value(object).is_none() {
+            let general = if THIS {
+                generated_row!(FIELD_LEAF_READ, ACC_NONE, GENERAL_THIS)
+            } else {
+                generated_row!(FIELD_LEAF_READ, ACC_NONE, GENERAL_REGISTER)
+            };
+            requicken(ip, general);
+            r.set(i.a, value);
+            next!(cx, r, following(ip), Carried::script_in(cx, view))
+        }
         // The hit proved the entry an own one of the receiver's shape.
         let hint = vm.form_hint(vm.field_cache_entry(i.c), object);
         set_field_hint(ip, hint);

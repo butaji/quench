@@ -268,6 +268,9 @@ impl Object {
     pub(crate) fn set_shape(&mut self, shape: u32, arena: &mut ValueArena) {
         self.note_constant_write();
         arena.note_shape_transition(self.shape(), shape);
+        if self.was_used_as_prototype() {
+            arena.note_prototype_shape_mutation();
+        }
         self.note_prototype_layout_change();
         self.note_global_layout_change();
         self.renumber_shape(shape);
@@ -282,7 +285,7 @@ impl Object {
     /// namespace, whose exotic own properties its shape does not describe.
     #[inline(always)]
     pub(crate) fn admits_cached_add(&self) -> bool {
-        self.is_extensible() && !self.has_exotic_access() && !self.has_meta_descriptor()
+        self.is_extensible() && !self.has_exotic_access()
     }
     /// Whether the object's property access is not the ordinary one its shape describes: an
     /// arguments object, a module namespace or a proxy's own object. A header bit, so fast

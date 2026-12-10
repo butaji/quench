@@ -182,6 +182,9 @@ impl Vm {
         site: usize,
         receiver: &Object,
     ) -> Option<FieldCacheHit> {
+        if self.proto_mutated_after_nil() && receiver.has_meta_descriptor() {
+            return None;
+        }
         let receiver_shape = receiver.shape();
         // SAFETY: the active program's layout reserves every compiler-emitted site.
         let cache = unsafe { self.field.caches.get_unchecked(site) };
@@ -234,7 +237,8 @@ impl Vm {
     ) -> Option<FieldCacheHit> {
         if cache.holder == NO_FIELD_HOLDER
             || cache.receiver != receiver.exact_shape()
-            || (self.atom.meta_hooks.index_mutated && receiver.has_meta_descriptor())
+            || ((self.atom.meta_hooks.index_mutated || self.proto_mutated_after_nil())
+                && receiver.has_meta_descriptor())
         {
             return None;
         }
@@ -268,14 +272,10 @@ impl Vm {
         receiver: &Object,
         atom: Atom,
     ) -> Option<FieldCacheHit> {
-        if self.atom.meta_hooks.index_mutated && receiver.has_meta_descriptor() {
+        let meta_blocked = self.atom.meta_hooks.index_mutated || self.proto_mutated_after_nil();
+        if meta_blocked && receiver.has_meta_descriptor() {
             return None;
         }
-        // A record prototype (an object's, or an array's as `Array.prototype`) is the holder as
-        // it stands: entries record only holder shapes whose lookup answered the atom
-        // (`shape_property_lookup`), and a shape fixes its dictionary state and keys, so a
-        // matching entry proves what the lookup would. An array's length and elements are no
-        // shape slots, so no entry names them.
         let holder = match self.heap.record_prototype(receiver) {
             Some(holder) => holder,
             None => self.non_record_hit_holder(receiver.proto(), atom)?,
@@ -289,17 +289,9 @@ impl Vm {
             let cache = self.megamorphic_field_cache(site, receiver.shape(), holder.shape())?;
             (cache, POLYMORPHIC_HIT_TIER as u8)
         };
-        let value = unsafe {
-            // SAFETY: both immutable shapes and the property slot were recorded
-            // together after confirming an immediate-prototype data property.
-            self.heap
-                .property_get_unchecked(holder, cache.slot as usize)
-        };
-        Some(FieldCacheHit {
-            value,
-            tier,
-            depth: 1,
-        })
+        // SAFETY: shapes and slot were recorded after confirming an immediate-prototype data property.
+        let value = unsafe { self.heap.property_get_unchecked(holder, cache.slot as usize) };
+        Some(FieldCacheHit { value, tier, depth: 1 })
     }
 
     /// The holder of a field cache hit whose prototype `proto` is not a record. For an atom
@@ -384,7 +376,7 @@ impl Vm {
         if let Some(getter) = self.cached_getter_after_miss(object, atom, site) {
             return self.call_value(p, getter, object, &[]);
         }
-        if self.atom.meta_hooks.index_mutated
+        if (self.atom.meta_hooks.index_mutated || self.proto_mutated_after_nil())
             && self
                 .object_data(object)
                 .is_some_and(Object::has_meta_descriptor)

@@ -56,6 +56,7 @@ pub(crate) fn remainder_row<const D: u8, const A: u8, const B: u8>(mut frame: Pl
         domain: Domain::Int32,
         zero: NegativeZero::Exit,
         divisor_nonzero: false,
+        mode: crate::staged::ArithmeticMode::Canonical,
     });
     let done = if const { !any_double(D, A, B) } && frame.prove_ints() {
         number(&mut frame, remainder, Kind::<{ numeric::kind::REMAINDER }>)

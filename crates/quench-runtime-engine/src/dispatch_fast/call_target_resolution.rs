@@ -436,9 +436,7 @@ impl Vm {
         let Some(capture) = slots.dense_storage() else {
             return std::ptr::null();
         };
-        if quench_runtime::vm::environment::direct_store_owner(code, program, *function, scope)
-            .is_some_and(quench_runtime::vm::environment::owner_admits_every_direct_store)
-        {
+        if self.admits_every_direct_store(code, program, env) {
             self.write_barrier(env);
             return capture.map_addr(|address| address | CAPTURE_STORES);
         }

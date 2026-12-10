@@ -257,7 +257,13 @@ fn field_own_store(
 /// The VM's add the proved chain makes (`FieldStores::proved`), noting its allocation.
 #[inline]
 fn field_proved_store(context: *mut (), object: Value, atom: u32, site: u16, value: Value) -> bool {
-    let vm = unsafe { vm(context.cast::<LaneContext>()) };
+    let cx = context.cast::<LaneContext>();
+    if value.is_undefined()
+        && unsafe { (*(*cx).code).key_rule == quench_runtime::bytecode::KeyRule::TypedValue }
+    {
+        return false;
+    }
+    let vm = unsafe { vm(cx) };
     let added = vm.proved_field_add_hit(object, atom, value, site);
     if added {
         // Adding a property can allocate.
@@ -276,9 +282,12 @@ fn field_primary_store(
     value: Value,
 ) -> bool {
     let cx = context.cast::<LaneContext>();
-    let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
+    if code.key_rule == quench_runtime::bytecode::KeyRule::TypedValue && value.is_undefined() {
+        return false;
+    }
+    let vm = unsafe { vm(cx) };
     let added = vm.primary_field_add_hit(code, object, atom, value, site);
     if added {
         note_allocation(vm);
