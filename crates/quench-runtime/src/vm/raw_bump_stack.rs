@@ -53,11 +53,6 @@ impl<T> RawBumpStack<T> {
         self.top
     }
 
-    #[inline]
-    pub(in crate::vm) fn end_ptr(&self) -> *mut T {
-        self.end
-    }
-
     /// Address of the cached `top` word, bumped by emitted/staged paths.
     #[inline]
     pub(in crate::vm) fn top_word(&self) -> *mut *mut T {
@@ -145,18 +140,6 @@ impl<T> RawBumpStack<T> {
     #[inline]
     pub(in crate::vm) unsafe fn discard_top(&mut self) {
         self.top = unsafe { self.top.sub(1) };
-    }
-
-    #[inline]
-    pub(in crate::vm) fn last(&self) -> Option<&T> {
-        // SAFETY: a non-empty stack has an initialized element at `top - 1`.
-        (!self.is_empty()).then(|| unsafe { &*self.top.sub(1) })
-    }
-
-    #[inline]
-    pub(in crate::vm) fn last_mut(&mut self) -> Option<&mut T> {
-        // SAFETY: as `last`, and `&mut self` grants exclusive access.
-        (!self.is_empty()).then(|| unsafe { &mut *self.top.sub(1) })
     }
 
     /// Ensures at least `additional` slots of `room()`, returning whether the buffer moved.

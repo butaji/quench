@@ -42,12 +42,6 @@ impl LaneActivations {
         self.stack.capacity()
     }
 
-    /// The activations that fit above the top.
-    #[inline(always)]
-    pub(super) fn room(&self) -> usize {
-        self.stack.room()
-    }
-
     /// The address the next activation is written at.
     #[inline(always)]
     pub fn top_ptr(&self) -> *mut Activation {

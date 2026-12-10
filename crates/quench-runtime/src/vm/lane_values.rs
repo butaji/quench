@@ -50,11 +50,6 @@ impl LaneValues {
     }
 
     #[inline(always)]
-    pub(super) fn len(&self) -> usize {
-        self.stack.len()
-    }
-
-    #[inline(always)]
     pub fn capacity(&self) -> usize {
         self.stack.capacity()
     }
