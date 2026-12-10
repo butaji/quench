@@ -110,4 +110,3 @@ fn instance_of_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         unreachable!()
     }
 }
-

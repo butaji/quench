@@ -294,9 +294,7 @@ fn resume_adopted_dump(
     drop(program);
     runtime.host_mut().adopt_process(host);
     runtime.set_memory_policy(crate::shared_run::select_memory_policy());
-    crate::host::resident_pages::phase_peak("saved wait mapped");
     let execution = runtime.resume_restored();
-    crate::host::resident_pages::phase_peak("saved wait resumed");
     crate::shared_run::finish_shared_execution(runtime, entry.residual(), execution)
 }
 
@@ -315,7 +313,6 @@ fn resume_decoded_wait(
     );
     runtime.set_execution_mode(support.execution_mode());
     runtime.set_memory_policy(crate::shared_run::select_memory_policy());
-    crate::host::resident_pages::phase_peak("saved wait runtime made");
     let restored =
         runtime.restore_native_at_rest(std::rc::Rc::new(wait.rest), &program, |host, reader| {
             host.read_snapshot(reader)
@@ -324,7 +321,6 @@ fn resume_decoded_wait(
         image_dump::write(index, Box::into_raw(Box::new((runtime, program))).cast());
     }
     let execution = restored.and_then(|()| runtime.resume_restored());
-    crate::host::resident_pages::phase_peak("saved wait resumed");
     crate::shared_run::finish_shared_execution(&mut runtime, program.residual(), execution)
 }
 

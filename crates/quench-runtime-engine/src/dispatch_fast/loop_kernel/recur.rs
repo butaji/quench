@@ -175,19 +175,6 @@ impl Recurrence {
         }
     }
 
-    /// The pass's name, for the kernel trace.
-    pub(crate) fn name(&self) -> &'static str {
-        match &self.pass {
-            Pass::None => "kernel (no recurrence)",
-            Pass::Fold(fold) if fold.int32 => "kernel (int32 fold)",
-            Pass::Fold(_) => "kernel (fold)",
-            Pass::Chain(chain) if chain.masks => "kernel (mask chain)",
-            Pass::Chain(chain) if chain.int32 => "kernel (int32 chain)",
-            Pass::Chain(chain) if chain.wrap => "kernel (integer chain)",
-            Pass::Chain(_) => "kernel (chain)",
-            Pass::Machine(_) => "kernel (machine)",
-        }
-    }
     /// Whether the pass interprets its recurrences per iteration (`Machine`) rather than
     /// running them as fused or chained loops.
     pub(crate) fn interprets(&self) -> bool {

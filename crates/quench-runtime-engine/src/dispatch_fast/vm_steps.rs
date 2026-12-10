@@ -100,46 +100,7 @@ pub(crate) unsafe extern "C" fn body_general_step(
     {
         return status;
     }
-    let traced = unsafe { body_leave_trace(context, call_pc) };
-    let status = unsafe { stepped(context, |cx| body_general_step_in(cx, call_pc)) };
-    report_body_leave(traced, call_pc, status)
-}
-
-/// The function, opcode and activation state the `BodyLeave` trace reports for the record at `call_pc`,
-/// read before the step runs; `None` while that channel is off.
-///
-/// # Safety
-/// As `body_general_step`.
-unsafe fn body_leave_trace(
-    context: u64,
-    call_pc: u64,
-) -> Option<(u32, impl std::fmt::Debug, bool)> {
-    quench_runtime::trace::Channel::BodyLeave.on().then(|| {
-        let cx = context as usize as *mut LaneContext;
-        let function = running_function_in_lane(cx);
-        let op = unsafe { &*(*cx).code }
-            .function(function as usize)
-            .code
-            .get(call_pc as usize)
-            .map(|word| word.op());
-        (function, op, unsafe { vm(cx) }.lane_stack.has_frames())
-    })
-}
-
-/// Prints the `BodyLeave` trace line of a step that did not complete (`LANE_CALL_COMPLETED`), and returns `status`.
-fn report_body_leave<O: std::fmt::Debug>(
-    traced: Option<(u32, O, bool)>,
-    call_pc: u64,
-    status: u64,
-) -> u64 {
-    if let Some((function, op, activations)) = traced
-        && status != crate::compiled::LANE_CALL_COMPLETED
-    {
-        eprintln!(
-            "QUENCH_CALL_STATUS helper=step function={function} pc={call_pc} op={op:?} activations={activations} status={status}"
-        );
-    }
-    status
+    unsafe { stepped(context, |cx| body_general_step_in(cx, call_pc)) }
 }
 
 /// The owner step of the record at `call_pc` (`Op::steps_on_owner`), which a b-jit row makes in place of the general step

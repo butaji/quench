@@ -63,7 +63,7 @@ impl Heap {
                 ..
             } = &mut *self;
             // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
-            let data = unsafe { object_records.get_live_mut_storing(record_id, value, properties) };
+            let data = unsafe { object_records.get_live_mut_storing(record_id, value) };
             let slot = properties.len(data.properties());
             append_property(data, properties, slot, value, shape, 0);
             slot
@@ -113,7 +113,7 @@ impl Heap {
             ..
         } = &mut *self;
         // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
-        let data = unsafe { object_records.get_live_mut_storing(record_id, value, properties) };
+        let data = unsafe { object_records.get_live_mut_storing(record_id, value) };
         debug_assert_eq!(slot, properties.len(data.properties()));
         append_property(data, properties, slot, value, shape, want);
         self.settle_widened();

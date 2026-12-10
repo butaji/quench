@@ -201,23 +201,8 @@ fn nested_hit(
     this: Value,
     this_record: Option<&quench_runtime::tier_surface::Object>,
 ) -> Option<Value> {
-    #[cfg(feature = "profile-field-primitives")]
-    vm.profile
-        .field_primitives
-        .hit(quench_runtime::profile::field_primitives::Path::MemoPairAttempt);
     let object = memo_first_step(vm, field, base, arguments, this, this_record)?;
-    #[cfg(feature = "profile-field-primitives")]
-    vm.profile
-        .field_primitives
-        .hit(quench_runtime::profile::field_primitives::Path::MemoPairFirstHit);
-    let value = vm.record_field_formed_hit(second, object);
-    #[cfg(feature = "profile-field-primitives")]
-    if value.is_some() {
-        vm.profile
-            .field_primitives
-            .hit(quench_runtime::profile::field_primitives::Path::MemoPairHit);
-    }
-    value
+    vm.record_field_formed_hit(second, object)
 }
 
 #[quench_macros::ext(MemoReadOps1)]

@@ -36,17 +36,6 @@ fn write_result(
     Some(())
 }
 
-/// Traces an instruction the pass has no model for (`Channel::LoopKernel`).
-fn trace_unmodeled(instruction: WideInstruction) {
-    if quench_runtime::trace::Channel::LoopKernel.on() {
-        eprintln!(
-            "loop-kernel:   no model for {:?} {:?}",
-            instruction.op(),
-            instruction.binary_operator()
-        );
-    }
-}
-
 /// One symbolic pass's graph.
 pub(super) struct Graph<'a> {
     constants: &'a [Value],
@@ -80,7 +69,7 @@ impl<'a> Graph<'a> {
                 return Some(Sym::Node(id as u16));
             }
         }
-        lower::traced((self.nodes.len() < MAX_NODES).then_some(()), "more nodes")?;
+        (self.nodes.len() < MAX_NODES).then_some(())?;
         self.nodes.push((op, a, b));
         Some(Sym::Node((self.nodes.len() - 1) as u16))
     }
@@ -330,12 +319,10 @@ impl<'a> Graph<'a> {
                 return self.join(&mut paths[k + 1], (path, share));
             }
             if facts::is_element_write_operation(crate::compiled::decoded(instruction).as_ref()) {
-                trace_unmodeled(instruction);
                 return None;
             }
         }
         let Ok(value) = self.step(instruction, file) else {
-            trace_unmodeled(instruction);
             return None;
         };
         if let Some(value) = value {
@@ -385,14 +372,12 @@ impl<'a> Graph<'a> {
     ) -> Option<()> {
         let target = (instruction.jump_target() as usize).checked_sub(start)?;
         if target <= k || target > end {
-            trace_unmodeled(instruction);
             return None;
         }
         if facts::is_jump_operation(crate::compiled::decoded(instruction).as_ref()) {
             return self.join(&mut paths[target], (path, share));
         }
         if !facts::is_compare_jump(instruction) {
-            trace_unmodeled(instruction);
             return None;
         }
         let (holds, fails) = self.holds_and_fails(instruction, file)?;

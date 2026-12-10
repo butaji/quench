@@ -30,10 +30,6 @@ impl Vm {
         self.heap.dependencies_mut().retire_cells();
         self.shape.bound_parts_layout.set(None);
         let old_shapes = std::mem::replace(&mut self.shapes, vec![Shape::root()]);
-        #[cfg(feature = "profile-memory")]
-        let old_shape_count = old_shapes.len();
-        #[cfg(feature = "profile-memory")]
-        let live_shape_count = live_shapes.len();
         let old_accessors = std::mem::take(&mut self.shape.accessors);
         let (mapping, shapes, transitions, accessors) =
             rebuild_live_shapes(&old_shapes, &old_accessors, live_shapes);
@@ -48,15 +44,6 @@ impl Vm {
         self.forget_shape_keyed_caches();
         #[cfg(feature = "profile-aggregate")]
         self.remap_invalidated_method_shapes(&mapping);
-        #[cfg(feature = "profile-memory")]
-        if crate::trace::Channel::Memory.on() {
-            eprintln!(
-                "{{\"kind\":\"quench-shape-compaction\",\"before\":{},\"after\":{},\"live_shapes\":{}}}",
-                old_shape_count,
-                self.shapes.len(),
-                live_shape_count
-            );
-        }
     }
 
     /// Clears the caches keyed by shape ids, which compaction renumbered.

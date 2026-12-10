@@ -2,8 +2,6 @@ mod dependencies;
 mod dispatch_opcodes;
 #[cfg(feature = "profile-aggregate")]
 mod dispatch_pairs;
-#[cfg(feature = "profile-field-primitives")]
-pub(crate) mod field_primitives;
 #[cfg(feature = "profile-aggregate")]
 mod instruction_words;
 #[cfg(feature = "profile-aggregate")]
@@ -83,8 +81,6 @@ pub(crate) struct Profile {
     pub triple_sites: rustc_hash::FxHashMap<(u32, u32, u32), u64>,
     pub functions: Vec<Vec<u64>>,
     pub site_counts: Vec<Vec<Vec<u64>>>,
-    pub object_literal_site_counts: rustc_hash::FxHashMap<(u32, u32, usize), u64>,
-    pub object_literal_dispatch_counts: rustc_hash::FxHashMap<(u32, usize), u64>,
     pub regional_binary_inputs: rustc_hash::FxHashMap<(u32, u32, u32), [u64; 2]>,
     pub gc_frame_pcs: rustc_hash::FxHashMap<(u32, u32, u32, bool), u64>,
     pub allocations: u64,
@@ -110,8 +106,6 @@ pub(crate) struct Profile {
     pub field_cache_misses: u64,
     pub field_cache_tiers: [u64; 3],
     pub field_cache_depths: [u64; 3],
-    #[cfg(feature = "profile-field-primitives")]
-    pub field_primitives: field_primitives::Census,
     pub method_cache_hits: u64,
     pub method_cache_misses: u64,
     pub method_cache_tiers: [u64; 3],
@@ -139,118 +133,9 @@ pub(crate) struct Profile {
     pub trace: Vec<u8>,
 }
 
-#[cfg(feature = "profile-aggregate")]
-struct ObjectLiteralSiteExecution {
-    function: usize,
-    pc: usize,
-    dispatch_op: crate::bytecode::Op,
-    site_op: crate::bytecode::Op,
-    site: usize,
-    key_count: usize,
-    executions: u64,
-}
-
-/// The op an instruction dispatches as and the index it names: a superinstruction's own index,
-/// or the object site of a returning object literal.
-#[cfg(feature = "profile-aggregate")]
-fn literal_dispatch(
-    encoded: crate::bytecode::Instr,
-    function: &crate::bytecode::Function,
-) -> Option<(crate::bytecode::Op, usize)> {
-    if encoded.is_wide() {
-        let instruction = function.widened(encoded);
-        match instruction.op() {
-            crate::bytecode::SUPER_CONST_ARRAY_OBJECT => {
-                Some((instruction.op(), instruction.superinstruction_index()))
-            }
-            op if op
-                .traits()
-                .has(crate::bytecode::Traits::RETURNING_OBJECT_LITERAL) =>
-            {
-                Some((op, instruction.object_site_index()))
-            }
-            _ => None,
-        }
-    } else {
-        match encoded.op() {
-            crate::bytecode::SUPER_CONST_ARRAY_OBJECT => {
-                Some((encoded.op(), encoded.superinstruction_index()))
-            }
-            op if op
-                .traits()
-                .has(crate::bytecode::Traits::RETURNING_OBJECT_LITERAL) =>
-            {
-                Some((op, encoded.object_site_index()))
-            }
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "profile-aggregate")]
-fn object_literal_site(
-    encoded: crate::bytecode::Instr,
-    function: &crate::bytecode::Function,
-    program: &crate::bytecode::ResidualProgram,
-) -> Option<(crate::bytecode::Op, crate::bytecode::Op, usize)> {
-    let (op, site) = literal_dispatch(encoded, function)?;
-    let object = (op == crate::bytecode::SUPER_CONST_ARRAY_OBJECT)
-        .then(|| program.superinstructions[site].wide)
-        .map(|[.., object]| object);
-    let site_op = object.map_or(op, |instruction| instruction.op());
-    let site = object.map_or(site, |instruction| instruction.object_site_index());
-    Some((op, site_op, site))
-}
-
-#[cfg(feature = "profile-aggregate")]
-fn object_literal_site_executions(
-    profile: &Profile,
-    program_id: u32,
-    program: &crate::bytecode::ResidualProgram,
-) -> Vec<ObjectLiteralSiteExecution> {
-    let mut sites = Vec::new();
-    for (function_id, function) in program
-        .functions
-        .iter()
-        .enumerate()
-        .filter_map(|(id, slot)| slot.record().map(|function| (id, function)))
-    {
-        for (pc, encoded) in function.code.iter().copied().enumerate() {
-            let Some((dispatch_op, site_op, site)) =
-                object_literal_site(encoded, function, program)
-            else {
-                continue;
-            };
-            sites.push(ObjectLiteralSiteExecution {
-                function: function_id,
-                pc,
-                dispatch_op,
-                site_op,
-                site,
-                key_count: program.object_sites[site].atoms.len(),
-                executions: profile
-                    .object_literal_site_counts
-                    .get(&(program_id, function_id as u32, pc))
-                    .copied()
-                    .unwrap_or_default(),
-            });
-        }
-    }
-    sites
-}
-
-#[cfg(not(any(feature = "profile-aggregate", feature = "profile-field-primitives")))]
+#[cfg(not(feature = "profile-aggregate"))]
 #[derive(Default)]
 pub struct Profile;
-
-#[cfg(all(
-    feature = "profile-field-primitives",
-    not(feature = "profile-aggregate")
-))]
-#[derive(Default)]
-pub(crate) struct Profile {
-    pub field_primitives: field_primitives::Census,
-}
 
 #[cfg(all(test, feature = "profile-aggregate"))]
 mod tests {

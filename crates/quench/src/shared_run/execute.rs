@@ -203,12 +203,8 @@ impl Boot<'_> {
         teardown: Teardown,
     ) -> Result<(Box<EntryRuntime>, quench_runtime::ResidualProgram, Entering), String> {
         let host = entry_host(self.seed, worker)?;
-        #[cfg(feature = "profile-memory")]
-        profile_startup_boundary("node_host_ready");
         let mut runtime = self.configured_runtime(host, teardown);
         let program = self.compile(&mut runtime)?;
-        #[cfg(feature = "profile-memory")]
-        profile_startup_boundary("node_entry_compiled");
         let Some(rest) = rest else {
             return Ok((runtime, program, Entering::Fresh));
         };
@@ -227,8 +223,6 @@ impl Boot<'_> {
         crate::host::resident_pages::release_read_only_pages();
         let mut runtime = Box::new(EntryRuntime::new(Runtime::new(host), teardown));
         self.configure(&mut runtime);
-        #[cfg(feature = "profile-memory")]
-        profile_startup_boundary("node_vm_allocated");
         crate::host::resident_pages::release_read_only_pages();
         runtime
     }

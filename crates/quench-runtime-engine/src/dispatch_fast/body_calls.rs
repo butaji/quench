@@ -6,7 +6,7 @@
 use super::body_forms::BodyCall;
 use super::lane_body_stats::{Miss, miss};
 use super::*;
-use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_LEFT, LANE_CALL_MISSED};
+use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_LEFT};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::staged::Arguments;
@@ -126,9 +126,6 @@ pub(crate) unsafe extern "C" fn body_call_helper(
 /// As `body_call_helper`.
 pub(crate) unsafe fn body_call_status(context: u64, call_pc: u64) -> (u64, bool) {
     let cx = context as usize as *mut LaneContext;
-    if quench_runtime::trace::Channel::BodyLeave.on() {
-        super::lane_body_stats::take_decline();
-    }
     let vm = unsafe { vm(cx) };
     // `in_innermost_frame`'s own steps: link the native frames, materialize a running leaf, and install the
     // innermost native frame's caller state where one stands (any depth, not only the top).
@@ -144,7 +141,6 @@ pub(crate) unsafe fn body_call_status(context: u64, call_pc: u64) -> (u64, bool)
     if status == LANE_CALL_COMPLETED && unsafe { (*cx).leaf.call }.is_null() {
         vm.rearm_direct_calls();
     }
-    note_call_status(cx, "call", call_pc, status);
     (status, in_place)
 }
 
@@ -166,28 +162,6 @@ unsafe fn body_call_in_frame(cx: *mut LaneContext, call_pc: u64) -> (u64, bool) 
         Some(call) => body_call(cx, &call),
         None => (miss(unsafe { vm(cx) }, Miss::Form), false),
     }
-}
-
-/// With `body-leave` tracing, names a body helper's call that did not complete in place.
-fn note_call_status(cx: *mut LaneContext, helper: &str, call_pc: u64, status: u64) {
-    if status != LANE_CALL_COMPLETED && quench_runtime::trace::Channel::BodyLeave.on() {
-        trace_call_status(cx, helper, call_pc, status);
-    }
-}
-
-/// `note_call_status`'s line, kept out of the helpers' frames: only a traced run reaches it.
-#[cold]
-#[inline(never)]
-fn trace_call_status(cx: *mut LaneContext, helper: &str, call_pc: u64, status: u64) {
-    let why = if status == LANE_CALL_MISSED {
-        super::lane_body_stats::take_decline()
-    } else {
-        ""
-    };
-    eprintln!(
-        "QUENCH_CALL_STATUS helper={helper} function={} pc={call_pc} status={status} why={why}",
-        running_function_in_lane(cx)
-    );
 }
 
 /// `body_call_helper` with the context of the running body, which a native callee's frame made the

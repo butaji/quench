@@ -43,15 +43,8 @@ impl Heap {
         self.resident_at_full_start = 0;
         self.resident_after_full = 0;
     }
-    /// Clears the reference-count sets and restarts the generation and layout state.
+    /// Restarts the generation and layout state.
     pub(super) fn reset_generations(&mut self) {
-        self.rc_zero.clear();
-        self.rc_candidates.clear();
-        self.rc_suspects.clear();
-        // The fresh record spaces keep counts as the old ones did.
-        if self.rc_active {
-            self.set_rc(true);
-        }
         self.weight_between_fulls = 0;
         self.old_live = 0;
         self.collections = 0;

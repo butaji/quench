@@ -15,16 +15,6 @@ const NARROW_PASS_FULL_INTERVAL: u32 = 8;
 #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
 const SWEEP_PHASE_COMPACTION: usize = 2;
 
-/// The mark and sweep times of a traced collection, in microseconds: the mark, then the sweep.
-fn collection_trace_times(cycle: &Cycle, swept: &Swept) -> (u128, u128) {
-    cycle
-        .trace_started
-        .zip(swept.trace_sweep_started)
-        .map_or((0, 0), |(started, sweep)| {
-            ((sweep - started).as_micros(), sweep.elapsed().as_micros())
-        })
-}
-
 impl Heap {
     /// The phases after a collection's sweep, in order.
     pub(super) fn finish_sweep(
@@ -66,25 +56,16 @@ impl Heap {
                 array.leave_nursery();
             }
         }
-        self.narrow_swept_arrays(full, std::mem::take(&mut swept.lists.narrowable_arrays));
+        self.narrow_swept_arrays(std::mem::take(&mut swept.lists.narrowable_arrays));
     }
 
     /// Narrows the arrays a sweep listed as narrowable, and traces what that saved.
-    fn narrow_swept_arrays(&mut self, full: bool, narrowable_arrays: Vec<RecordId>) {
-        let (candidates, mut narrowed, mut saved_total) = (narrowable_arrays.len(), 0usize, 0usize);
+    fn narrow_swept_arrays(&mut self, narrowable_arrays: Vec<RecordId>) {
         for record_id in narrowable_arrays {
             // SAFETY: the sweep listed these from the records it kept.
             let saved =
                 unsafe { self.array_records.get_live_mut_unbarriered(record_id) }.narrow_elements();
-            narrowed += usize::from(saved != 0);
-            saved_total += saved;
             self.payload_bytes = self.payload_bytes.saturating_sub(saved);
-        }
-        if full && crate::trace::Channel::Gc.on() {
-            eprintln!(
-                "[narrow-elements] candidates={candidates} narrowed={narrowed} saved={}KB",
-                saved_total / 1024
-            );
         }
     }
 
@@ -143,7 +124,6 @@ impl Heap {
     /// The pacing of a collection: the live weight it leaves, the budgets of the young generation
     /// and of external bytes, the plan of the next collection, and its traces.
     fn pace_collection(&mut self, cycle: &Cycle, swept: &Swept, has_closure_reads: bool) {
-        let trace_times = collection_trace_times(cycle, swept);
         let live = swept.live;
         // Live weight in the units allocation is charged in: one per cell or record plus its
         // payload.
@@ -161,12 +141,6 @@ impl Heap {
             self.live_at_environment_trim = Some(live);
         }
         let next = self.plan_next_collection(cycle, live, live_weight, allocated);
-        if crate::trace::Channel::Gc.on() {
-            self.trace_collection(cycle, swept, live_weight, allocated, trace_times, &next);
-        }
-        if cycle.full && crate::trace::Channel::StorageCensus.on() {
-            self.trace_storage_census();
-        }
         self.live_weight_after_previous = live_weight;
         self.set_young_budget(next.threshold);
         self.full_due = next.full;
@@ -235,42 +209,7 @@ impl Heap {
                 since_previous_full,
             },
         );
-        if self.rc_active {
-            self.rc_plan(live)
-        } else {
-            next
-        }
-    }
-
-    /// The `QUENCH_TRACE=gc` line of a collection: its mark, sweep and record times, its resident
-    /// set, and the pacing it leaves.
-    fn trace_collection(
-        &self,
-        cycle: &Cycle,
-        swept: &Swept,
-        live_weight: usize,
-        allocated: usize,
-        (mark_us, sweep_us): (u128, u128),
-        next: &pacing::NextCollection,
-    ) {
-        let (full, live) = (cycle.full, swept.live);
-        let trace_records_us = swept.trace_records_us;
-        // Resident set size at this collection's end, so a pacing change can be judged
-        // by its peak from one traced run.
-        let rss_kb = resident_set_kb();
-        eprintln!(
-            "gc rss_kb={rss_kb} live_weight={live_weight} full={full} mark_us={mark_us} rc={:?} sweep_us={sweep_us} records_us={trace_records_us} resident_start={} resident_kept={} weight_between_fulls={} live={live} prev={} after_full={} alloc={} since_full={} next={next:?} state={:?} {}",
-            self.rc_trace,
-            self.resident_at_full_start,
-            self.resident_after_full,
-            self.weight_between_fulls,
-            self.live_weight_after_previous,
-            self.live_after_full,
-            allocated,
-            self.allocated_since_full(),
-            self.pacing_state,
-            self.properties.trace_summary()
-        );
+        next
     }
 
     /// The allocation and survivor extremes of the collections so far (`GcProfile`).

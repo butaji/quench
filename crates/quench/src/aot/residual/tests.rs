@@ -173,8 +173,7 @@ fn loop_access_row_bases_are_forms_of_the_counter() {
         )
         .collect();
     assert_eq!(accesses, expected);
-    let guards: Vec<(u16, u16, i64, i64)> = summary
-        .guards()
+    let guards: Vec<(u16, u16, i64, i64)> = super::loop_access::guards_of(&summary.accesses)
         .iter()
         .map(|g| (g.array, g.base, g.low, g.high))
         .collect();

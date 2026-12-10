@@ -43,25 +43,21 @@ impl Heap {
             self.gc_profile.marked += 1;
             self.gc_profile.marked_kinds[CellKind::Object as usize] += 1;
         }
-        if self.rc_marking && self.object_records.is_aged(record_id) {
-            self.push_aged_object_children(value, record_id, ctx.work, ctx.trace_kind);
-        } else {
-            // SAFETY: the direct handle is live and its mark bit was newly set.
-            let object = unsafe { self.object_records.get_live(record_id) };
-            Self::object_children(
-                value,
-                object,
-                &self.properties,
-                ctx.work,
-                ctx.object_roots,
-                ctx.trace_kind,
-                &mut ctx.last_proto,
-            );
-        }
+        // SAFETY: the direct handle is live and its mark bit was newly set.
+        let object = unsafe { self.object_records.get_live(record_id) };
+        Self::object_children(
+            value,
+            object,
+            &self.properties,
+            ctx.work,
+            ctx.object_roots,
+            ctx.trace_kind,
+            &mut ctx.last_proto,
+        );
         self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
     }
 
-    /// The visit of a direct array (`mark_value`): its children (or its aged ones), its sparse
+    /// The visit of a direct array (`mark_value`): its children, its sparse
     /// entries, then its ephemerons.
     #[inline]
     fn mark_direct_array<R>(&mut self, value: Value, record_id: u32, ctx: &mut MarkCtx<'_, '_, R>)
@@ -76,23 +72,19 @@ impl Heap {
             self.gc_profile.marked += 1;
             self.gc_profile.marked_kinds[CellKind::Array as usize] += 1;
         }
-        if self.rc_marking && self.array_records.is_aged(record_id) {
-            self.push_aged_array_children(value, record_id, ctx.work, ctx.trace_kind);
-        } else {
-            // SAFETY: a direct Array Value names an initialized record.
-            let array = unsafe { self.array_records.get_live(record_id) };
-            let string_records = &mut self.string_records;
-            Self::array_children(
-                value,
-                array,
-                &self.properties,
-                |string| string_parts::mark_flat(string_records, string),
-                ctx.work,
-                ctx.object_roots,
-                ctx.trace_kind,
-                &mut ctx.last_proto,
-            );
-        }
+        // SAFETY: a direct Array Value names an initialized record.
+        let array = unsafe { self.array_records.get_live(record_id) };
+        let string_records = &mut self.string_records;
+        Self::array_children(
+            value,
+            array,
+            &self.properties,
+            |string| string_parts::mark_flat(string_records, string),
+            ctx.work,
+            ctx.object_roots,
+            ctx.trace_kind,
+            &mut ctx.last_proto,
+        );
         if let Some(arrays) = self.sparse_arrays.as_ref()
             && let Some(elements) = arrays.get(&value)
         {
@@ -146,9 +138,6 @@ impl Heap {
         }
         if self.string_records.mark(record_id) {
             string_parts::trace_parts(&mut self.string_records, record_id, work);
-            if self.rc_marking && self.string_records.is_aged(record_id) {
-                self.count_flat_string_parts(record_id);
-            }
             #[cfg(feature = "profile-aggregate")]
             {
                 self.gc_profile.marked += 1;

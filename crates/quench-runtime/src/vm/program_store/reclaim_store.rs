@@ -219,11 +219,7 @@ impl ProgramStore {
     /// A function compiles again on its first call; until then it keeps only its header.
     /// A program other owners share keeps its records.
     fn release_shared_records(program: &mut Rc<ResidualProgram>) {
-        #[cfg(feature = "profile-aggregate")]
-        let retain_profile_records = crate::vm::switches::profile_retain_bytecode();
-        #[cfg(not(feature = "profile-aggregate"))]
-        let retain_profile_records = false;
-        if !retain_profile_records && let Some(program) = Rc::get_mut(program) {
+        if let Some(program) = Rc::get_mut(program) {
             program.release_replayable_records();
         }
     }

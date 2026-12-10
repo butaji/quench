@@ -12,7 +12,6 @@ const VM_PHASE_AFTER_COLLECTION: usize = 3;
 
 mod collection_policy;
 mod dead_state_pruning;
-mod incremental_roots;
 mod job_queue;
 mod owned_roots;
 mod shape_compaction;
@@ -184,17 +183,7 @@ impl Vm {
             phase_started = std::time::Instant::now();
         }
         let mut roots = self.heap.take_mark_stack();
-        // Under counts, a minor collection may free any old record nothing counted names. The
-        // edges the VM writes once (program constants, kept atom strings, startup roots, shape
-        // edges) are taken as a minor would take them, where they may name young records, and
-        // their records are pinned (`Heap::rc_pin`) so no epoch frees them; when counts
-        // restarted, which drops pins, every one is taken and pinned again.
-        let rc = self.heap.rc_active();
-        let repin = rc && self.shape.rc_pin_epoch != self.heap.rc_pin_epoch();
-        let all_roots = full || repin;
-        let mut pins = Vec::new();
-        self.gather_roots(&mut roots, &mut pins, rc, all_roots, external_roots);
-        self.report_memory_before();
+        self.gather_roots(&mut roots, full, external_roots);
         #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
         self.heap.record_vm_gc_phase(1, phase_started);
         #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
@@ -204,29 +193,9 @@ impl Vm {
         #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
         self.heap
             .record_vm_gc_phase(VM_PHASE_SHAPE_TRACE_SETUP, phase_started);
-        let (finalization_jobs, live_shapes) =
-            self.trace_marked_objects(full, rc, repin, &owned_roots, roots, pins);
+        let (finalization_jobs, live_shapes) = self.trace_marked_objects(full, &owned_roots, roots);
         self.finish_collection(full, live_shapes, finalization_jobs);
         self.collection_boundary(full);
-        self.report_memory_after();
-    }
-
-    /// Records the memory peak before a collection's marking (`QUENCH_TRACE=memory`).
-    fn report_memory_before(&self) {
-        #[cfg(feature = "profile-memory")]
-        if crate::trace::Channel::MemoryPeak.on() {
-            let phase = format!("gc_{}_before", self.heap.collection_count() + 1);
-            self.report_memory_snapshot(&phase);
-        }
-    }
-
-    /// Records the memory peak after a collection (`QUENCH_TRACE=memory`).
-    fn report_memory_after(&self) {
-        #[cfg(feature = "profile-memory")]
-        if crate::trace::Channel::MemoryPeak.on() {
-            let phase = format!("gc_{}_after", self.heap.collection_count());
-            self.report_memory_snapshot(&phase);
-        }
     }
 
     /// Marks the shape and owned-root edges and collects the heap; returns the finalization
@@ -234,11 +203,8 @@ impl Vm {
     fn trace_marked_objects(
         &mut self,
         full: bool,
-        rc: bool,
-        repin: bool,
         owned_roots: &OwnedRoots,
-        mut roots: Vec<Value>,
-        mut pins: Vec<Value>,
+        roots: Vec<Value>,
     ) -> (Vec<(Value, Value)>, Vec<u32>) {
         let (marked_shape_bits, marked_constructor_shape_bits) = self.prepare_shape_marks();
         let shape_trace = shape_trace_of(
@@ -249,15 +215,6 @@ impl Vm {
             &marked_constructor_shape_bits,
             owned_roots,
         );
-        self.append_incremental_roots(&shape_trace, full, rc, repin, &mut roots, &mut pins);
-        if !full && rc {
-            self.shape.rc_pinned = shape_trace.shape_count;
-        }
-        if rc {
-            self.heap.rc_pin(&pins);
-            self.shape.rc_pin_epoch = self.heap.rc_pin_epoch();
-        }
-        roots.append(&mut pins);
         collect_traced_heap(
             &mut self.heap,
             &self.programs,
@@ -350,10 +307,6 @@ impl Vm {
         } else {
             self.host.before_collection();
         }
-        #[cfg(feature = "profile-memory")]
-        if crate::trace::Channel::FunctionUse.on() {
-            self.report_function_use();
-        }
         self.call
             .constructed_shapes
             .fill(super::provenance::ConstructedShape::EMPTY);
@@ -398,8 +351,7 @@ impl Vm {
         }
         self.programs
             .prune_owned_script_realms(|realm| heap.weak_value(realm).is_some());
-        // Under reference counts a minor collection frees old closures too.
-        self.prune_function_values(full || self.heap.rc_active());
+        self.prune_function_values(full);
         self.prune_module_functions();
         self.prune_wasm_exported_functions();
         // A home stays reachable through its environment; entries of swept environments go
@@ -435,9 +387,6 @@ impl Vm {
             #[cfg(feature = "profile-aggregate")]
             self.snapshot_method_caches(0);
             self.compact_live_shapes(live_shapes);
-            // Compaction renumbers the shapes: pins taken stay, but which shapes they cover is
-            // not known by index any more.
-            self.shape.rc_pinned = 0;
         } else {
             self.retain_live_method_caches();
         }

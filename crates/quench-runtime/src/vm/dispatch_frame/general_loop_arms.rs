@@ -54,13 +54,6 @@ impl Vm {
             s.cursor.function,
             instruction_pc,
         );
-        #[cfg(feature = "profile-aggregate")]
-        self.profile.object_literal_instruction(
-            s.cursor.program.raw(),
-            s.cursor.function,
-            instruction_pc,
-            ins.op(),
-        );
         #[cfg(not(feature = "profile-aggregate"))]
         self.profile.opcode(ins.op() as usize);
         let arm = crate::staged::frame_arm::arm(ins.op());

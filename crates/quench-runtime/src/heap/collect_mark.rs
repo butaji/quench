@@ -12,7 +12,6 @@ pub(super) struct Cycle {
     /// A minor collection that leaves survivors young carries the old owners that may point at
     /// them to the next one (`carried_owners`).
     pub(super) carries_owners: bool,
-    pub(super) trace_started: Option<std::time::Instant>,
     /// The mark stack: the roots, then a minor collection's remembered writes.
     pub(super) work: Vec<Value>,
     /// Under `carries_owners`, the old owners that may point at what stays young.
@@ -33,11 +32,7 @@ pub(super) struct Cycle {
 impl Heap {
     /// Opens a collection after `start_collection`: the accounting and the shared state its marks
     /// must not keep, then the counts and clears its marking starts from.
-    pub(super) fn open_collection(
-        &mut self,
-        full: bool,
-        trace_started: Option<std::time::Instant>,
-    ) -> Cycle {
+    pub(super) fn open_collection(&mut self, full: bool) -> Cycle {
         // No reference to a small string's view outlives the shared borrow it came from.
         self.small_views.clear();
         let age = self.promotion_age();
@@ -52,7 +47,6 @@ impl Heap {
             full,
             age,
             carries_owners: !full && age.ages(),
-            trace_started,
             work: Vec::new(),
             remembered_owners: Vec::new(),
             trims_environments: false,
@@ -109,9 +103,6 @@ impl Heap {
                 self.gc_profile.remembered_owner_scans += self.remembered.len() as u64;
                 self.gc_profile.young_cells_swept += self.young.count() as u64;
             }
-        }
-        if full && self.rc_active {
-            self.rc_full_start();
         }
         if full {
             Self::clear_marks(&self.marks);
@@ -195,12 +186,6 @@ impl Heap {
                     .remembered_owners
                     .extend_from_slice(&cycle.work[first..first + written]);
             }
-        }
-        if self.rc_active {
-            let started = std::time::Instant::now();
-            self.rc_marking = true;
-            self.rc_pre_mark(&mut cycle.work);
-            self.rc_trace[0] = started.elapsed().as_micros() as u64;
         }
     }
 
@@ -300,7 +285,6 @@ impl Heap {
         closure_reads: Option<&dyn ClosureReadSource>,
         environment_reads: EnvironmentReads,
     ) {
-        let rc_marking = std::mem::replace(&mut self.rc_marking, false);
         if cycle.full {
             self.debug_verify_full(
                 &cycle.verify_roots,
@@ -311,62 +295,21 @@ impl Heap {
         } else {
             self.debug_verify_minor(&cycle.verify_roots, &cycle.pinned, object_roots);
         }
-        self.rc_marking = rc_marking;
-    }
-
-    /// The reference-counting check of the marks: a full collection judges its suspects, and a
-    /// minor one marks through the candidates it leaves for the next full collection to judge.
-    pub(super) fn rc_verify_marks(
-        &mut self,
-        cycle: &mut Cycle,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
-        environments: &mut EnvironmentTrace<'_>,
-    ) {
-        if self.rc_active && crate::trace::Dev::RcVerify.on() {
-            if cycle.full {
-                self.rc_check_suspects();
-            } else {
-                // The candidates the mark left are kept, and marked through, for the next
-                // full collection to judge.
-                let suspects = self.rc_unmarked_candidates();
-                cycle.work.extend(suspects.iter().copied());
-                self.rc_suspects.extend(suspects);
-                let mut ephemerons = weak::EphemeronWork::default();
-                self.mark_work(
-                    &mut cycle.work,
-                    object_roots,
-                    None,
-                    &mut ephemerons,
-                    GcTraceKind::Collection,
-                    environments,
-                );
-            }
-        }
     }
 
     /// Ends the mark: the environments' unread slots are cleared, the mark stack is handed to the
-    /// next collection, the weak entries are pruned, the reference counts close their epoch, and
-    /// the mark's time is recorded. Returns the finalization jobs the prune found.
+    /// next collection, the weak entries are pruned, and the mark's time is recorded. Returns the
+    /// finalization jobs the prune found.
     pub(super) fn finish_marking(
         &mut self,
         cycle: &mut Cycle,
         environments: EnvironmentTrace<'_>,
     ) -> Vec<(Value, Value)> {
-        self.rc_marking = false;
         self.clear_unread_environment_slots(environments);
         let mut work = std::mem::take(&mut cycle.work);
         work.clear();
         self.mark_stack = work;
         let finalization_jobs = self.prune_weak_entries(cycle.full, cycle.age);
-        if self.rc_active {
-            let started = std::time::Instant::now();
-            if cycle.full {
-                self.rc_full_end()
-            } else {
-                self.rc_epoch()
-            }
-            self.rc_trace[1] = started.elapsed().as_micros() as u64;
-        }
         #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
         self.record_mark_time(cycle.full, cycle.mark_started);
         finalization_jobs

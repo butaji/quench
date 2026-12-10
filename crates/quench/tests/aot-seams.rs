@@ -155,8 +155,6 @@ fn core_links_runtime_alone_with_the_quench_allocator() {
     assert_eq!(String::from_utf8_lossy(&run(&binary).stdout), "hello\n");
 }
 
-/// The execution-only image carries no code generator: `quench_runtime::dataflow::BitSet` and the
-/// `jit`-gated backend leave no Cranelift symbol in it.
 /// A core image installs only the intrinsic families its program reaches: `hello` names
 /// none, and a program that names RegExp, typed memory, Map, Date, BigInt, JSON and Promise
 /// installs exactly those and runs as the interpreter does.

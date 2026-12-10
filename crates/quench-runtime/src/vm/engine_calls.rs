@@ -259,7 +259,6 @@ crate::vm::layer_hooks::engine_hooks! {
         direct: &[DirectCallee],
         live: &dyn Fn(Value) -> bool,
     ) -> bool;
-    safe fn quench_engine_fn_census() -> (u64, u64, u64);
     safe fn quench_engine_fn_jit_wasm_selective_enabled() -> bool;
     safe fn quench_engine_fn_candidate_rejection_reason(
         program: &ResidualProgram,
@@ -317,11 +316,6 @@ pub fn names_dead_callee(
     live: &dyn Fn(Value) -> bool,
 ) -> bool {
     quench_engine_fn_names_dead_callee(inlined, direct, live)
-}
-
-#[inline(always)]
-pub fn census() -> (u64, u64, u64) {
-    quench_engine_fn_census()
 }
 
 #[inline(always)]

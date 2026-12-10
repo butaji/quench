@@ -57,33 +57,19 @@ impl Heap {
     /// the immutable kinds are `write_barrier`'s own.
     pub(super) fn record_write_barrier(&mut self, reference: HeapReference) {
         match reference {
-            HeapReference::ObjectRecord(record_id) => {
-                self.object_records.barrier(record_id, &self.properties)
+            HeapReference::ObjectRecord(record_id) => self.object_records.barrier(record_id),
+            HeapReference::ArrayRecord(record_id) => self.array_records.barrier(record_id),
+            HeapReference::FunctionRecord(record_id) => self.function_records.barrier(record_id),
+            HeapReference::PromiseRecord(record_id) => self.promise_records.barrier(record_id),
+            HeapReference::AwaitRecord(record_id) => self.await_records.barrier(record_id),
+            HeapReference::EnvironmentRecord(record_id) => {
+                self.environment_records.barrier(record_id)
             }
-            HeapReference::ArrayRecord(record_id) => {
-                self.array_records.barrier(record_id, &self.properties)
-            }
-            HeapReference::FunctionRecord(record_id) => {
-                self.function_records.barrier(record_id, &self.properties)
-            }
-            HeapReference::PromiseRecord(record_id) => {
-                self.promise_records.barrier(record_id, &self.properties)
-            }
-            HeapReference::AwaitRecord(record_id) => {
-                self.await_records.barrier(record_id, &self.properties)
-            }
-            HeapReference::EnvironmentRecord(record_id) => self
-                .environment_records
-                .barrier(record_id, &self.properties),
-            HeapReference::IteratorRecord(record_id) => {
-                self.iterator_records.barrier(record_id, &self.properties)
-            }
+            HeapReference::IteratorRecord(record_id) => self.iterator_records.barrier(record_id),
             HeapReference::CollectionRecord(record_id) => {
-                self.collection_records.barrier(record_id, &self.properties)
+                self.collection_records.barrier(record_id)
             }
-            HeapReference::WasmGcRecord(record_id) => {
-                self.wasm_gc_records.barrier(record_id, &self.properties)
-            }
+            HeapReference::WasmGcRecord(record_id) => self.wasm_gc_records.barrier(record_id),
             _ => {}
         }
     }

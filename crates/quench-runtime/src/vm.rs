@@ -187,7 +187,6 @@ pub mod var_owner;
 #[quench_macros::test_visible]
 use group_by::GroupByKind;
 use property_definition::PropertyDefinitionKind;
-mod byte_census;
 pub mod cache_epochs;
 #[cfg(test)]
 mod call_out_tests;
@@ -482,10 +481,6 @@ pub struct ShapeLayouts {
     bound_parts_layout: std::cell::Cell<Option<(u32, [u16; 3])>>,
     /// The layouts and strings JSON parses share within a collection epoch.
     json_parse_cache: json::JsonParseCache,
-    /// Under reference counts: the shapes whose edges are pinned (`Heap::rc_pin`), and the
-    /// heap's pin epoch they were pinned in.
-    rc_pinned: usize,
-    rc_pin_epoch: u64,
     /// The shapes an ordinary closure's own properties step through, without and with a
     /// `prototype` (`construction::ClosureShapes`); derived from shapes, so field-cache
     /// invalidation clears it.
@@ -538,8 +533,6 @@ impl ShapeLayouts {
             enumerable_key_value_lists: Vec::new(),
             bound_parts_layout: std::cell::Cell::new(None),
             json_parse_cache: Default::default(),
-            rc_pinned: 0,
-            rc_pin_epoch: u64::MAX,
             closure: [None; CLOSURE_SHAPE_SLOTS],
             resolver_function: None,
             bound_function: None,

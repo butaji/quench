@@ -183,86 +183,12 @@ impl Heap {
     pub(super) fn mark_small_string(&mut self, local: RecordId, work: &mut Vec<Value>) {
         if self.small_strings.mark(local) {
             small_strings::trace_small(&self.small_strings, &mut self.string_records, local, work);
-            if self.rc_marking && self.small_strings.is_aged(local) {
-                // A survivor counts its parts as it marks them (`Heap::rc_epoch`).
-                // SAFETY: just marked, so occupied.
-                unsafe { self.small_strings.get_live(local) }
-                    .for_each_text(|part| self.rc_increment(Value::direct_string(part)));
-                self.rc_counted += 1;
-            }
             #[cfg(feature = "profile-aggregate")]
             {
                 self.gc_profile.marked += 1;
                 self.gc_profile.marked_kinds[CellKind::String as usize] += 1;
             }
         }
-    }
-
-    /// Pushes the children of an aged object (a survivor or re-marked candidate) and counts each.
-    #[inline(never)]
-    pub(super) fn push_aged_object_children(
-        &mut self,
-        value: Value,
-        record_id: RecordId,
-        work: &mut Vec<Value>,
-        trace_kind: GcTraceKind,
-    ) {
-        // A survivor's snapshot names its children (`SatbSnapshot`); its shape's edges are pinned
-        // or this collection's roots, and its owned roots are roots (`Vm::collect_inner`).
-        // SAFETY: the direct handle is live and its mark bit was newly set.
-        let object = unsafe { self.object_records.get_live(record_id) };
-        let first = work.len();
-        Self::object_children(
-            value,
-            object,
-            &self.properties,
-            work,
-            &mut |_, _, _, _, _| {},
-            trace_kind,
-            &mut PushedProtos::default(),
-        );
-        for &child in &work[first..] {
-            self.rc_increment(child);
-        }
-        self.rc_counted += 1;
-    }
-
-    /// Pushes the children of an aged array and counts each (as `push_aged_object_children`).
-    #[inline(never)]
-    pub(super) fn push_aged_array_children(
-        &mut self,
-        value: Value,
-        record_id: RecordId,
-        work: &mut Vec<Value>,
-        trace_kind: GcTraceKind,
-    ) {
-        // SAFETY: a direct Array Value names an initialized record.
-        let array = unsafe { self.array_records.get_live(record_id) };
-        let first = work.len();
-        Self::array_children(
-            value,
-            array,
-            &self.properties,
-            |_| false,
-            work,
-            &mut |_, _, _, _, _| {},
-            trace_kind,
-            &mut PushedProtos::default(),
-        );
-        for &child in &work[first..] {
-            self.rc_increment(child);
-        }
-        self.rc_counted += 1;
-    }
-
-    /// Counts the parts of a surviving flat string (`mark_value`'s string arm).
-    #[inline(never)]
-    pub(super) fn count_flat_string_parts(&mut self, record_id: RecordId) {
-        // SAFETY: just marked, so occupied.
-        if let Some(parts) = unsafe { self.string_records.get_live(record_id) }.parts() {
-            parts.for_each_text(|part| self.rc_increment(Value::direct_string(part)));
-        }
-        self.rc_counted += 1;
     }
 
     /// Tells the weak map values waiting on a newly marked `value` (`EphemeronWork::newly_marked`).

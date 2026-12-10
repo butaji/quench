@@ -19,7 +19,6 @@ mod loops;
 mod residual;
 mod root_constants;
 mod snapshot;
-mod tier_census;
 mod wasm_tier;
 #[quench_macros::test_visible]
 pub(super) use wasm_tier::WasmTierState;
@@ -833,7 +832,6 @@ fn initial_wasm_module_compile() -> WasmModuleCompile {
 
 impl Default for ProgramStore {
     fn default() -> Self {
-        crate::jit_coverage::sample_this_thread();
         let tiers = TierRows::made();
         Self {
             native_call_bindings: Default::default(),
@@ -857,9 +855,7 @@ impl Default for ProgramStore {
             js_jit_rejected_functions: 0,
             jit_code_cache: JitCodeCacheBudget::default(),
             wasm_module_compile: initial_wasm_module_compile(),
-            js_jit_diagnostics: (crate::trace::Channel::JsJit.on()
-                || crate::trace::Channel::Census.on())
-            .then(FxHashMap::default),
+            js_jit_diagnostics: crate::trace::Channel::JsJit.on().then(FxHashMap::default),
             js_jit_lane_methods_enabled: tiers.stress,
             #[cfg(any(test, feature = "test-support"))]
             js_entry_specializations_enabled: true,
@@ -911,13 +907,7 @@ fn parts_per_million(part: u64, whole: u64) -> u64 {
 impl Drop for ProgramStore {
     fn drop(&mut self) {
         crate::vm::layer_hooks::end_lane_run();
-        let census = crate::trace::Channel::Census.on();
-        if census && self.js_jit_diagnostics.is_some() {
-            eprintln!("{}", self.tier_census().render());
-        }
-        if !census || crate::trace::Channel::JsJit.on() {
-            self.report_js_jit();
-        }
+        self.report_js_jit();
     }
 }
 

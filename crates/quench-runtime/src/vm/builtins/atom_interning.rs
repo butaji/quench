@@ -27,10 +27,6 @@ impl Vm {
     }
 
     pub fn intern_atom(&mut self, name: &str) -> Atom {
-        #[cfg(feature = "profile-memory")]
-        self.atom
-            .name_memo
-            .profile_query(name, |atom| self.atom_units_equal_str(atom, name));
         if let Some(atom) = self.atom.name_memo.candidate(name)
             && self.atom_units_equal_str(atom, name)
         {

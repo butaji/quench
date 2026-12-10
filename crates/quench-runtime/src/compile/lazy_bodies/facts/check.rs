@@ -46,7 +46,6 @@ impl BodyFacts {
         if self.admission_rejects(program) {
             return;
         }
-        self.trace_early_stat(program, early.is_some());
         if let Some(early) = early
             && self.takes_parse_verdict()
             && self.checked_by_parse(program, call_assignment_targets, in_function, early, true)
@@ -63,7 +62,7 @@ impl BodyFacts {
             self.failed = true;
             return;
         }
-        self.check_semantics(program, early, in_function, global_script_calls);
+        self.check_semantics(program, in_function, global_script_calls);
     }
 
     /// The check of a stub (`check`): it has no tree to check, so only the parse's verdict on a
@@ -110,35 +109,18 @@ impl BodyFacts {
     fn check_semantics(
         &mut self,
         program: &Program<'_>,
-        early: Option<&[&str]>,
         in_function: bool,
         global_script_calls: &[(String, String)],
     ) {
         let built = crate::compile::semantic_stats::builder(program)
             .with_check_syntax_error(true)
             .build(program);
-        if verify_early() && early.is_some() && !built.diagnostics.is_empty() {
-            eprintln!(
-                "early-verify: parse sure but semantic reports at {}: {:?}",
-                program.span.start,
-                built
-                    .diagnostics
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-            );
-        }
         if !built.diagnostics.is_empty() {
             self.failed = true;
             return;
         }
         self.checked.push(program.span.start);
         let inner = self.compose_released(program, built.semantic.scoping());
-        if verify_early()
-            && let Some(early) = early
-        {
-            self.verify_free_names(program, early, built.semantic.scoping(), &inner);
-        }
         self.record_native_requests(program, built.semantic.scoping(), global_script_calls);
         self.add_facts(&built.semantic, program, in_function, &inner);
     }

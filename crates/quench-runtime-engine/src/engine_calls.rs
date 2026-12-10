@@ -319,12 +319,6 @@ fn quench_engine_fn_names_dead_callee(
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_names_dead_callee =
     quench_engine_fn_names_dead_callee;
 #[unsafe(no_mangle)]
-fn quench_engine_fn_census() -> (u64, u64, u64) {
-    crate::compiled::base_region::census()
-}
-const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_census =
-    quench_engine_fn_census;
-#[unsafe(no_mangle)]
 fn quench_engine_fn_jit_wasm_selective_enabled() -> bool {
     crate::compiled::jit_wasm_selective_enabled()
 }

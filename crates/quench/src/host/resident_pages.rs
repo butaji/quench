@@ -27,7 +27,7 @@ pub use compile::{
 };
 pub use pacing::{hold_read_only_pages, ADOPTED_HOLD_WORK};
 pub(crate) use phase::COMPILED_ENTRY_SYMBOL;
-pub use phase::{note_collection, phase_peak, quench_entry_compiled};
+pub use phase::quench_entry_compiled;
 pub use touched::map_touched_pages_only;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use tracked::{

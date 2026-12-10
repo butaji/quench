@@ -145,13 +145,10 @@ impl Vm {
         result
     }
 
-    /// Reports the dispatch profile of program `id` after an entry call, unless the census
-    /// already reported it.
+    /// Reports the dispatch profile of program `id` after an entry call.
     #[cfg(feature = "profile-aggregate")]
     fn report_wasm_entry_profile(&mut self, id: ProgramId) {
-        if !self.profile.report_dispatch_census_if_enabled(id.raw())
-            && let Some(code) = self.programs.get(id)
-        {
+        if let Some(code) = self.programs.get(id) {
             self.profile.report(&self.heap, id.raw(), &code);
         }
     }

@@ -194,10 +194,6 @@ impl Vm {
         if invalidates_method {
             self.invalidate_method_caches_for_atom(atom);
         }
-        #[cfg(feature = "profile-field-primitives")]
-        self.profile
-            .field_primitives
-            .hit(crate::profile::field_primitives::Path::GeneralStore);
         self.profile.field_cache_hit(kind, 0);
         true
     }

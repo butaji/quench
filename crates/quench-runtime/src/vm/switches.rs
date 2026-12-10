@@ -85,35 +85,13 @@ pub fn with_float_slots<R>(body: impl FnOnce() -> R) -> R {
 }
 
 cached_switch! {
-    /// `QUENCH_PROFILE_RETAIN_BYTECODE`: a function-level profile keeps every replayable function's
-    /// instruction records after compilation, where they would otherwise be released.
-    #[cfg(feature = "profile-aggregate")]
-    pub(crate) fn profile_retain_bytecode = "QUENCH_PROFILE_RETAIN_BYTECODE";
-}
-
-cached_switch! {
     /// `QUENCH_KEEP_SYMBOLS`: an AOT image keeps its symbol table, unstripped by the strict link and by
     /// the staged image's offline symbol removal, so a profiler or debugger names the runtime's functions.
     pub fn keep_symbols = "QUENCH_KEEP_SYMBOLS";
-}
-
-cached_switch! {
-    /// `QUENCH_REFUSALS`: the specializer's refusal counts print at exit (`compiled::admission::refusals`).
-    pub fn refusals = "QUENCH_REFUSALS";
 }
 
 /// `QUENCH_AUDIT_WARN`: a native image whose audit finds compilation or interpretation support
 /// retained is published with a warning instead of refused (`native_link::link::audit`).
 pub(crate) fn audit_warn() -> bool {
     named("QUENCH_AUDIT_WARN")
-}
-
-/// `QUENCH_MEMORY_PAGE_SIZE`: the page size a memory snapshot reports its slabs in, where set
-/// to a power of two.
-#[cfg(feature = "profile-memory")]
-pub(crate) fn memory_page_size() -> Option<usize> {
-    std::env::var("QUENCH_MEMORY_PAGE_SIZE")
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok())
-        .filter(|page_size| page_size.is_power_of_two())
 }

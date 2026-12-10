@@ -178,8 +178,6 @@ impl Heap {
         if !self.properties.compaction_due() {
             return;
         }
-        #[cfg(feature = "profile-memory")]
-        let before = self.properties.stats();
         let owners = Self::compaction_owners(slot_owners, direct_owners);
         let mut target = 0;
         let mut spaces = PropertyOwnerSpaces {
@@ -205,20 +203,6 @@ impl Heap {
             object.set_properties(vector, properties);
         }
         properties.finish_compaction(target);
-        #[cfg(feature = "profile-memory")]
-        trace_property_compaction(before, properties);
-    }
-}
-
-/// Reports a property arena's compaction: its values, capacity and free ranges before and after.
-#[cfg(feature = "profile-memory")]
-fn trace_property_compaction(before: (usize, usize, usize), properties: &ValueArena) {
-    if crate::trace::Channel::Memory.on() {
-        let after = properties.stats();
-        eprintln!(
-            "{{\"kind\":\"quench-property-compaction\",\"values_before\":{},\"values_after\":{},\"capacity_before\":{},\"capacity_after\":{},\"free_ranges_before\":{},\"free_ranges_after\":{}}}",
-            before.0, after.0, before.1, after.1, before.2, after.2
-        );
     }
 }
 

@@ -135,16 +135,3 @@ fn per_import_callout_counts_use_function_indices_and_escape_json_names() {
         "\"\\u0001\\t\""
     );
 }
-
-#[test]
-fn root_only_jit_defaults_to_none_and_accepts_explicit_opt_level() {
-    assert_eq!(parse_jit_root_opt_level(true, None), Ok("none"));
-    assert_eq!(parse_jit_root_opt_level(false, None), Ok("speed"));
-    assert_eq!(parse_jit_root_opt_level(true, Some("none")), Ok("none"));
-    assert_eq!(parse_jit_root_opt_level(true, Some("speed")), Ok("speed"));
-    assert_eq!(
-        parse_jit_root_opt_level(true, Some("speed_and_size")),
-        Ok("speed_and_size")
-    );
-    assert_eq!(parse_jit_root_opt_level(true, Some("invalid")), Err(()));
-}

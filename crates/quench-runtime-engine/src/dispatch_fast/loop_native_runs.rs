@@ -230,10 +230,7 @@ pub(super) fn count_arithmetic_leave(
         .and_then(|program| {
             let body = program.function(site.function() as usize);
             body.code.get(pc as usize).and_then(|packed| {
-                let instruction = body.widened(*packed);
-                let op = instruction.op();
-                crate::compiled::base_region::leave(site.function(), pc, op);
-                counted_leave(op)
+                counted_leave(body.widened(*packed).op())
             })
         });
     match counted {

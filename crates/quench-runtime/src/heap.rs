@@ -99,8 +99,7 @@ macro_rules! record_families_fns {
     };
 }
 
-/// `RecordSpaceId`, the family numbering every record-space lookup shares (`locate`, `with_space!`,
-/// `record_families`), and `RECORD_FAMILIES`, its count. A variant's index is its row's position
+/// `RecordSpaceId`, the family numbering every record-space lookup shares (`record_families`), and `RECORD_FAMILIES`, its count. A variant's index is its row's position
 /// in `for_each_record_space!`. Environments and symbols are numbered but never counted, so no
 /// lookup names them.
 macro_rules! record_space_ids {
@@ -202,9 +201,7 @@ pub use promise_record::{
     PromiseRejectionState, PromiseState, StoredHostContext,
 };
 mod native_layout;
-pub mod rc;
 mod rc_drop;
-mod record_children;
 mod record_layouts;
 mod records;
 mod root;
@@ -266,7 +263,6 @@ mod property_reads;
 mod property_stores;
 mod property_writes;
 mod setup;
-mod storage_tally;
 mod sweep_outputs;
 mod triggers;
 mod word_runs;
@@ -300,18 +296,14 @@ use heap_limits::{
     PARALLEL_MARK_STACK_SIZE_BYTES, PARALLEL_SWEEP_SLAB_BATCH_SIZE, SPARSE_ENTRY_SLOTS,
     WITHHELD_PROTOTYPE_IDS, dense_storage_fits, payload_unit,
 };
+pub use pacing::MemoryPolicy;
 #[quench_macros::test_visible]
 pub(crate) use pacing::PromotionAge;
-pub use pacing::{MemoryPolicy, memory_mix_has};
 #[cfg(test)]
 use property_stores::{OFFSET_RADIX_BITS, OFFSET_RADIX_PASSES, OWNER_KEY_HALF_BITS};
 use property_stores::{
     YoungOwner, append_property, join_object_slot_values, note_young_owner, owner_of_packed,
     pack_offset_owner, read_exact_slot, store_exact_slot,
-};
-use storage_tally::{
-    MAP_WORDS_PER_ENTRY, REASON_ELIGIBLE, REASON_SAME_CLASS, REASON_WIDE, StorageCensus,
-    resident_set_kb,
 };
 #[derive(Default)]
 struct SparseElements {

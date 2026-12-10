@@ -29,8 +29,6 @@ pub(super) struct Swept {
     pub(super) property_owners: Vec<u64>,
     pub(super) lists: SweepLists,
     pub(super) payload_before_sweep: usize,
-    pub(super) trace_sweep_started: Option<std::time::Instant>,
-    pub(super) trace_records_us: u128,
     #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
     pub(super) sweep_started: std::time::Instant,
 }
@@ -42,7 +40,6 @@ impl Heap {
         #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
         let sweep_started = std::time::Instant::now();
         let payload_before_sweep = self.payload_bytes;
-        let trace_sweep_started = cycle.trace_started.map(|_| std::time::Instant::now());
         // Property-arena owners are listed during the sweep only for a full collection that
         // already knows it compacts: the lists hold an entry per live owner at the heap's peak.
         // A compaction that only this sweep's releases make due is decided after the sweep and
@@ -57,7 +54,7 @@ impl Heap {
         } = self.sweep_slots(cycle, compacts);
         let legacy_live = live;
         let mut lists = self.sweep_lists(compacts);
-        let (records_live, trace_records_us) =
+        let records_live =
             self.sweep_record_phase(cycle, compacts, &mut lists, &mut live_payload_bytes);
         live += records_live;
         self.count_swept_slots(swept_slots, freed_cells);
@@ -69,8 +66,6 @@ impl Heap {
             property_owners,
             lists,
             payload_before_sweep,
-            trace_sweep_started,
-            trace_records_us,
             #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
             sweep_started,
         }
@@ -127,17 +122,16 @@ impl Heap {
     }
 
     /// The records phase: the records and strings, the owners the collection carries, and the
-    /// phase's timers. Returns its live count and its traced time in microseconds.
+    /// phase's timers. Returns its live count.
     fn sweep_record_phase(
         &mut self,
         cycle: &mut Cycle,
         compacts: bool,
         lists: &mut SweepLists,
         live_payload_bytes: &mut usize,
-    ) -> (usize, u128) {
+    ) -> usize {
         #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
         let records_started = std::time::Instant::now();
-        let trace_records_started = cycle.trace_started.map(|_| std::time::Instant::now());
         let live = self.sweep_records(cycle.full, cycle.age, compacts, lists, live_payload_bytes);
         self.carry_owners(cycle);
         #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
@@ -145,9 +139,7 @@ impl Heap {
             self.gc_profile.sweep_phase_nanos[SWEEP_PHASE_RECORDS] +=
                 records_started.elapsed().as_nanos() as u64;
         }
-        let trace_records_us =
-            trace_records_started.map_or(0, |started| started.elapsed().as_micros());
-        (live, trace_records_us)
+        live
     }
 
     /// The owners a collection carries to the next one: the promoted records of every family,

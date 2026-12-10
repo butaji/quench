@@ -11,17 +11,6 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             .is_some_and(|block| block.is_occupied(record_index) && block.mark(record_index))
     }
 
-    /// Whether record `id` is aged: a newborn a minor collection under
-    /// `PromotionAge::First` names (`age_newborns`), or a candidate counts unmarked
-    /// (`rc_unmark`).
-    #[inline(always)]
-    pub(in crate::heap) fn is_aged(&self, id: RecordId) -> bool {
-        let (block_index, record_index) = Self::split_id(id);
-        self.blocks[block_index].aged[record_index / OCCUPANCY_WORD_BITS]
-            & (1_u64 << (record_index % OCCUPANCY_WORD_BITS))
-            != 0
-    }
-
     pub(in crate::heap) fn is_marked(&self, id: RecordId) -> bool {
         let (block_index, record_index) = Self::split_id(id);
         self.blocks

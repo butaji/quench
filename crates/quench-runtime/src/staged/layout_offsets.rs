@@ -166,8 +166,8 @@ pub(crate) const JS_STEP_STORE_WATCH: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, store_watch);
 /// The `store_watch` bit set while the property arena records its slots' value classes.
 pub(crate) const STORE_WATCH_TRACKS: u64 = 1;
-/// The `store_watch` bit set while old records keep reference counts (`Heap::rc_active`): every
-/// store into a marked record logs then, an immediate one too (`RecordSpace::store_logs`).
+/// The `store_watch` counts bit. No heap keeps reference counts now, so it is never set; the
+/// native checks that read it (`counts_clear`) still test it.
 pub const STORE_WATCH_COUNTS: u64 = 2;
 /// The heap's collection epoch as of the last refresh (`JsStepDispatch::epoch`), which a for-in step
 /// compares to the epoch its state's snapshot was listed in (`staged::iteration::for_in_next`).

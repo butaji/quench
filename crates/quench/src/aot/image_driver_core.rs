@@ -30,7 +30,7 @@ fn memory_policy() -> MemoryPolicy {
 /// `allocator_policy` does; the memory-first policy keeps the system allocator.
 fn apply_allocator_policy(policy: MemoryPolicy) {
     #[cfg(unix)]
-    if policy == MemoryPolicy::Throughput && !quench_runtime::memory_mix_has("alloc") {
+    if policy == MemoryPolicy::Throughput {
         quench_alloc::QuenchAlloc::enable();
     }
     #[cfg(not(unix))]

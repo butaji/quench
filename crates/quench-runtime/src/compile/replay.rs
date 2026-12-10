@@ -12,7 +12,6 @@ mod method_entries;
 mod recompile;
 mod wrappers;
 pub(super) use wrappers::*;
-mod verify_replay;
 pub(crate) use super::settled::Settled;
 use crate::bytecode::Atom;
 #[cfg(feature = "verify-replay")]
@@ -22,8 +21,6 @@ pub(crate) use recompile::recompile_source;
 pub(super) use recompile::{wrapped_arrow, wrapped_function};
 use rustc_hash::FxHashMap;
 use std::ops::{Index, IndexMut};
-#[cfg(feature = "verify-replay")]
-pub(crate) use verify_replay::verify;
 mod chunk_names;
 mod contexts;
 mod program;

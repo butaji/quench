@@ -39,18 +39,13 @@ pub(crate) fn admit_lifetime_roles(
     method_calls: MethodCalls,
 ) -> Option<Result<LoopRegion, RegionAnalysisFailure>> {
     if live.is_none() || instructions.is_empty() || registers > MAX_REGION_REGISTERS {
-        return declined(header, "no liveness or too many registers");
+        return None;
     }
-    let Some(pinned) = pinned_registers(&instructions, sites, objects) else {
-        return declined(header, "an immediate names registers");
-    };
+    let pinned = pinned_registers(&instructions, sites, objects)?;
     let flow = flow_region(instructions, registers, live, header);
     let mut values = webs(&flow);
     join_pinned(&mut values, &flow, &pinned);
-    let (renaming, canonical) = match Renaming::of(flow, values, pinned) {
-        Ok(renamed) => renamed,
-        Err(reason) => return declined(header, reason),
-    };
+    let (renaming, canonical) = Renaming::of(flow, values, pinned)?;
     admit_renamed(
         renaming,
         canonical,
@@ -85,7 +80,7 @@ fn admit_renamed(
         method_calls,
     ) {
         Ok(region) => region,
-        Err(failure) => return rejected(header, failure),
+        Err(failure) => return Some(Err(failure)),
     };
     restore_registers(&mut region, &renaming.original);
     region.instructions = canonical;
@@ -302,25 +297,6 @@ fn restore_registers(region: &mut LoopRegion, original: &[Register]) {
             (vm(register), (path, index))
         })
         .collect();
-}
-
-/// The register analysis's `failure` on the renamed loop at `header` (`QUENCH_TRACE=osr-reject`).
-fn rejected(
-    header: u32,
-    failure: RegionAnalysisFailure,
-) -> Option<Result<LoopRegion, RegionAnalysisFailure>> {
-    if quench_runtime::trace::Channel::OsrReject.on() {
-        eprintln!("QUENCH_JS_JIT_OSR_LIFETIME_REJECT header={header} failure={failure:?}");
-    }
-    Some(Err(failure))
-}
-
-/// No analysis on value identities for the loop at `header`, for `reason` (`QUENCH_TRACE=osr-reject`).
-fn declined(header: u32, reason: &str) -> Option<Result<LoopRegion, RegionAnalysisFailure>> {
-    if quench_runtime::trace::Channel::OsrReject.on() {
-        eprintln!("QUENCH_JS_JIT_OSR_LIFETIME_DECLINE header={header} reason={reason}");
-    }
-    None
 }
 
 /// The registers renaming must not split: those named by a call window, a register window, a write

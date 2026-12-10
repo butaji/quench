@@ -220,11 +220,6 @@ impl<'a> NativeContext<'a> {
         Ok(value)
     }
 
-    #[cfg(feature = "profile-memory")]
-    pub fn profile_memory_checkpoint(&self, phase: &str) {
-        self.vm.report_memory_if_enabled(phase);
-    }
-
     pub fn rooted_value(&self, root: RootId) -> Option<Value> {
         self.vm.root_value(root)
     }

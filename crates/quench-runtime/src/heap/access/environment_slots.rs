@@ -170,9 +170,6 @@ impl Heap {
             return None;
         }
         // SAFETY: occupied, so initialized; `&mut self` is exclusive.
-        Some(unsafe {
-            self.environment_records
-                .get_live_mut(record_id, &self.properties)
-        })
+        Some(unsafe { self.environment_records.get_live_mut(record_id) })
     }
 }

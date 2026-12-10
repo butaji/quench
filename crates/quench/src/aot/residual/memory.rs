@@ -33,10 +33,7 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
     let path = std::fs::canonicalize(entry).ok()?.display().to_string();
     let main = match build(&source, &path) {
         Ok(main) => main,
-        Err(reason) => {
-            if quench_runtime::trace::Channel::AotLanes.on() {
-                eprintln!("QUENCH_RESIDUAL declined: {reason}");
-            }
+        Err(_) => {
             return None;
         }
     };
@@ -140,9 +137,6 @@ fn link(mut layout: Layout, mut records: Vec<NativeData>, sites: Option<usize>) 
     place(&mut layout, true);
     let end = layout.size.next_multiple_of(unit);
     let mapping = Mapping::new(end)?;
-    if quench_runtime::trace::Channel::AotIr.on() {
-        eprintln!("QUENCH_TRACE aot-ir: mapped at {:#x}", mapping.address(0));
-    }
     for place in &layout.placed {
         layout.addresses[place.index] = mapping.address(place.offset);
     }
@@ -211,9 +205,6 @@ fn lay_out(imports: Vec<NativeFunction>, compiled: Vec<Compiled>) -> Result<Layo
         let offset = layout.size.next_multiple_of(alignment.max(FUNCTION_ALIGNMENT));
         layout.size = offset + code.code.len();
         layout.main = layout.main.or((name == lower::ENGINE_ENTRY).then_some(index));
-        if quench_runtime::trace::Channel::AotIr.on() {
-            eprintln!("QUENCH_TRACE aot-ir: placed {name} at {offset:#x} for {:#x}", code.code.len());
-        }
         layout.placed.push(Placed { index, code, sites, offset });
     }
     Ok(layout)

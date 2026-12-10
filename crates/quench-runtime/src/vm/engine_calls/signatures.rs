@@ -186,8 +186,6 @@ pub type quench_engine_fn_retire_running_lane_context = fn() -> ();
 pub type quench_engine_fn_names_dead_callee =
     fn(&[InlinedCall], &[DirectCallee], &dyn Fn(Value) -> bool) -> bool;
 #[allow(non_camel_case_types)]
-pub type quench_engine_fn_census = fn() -> (u64, u64, u64);
-#[allow(non_camel_case_types)]
 pub type quench_engine_fn_jit_wasm_selective_enabled = fn() -> bool;
 #[allow(non_camel_case_types)]
 pub type quench_engine_fn_candidate_rejection_reason = fn(&ResidualProgram, u32) -> &'static str;
@@ -290,7 +288,6 @@ const _: signatures::quench_engine_fn_note_int_speculation_retired =
 const _: signatures::quench_engine_fn_retire_running_lane_context =
     quench_engine_fn_retire_running_lane_context;
 const _: signatures::quench_engine_fn_names_dead_callee = quench_engine_fn_names_dead_callee;
-const _: signatures::quench_engine_fn_census = quench_engine_fn_census;
 const _: signatures::quench_engine_fn_jit_wasm_selective_enabled =
     quench_engine_fn_jit_wasm_selective_enabled;
 const _: signatures::quench_engine_fn_candidate_rejection_reason =

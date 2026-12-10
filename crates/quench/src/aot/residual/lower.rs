@@ -61,7 +61,7 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 45] = [
     ("quench_array_reserve", &[T::P, T::I64, T::I64, T::I64], &[]),
     ("quench_input_line", &[], &[T::P, T::I64]),
     ("quench_withhold", &[], &[]),
-    ("quench_restart", &[T::I64], &[]),
+    ("quench_restart", &[], &[]),
     ("quench_strings_equal", &[T::P, T::P], &[T::I8]),
     ("quench_regexp_find", &[T::I64, T::P, T::P, T::P, T::I32], &[T::I32]),
     ("quench_regexp_replace", &[T::I64, T::P, T::P, T::P, T::P], &[T::I32]),
@@ -395,9 +395,6 @@ fn define_functions<T>(
             true => entry_symbol().to_owned(),
             false => super::symbol_name(module, index),
         };
-        if quench_runtime::trace::Channel::AotIr.on() {
-            eprintln!("QUENCH_TRACE aot-ir: {name}\n{}", function.display());
-        }
         if refusals.is_empty() {
             defined[at] = Some(define(DEFINED_FROM + at, name, function)?);
         }

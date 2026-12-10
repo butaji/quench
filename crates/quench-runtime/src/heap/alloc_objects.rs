@@ -210,7 +210,7 @@ impl Heap {
             ..
         } = &mut *self;
         // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
-        let data = unsafe { object_records.get_live_mut_storing(record_id, value, properties) };
+        let data = unsafe { object_records.get_live_mut_storing(record_id, value) };
         if !data.properties().has_inline_property_storage()
             || !data.store_inline_narrow(slot, value)
         {

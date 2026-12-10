@@ -49,7 +49,6 @@ mod property_set;
 mod property_set_entry;
 #[path = "object/set_field_paths.rs"]
 mod set_field_paths;
-mod shape_diagnostics;
 mod shape_edits;
 use field_census::{cached_holder_matches, declared_field_type, holder_layout_id, keyed_add_index};
 #[path = "object/shape_storage.rs"]
@@ -226,11 +225,6 @@ enum OrdinarySetLevel {
     End,
 }
 
-/// A census of shape creations by transition key (`QUENCH_TRACE=shapes`, `profile-memory`):
-/// which operations keep making a shape instead of finding it in the cached child index.
-#[cfg(feature = "profile-memory")]
-mod shape_trace;
-
 #[inline(always)] // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Move the receiver<<32|holder pair-key packing into staged/field_cache_layout and extend the decode-location test to it.
 fn field_cache_key(receiver: u32, holder: u32) -> u64 {
     (u64::from(receiver) << u32::BITS) | u64::from(holder)
@@ -335,10 +329,6 @@ impl Vm {
                 offset,
             )
         }?;
-        #[cfg(feature = "profile-field-primitives")]
-        self.profile
-            .field_primitives
-            .hit(crate::profile::field_primitives::Path::PrimaryOwnRead);
         self.profile.field_cache_hit(0, 0);
         Some(value)
     }

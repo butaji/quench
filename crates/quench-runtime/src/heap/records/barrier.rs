@@ -5,44 +5,8 @@ use super::*;
 impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE> {
     /// The write barrier for a write into record `id`: the generational log (`remember`).
     #[inline(always)]
-    pub(in crate::heap) fn barrier(
-        &mut self,
-        id: RecordId,
-        properties: &crate::value_vec::ValueArena,
-    ) where
-        T: TraceRecord,
-    {
-        if self.rc {
-            self.rc_barrier(id, properties);
-        } else {
-            self.remember(id);
-        }
-    }
-
-    /// The barrier under counts: an old record's first write in the epoch unmarks and logs it,
-    /// as `remember` does, and copies the children it holds before the write.
-    #[inline(always)]
-    pub(super) fn rc_barrier(&mut self, id: RecordId, properties: &crate::value_vec::ValueArena)
-    where
-        T: TraceRecord,
-    {
-        if self.barrier_marked(id) {
-            self.rc_note(id, properties);
-        }
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn rc_note(&mut self, id: RecordId, properties: &crate::value_vec::ValueArena)
-    where
-        T: TraceRecord,
-    {
-        // The mark is set: `rc_barrier` tested it.
-        self.unmark_and_log(id);
-        self.rc_logged.push(id);
-        // SAFETY: a barrier runs only for a live record of this family.
-        let record = unsafe { (*self.base.as_ptr().add(id as usize)).assume_init_ref() };
-        record.extend_children(properties, &mut self.rc_decrements);
+    pub(in crate::heap) fn barrier(&mut self, id: RecordId) {
+        self.remember(id);
     }
 
     /// Mutable access that writes no reference into the record (the collector's own
@@ -66,8 +30,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// store passes the barrier without effect.
     #[inline(always)]
     pub(in crate::heap) fn store_logs(&self, id: RecordId, stored: Value) -> bool {
-        // Under counts, overwriting a reference with any value deletes an edge.
-        if stored.heap_index().is_none() && !self.rc {
+        if stored.heap_index().is_none() {
             return false;
         }
         self.barrier_marked(id)

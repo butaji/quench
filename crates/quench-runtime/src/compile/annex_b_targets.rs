@@ -100,7 +100,6 @@ fn lazy_parse_options(
         lazy_body_skim,
         inherited_strict,
         lazy_recognize: recognize,
-        lazy_recognize_verify: recognize && crate::trace::Dev::Recognize.value() == Some("verify"),
         lazy_recognize_flat: flat,
         lazy_body_skip,
         ..ParseOptions::default()
@@ -124,10 +123,7 @@ fn admit_clean_parse<'a>(
 /// arrows and class methods: their bodies compile on first call, and a body the skim declines is
 /// parsed whole. A parse that checks its bodies keeps both whole.
 fn lazy_parse_flags(recognize: Recognize, checks: bool, skims: bool) -> (bool, bool) {
-    (
-        recognize != Recognize::No && checks && crate::trace::Dev::Recognize.value() != Some("off"),
-        skims && !checks,
-    )
+    (recognize != Recognize::No && checks, skims && !checks)
 }
 
 /// Every compile parse of typed text admits it here, so a body compiled later (lazily,

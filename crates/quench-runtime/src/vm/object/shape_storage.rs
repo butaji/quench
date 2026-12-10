@@ -9,8 +9,6 @@ impl Vm {
         transition: ShapeTransition,
         storage_len: usize,
     ) -> u32 {
-        #[cfg(feature = "profile-memory")]
-        self.trace_shape_transition(&transition);
         let next = u32::try_from(self.shapes.len()).expect("object shape table exhausted");
         let child = self.grown_shape(parent, transition, storage_len);
         push_child(&mut self.shapes, child);

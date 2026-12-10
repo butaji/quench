@@ -334,7 +334,7 @@ impl AheadImages {
         let Some(lower) = recorded().as_ref().map(|recording| recording.lower) else {
             return;
         };
-        Self::keep(program, lower(program));
+        Self::keep(lower(program).ok());
     }
 
     /// Adds Wasm program `id`'s image while recording, planned from its module's binding types.
@@ -348,19 +348,13 @@ impl AheadImages {
         let Some(lower) = recorded().as_ref().map(|recording| recording.lower_wasm) else {
             return;
         };
-        Self::keep(program, lower(vm, id, program, bindings));
+        Self::keep(lower(vm, id, program, bindings).ok());
     }
 
-    /// Adds a lowering's image to the recording, or traces why `program` has none.
-    fn keep(program: &ResidualProgram, compiled: Result<Self, String>) {
-        let images = match compiled {
-            Ok(images) => images,
-            Err(why) => {
-                if crate::trace::Channel::AotLanes.on() {
-                    eprintln!("aot-lanes: {} records no image: {why}", program.source_name);
-                }
-                return;
-            }
+    /// Adds a lowering's image to the recording; a program that does not lower adds none.
+    fn keep(compiled: Option<Self>) {
+        let Some(images) = compiled else {
+            return;
         };
         if !images.is_empty() {
             if let Some(recording) = recorded().as_mut() {

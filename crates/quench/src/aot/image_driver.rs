@@ -110,7 +110,6 @@ fn run() -> Result<u8, String> {
     }
     // The lane handlers this image's programs run.
     install_lanes();
-    quench::host::resident_pages::phase_peak("native worker entry");
     let assets = embedded_modules();
     let entry_path = assets
         .entry
@@ -119,9 +118,7 @@ fn run() -> Result<u8, String> {
     // SAFETY: the compiler emits this catalog, metadata and objects together.
     let entry = unsafe { bind_entry() }?;
     let namespace = quench_runtime::NativeProgramNamespace::from_entry(entry.residual())?;
-    quench::host::resident_pages::phase_peak("native entry bound");
     let host = native_host(argv, assets, namespace)?;
-    quench::host::resident_pages::phase_peak("native host ready");
     enable_optional_layers();
     execute_entry(host, entry).map(|completion| completion.exit_status())
 }

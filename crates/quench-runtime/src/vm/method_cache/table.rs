@@ -182,14 +182,6 @@ impl MethodCacheTable {
         self.free.clear();
     }
 
-    /// Bytes held: the index mapping (resident or not) and the recorded ways.
-    pub(in crate::vm) fn capacity_bytes(&self) -> usize {
-        self.slots.capacity_bytes()
-            + self.entries.capacity() * size_of::<MethodWays>()
-            + (self.free.capacity() + self.entry_sites.capacity() + self.entry_sets.capacity())
-                * size_of::<u32>()
-    }
-
     /// Appends one site holding `ways`.
     #[cfg(any(test, feature = "test-support"))]
     #[quench_macros::test_visible]

@@ -48,14 +48,6 @@ pub(super) fn inlined_continuation_in_lane(
         crate::compiled::base_region::inlined_exit_key(call.call, pc),
         false,
     );
-    // SAFETY: the context's program outlives the lane run.
-    if let Some(body) = unsafe { &*(*cx).code }.function_get(call.target.function as usize) {
-        crate::compiled::base_region::leave(
-            call.target.function,
-            pc,
-            body.widened(body.code[pc as usize]).op(),
-        );
-    }
     // SAFETY: the context's records are the activation's, which the region ran on.
     let base = unsafe { (*cx).base };
     let (registers, resume, carried) =

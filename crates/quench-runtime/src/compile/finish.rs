@@ -3,8 +3,6 @@
 
 use super::*;
 
-#[cfg(feature = "profile-memory")]
-mod report;
 use crate::bytecode::append_vec::AppendVec;
 use crate::dense_map::DenseMap;
 
@@ -318,11 +316,6 @@ impl Compiler<'_> {
                 released.insert(id as u32, function);
             }
         }
-        #[cfg(feature = "profile-memory")]
-        if crate::trace::Channel::Memory.on() && released.is_empty() {
-            let records: Vec<BcFunction> = functions.iter().flatten().cloned().collect();
-            capture_profile::report(&records);
-        }
         replays
     }
 
@@ -444,17 +437,12 @@ impl Compiler<'_> {
             })
     }
 
-    /// Checks the assembled program and reports its footprint, under the profiling features.
-    #[cfg(any(feature = "profile-aggregate", feature = "profile-memory"))]
+    /// Checks the assembled program's instruction word domains under the aggregate profile.
+    #[cfg(feature = "profile-aggregate")]
     fn check_footprint(program: &ResidualProgram) {
-        #[cfg(feature = "profile-aggregate")]
         debug_assert!(crate::profile::instruction_word_domains_fit(program));
-        #[cfg(feature = "profile-memory")]
-        if crate::trace::Channel::Memory.on() {
-            program_profile::ProgramFootprint::report(program);
-        }
     }
 
-    #[cfg(not(any(feature = "profile-aggregate", feature = "profile-memory")))]
+    #[cfg(not(feature = "profile-aggregate"))]
     fn check_footprint(_program: &ResidualProgram) {}
 }

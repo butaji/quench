@@ -6,8 +6,6 @@ pub(in crate::host::shared_vm) fn initialize(context: &mut Context<'_>) -> Resul
     crate::modules::process_surface::initialize(context)?;
     define_process_members(context)?;
     context.scoped(crate::modules::buffer_shared_vm::install_global)?;
-    #[cfg(feature = "profile-memory")]
-    context.profile_memory_checkpoint("node_buffer_global");
     crate::host::resident_pages::release_read_only_pages();
     context.scoped(install_shared_web_globals)?;
     context.scoped(crate::modules::util_lazy_shared_vm::install_lazy_globals)?;
@@ -18,8 +16,6 @@ pub(in crate::host::shared_vm) fn initialize(context: &mut Context<'_>) -> Resul
     context.scoped(install_performance_global)?;
     #[cfg(quench_openssl_provider)]
     initialize_crypto_global(context)?;
-    #[cfg(feature = "profile-memory")]
-    context.profile_memory_checkpoint("node_primordials");
     install_console_global(context, global)?;
     // Capture once, after the last intrinsic definition and before any preload or entry.
     context.seal_startup_intrinsics();
@@ -30,10 +26,6 @@ pub(in crate::host::shared_vm) fn initialize(context: &mut Context<'_>) -> Resul
     // default; retain the standard getter shape even when the engine lacks it.
     // Before the snapshot point: it reads nothing of the process.
     context.scoped(install_global_descriptors)?;
-    #[cfg(feature = "profile-memory")]
-    context.profile_memory_checkpoint("node_global_descriptors");
-    #[cfg(feature = "profile-memory")]
-    context.profile_memory_checkpoint("node_console_global");
     crate::host::resident_pages::release_read_only_pages();
     finish_or_build_snapshot(context)
 }
@@ -149,8 +141,6 @@ pub(super) fn define_process_members(context: &mut Context<'_>) -> Result<(), Ro
         initializer,
     )?;
     context.release_root(initializer);
-    #[cfg(feature = "profile-memory")]
-    context.profile_memory_checkpoint("node_process_surface");
     Ok(())
 }
 pub(in crate::host::shared_vm) fn finish_initialize(
@@ -159,8 +149,6 @@ pub(in crate::host::shared_vm) fn finish_initialize(
     initialize_process_services(context)?;
     start_interactive_if_requested(context)?;
     context.scoped(preload_modules)?;
-    #[cfg(feature = "profile-memory")]
-    context.profile_memory_checkpoint("node_preloads");
     if node_host(context).eval_builtin_globals {
         let install = super::super::source_route(|routes| routes.eval_globals)
             .ok_or_else(|| RootedError::host("this binary evaluates no source"))?;
@@ -177,13 +165,9 @@ pub(in crate::host::shared_vm) fn finish_initialize(
 /// precede all user preloads and synchronous entry.
 fn initialize_process_services(context: &mut Context<'_>) -> Result<(), RootedError> {
     context.scoped(crate::modules::process_shared_vm::initialize_warning_policy)?;
-    #[cfg(feature = "profile-memory")]
-    context.profile_memory_checkpoint("node_warning_policy");
     context.scoped(crate::modules::report_configuration_shared_vm::initialize_signal)?;
     context.scoped(crate::modules::child_process_ipc_shared_vm::activate_process)?;
     context.scoped(initialize_cluster_worker)?;
-    #[cfg(feature = "profile-memory")]
-    context.profile_memory_checkpoint("node_process_channels");
     Ok(())
 }
 
@@ -216,15 +200,9 @@ fn run_entry(context: &mut Context<'_>) -> Result<(), RootedError> {
         #[cfg(not(feature = "native-execution"))]
         let filename = std::fs::canonicalize(entry.path)
             .map_err(|error| RootedError::host(error.to_string()))?;
-        #[cfg(feature = "profile-memory")]
-        context.profile_memory_checkpoint("node_entry_filename_ready");
         let module = builtin!(context, "module")?;
-        #[cfg(feature = "profile-memory")]
-        context.profile_memory_checkpoint("node_entry_module_ready");
         let run_main = get(context, module, "runMain")?;
         let filename = context.string_rooted(&filename.to_string_lossy());
-        #[cfg(feature = "profile-memory")]
-        context.profile_memory_checkpoint("node_entry_run_main_ready");
         crate::aot::prefix::arm(context)?;
         context.call_rooted(run_main, module, &[filename])?;
     } else {
