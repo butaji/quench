@@ -2,16 +2,6 @@ use super::*;
 
 #[quench_macros::ext(TemporalZonedDateTimePropertyBagVm)]
 impl Vm {
-    fn get_option_property(
-        &mut self,
-        p: &ResidualProgram,
-        object: Value,
-        name: &str,
-    ) -> Result<Value, JsError> {
-        let atom = self.intern_atom(name);
-        self.get_property(p, object, atom)
-    }
-
     fn temporal_zoned_date_time_property_bag(
         &mut self,
         p: &ResidualProgram,

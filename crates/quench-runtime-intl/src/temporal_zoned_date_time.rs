@@ -70,7 +70,9 @@ const SMALLEST_UNITS: [&str; 5] = [
     "microsecond",
     "nanosecond",
 ];
-use crate::temporal_instant_difference::ROUNDING_MODES;
+use crate::temporal_difference_options::{
+    DEFAULT_ROUNDING_MODE, DifferenceOptions, ROUNDING_MODES, read_option,
+};
 use crate::temporal_instant_difference::TEMPORAL_DURATION_FIELDS;
 use crate::temporal_instant_format::CALENDAR_NAME_OPTIONS;
 const OFFSET_DISPLAY_OPTIONS: [&str; 2] = ["auto", "never"];
@@ -85,13 +87,6 @@ struct ZonedDateTimeStringOptions {
     rounding_mode: String,
     smallest_unit: Option<String>,
     time_zone_name: String,
-}
-
-struct ZonedDateTimeDifferenceOptions {
-    largest: &'static str,
-    smallest: &'static str,
-    increment: i128,
-    rounding_mode: String,
 }
 
 struct ZonedDateTimeOptions {

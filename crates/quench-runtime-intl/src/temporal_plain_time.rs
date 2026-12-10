@@ -24,7 +24,6 @@ const PLAIN_TIME_FIELDS: [&str; 6] = [
 const PLAIN_TIME_FIELD_COUNT: usize = 6;
 const DEFAULT_DIFFERENCE_LARGEST_UNIT: &str = "hour";
 const DEFAULT_DIFFERENCE_SMALLEST_UNIT: &str = "nanosecond";
-const DEFAULT_DIFFERENCE_ROUNDING_MODE: &str = "trunc";
 const PLAIN_TIME_FRACTIONAL_SECOND_DIGITS: usize = 9;
 const PLAIN_TIME_TIME_COMPONENT_WIDTH: usize = 2;
 const PLAIN_TIME_MINIMUM: i32 = 0;
@@ -45,17 +44,6 @@ const PLAIN_TIME_SMALLEST_UNITS: [&str; 5] = [
     "millisecond",
     "microsecond",
     "nanosecond",
-];
-const PLAIN_TIME_ROUNDING_MODES: [&str; 9] = [
-    "ceil",
-    "floor",
-    "expand",
-    "trunc",
-    "halfCeil",
-    "halfFloor",
-    "halfExpand",
-    "halfTrunc",
-    "halfEven",
 ];
 const DECIMAL_BASE: i128 = 10;
 pub(crate) const MINUTES_PER_HOUR: i128 = 60;
@@ -362,21 +350,6 @@ impl Vm {
             prototype = object.proto();
         }
         false
-    }
-
-    /// The string option `name`, or `None` when it is absent.
-    fn read_string_option(
-        &mut self,
-        p: &ResidualProgram,
-        options: Value,
-        name: &str,
-    ) -> Result<Option<String>, JsError> {
-        let atom = self.intern_atom(name);
-        let value = self.get_property(p, options, atom)?;
-        if value.is_undefined() {
-            return Ok(None);
-        }
-        self.to_string(p, value).map(Some)
     }
 }
 
