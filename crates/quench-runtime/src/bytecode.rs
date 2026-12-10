@@ -230,6 +230,11 @@ macro_rules! opcodes {
                 Self::EFFECTS[self as usize]
             }
 
+            /// Whether the opcode's row may write a record of the heap (its effect class).
+            #[inline(always)] pub const fn writes_heap(self) -> bool {
+                self.effect().contains(Effect::WRITES_HEAP)
+            }
+
             #[inline(always)] pub const fn immediate_layout(self) -> ImmediateLayout {
                 Self::IMMEDIATE_LAYOUTS[self as usize]
             }

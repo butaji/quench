@@ -6,7 +6,7 @@
 use super::{DependencyGraph, GraphRequirement, NativeSupport};
 use quench_runtime::bitset::BitSet;
 use quench_runtime::native_link::NativeLinkAudit;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{fs, path::Path};
 
 /// One family of Node builtin operations that an image links only when its program can reach
@@ -175,10 +175,10 @@ pub(super) fn kept_set(operations: impl IntoIterator<Item = u32>) -> BitSet {
 }
 
 /// Links the image with the host operations it reaches. Its table starts from `held`, the
-/// operations the saved runtimes' heaps hold, and gains each operation the linked code marks as
+/// operations the startup heap holds, and gains each operation the linked code marks as
 /// one it makes (`shared_vm::MarkedOperation`), linking again until the marks name nothing new:
 /// a closure the linker computes over the code it keeps. Code names an operation only by its
-/// mark, never by a name it computes, so the closure is whole. Without saved runs, or for a
+/// mark, never by a name it computes, so the closure is whole. Without a startup heap, or for a
 /// program that loads code as it runs, the table keeps every operation its program can reach.
 pub(super) fn link_with_reached_operations(
     support: &NativeSupport,

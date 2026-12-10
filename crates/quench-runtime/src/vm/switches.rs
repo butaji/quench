@@ -89,9 +89,3 @@ cached_switch! {
     /// the staged image's offline symbol removal, so a profiler or debugger names the runtime's functions.
     pub fn keep_symbols = "QUENCH_KEEP_SYMBOLS";
 }
-
-/// `QUENCH_AUDIT_WARN`: a native image whose audit finds compilation or interpretation support
-/// retained is published with a warning instead of refused (`native_link::link::audit`).
-pub(crate) fn audit_warn() -> bool {
-    named("QUENCH_AUDIT_WARN")
-}

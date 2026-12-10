@@ -137,7 +137,7 @@ pub fn freed_granules(page: usize) -> [u64; PAGE_BITMAP_WORDS] {
 /// Starts the arena's next allocation on a fresh page while dumping: a phase of the dumped
 /// run (a section of a restored snapshot) then starts on the same page offset in every
 /// dump of the binary, whatever the phases before it allocated, so its pages are the same
-/// bytes in two dumps whose earlier phases differ and are stored once (`aot::image_dump`).
+/// bytes in two dumps whose earlier phases differ and are stored once.
 pub fn align_dump_phase() {
     if DUMPING.load(Ordering::Relaxed) {
         let _ = TOP.try_update(Ordering::Relaxed, Ordering::Relaxed, |top| {

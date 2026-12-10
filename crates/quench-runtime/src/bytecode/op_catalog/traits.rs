@@ -229,7 +229,7 @@ impl Traits {
     /// The check a `super(...)` construction makes of the parent's result. Tagged: `SuperCallCheck`.
     pub(crate) const SUPER_CALL_CHECK: Self = Self(1 << 69, 0);
     /// An op that constructs a value from a callee and a register window or array. Tagged: `Construct`.
-    pub(crate) const CONSTRUCTION: Self = Self(1 << 70, 0);
+    pub const CONSTRUCTION: Self = Self(1 << 70, 0);
     /// The op that loads a frame local slot's binding (`LocalSlot`) into its result register: the binding
     /// form of `FRAME_LOCAL_LOAD`, without its plain form. Tagged: `LoadLocal`.
     pub(crate) const LOCAL_BINDING_LOAD: Self = Self(1 << 116, 0);
@@ -330,7 +330,7 @@ impl Traits {
     /// A call in any form other than a construction.
     pub(crate) const MAKES_CALL: Self = Self(0, 1 << 14);
     /// An allocation the lane makes in place, running no guest code.
-    pub(crate) const ALLOCATES: Self = Self(0, 1 << 15);
+    pub const ALLOCATES: Self = Self(0, 1 << 15);
     /// A result a loop region defines natively, beyond an allocation.
     pub(crate) const DEFINES_LOOP_RESULT: Self = Self(0, 1 << 16);
     /// An op a loop region lowers to native code, besides the loop-result and truthiness-jump ops.

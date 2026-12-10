@@ -1,5 +1,6 @@
-//! The Typed-Jones gate of `quench compile`: a pure program writes its replay or residual image, and
-//! any other its engine image, which runs the residual `quench` would run first.
+//! The Typed-Jones gate of `quench compile`: a pure program writes its residual image, and any other is
+//! refused, naming why. Only a program that runs dynamic code builds an engine image, and only under
+//! `--engine-for-dynamic-code`.
 use std::{fs, path::PathBuf, process::Command};
 
 /// A fresh directory for one test's files.
@@ -19,13 +20,16 @@ fn report(path: &PathBuf) -> serde_json::Value {
 /// A program the residual compiler declines: it calls the `JSON` global, which it does not lower.
 const DECLINED: &str = "console.log(JSON.parse(process.argv[2] || '1'));\n";
 
-#[test]
-fn declined_program_builds_its_engine_image() {
-    let directory = directory("fallback");
+/// A program that runs dynamic code: an indirect eval, which only an engine compiles at run time.
+const DYNAMIC: &str = "console.log((0, eval)('6 * 7'));\n";
+
+/// `compile` of `source`: its output, the report it wrote, and whether it wrote an image.
+fn compile(name: &str, source: &str) -> (std::process::Output, serde_json::Value, bool) {
+    let directory = directory(name);
     let entry = directory.join("entry.js");
     let output = directory.join("program");
     let report_path = directory.join("report.json");
-    fs::write(&entry, DECLINED).unwrap();
+    fs::write(&entry, source).unwrap();
     let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
         .arg(&entry)
@@ -33,27 +37,41 @@ fn declined_program_builds_its_engine_image() {
         .arg(&output)
         .arg("--report")
         .arg(&report_path)
-        .args(["--profile", "experiment"])
         .output()
         .unwrap();
+    let outcome = (compile, report(&report_path), output.exists());
+    fs::remove_dir_all(directory).unwrap();
+    outcome
+}
+
+#[test]
+fn declined_program_is_refused() {
+    let (compile, report, written) = compile("refused", DECLINED);
+    assert!(!compile.status.success());
+    assert!(!written);
+    assert_eq!(report["status"], "refused");
     assert!(
-        compile.status.success(),
-        "{}",
-        String::from_utf8_lossy(&compile.stderr)
-    );
-    let report = report(&report_path);
-    assert_eq!(report["status"], "compiled");
-    assert_eq!(report["execution_mode"], "native_only");
-    assert!(
-        report["engine_fallback"]["declined"]
+        report["reason"]
             .as_str()
             .is_some_and(|reason| reason.starts_with("residual declined: ")),
-        "{}",
-        report["engine_fallback"]
+        "{report}"
     );
-    let run = Command::new(&output).arg("[2]").output().unwrap();
-    assert_eq!(String::from_utf8_lossy(&run.stdout), "[ 2 ]\n");
-    fs::remove_dir_all(directory).unwrap();
+    assert!(report.get("dynamic_code").is_none(), "{report}");
+}
+
+#[test]
+fn dynamic_program_is_refused_without_the_engine_flag() {
+    let (compile, report, written) = compile("dynamic", DYNAMIC);
+    assert!(!compile.status.success());
+    assert!(!written);
+    assert_eq!(report["status"], "refused");
+    assert!(
+        report["dynamic_code"]
+            .as_str()
+            .is_some_and(|code| code.starts_with("eval in ")),
+        "{report}"
+    );
+    assert!(String::from_utf8_lossy(&compile.stderr).contains("--engine-for-dynamic-code"));
 }
 
 #[test]
@@ -80,14 +98,7 @@ fn pure_richards_program_writes_its_image() {
     assert!(output.exists());
     let report = report(&report_path);
     assert_eq!(report["status"], "compiled");
-    assert!(
-        matches!(
-            report["execution_mode"].as_str(),
-            Some("replay" | "residual")
-        ),
-        "{}",
-        report["execution_mode"]
-    );
+    assert_eq!(report["execution_mode"], "residual");
     fs::remove_dir_all(directory).unwrap();
 }
 

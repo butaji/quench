@@ -72,7 +72,12 @@ pub fn makes_call(instruction: WideInstruction) -> bool {
 
 /// Whether `instruction` reads `register` in a register or operand field (a window it passes is not such a field).
 pub fn reads_register(instruction: WideInstruction, register: crate::bytecode::Register) -> bool {
-    crate::bytecode::used_registers(instruction).contains(&register)
+    read_registers(instruction).contains(&register)
+}
+
+/// The registers `instruction` reads in its register and operand fields (a window it passes is not such a field).
+pub fn read_registers(instruction: WideInstruction) -> Vec<crate::bytecode::Register> {
+    crate::bytecode::used_registers(instruction)
 }
 
 /// Whether `instruction` is a `SetField` record (a named store).

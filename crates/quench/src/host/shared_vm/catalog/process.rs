@@ -52,8 +52,6 @@ macro_rules! process {
         method "processWarningListenerInitialize" (0) => initialize_warning_listener,
         method "processEmitWarningInitialize" (0) => initialize_emit_warning,
         method "processEnvInitialize" (0) => initialize_env,
-        method "processIdentityInitialize" (0) => initialize_identity,
-        method "processStreamTerminal" (0) => initialize_terminal,
     }
     family crate::modules::primordials_shared_vm {
         method "primordialsCopy" (7, beside) => copy,

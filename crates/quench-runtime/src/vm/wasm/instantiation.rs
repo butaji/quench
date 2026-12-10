@@ -301,7 +301,6 @@ impl Vm {
             self.initialize_shared(program, super::super::builtins::RealmScope::Core)?;
         }
         let found = self.programs.find_shared(program);
-        let fresh = found.is_none();
         let id = if let Some(id) = found {
             id
         } else {
@@ -317,15 +316,6 @@ impl Vm {
             return Err(JsError::validation(
                 "invalid or conflicting Wasm signature authority".into(),
             ));
-        }
-        // A Wasm module lowers through the one image driver as any program does, planned from its declarations.
-        if fresh {
-            crate::vm::engine_types::AheadImages::record_wasm(
-                self,
-                id,
-                program,
-                &module.binding_types(),
-            );
         }
         Ok(id)
     }

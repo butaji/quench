@@ -256,18 +256,17 @@ fn configure_icu() {
     }
 }
 
-/// The source a strict image links beside its emitted code (`src/aot/replay_support.rs`).
+/// The source an image links beside its emitted code (`src/aot/replay_support.rs`).
 const REPLAY_SUPPORT: &str = "src/aot/replay_support.rs";
 
-/// Compiles the strict images' support for this build's target to `OUT_DIR/replay_support.o`,
-/// which `quench compile` carries (`aot::replay`): an object of `core` and C library calls
+/// Compiles the images' support for this build's target to `OUT_DIR/replay_support.o`,
+/// which `quench compile` carries (`aot::image_link`): an object of `core` and C library calls
 /// alone, so an image links it with the C library and nothing else, in the time a link takes.
 fn build_replay_support() {
     println!("cargo:rerun-if-changed={REPLAY_SUPPORT}");
     println!("cargo:rerun-if-changed=build/unwind_tables.rs");
     println!("cargo:rerun-if-changed=src/aot/replay_support");
     println!("cargo:rerun-if-changed=src/aot/residual/unwind.rs");
-    println!("cargo:rerun-if-changed=src/modules/color_depth.rs");
     println!("cargo:rerun-if-changed=src/modules/readline_rules.rs");
     println!("cargo:rerun-if-changed=../quench-runtime/src/staged/fdlibm_exponential.rs");
     println!("cargo:rerun-if-changed=../quench-runtime/src/staged/fdlibm_exponential");
@@ -323,7 +322,7 @@ fn compile_replay_support(out: &Path) -> std::process::ExitStatus {
         .expect("run rustc for the strict image support")
 }
 
-/// Whether the support is the whole run time of a strict image (`src/aot/replay_support.rs`):
+/// Whether the support is the whole run time of an image (`src/aot/replay_support.rs`):
 /// the x86_64 and aarch64 Linux targets, which link the image static and C-library free.
 fn bare_target() -> bool {
     env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "linux")
@@ -341,7 +340,7 @@ fn support_relocation_model() -> &'static str {
     }
 }
 
-/// The `cc` options of a strict image link, without the sections no call reaches; `aot::strict`
+/// The `cc` options of an image link, without the sections no call reaches; `aot::image_link`
 /// adds the strip flag unless `QUENCH_KEEP_SYMBOLS` keeps the symbol table,
 /// and at a fixed address, which leaves the loader nothing to relocate (peak RSS 1384 -> 1256
 /// KB for `console.log(1)`, x86_64, 2026-11-29). Where the support is the whole run time
@@ -354,7 +353,7 @@ fn support_relocation_model() -> &'static str {
 /// common page size gold pads the file to): the data's pages still map apart from the code's, at
 /// addresses congruent with their offsets, so only the file's padding goes (splay 35.6 -> 33.7 KB
 /// before the section table is dropped, x86_64, 2026-12-05).
-/// `aot::strict` passes the same.
+/// `aot::image_link` passes the same.
 fn strict_link_options() -> &'static [&'static str] {
     if bare_target() {
         &[
@@ -377,9 +376,9 @@ const LINK_INPUT: &str = "QUENCH_LINK_INPUT.o";
 
 /// Records the linker command `cc` runs for a strict image (`cc -### -o OUT IN.o
 /// -Wl,--gc-sections`), with the LTO plugin left out and `ld.gold` for `collect2` where it
-/// is on the path, in `OUT_DIR/strict_link.rs`: a strict image links in the time its linker
+/// is on the path, in `OUT_DIR/strict_link.rs`: an image links in the time its linker
 /// takes, without the driver's two processes (16 -> 7 ms, x86_64, 2026-11-29). The C
-/// toolchain is a fact of this machine, checked here once; `aot::strict` falls back to `cc`
+/// toolchain is a fact of this machine, checked here once; `aot::image_link` falls back to `cc`
 /// where a recorded file is gone.
 fn discover_strict_link() {
     println!("cargo:rerun-if-env-changed=CC");

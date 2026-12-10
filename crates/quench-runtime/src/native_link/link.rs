@@ -263,9 +263,6 @@ impl NativeSupport {
                 .args(["--cfg", "quench_native_bootstrap"])
                 .env("QUENCH_NATIVE_BOOTSTRAP", bootstrap);
         }
-        if inputs.residual.is_some() {
-            command.args(["--cfg", "quench_residual_linked"]);
-        }
         if self.rust_lto {
             command.args(["-C", "lto=thin"]);
         }

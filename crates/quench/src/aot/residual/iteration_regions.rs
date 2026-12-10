@@ -16,10 +16,6 @@ use quench_runtime::ResidualProgram;
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{ControlFlowLayout, Register, Traits, WideInstruction};
 use quench_runtime::compile::liveness::{RegisterSet, register_in, transfer};
-use quench_runtime::staged::meaning_residual::{
-    is_construct_opcode, is_define_array_element_opcode, is_define_field_opcode, is_make_object_opcode,
-    is_set_field_opcode, is_set_index_opcode,
-};
 
 /// Where a function stores objects into the heap: into objects other than its `this`, and into its `this`.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -44,16 +40,20 @@ enum Callee {
     Unknown,
 }
 
-/// Whether `instruction` is a store into the heap: a field, an element, a capture or an environment local.
+/// Whether `instruction` is a store into the heap: a row whose effect class writes a record (a field, an element, a
+/// capture or an environment local), other than one that makes the record it writes.
 fn heap_store(instruction: WideInstruction) -> bool {
-    let traits = instruction.op().traits();
-    instruction.op().field_store().is_some()
-        || is_set_field_opcode(instruction)
-        || is_set_index_opcode(instruction)
-        || is_define_field_opcode(instruction)
-        || is_define_array_element_opcode(instruction)
-        || traits.has(Traits::CAPTURE_STORE)
-        || traits.has(Traits::ENV_LOCAL_STORE)
+    instruction.op().writes_heap() && !instruction.op().traits().has(Traits::ALLOCATES)
+}
+
+/// Whether `instruction` makes a record its caller's region keeps: an allocation or a construction (`Traits::ALLOCATES`).
+fn makes_record(instruction: WideInstruction) -> bool {
+    instruction.op().traits().has(Traits::ALLOCATES)
+}
+
+/// Whether `instruction` is a construction, whose `this` is the record it makes.
+fn constructs(instruction: WideInstruction) -> bool {
+    instruction.op().traits().has(Traits::CONSTRUCTION)
 }
 
 /// Whether `instruction` reads an object from a frame slot other than `skip`: a register its liveness uses
@@ -92,7 +92,7 @@ impl Callee {
 /// The callee of the call `instruction` at `pc` of `caller`, by its callee register's kind.
 fn callee(bodies: &Bodies, (caller, pc): (u32, usize), instruction: WideInstruction, state: &[Val]) -> Callee {
     match state.get(usize::from(instruction.register_b())) {
-        Some(Val::Closure(function)) if is_construct_opcode(instruction) => {
+        Some(Val::Closure(function)) if constructs(instruction) => {
             Callee::Construct(bodies.callee(caller, pc, *function))
         }
         Some(Val::Closure(function) | Val::Bound(function)) => Callee::Plain(bodies.callee(caller, pc, *function)),
@@ -274,7 +274,7 @@ fn owned_loops(
 /// literal, or a call of a function that does (`net`).
 fn allocates(bodies: &Bodies, net: &BitSet, (index, kinds): (u32, &FunctionKinds), pc: usize) -> bool {
     let instruction = bodies.code(index)[pc];
-    if is_construct_opcode(instruction) || is_make_object_opcode(instruction) {
+    if makes_record(instruction) {
         return true;
     }
     if instruction.op().control_flow_layout() != ControlFlowLayout::Call {

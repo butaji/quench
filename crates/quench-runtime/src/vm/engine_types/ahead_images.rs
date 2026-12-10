@@ -327,41 +327,6 @@ impl AheadImages {
     pub fn is_linked_at(&self, table: &LinkedTable) -> bool {
         self.placed == Some(table.entries.as_ptr().addr())
     }
-
-    /// Adds `program`'s image while recording; a program that does not lower adds none.
-    #[inline]
-    pub fn record(program: &ResidualProgram) {
-        let Some(lower) = recorded().as_ref().map(|recording| recording.lower) else {
-            return;
-        };
-        Self::keep(lower(program).ok());
-    }
-
-    /// Adds Wasm program `id`'s image while recording, planned from its module's binding types.
-    #[inline]
-    pub fn record_wasm(
-        vm: &Vm,
-        id: ProgramId,
-        program: &ResidualProgram,
-        bindings: &[crate::WasmBindingType],
-    ) {
-        let Some(lower) = recorded().as_ref().map(|recording| recording.lower_wasm) else {
-            return;
-        };
-        Self::keep(lower(vm, id, program, bindings).ok());
-    }
-
-    /// Adds a lowering's image to the recording; a program that does not lower adds none.
-    fn keep(compiled: Option<Self>) {
-        let Some(images) = compiled else {
-            return;
-        };
-        if !images.is_empty() {
-            if let Some(recording) = recorded().as_mut() {
-                recording.images.push(images.image);
-            }
-        }
-    }
 }
 
 impl NativeJsProgram {

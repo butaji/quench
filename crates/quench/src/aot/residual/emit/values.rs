@@ -1,11 +1,11 @@
 //! Values in registers: reads and writes of a slot's word, operands, the kinds a value instruction defines, and the widening of numbers.
-use super::super::kinds::{Argc, Val, RANK_INT32, RANK_NUMBER};
+use super::super::kinds::{RANK_INT32, RANK_NUMBER, Val};
 use super::super::{kinds, ops};
 use super::{Emitter, Held};
 use quench_layers::engine::closed_code::ir::types;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Operand, OperandKind, WideInstruction};
-use quench_runtime::staged::{meaning, meaning_residual, Operation};
+use quench_runtime::staged::Operation;
 
 impl<'a, 'f> Emitter<'a, 'f> {
     /// `value` of rank `from` as rank `to` (never narrower).
@@ -116,43 +116,21 @@ impl<'a, 'f> Emitter<'a, 'f> {
         ))
     }
 
-    /// Whether `instruction` is a binary row (a Number row or a comparison's jump) an operand of which no value
-    /// reaches (`Val::Unset`): the solve proved it never runs, as `ret` holds a return of no value, so it is the
-    /// restart's (`trap`), never a decline.
+    /// Whether `instruction` reads a register no value reaches (`Val::Unset`): the solve proved it never runs, as `ret`
+    /// holds a return of no value, so it is the restart's (`trap`), never a decline.
     pub(super) fn unreached(&self, state: &[Val], instruction: WideInstruction) -> bool {
         let cx = self.context();
-        let unset = |operand| matches!(kinds::operand(&cx, state, operand), Ok(Val::Unset));
-        (Operation::<u64, ()>::number_of(instruction).is_some() || meaning::is_jump_binary_false(instruction))
-            && (unset(instruction.operand_b()) || unset(instruction.operand_c()))
+        quench_runtime::staged::meaning_residual::read_registers(instruction)
+            .iter()
+            .any(|&register| matches!(kinds::operand(&cx, state, Operand::register(register)), Ok(Val::Unset)))
     }
 
-    /// The value a non-call instruction defines.
-    pub(super) fn value(
-        &mut self,
-        state: &[Val],
-        instruction: WideInstruction,
-    ) -> Result<Held, String> {
-        Ok(match instruction.op() {
+    /// The value a non-call instruction defines without a row: one the build knows whole (`Held::Known`), else none.
+    pub(super) fn value(&mut self, instruction: WideInstruction) -> Result<Held, String> {
+        match Operation::<u64, ()>::number_of(instruction) {
             // A Number row its kinds did not plan (an update of a non-number) has no hand form.
-            _ if Operation::<u64, ()>::number_of(instruction).is_some() => {
-                let cx = self.context();
-                let kind = |operand| kinds::operand(&cx, state, operand).ok();
-                return Err(format!(
-                    "a Number row of no numbers ({} of {:?})",
-                    quench_runtime::bytecode::Op::NAMES[instruction.op() as usize],
-                    [kind(instruction.operand_b()), kind(instruction.operand_c())]
-                ));
-            }
-            _ if meaning_residual::is_arguments_length_opcode(instruction) => {
-                let Argc::Count(count) = self.kinds.argc else {
-                    return Err("an arguments length of a function no single count reaches".into());
-                };
-                Held::Number(code::constant(self.b, types::I32, count as i64), RANK_INT32)
-            }
-            _ if meaning_residual::is_argument_get_opcode(instruction) => {
-                self.argument_get(state, instruction)?
-            }
-            _ => Held::Known,
-        })
+            Some(_) => Err("a Number row of no numbers".into()),
+            None => Ok(Held::Known),
+        }
     }
 }

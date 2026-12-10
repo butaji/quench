@@ -90,11 +90,6 @@ pub(super) fn restarted() -> bool {
     restarted
 }
 
-/// Runs the linked entry `main` with `arguments`, unless this process restarted after a failed check.
-pub(super) fn run_entry(main: usize, arguments: &[String]) -> Option<i32> {
-    (!restarted()).then(|| call(main, arguments))
-}
-
 /// Calls the linked entry `main` with `arguments`: its exit status, once the output it withheld is written.
 pub(super) fn call(main: usize, arguments: &[String]) -> i32 {
     super::host::set_arguments(arguments);

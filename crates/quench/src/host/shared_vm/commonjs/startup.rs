@@ -155,7 +155,6 @@ pub(in crate::host::shared_vm) fn finish_initialize(
         context.scoped(install)?;
     }
     if context.is_module()? {
-        crate::aot::prefix::arm(context)?;
         return Ok(());
     }
     run_entry(context)
@@ -203,7 +202,6 @@ fn run_entry(context: &mut Context<'_>) -> Result<(), RootedError> {
         let module = builtin!(context, "module")?;
         let run_main = get(context, module, "runMain")?;
         let filename = context.string_rooted(&filename.to_string_lossy());
-        crate::aot::prefix::arm(context)?;
         context.call_rooted(run_main, module, &[filename])?;
     } else {
         // An inline entry (`-e`, `-p`), which only a binary that compiles source runs.
