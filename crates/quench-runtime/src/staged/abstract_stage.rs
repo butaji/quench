@@ -49,6 +49,11 @@ pub struct Abstract {
     /// Whether a row the stage does not run (an unresolved step that writes the heap) may have
     /// written any cell: every load then reads any word of its width.
     escaped: bool,
+    /// Each allocation site's position (function, pc) and what it makes, by site.
+    sites: Vec<((u32, u32), super::Allocation)>,
+    site_index: HashMap<(u32, u32), Site>,
+    /// How many times each cell grew: past `WIDENING_ROUNDS` a growing cell holds any word.
+    rounds: HashMap<Cell, u8>,
 }
 
 crate::projection!(Abstract => Emit);
@@ -68,6 +73,22 @@ impl Abstract {
     pub fn escape(&mut self) {
         self.grew |= !self.escaped;
         self.escaped = true;
+    }
+
+    /// The record the allocation at `at` (function, pc) makes: its site's, one per position.
+    #[cold]
+    pub fn allocate(&mut self, at: (u32, u32), allocation: super::Allocation) -> AbstractValue {
+        let next = self.sites.len() as Site;
+        let site = *self.site_index.entry(at).or_insert(next);
+        if site == next {
+            self.sites.push((at, allocation));
+        }
+        self.record_of(site, AbstractWord::TOP)
+    }
+
+    /// What the allocation of `site` makes.
+    pub fn allocation(&self, site: Site) -> super::Allocation {
+        self.sites[site as usize].1
     }
 
     /// The word naming a fresh record of `site`.
@@ -142,6 +163,7 @@ impl Abstract {
 
     /// Joins `value` into every cell `base + offset` may write (a weak update: the store is one
     /// for every run of the program).
+    #[cold]
     fn store(&mut self, at: Access, base: AbstractValue, offset: i32, value: AbstractValue) {
         for cell in self.cells(at, base, offset) {
             let old = self
@@ -149,8 +171,13 @@ impl Abstract {
                 .get(&cell)
                 .copied()
                 .unwrap_or(AbstractValue::BOTTOM);
-            let new = self.join(old, value);
+            let mut new = self.join(old, value);
             if new != old {
+                let rounds = self.rounds.entry(cell).or_default();
+                *rounds += 1;
+                if *rounds > crate::typed_ir::WIDENING_ROUNDS {
+                    new.word = AbstractWord::TOP;
+                }
                 self.store.insert(cell, new);
                 self.grew = true;
             }

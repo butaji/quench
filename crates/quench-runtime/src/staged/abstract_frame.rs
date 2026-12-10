@@ -20,6 +20,14 @@ pub struct Slot {
 }
 
 impl Slot {
+    /// The values either of two paths reaches.
+    pub fn join(self, stage: &mut Abstract, other: Self) -> Self {
+        Self {
+            value: stage.join(self.value, other.value),
+            ty: self.ty.widen(other.ty),
+        }
+    }
+
     /// A register no path has defined: what the solve starts from.
     pub const UNSET: Self = Self {
         value: AbstractValue::BOTTOM,
@@ -55,6 +63,10 @@ pub struct AbstractFrame {
     pub rounds: u32,
     /// The program constants the function's operands name, as the decode context types them.
     pub constants: Constants,
+    /// The (function, pc) of the running row: its allocation site.
+    pub at: (u32, u32),
+    /// The call site the running row reached, for the driver to realize (`CallFrame::call_helper`).
+    pub called: Option<super::Invocation>,
 }
 
 /// A function's constant operands, indexed by pool index, shared by every frame of its solve.
@@ -84,6 +96,8 @@ impl AbstractFrame {
             refinements: Vec::new(),
             rounds: 0,
             constants: Constants::default(),
+            at: (0, 0),
+            called: None,
         }
     }
 
@@ -123,10 +137,7 @@ impl AbstractFrame {
     pub fn join(&mut self, stage: &mut Abstract, other: &Self) -> bool {
         let mut grew = false;
         for (slot, incoming) in self.slots.iter_mut().zip(&other.slots) {
-            let joined = Slot {
-                value: stage.join(slot.value, incoming.value),
-                ty: slot.ty.widen(incoming.ty),
-            };
+            let joined = slot.join(stage, *incoming);
             grew |= joined != *slot;
             *slot = joined;
         }
@@ -362,9 +373,40 @@ impl super::PropertyFrame<Abstract> for AbstractFrame {
 }
 
 impl super::ElementFrame<Abstract> for AbstractFrame {}
-impl super::AllocationFrame<Abstract> for AbstractFrame {}
+/// An allocation is a record of its site (`Abstract::allocate`); a closure is a function, a
+/// concatenation a string, any other literal an object.
+impl super::AllocationFrame<Abstract> for AbstractFrame {
+    fn allocate_value(
+        &mut self,
+        stage: &mut Abstract,
+        destination: Register,
+        allocation: super::Allocation,
+        _proof: (),
+    ) -> Option<AbstractValue> {
+        let value = stage.allocate(self.at, allocation);
+        let ty = match allocation {
+            super::Allocation::Closure { .. } => Type::language(crate::ValueType::Function),
+            super::Allocation::Concat { .. } => Type::language(crate::ValueType::String),
+            _ => Type::language(crate::ValueType::Object),
+        };
+        self.write(stage, destination, value, ty);
+        Some(value)
+    }
+}
 impl super::GlobalFrame<Abstract> for AbstractFrame {}
-impl super::CallFrame<Abstract> for AbstractFrame {}
+/// A call is the driver's to realize (`abstract_program`): the row's decoded site is recorded and
+/// its result defined there.
+impl super::CallFrame<Abstract> for AbstractFrame {
+    fn call_helper(
+        &mut self,
+        _stage: &mut Abstract,
+        site: &super::Invocation,
+        _direct: Option<AbstractValue>,
+    ) -> Option<AbstractValue> {
+        self.called = Some(*site);
+        Some(AbstractValue::TOP)
+    }
+}
 impl super::EnvironmentFrame<Abstract> for AbstractFrame {}
 impl super::HostStepFrame<Abstract> for AbstractFrame {}
 impl super::NumericFrame<Abstract> for AbstractFrame {}

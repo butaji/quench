@@ -1,4 +1,4 @@
-//! The abstract solve of one function: every instruction's staged row run on the abstract stage
+//! The abstract solve of one function within its program's (`abstract_program`): every instruction's staged row run on the abstract stage
 //! (`abstract_stage`) over the abstract frame (`abstract_frame`), block by block to the fixpoint
 //! (`dataflow::solve`). A branch sends only the edges its condition may take, each refined by the
 //! types its row proved for that edge, so the facts the projection is given are the rows' own
@@ -6,10 +6,13 @@
 //! Abstract Machines", ICFP 2010; Cousot and Cousot, POPL 1977, for the widening at joins).
 
 use super::abstract_frame::{AbstractControl, AbstractFrame, Constants, Slot};
+use super::abstract_program::{Calls, realize};
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
 use super::{DecodeContext, Edge, Frame, Operation, Step};
-use crate::bytecode::{ControlEdge, Decoder, Function, OperandKind, Successors, WideInstruction};
+use crate::bytecode::{
+    ControlEdge, Decoder, OperandKind, ResidualProgram, Successors, WideInstruction,
+};
 use crate::compile::aot_facts::Blocks;
 use crate::dataflow::{self, Dataflow};
 use crate::typed_ir::WIDENING_ROUNDS;
@@ -19,37 +22,35 @@ use std::cell::RefCell;
 /// reaches it) and the join of every word it returns.
 pub struct Solved {
     pub entries: Vec<Option<AbstractFrame>>,
-    pub returned: AbstractValue,
+    pub returned: Slot,
 }
 
 /// The solve runs once per compilation, off the per-operation path (`#[cold]` here and on the
 /// driver's other allocating steps).
 ///
-/// Solves `function` from the frame `entry` over the shared `stage`, again while a store the solve
-/// made grows a cell an earlier read saw (the store is the program's, so its readers re-run).
+/// Solves function `index` of `program` from the frame `entry` over the shared `stage`, its calls
+/// realized against the program's `calls` (`abstract_program::realize`).
 #[cold]
-pub fn solve(
-    stage: &mut Abstract,
-    function: &Function,
+pub(super) fn solve(
+    (stage, calls): (&mut Abstract, &mut Calls),
+    program: &ResidualProgram,
     context: DecodeContext<'_>,
-    entry: AbstractFrame,
+    (index, entry): (u32, AbstractFrame),
 ) -> Solved {
+    let function = program.function(index as usize);
     let code: Vec<WideInstruction> = function.instructions().collect();
     let blocks = Blocks::of(&Successors::of_code(function), code.len());
     let entry = AbstractFrame {
         constants: constants(&code, context),
+        at: (index, 0),
         ..entry
     };
     let mut flow = Flow::new(&code, context, blocks, stage, entry);
-    loop {
-        let entries = dataflow::solve(&mut flow);
-        if !flow.stage.get_mut().grew() {
-            return Solved {
-                entries,
-                returned: flow.returned,
-            };
-        }
-        flow.returned = AbstractValue::BOTTOM;
+    flow.program = Some((program, index, calls));
+    let entries = dataflow::solve(&mut flow);
+    Solved {
+        entries,
+        returned: flow.returned,
     }
 }
 
@@ -82,7 +83,9 @@ struct Flow<'a> {
     /// The blocks each block's last transfer sends to, and the frame it sends each.
     edges: Vec<Vec<usize>>,
     sent: Vec<Vec<AbstractFrame>>,
-    returned: AbstractValue,
+    returned: Slot,
+    /// The program, this function's index in it, and the calls the solve realizes.
+    program: Option<(&'a ResidualProgram, u32, &'a mut Calls)>,
 }
 
 impl<'a> Flow<'a> {
@@ -108,7 +111,8 @@ impl<'a> Flow<'a> {
             entry,
             edges: vec![Vec::new(); count],
             sent: vec![Vec::new(); count],
-            returned: AbstractValue::BOTTOM,
+            returned: Slot::UNSET,
+            program: None,
         }
     }
 
@@ -119,7 +123,18 @@ impl<'a> Flow<'a> {
         let mut control = None;
         for pc in range {
             frame.refinements.clear();
-            control = step(self.stage.get_mut(), frame, self.code[pc], self.context);
+            frame.at.1 = pc as u32;
+            control = step(self.stage.get_mut(), frame, &self.code[pc..], self.context);
+            if let (Some(site), Some((program, caller, calls))) =
+                (frame.called.take(), self.program.as_mut())
+            {
+                realize(
+                    (self.stage.get_mut(), calls),
+                    program,
+                    (*caller, frame),
+                    site,
+                );
+            }
         }
         control
     }
@@ -144,11 +159,12 @@ impl<'a> Flow<'a> {
                 self.branch_edges(block, out, condition, &mut push)
             }
             Some(AbstractControl::Return(register)) => {
-                let word = out
+                let slot = out
                     .slots
                     .get(usize::from(register))
-                    .map_or(AbstractValue::TOP, |slot| slot.value);
-                self.returned = self.stage.get_mut().join(self.returned, word);
+                    .copied()
+                    .unwrap_or(Slot::ANY);
+                self.returned = self.returned.join(self.stage.get_mut(), slot);
             }
             Some(AbstractControl::Raise(_)) => {}
             _ => self.normal_edges(block, out, &mut push),
@@ -236,11 +252,11 @@ fn refined(out: &AbstractFrame, edge: Edge) -> AbstractFrame {
 fn step(
     stage: &mut Abstract,
     frame: &mut AbstractFrame,
-    instruction: WideInstruction,
+    code: &[WideInstruction],
     context: DecodeContext<'_>,
 ) -> Option<AbstractControl> {
-    let (instruction, returning) = instruction.split_return();
-    let control = row(stage, frame, instruction, context);
+    let (instruction, returning) = code[0].split_return();
+    let control = row(stage, frame, (instruction, &code[1..]), context);
     match returning {
         true => Some(AbstractControl::Return(instruction.result_register())),
         false => control,
@@ -253,10 +269,12 @@ fn step(
 fn row(
     stage: &mut Abstract,
     frame: &mut AbstractFrame,
-    instruction: WideInstruction,
+    (instruction, following): (WideInstruction, &[WideInstruction]),
     context: DecodeContext<'_>,
 ) -> Option<AbstractControl> {
-    match decoded(instruction, context).map(|operation| super::step(stage, frame, operation)) {
+    match decoded((instruction, following), context)
+        .map(|operation| super::step(stage, frame, operation))
+    {
         Some(Step::Control(control)) => Some(control),
         // A row defines its registers itself; its word is the interpreter's to ignore too.
         Some(Step::Value(_)) => None,
@@ -277,17 +295,27 @@ fn unknown(stage: &mut Abstract, frame: &mut AbstractFrame, instruction: WideIns
     }
 }
 
-/// The staged operation of `instruction`: a literal and a proved name read decode under the
-/// abstract stage's proof, which holds nothing; any other under `context`.
+/// The staged operation of `instruction`, as the interpreter's plan decodes it (`FunctionPlan`): a
+/// literal and a proved name read under the abstract stage's proof, which holds nothing; any other
+/// under `context`; an instruction no row decodes, the allocation it makes of the instructions
+/// `following` it, where it makes one.
 fn decoded(
-    instruction: WideInstruction,
+    (instruction, following): (WideInstruction, &[WideInstruction]),
     context: DecodeContext<'_>,
 ) -> Option<Operation<AbstractValue, ()>> {
-    match instruction.op().staged() {
+    let staged = match instruction.op().staged() {
         Some(Decoder::Literal) => Operation::decode_literal(instruction, ()),
         Some(Decoder::Proved) => Operation::decode_load_name(instruction, ()),
         _ => Operation::decode(instruction, context),
-    }
+    };
+    staged.or_else(|| {
+        let (destination, allocation) = super::Allocation::decode(instruction, following)?;
+        Some(Operation::Allocate {
+            destination,
+            allocation,
+            proof: (),
+        })
+    })
 }
 
 impl Dataflow for Flow<'_> {
