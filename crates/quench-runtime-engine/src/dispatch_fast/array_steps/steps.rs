@@ -231,11 +231,17 @@ impl LaneCallbackReturned<'_> {
     /// activations remain below it.
     fn innermost(cx: *mut LaneContext) -> Self {
         let vm = unsafe { vm(cx) };
-        let step: *mut LaneArrayStep = vm.lane_stack.steps.last_mut().expect("each array step activation has its entry");
+        let step: *mut LaneArrayStep = vm
+            .lane_stack
+            .steps
+            .last_mut()
+            .expect("each array step activation has its entry");
         // SAFETY: the entry stays in place while the step, which pushes no entry, runs and the
         // callback's window is filled again.
         let step = unsafe { &mut *step };
-        let header = step.header.expect("an array step's plain callback has its header");
+        let header = step
+            .header
+            .expect("an array step's plain callback has its header");
         vm.lane_stack.plain.registers.set(header.caller_registers.0);
         Self { cx, step, header }
     }
@@ -249,18 +255,26 @@ impl CallbackReturned<Concrete> for LaneCallbackReturned<'_> {
     }
 
     fn apply(&mut self, _: &mut Concrete, result: u64) -> Option<u64> {
-        apply_step_value_in_lane(unsafe { vm(self.cx) }, self.step, Value::from_bits(result)).map(Value::to_bits)
+        apply_step_value_in_lane(unsafe { vm(self.cx) }, self.step, Value::from_bits(result))
+            .map(Value::to_bits)
     }
 
     fn depth(&mut self, _: &mut Concrete) -> (u64, u64) {
         let stack = &unsafe { vm(self.cx) }.lane_stack;
-        (stack.activation_count() as u64, stack.activation_limit.get() as u64)
+        (
+            stack.activation_count() as u64,
+            stack.activation_limit.get() as u64,
+        )
     }
 
     fn again(&mut self, _: &mut Concrete) -> Option<Resumed> {
         let start = step_header_again_in_lane(self.cx, self.step, &self.header)?;
         // SAFETY: the entry made the callback's registers the context's.
-        Some(Resumed::At(unsafe { (*self.cx).registers }, start, Carried::script(self.cx)))
+        Some(Resumed::At(
+            unsafe { (*self.cx).registers },
+            start,
+            Carried::script(self.cx),
+        ))
     }
 
     fn finish(&mut self, _: &mut Concrete, applied: Option<u64>) -> Resumed {

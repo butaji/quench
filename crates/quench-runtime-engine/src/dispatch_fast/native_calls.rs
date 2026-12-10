@@ -1,23 +1,23 @@
 //! Calls the lane answers in place for their common case (else `native_call_miss`), and
 //! for-in's step (`listed_for_in_next`, the loop exit's row).
+use super::getters::{GetterMemo, LaneGetter};
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_complete::concrete_returns_callee_completion;
-use quench_runtime::vm::object_get::ordinary_chain::ChainRead;
-use super::getters::{GetterMemo, LaneGetter};
 use quench_runtime::staged::call_getter::step_getter_call_of;
+use quench_runtime::vm::object_get::ordinary_chain::ChainRead;
 mod body_natives;
 mod in_place_bodies;
-mod lane_bodies;
 mod in_place_handlers;
+mod lane_bodies;
 mod math_calls;
 pub(crate) use body_natives::body_native_call_in_lane;
 pub(crate) use in_place_bodies::in_place_row_value;
-pub(crate) use lane_bodies::{MathLane, kept_outcome};
-use lane_bodies::SteadyLane;
 use in_place_handlers::IN_PLACE_HANDLERS;
+use lane_bodies::SteadyLane;
+pub(crate) use lane_bodies::{MathLane, kept_outcome};
 use math_calls::{MATH_ROWS, math_handler};
 pub(crate) use math_calls::{
     install_math_field_call, math_field_call_handlers, math_miss_of, math_row_resume,
@@ -240,7 +240,9 @@ fn in_place_call<B: quench_runtime::staged::call_native::InPlaceBody<Concrete>>(
 }
 
 /// The registers an in-place call at `i` reads and writes (`call_native::InPlaceCall`).
-pub(crate) fn in_place_site(i: &LaneInstruction) -> quench_runtime::staged::call_native::InPlaceCall {
+pub(crate) fn in_place_site(
+    i: &LaneInstruction,
+) -> quench_runtime::staged::call_native::InPlaceCall {
     quench_runtime::staged::call_native::InPlaceCall {
         callee: i.b,
         receiver: i.c,

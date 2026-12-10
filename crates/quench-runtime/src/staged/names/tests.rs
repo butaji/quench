@@ -4,8 +4,9 @@ use crate::bytecode::{Op, Operand, Register, WideInstruction};
 use crate::heap::EnvironmentSlots;
 use crate::staged::Operation as Row;
 use crate::staged::{
-    CallOut, Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalBinding, GlobalFrame,
-    GatheredCall, GlobalName, LocalStep, NoPlans, NumericFrame, Operation, PropertyFrame, Protocol, Step, step,
+    ArithFrame, Concrete, Constant, Edge, EnvironmentFrame, Frame, GatheredCall, GeneralBinary,
+    GlobalBinding, GlobalFrame, GlobalName, LocalStep, NoPlans, NumericFrame, Operation,
+    PropertyFrame, Protocol, Step, step,
 };
 use crate::typed_ir::Type;
 mod environment_and_calls;
@@ -19,7 +20,8 @@ struct Probe {
     storage: Option<u64>,
     environment_writes: Vec<(u16, u64)>,
     keys: Vec<u64>,
-    calls: Vec<(CallOut, Option<Register>)>,
+    /// The binary operators the frame was asked for (`NumericFrame::general_binary`).
+    binaries: Vec<GeneralBinary>,
     /// The registers whose property key the frame was asked for (`Frame::property_key`).
     property_keys: Vec<Register>,
     protocols: Vec<(Protocol, [Option<Register>; 2])>,
@@ -86,21 +88,6 @@ impl Frame<Concrete> for Probe {
 }
 
 impl crate::staged::HostStepFrame<Concrete> for Probe {
-    fn vm_step(
-        &mut self,
-        _stage: &mut Concrete,
-        operation: CallOut,
-        result: Option<Register>,
-    ) -> Option<(u64, ())> {
-        if !self.answers() {
-            return None;
-        }
-        self.calls.push((operation, result));
-        Some(match operation {
-            _ if result.is_some() => (Value::number(9.0).to_bits(), ()),
-            _ => (0, ()),
-        })
-    }
     fn protocol(
         &mut self,
         _stage: &mut Concrete,
@@ -171,7 +158,6 @@ impl crate::staged::HostStepFrame<Concrete> for Probe {
         Some((Value::number(9.0).to_bits(), ()))
     }
 }
-
 
 impl EnvironmentFrame<Concrete> for Probe {
     fn environment(&mut self, _stage: &mut Concrete) -> Option<(u64, ())> {
@@ -272,7 +258,16 @@ impl PropertyFrame<Concrete> for Probe {
 
 impl crate::staged::CallFrame<Concrete> for Probe {}
 
-impl NumericFrame<Concrete> for Probe {
+impl crate::staged::AllocationFrame<Concrete> for Probe {}
+
+impl ArithFrame<Concrete> for Probe {
+    fn general_binary(&mut self, _stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, ())> {
+        if !self.answers() {
+            return None;
+        }
+        self.binaries.push(binary);
+        Some((Value::number(9.0).to_bits(), ()))
+    }
     fn int_operand(
         &mut self,
         _stage: &mut Concrete,
@@ -301,6 +296,8 @@ impl NumericFrame<Concrete> for Probe {
     fn int_fact(&self) {}
     fn number_fact(&self) {}
 }
+
+impl NumericFrame<Concrete> for Probe {}
 
 fn run(frame: &mut Probe, operation: Row<u64, ()>) -> Step<u64, Edge> {
     step(&mut Concrete::new(std::ptr::null()), frame, operation)

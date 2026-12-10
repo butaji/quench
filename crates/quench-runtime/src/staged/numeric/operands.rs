@@ -7,7 +7,7 @@ use super::*;
 /// Both operands in `domain`'s representation, each proved by the frame; `None` where either
 /// is not.
 #[inline(always)]
-pub(super) fn operands<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn operands<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     left: Operand,
@@ -30,7 +30,7 @@ pub(super) fn operands<S: NumericStage, F: NumericFrame<S>>(
 /// `operand`'s int32 word: a constant int32 is the stage's own constant (`i32_constant`), so a constant
 /// left operand folds in every tier; any other operand is `int_operand`'s.
 #[inline(always)]
-fn int32_word<S: NumericStage, F: NumericFrame<S>>(
+fn int32_word<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operand: Operand,
@@ -45,7 +45,7 @@ fn int32_word<S: NumericStage, F: NumericFrame<S>>(
 /// `operand`'s ToInt32 word for a bitwise operator: a constant's ToInt32 is the stage's own constant
 /// (`i32_constant`), else `int32_operand`'s.
 #[inline(always)]
-pub(in crate::staged) fn bitwise_word<S: NumericStage, F: NumericFrame<S>>(
+pub(in crate::staged) fn bitwise_word<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operand: Operand,
@@ -67,7 +67,7 @@ pub(in crate::staged) fn bitwise_word<S: NumericStage, F: NumericFrame<S>>(
 /// `number_operand`'s. Subsumes the constant-left Number handlers (`lane_operator_constant_left`, one per
 /// operator): the operator is the row's, and the constant folds in every tier.
 #[inline(always)]
-fn float_word<S: NumericStage, F: NumericFrame<S>>(
+fn float_word<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operand: Operand,
@@ -87,7 +87,7 @@ fn float_word<S: NumericStage, F: NumericFrame<S>>(
 /// register to test it would cost more than the binary64 path, so such a register takes that path.
 /// `None` where the operand is neither, or a constant that is no int32, which keeps the binary64 path.
 #[inline(always)]
-pub(super) fn fast_int<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn fast_int<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operand: Operand,
@@ -126,7 +126,7 @@ pub(super) fn both_tests<S: NumericStage>(
 /// Defines `destination` with the int32 `word`, as the frame holds an int (`int_result`, of `int_fact`), and
 /// returns it as the step's value.
 #[inline(always)]
-pub(super) fn define_int<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn define_int<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -140,7 +140,7 @@ pub(super) fn define_int<S: NumericStage, F: NumericFrame<S>>(
 
 /// Defines `destination` with the binary64 `word` (of `number_fact`), and returns it as the step's value.
 #[inline(always)]
-pub(super) fn define_number<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn define_number<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,

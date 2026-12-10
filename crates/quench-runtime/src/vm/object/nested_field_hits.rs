@@ -17,7 +17,8 @@ impl Vm {
     /// code: the first step through `hint` (an entry a caller keeps for the receiver shape it
     /// last met), else its site's entries (`field_step_entry_hit`), whose own entry `rehint`
     /// receives; the second through its primary own entry, the stub cache or its polymorphic
-    /// entries, or an array's or a string's own `length`. `None` leaves the read to the general
+    /// entries, an array's or a string's own `length`, or a plain read the shapes alone decide
+    /// (`plain_named_get`). `None` leaves the read to the general
     /// one. The site runs no guest code (`field_site_runs_no_guest`).
     #[inline(always)]
     pub fn nested_field_without_guest(
@@ -30,14 +31,19 @@ impl Vm {
     ) -> Option<Value> {
         let first = match self.record_field_entry_hit(hint, base) {
             Some(value) => value,
-            None => self.field_step_entry_hit(p, base, site.first, rehint)?,
+            None => self
+                .field_step_entry_hit(p, base, site.first, rehint)
+                .or_else(|| self.plain_named_get(base, site.first.0))?,
         };
         match site.second {
             None => Some(first),
             Some((atom, _)) if atom == self.atom.length => self.own_length(first),
             Some((atom, cache)) => self
                 .primary_own_field_hit(p, first, cache)
-                .or_else(|| self.megamorphic_field_hit(p, first, atom, cache)),
+                .or_else(|| self.megamorphic_field_hit(p, first, atom, cache))
+                // A read no entry holds (an absent key, a shape the site has not met) that the
+                // shapes alone decide.
+                .or_else(|| self.plain_named_get(first, atom)),
         }
     }
 

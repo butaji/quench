@@ -32,7 +32,13 @@ pub(crate) fn enable(enabled: bool, runs: (u32, u32)) {
 /// the measured thresholds, as a compiling mode does.
 pub fn enable_measured() {
     use quench_runtime::vm::tier_policy::STATIC_ROWS;
-    enable_compiler(true, (STATIC_ROWS.regexp_stitch_runs(), STATIC_ROWS.regexp_native_runs));
+    enable_compiler(
+        true,
+        (
+            STATIC_ROWS.regexp_stitch_runs(),
+            STATIC_ROWS.regexp_native_runs,
+        ),
+    );
 }
 
 /// `enable`'s route, which `jit_routes` installs.
@@ -47,24 +53,16 @@ pub(crate) fn enable_compiler(enabled: bool, (stitch_runs, native_runs): (u32, u
 /// without the rows compiles with Cranelift, as it did before the rows.
 fn compiler(stitch_runs: u32, native_runs: u32) -> NativeCompiler {
     use crate::compiled::admission::{Tier, tier_runs};
-    let stencils = tier_runs(&[Tier::Base]) && stitch::available();
-    let cranelift = quench_runtime::jit_mode::JitMode::process().optimizes_regexps();
-    match (stencils, cranelift) {
-        (true, true) => NativeCompiler {
+    if tier_runs(&[Tier::Base]) && stitch::available() {
+        NativeCompiler {
             runs: stitch_runs,
             start: stitch_start,
-            optimize: Some((native_runs, start)),
-        },
-        (true, false) => NativeCompiler {
-            runs: stitch_runs,
-            start: stitch_start,
-            optimize: None,
-        },
-        (false, _) => NativeCompiler {
+        }
+    } else {
+        NativeCompiler {
             runs: native_runs,
             start,
-            optimize: None,
-        },
+        }
     }
 }
 

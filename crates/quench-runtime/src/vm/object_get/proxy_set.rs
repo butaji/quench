@@ -1,9 +1,9 @@
 //! A Proxy's `[[Set]]` (ECMA-262 10.5.9): what a strict store raises when the `set` trap
 //! returns a falsish value.
 
-use super::super::object_descriptors::PropertyDescriptorRecord;
 use super::super::*;
 use super::PropertyKey;
+use crate::api::DescriptorFields;
 
 impl Vm {
     /// `[[Set]]` of the target, for a handler without a `set` trap: a proxy target runs its
@@ -70,7 +70,7 @@ impl Vm {
     fn check_store_against_fixed_descriptor(
         &mut self,
         p: &ResidualProgram,
-        descriptor: PropertyDescriptorRecord,
+        descriptor: DescriptorFields<Value>,
         value: Value,
     ) -> Result<(), JsError> {
         let is_data = descriptor.has_data_fields();
@@ -84,7 +84,7 @@ impl Vm {
                 self.type_error(p, "proxy set trap changed a frozen target property".into())
             );
         }
-        if !is_data && descriptor.setter.is_none_or(Value::is_undefined) {
+        if !is_data && descriptor.set.is_none_or(Value::is_undefined) {
             return Err(self.type_error(
                 p,
                 "proxy set trap accepted a property without a setter".into(),

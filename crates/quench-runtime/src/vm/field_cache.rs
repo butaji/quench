@@ -53,21 +53,26 @@ impl Vm {
     /// Whether inherited entry `index` answers a receiver of `kind`: a builtin's own lookup of
     /// a private, virtual-field, index or canonical numeric name (a typed array's element) is not
     /// its shape's (`shape_answers`).
-    #[inline(always)] // AUDIT(TOD-2538 #2) open work order (do it, then delete this comment; never delete it unfixed): record atom_class's answer as a bit in the inherited entry in record_inherited_field and read that bit here; do not re-prove atom_class per hit.
+    #[inline(always)]
     pub(super) fn inherited_entry_answers(&self, kind: InheritedReceiver, index: u32) -> bool {
         kind != InheritedReceiver::Builtin
             || self
                 .heap
                 .dependencies()
                 .inherited_get(index)
-                .is_some_and(|cache| {
-                    !self.atom_class(cache.atom).intersects(
-                        AtomClass::PRIVATE
-                            | AtomClass::VIRTUAL_FIELD
-                            | AtomClass::ARRAY_INDEX
-                            | AtomClass::TYPED_ARRAY_INDEX,
-                    )
-                })
+                .is_some_and(|cache| cache.builtin_answers)
+    }
+
+    /// Whether a builtin receiver's own lookup of `atom` is its shape's (`inherited_entry_answers`),
+    /// the fact an inherited entry records as `InheritedFieldCache::builtin_answers`.
+    #[inline(always)]
+    pub(super) fn builtin_answers_atom(&self, atom: Atom) -> bool {
+        !self.atom_class(atom).intersects(
+            AtomClass::PRIVATE
+                | AtomClass::VIRTUAL_FIELD
+                | AtomClass::ARRAY_INDEX
+                | AtomClass::TYPED_ARRAY_INDEX,
+        )
     }
 
     /// A global name read as the lane takes it (`dispatch_fast::global_name_refresh_miss`):

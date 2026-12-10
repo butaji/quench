@@ -178,15 +178,15 @@ pub struct ClosedPlans {
     /// The row reads the closed function's `this`, an object the caller holds (`Homes::this`): `LoadThis`.
     pub this: bool,
     /// The address of the array literal the instruction allocates, where the caller placed it (an arena or a
-    /// stack slot, by the literal's lifetime): the row's allocation is that word (`Frame::allocate_value`).
+    /// stack slot, by the literal's lifetime): the row's allocation is that word (`AllocationFrame::allocate_value`).
     pub allocated: Option<ir::Value>,
     /// The element an indexed read reads (`ElementFrame::planned_element`).
     pub element_read: Option<ElementAt>,
-    /// The element a literal's definition writes (`Frame::define_element`).
+    /// The element a literal's definition writes (`AllocationFrame::define_element`).
     pub element_write: Option<ElementWrite>,
     /// The element an indexed store writes (`ElementFrame::planned_element_store`).
     pub element_store: Option<ElementStore>,
-    /// The value of the VM step a row leaves to its frame (`Frame::general_unary`, `CallOut::Binary`, `LoadElement`), which
+    /// The value of the VM step a row leaves to its frame (`Frame::general_unary`, `general_binary`, `LoadElement`), which
     /// the caller computed at the program's edge (a host string's Number, a concatenation it holds as Static
     /// pieces): the row's general arm takes it in place of a VM (`NumericFrame::general_operators`).
     pub host: Option<(ir::Value, Rep)>,

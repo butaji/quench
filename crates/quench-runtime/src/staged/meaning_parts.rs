@@ -5,12 +5,24 @@
 use super::{NumberOperation, Operation, Protocol};
 use crate::bytecode::Register;
 
-/// The capture slot the decoded `operation` loads from the frame's own scope (`LoadCapture` at depth zero).
-pub fn own_capture_slot<W, P>(operation: Option<&Operation<W, P>>) -> Option<u16> {
+/// The destination, `(depth, slot)` and root flag of the decoded `operation`, where it is a capture read.
+pub fn capture_read<W, P>(
+    operation: Option<&Operation<W, P>>,
+) -> Option<(Register, (u16, u16), bool)> {
     match operation {
-        Some(Operation::LoadCapture { depth: 0, slot, .. }) => Some(*slot),
+        Some(Operation::LoadCapture {
+            destination,
+            depth,
+            slot,
+            root,
+        }) => Some((*destination, (*depth, *slot), *root)),
         _ => None,
     }
+}
+
+/// The capture slot the decoded `operation` loads from the frame's own scope (a capture read at depth zero).
+pub fn own_capture_slot<W, P>(operation: Option<&Operation<W, P>>) -> Option<u16> {
+    capture_read(operation).and_then(|(_, (depth, slot), _)| (depth == 0).then_some(slot))
 }
 
 /// The Number arithmetic operator a decoded `operation` applies, where it is a Number arithmetic row.

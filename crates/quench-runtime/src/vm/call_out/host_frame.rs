@@ -64,12 +64,15 @@ impl<R: HostRegisters> Frame<Concrete> for HostFrame<'_, R> {
     fn fact(&self, _register: Register) {}
 
     fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        self.registers.read(self.vm, self.site.owner, register).to_bits()
+        self.registers
+            .read(self.vm, self.site.owner, register)
+            .to_bits()
     }
 
     fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: ()) {
         let value = Value::from_bits(value);
-        self.registers.write(self.vm, self.site.owner, register, value);
+        self.registers
+            .write(self.vm, self.site.owner, register, value);
     }
 
     fn this(&mut self, _stage: &mut Concrete) -> u64 {
@@ -153,36 +156,9 @@ impl<R: HostRegisters> Frame<Concrete> for HostFrame<'_, R> {
                 .set_function_name(self.program, Value::from_bits(function), (name, site));
         stash_raise(&mut self.raised, result)
     }
-
-
-
-
 }
 
 impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, R> {
-    fn vm_step(
-        &mut self,
-        _stage: &mut Concrete,
-        operation: CallOut,
-        _result: Option<Register>,
-    ) -> Option<(u64, ())> {
-        let (vm, registers, owner) = (&mut *self.vm, &mut self.registers, self.site.owner);
-        let operands = operation
-            .operands()
-            .read(&self.program.method_arguments, |operand| {
-                registers.operand(vm, owner, operand)
-            });
-        let owner = self.registers.call_owner(self.vm, owner, false);
-        let site = CallSite { owner, ..self.site };
-        match self.vm.call_out(self.program, site, operation, operands)
-        {
-            Ok(value) => Some((value.map_or(0, Value::to_bits), ())),
-            Err(error) => {
-                self.raised = Some(error);
-                None
-            }
-        }
-    }
     /// The VM's protocol step `step` over its operand registers, made for the owner the step names. A raise
     /// is stashed for the runner.
     fn protocol(
@@ -191,9 +167,14 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, 
         step: Protocol,
         [first, second]: [Option<Register>; 2],
     ) -> Option<(u64, ())> {
-        let (first, second) = (self.operand_value(stage, first), self.operand_value(stage, second));
+        let (first, second) = (
+            self.operand_value(stage, first),
+            self.operand_value(stage, second),
+        );
         let site = self.step_site(step.names_activation());
-        let value = self.vm.protocol_step(self.program, site, step, first, second);
+        let value = self
+            .vm
+            .protocol_step(self.program, site, step, first, second);
         self.answer(value)
     }
 
@@ -220,18 +201,33 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, 
             list,
         } = call
             .operands()
-            .read(&self.program.method_arguments, |operand| registers.operand(vm, owner, operand));
+            .read(&self.program.method_arguments, |operand| {
+                registers.operand(vm, owner, operand)
+            });
         let site = self.step_site(false);
         let value = match call.receiver {
-            Some(_) => self.vm.spread_call(self.program, site, call.passing, [callee, receiver], &list),
-            None => self.vm.super_call(self.program, call.passing, callee, &list),
+            Some(_) => {
+                self.vm
+                    .spread_call(self.program, site, call.passing, [callee, receiver], &list)
+            }
+            None => self
+                .vm
+                .super_call(self.program, call.passing, callee, &list),
         };
         self.answer(value.map(Some))
     }
 
     /// The VM's element read of a for-in's enumerated key. A raise is stashed for the runner.
-    fn enumerated_get(&mut self, stage: &mut Concrete, base: Register, key: Register) -> Option<(u64, ())> {
-        let (base, key) = (self.register_value(stage, base), self.register_value(stage, key));
+    fn enumerated_get(
+        &mut self,
+        stage: &mut Concrete,
+        base: Register,
+        key: Register,
+    ) -> Option<(u64, ())> {
+        let (base, key) = (
+            self.register_value(stage, base),
+            self.register_value(stage, key),
+        );
         let value = self.vm.get_index(self.program, base, key);
         self.answer(value.map(Some))
     }
@@ -245,9 +241,14 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, 
         key: Register,
         strict: bool,
     ) -> Option<(u64, ())> {
-        let (base, key) = (self.register_value(stage, base), self.register_value(stage, key));
+        let (base, key) = (
+            self.register_value(stage, base),
+            self.register_value(stage, key),
+        );
         let strict = strict || self.program.function(self.site.function as usize).strict;
-        let value = self.vm.delete_reference_property_mode(self.program, base, key, strict);
+        let value = self
+            .vm
+            .delete_reference_property_mode(self.program, base, key, strict);
         self.answer(value.map(Some))
     }
 
@@ -277,11 +278,16 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, 
     }
 }
 
-
 impl<R: HostRegisters> HostFrame<'_, R> {
     /// The value of a step's operand register, where the step names one.
     fn operand_value(&mut self, stage: &mut Concrete, register: Option<Register>) -> Option<Value> {
         Some(self.register_value(stage, register?))
+    }
+
+    /// The values of a binary operator's operands, each a register or a constant the owner reads.
+    fn binary_operands(&mut self, GeneralBinary { left, right, .. }: GeneralBinary) -> [Value; 2] {
+        let (vm, owner) = (&mut *self.vm, self.site.owner);
+        [left, right].map(|operand| self.registers.operand(vm, owner, operand))
     }
 
     /// The value in `register`.
@@ -291,7 +297,9 @@ impl<R: HostRegisters> HostFrame<'_, R> {
 
     /// The site a step is made at: the owner it names (`HostRegisters::call_owner`).
     fn step_site(&mut self, names_activation: bool) -> CallSite {
-        let owner = self.registers.call_owner(self.vm, self.site.owner, names_activation);
+        let owner = self
+            .registers
+            .call_owner(self.vm, self.site.owner, names_activation);
         CallSite { owner, ..self.site }
     }
 
@@ -318,7 +326,9 @@ impl<R: HostRegisters> crate::staged::ElementFrame<Concrete> for HostFrame<'_, R
 
 /// The host frame proves no Number: its registers hold tagged words it does not decode, so a Number
 /// row takes the VM's general operator in place, whose result is a tagged value (`Fact` is `()`).
-impl<R: HostRegisters> NumericFrame<Concrete> for HostFrame<'_, R> {
+impl<R: HostRegisters> crate::staged::AllocationFrame<Concrete> for HostFrame<'_, R> {}
+
+impl<R: HostRegisters> ArithFrame<Concrete> for HostFrame<'_, R> {
     fn int_operand(
         &mut self,
         _stage: &mut Concrete,
@@ -362,6 +372,20 @@ impl<R: HostRegisters> NumericFrame<Concrete> for HostFrame<'_, R> {
         stash_raise(&mut self.raised, result).map(|value| (value.to_bits(), ()))
     }
 
+    /// The VM's binary operator of its operands. A raise is stashed for the runner.
+    fn general_binary(&mut self, _stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, ())> {
+        let [left, right] = self.binary_operands(binary);
+        let result = self.vm.binary(self.program, binary.operator, left, right);
+        stash_raise(&mut self.raised, result).map(|value| (value.to_bits(), ()))
+    }
+
+    /// The truth of the VM's binary operator of its operands. A raise is stashed for the runner.
+    fn general_decision(&mut self, _stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, ())> {
+        let [left, right] = self.binary_operands(binary);
+        let result = self.vm.binary_truthy(self.program, binary.operator, left, right);
+        stash_raise(&mut self.raised, result).map(|holds| (Value::boolean(holds).to_bits(), ()))
+    }
+
     /// The VM's numeric update of the register `source`. A raise is stashed for the runner.
     fn general_update(
         &mut self,
@@ -383,3 +407,5 @@ impl<R: HostRegisters> NumericFrame<Concrete> for HostFrame<'_, R> {
     fn int_fact(&self) {}
     fn number_fact(&self) {}
 }
+
+impl<R: HostRegisters> NumericFrame<Concrete> for HostFrame<'_, R> {}

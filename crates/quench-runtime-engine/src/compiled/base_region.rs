@@ -226,11 +226,10 @@ pub(crate) enum Event {
     /// Of those, the ones its recurrence started (`LaneView::recurrent`), not a warm-up count.
     BodyRecurrent,
     /// What an attempt came to (`LaneBodyOutcome`): published, too short to amortize, declined,
-    /// deferred, or handed to a b-jit body (base).
+    /// or handed to a b-jit body (base).
     BodyPublished,
     BodyShort,
     BodyDeclined,
-    BodyDeferred,
     BodyBase,
 }
 
@@ -374,7 +373,6 @@ fn report_events() {
         published,
         short,
         body_declined,
-        deferred,
         base,
     ] = std::array::from_fn::<u64, EVENT_COUNT, _>(|i| {
         EVENTS[i].load(std::sync::atomic::Ordering::Relaxed)
@@ -384,7 +382,7 @@ fn report_events() {
         inlined_sites()
     );
     eprintln!(
-        "lane-body-attempts started={bodies} recurrent={recurrent} published={published} short={short} declined={body_declined} deferred={deferred} base={base}"
+        "lane-body-attempts started={bodies} recurrent={recurrent} published={published} short={short} declined={body_declined} base={base}"
     );
 }
 

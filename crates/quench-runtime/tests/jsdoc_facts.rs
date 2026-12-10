@@ -113,3 +113,14 @@ fn template_names_stay_open() {
         &[],
     );
 }
+
+#[test]
+fn postfix_nullable_and_non_nullable_spellings() {
+    // Closure's postfix `T?` (nullable) and `T!` (non-nullable), as fastify writes `{boolean?}`:
+    // no TypeScript annotation may keep a JSDoc-only type, which the checker rejects.
+    same_facts(
+        "/**\n * @param {boolean?} a\n * @param {number!} b\n */\nfunction f(a, b) { return b; }\nf(true, 1);",
+        "function f(a: (boolean) | null, b: number) { return b; }\nf(true, 1);",
+        &[],
+    );
+}

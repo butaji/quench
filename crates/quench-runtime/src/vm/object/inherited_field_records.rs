@@ -244,13 +244,19 @@ impl Vm {
 
     /// The entry `inherited_field` starts from for a receiver of `shape` reading `atom`: no chain
     /// and no answer yet.
-    fn inherited_field_entry(shape: u32, atom: Atom, function_links: bool) -> InheritedFieldCache {
+    fn inherited_field_entry(
+        shape: u32,
+        atom: Atom,
+        function_links: bool,
+        builtin_answers: bool,
+    ) -> InheritedFieldCache {
         InheritedFieldCache {
             receiver: shape,
             atom,
             chain: 0,
             depth: 0,
             function_links,
+            builtin_answers,
             answer: InheritedFieldAnswer::Absent,
             proved: false,
             proved_prototype: crate::heap::ProtoLink::NULL,
@@ -281,7 +287,12 @@ impl Vm {
             return None;
         }
         let function_links = self.function_links_answer(atom);
-        let cache = Self::inherited_field_entry(object.shape(), atom, function_links);
+        let cache = Self::inherited_field_entry(
+            object.shape(),
+            atom,
+            function_links,
+            self.builtin_answers_atom(atom),
+        );
         let absence_cacheable = self.inherited_absence_cacheable(object, shape_holds_own, atom);
         self.walk_inherited_field(
             object.proto(),

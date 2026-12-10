@@ -446,7 +446,10 @@ fn complete(
         Completion::Elide { last } => (value != frame.result, !last),
     };
     if moves {
-        out.push(crate::staged::meaning::move_instruction(frame.result, value));
+        out.push(crate::staged::meaning::move_instruction(
+            frame.result,
+            value,
+        ));
     }
     if jumps {
         out.push(WideInstruction::new(Op::Jump, 0, 0, 0, frame.continuation));
@@ -480,5 +483,9 @@ pub fn read_registers(instruction: WideInstruction) -> Result<Vec<Register>, Vec
     if instruction.defined_register().is_some() && !registers.is_empty() {
         registers.remove(0);
     }
-    if renames { Ok(registers) } else { Err(registers) }
+    if renames {
+        Ok(registers)
+    } else {
+        Err(registers)
+    }
 }

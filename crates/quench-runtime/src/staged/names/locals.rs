@@ -23,6 +23,15 @@ pub enum LocalStep {
     /// The clone of the activation's environment by its clone plan `plan` (`CloneEnv`), which defines no
     /// register.
     Clone { plan: u32 },
+    /// The read of local `slot` by the binding rules (its dead zone raises), wherever the activation keeps
+    /// it (`LoadLocal`).
+    Read { slot: u16 },
+    /// The store to local `slot` by the function-name, dead-zone and constant rules, `initialize` where it
+    /// declares the binding (`StoreLocal`).
+    Assign { slot: u16, initialize: bool },
+    /// The dead zone of local `slot` opened, wherever the activation keeps it (`InitializeTdz`), which
+    /// defines no register.
+    Open { slot: u16 },
 }
 
 impl LocalStep {
@@ -125,7 +134,12 @@ pub(super) fn load_environment<S: NumericStage, F: NumericFrame<S>>(
     slot: u16,
 ) -> Step<S::Word, F::Control> {
     let Some((storage, fact)) = frame.environment(stage) else {
-        return by_host(stage, frame, LocalStep::Load { slot }, (None, Some(destination)));
+        return by_host(
+            stage,
+            frame,
+            LocalStep::Load { slot },
+            (None, Some(destination)),
+        );
     };
     let miss = frame.miss();
     let read = environment_slot(stage, storage, slot, miss).map(|value| (value, fact));

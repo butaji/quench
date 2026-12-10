@@ -83,6 +83,12 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         ))
     }
 
+    /// A read row's frame takes no element steps (`element_frame`): its host read is its miss sibling.
+    #[inline(always)]
+    fn reads_index_host(&self) -> bool {
+        self.elements.is_some()
+    }
+
     /// `base[key]` past the dense and any-backing reads: the VM's element read at the row's site
     /// (`row_index_read`), which serves a hole, a symbol or string key, a typed or string element.
     #[inline(always)]
@@ -325,18 +331,6 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
             unsafe { (host.delete)(host.cx, Value::from_bits(base), Value::from_bits(key)) }?;
         Some((deleted.to_bits(), Boxing::Value))
     }
-
-    /// The live object record table, which an `instanceof` walk and a planned read address.
-    #[inline(always)]
-    fn object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        if let Some(plan) = self.plan {
-            return Some(plan.records);
-        }
-        let Decisions {
-            context, records, ..
-        } = self.decisions?;
-        records(context)
-    }
 }
 
 impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame<ACC> {
@@ -477,7 +471,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         if self.trust_this
             && object == self.this.to_bits()
             && let Some(records) =
-                quench_runtime::staged::PropertyFrame::object_records(self, stage)
+                Frame::object_records(self, stage)
         {
             return Some(quench_runtime::staged::ic::Reached::bare(
                 quench_runtime::staged::object::object_record_at(

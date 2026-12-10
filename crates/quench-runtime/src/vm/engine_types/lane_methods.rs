@@ -155,18 +155,6 @@ pub enum LaneBody {
         recompiles: u8,
         stuck: LaneLeaves,
     },
-    /// Its body's code compiling on the code generator's thread; the function runs in the
-    /// lane meanwhile, and looks for the code (`Vm::body_work_in_lane`) at entries spaced twice
-    /// as far apart after each of its `looks`, up to `TIERS.lane_body.compile_poll_interval`:
-    /// a function entered seldom (a hot loop's) finds its code at its next entries, and a hot
-    /// one pays few looks. `wait` counts the entries left before the next.
-    Compiling {
-        pending: Box<dyn std::any::Any>,
-        wait: std::cell::Cell<u16>,
-        looks: u8,
-        recompiles: u8,
-        stuck: LaneLeaves,
-    },
     /// The body its prologue record enters directly (the body entry row (`PrologueFrame::body_entry`)); `tier_prologue` is
     /// the handler that record had, which it takes back when the body retires. Its
     /// publication may retire at a lifecycle edge (`ProgramStore::retire_dead_native_calls`),
@@ -195,8 +183,6 @@ pub enum LaneBody {
 #[derive(Clone, Copy, Default)]
 pub struct LaneBodyHistory {
     pub lifetimes: u8,
-    /// The inlining budget halvings its last plan needed to fit (`PendingLaneMethod::shrinks`).
-    pub shrinks: u8,
     /// The bodies it specialized past because a callee published one (`respecialize_callers`).
     pub callee_recompiles: u8,
     pub late_calls: u32,
@@ -218,15 +204,6 @@ pub struct LaneBodyHistory {
     /// function as the warm-up's are, which a recompile's pricing counts with its own warm-up's
     /// (Lindy: a function that ran this long runs on), rather than starting again from none.
     pub runs: u32,
-    /// Whether a u-jit body of it gave up (no run completed, or its leaves outweighed its runs) where
-    /// the stencil tier also runs: the tier below serves it from then on (`tier_model::Pick::Base`), so
-    /// the default mode never runs it costlier than `--b-jit` would.
-    pub base_fallback: bool,
-    /// Whether its current body is the b-jit body the default mode starts every function with (the tier
-    /// below u-jit, by construction): its completions weigh the u-jit compile (`tier_model::promotes`).
-    pub base_first: bool,
-    /// Whether its b-jit body's completions repaid the u-jit compile over it: the next compile is u-jit.
-    pub promoted: bool,
 }
 
 /// A view's lane-body counters, which only a diagnostics run keeps
@@ -422,7 +399,6 @@ impl LaneBody {
     pub fn tier_state(&self) -> TierState {
         match self {
             Self::Unspecialized { .. } => TierState::Warming,
-            Self::Compiling { .. } => TierState::Compiling,
             Self::Specialized { .. } => TierState::UJit,
             Self::Declined => TierState::Declined,
         }

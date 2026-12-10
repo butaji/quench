@@ -66,9 +66,7 @@ impl LaneView {
         // execution or recovery can reenter and change the view's publication.
         match unsafe { &*self.tier().tier_lane.get() } {
             LaneBody::Specialized { method, .. } => method.lease(),
-            LaneBody::Unspecialized { .. } | LaneBody::Compiling { .. } | LaneBody::Declined => {
-                None
-            }
+            LaneBody::Unspecialized { .. } | LaneBody::Declined => None,
         }
     }
 

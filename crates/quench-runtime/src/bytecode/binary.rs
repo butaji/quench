@@ -39,13 +39,12 @@ use module::{
 pub(super) use reader::BinaryReader;
 use reader::field_source_word;
 use record::{
-    RecordRanges, StaticNames, append_to, enclosing_names_static, settle_static_name_scope,
+    LOAD_RECORDS_UNLOWERED, RecordRanges, StaticNames, append_to, enclosing_names_static, settle_static_name_scope,
     write_deferred_entry, write_record,
 };
 pub(super) use writer::BinaryWriter;
 use writer::{AtomEncoding, CompactAtoms};
 
-pub(crate) use module::{decode_static_module_analysis, encode_static_module_analysis};
 pub(crate) use record::{
     LoadEncoding, LoadRecords, PackedUnlowered, decode_deferred_function, deferred_record_bytes,
     pack_unlowered, packs_alike, unpack_unlowered,

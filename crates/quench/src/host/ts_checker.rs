@@ -49,6 +49,14 @@ struct Checker {
     wait: bool,
 }
 
+/// The user's cache directory (`XDG_CACHE_HOME` when non-empty, else `$HOME/.cache`).
+fn cache_home() -> Option<PathBuf> {
+    let set = |name| std::env::var_os(name).filter(|home: &std::ffi::OsString| !home.is_empty());
+    set("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| set("HOME").map(|home| PathBuf::from(home).join(".cache")))
+}
+
 fn checker() -> Option<&'static Checker> {
     static CHECKER: OnceLock<Option<Checker>> = OnceLock::new();
     CHECKER
@@ -59,8 +67,7 @@ fn checker() -> Option<&'static Checker> {
             let facts = std::env::var_os("QUENCH_TS_FACTS_DIR")
                 .map(PathBuf::from)
                 .or_else(|| {
-                    crate::host::compile_cache::cache_home()
-                        .map(|cache| cache.join("quench/ts-facts"))
+                    cache_home().map(|cache| cache.join("quench/ts-facts"))
                 })?;
             let wait = std::env::var_os("QUENCH_TS_CHECKER_WAIT").is_some_and(|value| value == "1"); // AUDIT(TOD-2544 #17) open work order (do it, then delete this comment; never delete it unfixed): read this boolean switch from crates/quench-runtime/src/vm/switches.rs under the one truthiness rule
             Some(Checker {
@@ -83,10 +90,9 @@ pub(crate) fn prepare(path: &Path, compiled: &str, body: Range<usize>, disk_offs
     let Ok(path) = path.canonicalize() else {
         return;
     };
-    let facts = checker.facts.join(format!(
-        "{}.facts",
-        crate::host::compile_cache::hex16(version_key(&path, text))
-    ));
+    let facts = checker
+        .facts
+        .join(format!("{:016x}.facts", version_key(&path, text)));
     if install(&facts, compiled, body.start as u32) {
         return;
     }

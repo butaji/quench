@@ -6,9 +6,9 @@
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
+mod float_live;
 pub mod frontend;
 pub mod ir;
-mod float_live;
 pub use float_live::keep_floats;
 mod trivial_params;
 pub use trivial_params::remove_trivial_params;
@@ -18,15 +18,15 @@ pub use words::{
 };
 mod strings;
 pub use strings::{
-    ascii_unit, ascii_unit_within, string_ascii, string_bytes, string_present, string_text, string_word,
-    STRING_LENGTH_BYTES, STRING_NON_ASCII,
+    STRING_LENGTH_BYTES, STRING_NON_ASCII, ascii_unit, ascii_unit_within, string_ascii,
+    string_bytes, string_present, string_text, string_word,
 };
 
 mod numbers;
 pub use numbers::{
-    absent_as_null, absent_equal, constant, narrow, null_as_zero, null_number, number,
-    number_bits, optional_as_number, optional_null_zero, optional_number, optional_of_number,
-    optional_present, present, scalar_machine, widen,
+    absent_as_null, absent_equal, constant, narrow, null_as_zero, null_number, number, number_bits,
+    optional_as_number, optional_null_zero, optional_number, optional_of_number, optional_present,
+    present, scalar_machine, widen,
 };
 mod indexing;
 pub use indexing::{
@@ -40,8 +40,8 @@ pub use control::{
 };
 mod arithmetic;
 pub use arithmetic::{
-    conjoin, count, difference, incremented, is_null, non_negative, offset, scaled, sign_extended, sum,
-    truncated,
+    conjoin, count, difference, incremented, is_null, non_negative, offset, scaled, sign_extended,
+    sum, truncated,
 };
 mod calls;
 pub use calls::{call, protected_call, table_call};

@@ -319,7 +319,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             return;
         }
         let has_using = Self::has_using_declarations(body);
-        let disposal_error = has_using.then(|| self.hidden_local("\0quench:using-error"));
+        let disposal_error = has_using.then(|| self.frame_temporary("using-error"));
         if has_using {
             self.push_disposal_scope();
             self.push_disposal_context();

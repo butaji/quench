@@ -56,16 +56,6 @@ impl Reads {
         }
     }
 
-    /// These reads where no operand is a local (a record whose operand kinds the view fixed as
-    /// registers and constants): the local arm answers none, so no row keeps its call.
-    #[inline(always)]
-    pub(crate) fn without_locals(self) -> Self {
-        Self {
-            locals: None,
-            ..self
-        }
-    }
-
     /// These reads with every constant operand answered by `immediate`: a record whose one constant
     /// the view folded into the record (`specialize_plain_operators`' int32 form).
     #[inline(always)]
@@ -154,6 +144,9 @@ fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) ->
     let memo = unsafe { (*cx).walks.outer };
     let slots = if memo.env == env && memo.depth == depth {
         memo.slots
+    } else if let Some(value) = linked_capture(vm, env, depth, slot) {
+        // A chain linked once is `depth` hops: activations taking turns keep their links.
+        return Some(value);
     } else {
         vm.link_capture_chain(env, depth);
         match vm.walked_capture_slots(env, false, depth) {
@@ -167,20 +160,6 @@ fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) ->
         .and_then(|dense| dense.dense_plain(usize::from(slot)))?;
     unsafe { (*cx).walks.outer = OuterWalk { env, depth, slots } };
     Some(value)
-}
-
-/// The dense capture slots a frame's own run stores through, found once by its first store
-/// (`frame_capture_in_lane`, which takes the barrier) and kept in the register file's capture word,
-/// so later stores of the run write directly; `None` where the register file is not a frame's own
-/// run (it has an environment) or the slots do not admit every direct store.
-#[inline(never)]
-pub(super) fn frame_capture_stores(registers: Registers) -> Option<*const usize> {
-    if !registers.env().is_deleted() {
-        return None;
-    }
-    let found = super::frame_capture_in_lane(context_in_lane())?;
-    registers.set_capture(found);
-    super::capture_stores(found)
 }
 
 /// The store of `value` to the capture `slot` `depth` scopes past the running function's own, as the

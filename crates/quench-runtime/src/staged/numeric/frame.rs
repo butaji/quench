@@ -1,7 +1,7 @@
 //! The frame a Number row runs over: the operand facts and the results' representations it proves and defines.
 
 use super::super::{
-    CallFrame, ElementFrame, EnvironmentFrame, HostStepFrame, GlobalFrame, IntOf, NumberOf, NumericUpdate, PropertyFrame,
+    AllocationFrame, CallFrame, ElementFrame, EnvironmentFrame, GeneralBinary, HostStepFrame, GlobalFrame, IntOf, NamedStore, NumberOf, NumericUpdate, PropertyFrame,
 };
 use super::*;
 
@@ -9,13 +9,12 @@ use super::*;
 /// low 32 bits, float64 words hold their IEEE bits.
 ///
 /// A frame whose operands a numeric operation proves in its representation and whose result
-/// it defines with that representation's fact.
-pub trait NumericFrame<S: Stage>:
-    Frame<S> + GlobalFrame<S> + PropertyFrame<S> + ElementFrame<S> + CallFrame<S> + EnvironmentFrame<S> + HostStepFrame<S>
-{
-    /// The shard module of this frame type's out-of-line `step` (`step_out_of_line`), 0 to 3: frame types with
-    /// large instances name different shards, so that each instance gets its own codegen unit.
-    const STEP_SHARD: u8 = 0;
+/// it defines with that representation's fact: all a `Binary`, `Unary` or Number row reaches (`step_arith`,
+/// `step_number`), so an operator row's frame holds this capability and nothing of a property, call or heap row.
+/// The frame is the imperative edge: its operand reads
+/// are where an unproved word is first consumed (`EdgeEvent::Miss`), the only place a row's operand
+/// fact is tested; the row's body takes the `Int32`/`Float64` it hands back and holds no `FactEdge`.
+pub trait ArithFrame<S: Stage>: Frame<S> {
     /// The int32 word of `operand`, proved here; `None` where it is none (a frame whose
     /// facts prove it, or whose guard branches away at `miss`, always answers `Some`).
     fn int_operand(&mut self, stage: &mut S, operand: Operand, miss: S::Miss) -> Option<IntOf<S>>;
@@ -139,7 +138,7 @@ pub trait NumericFrame<S: Stage>:
         false
     }
 
-    /// Whether a Number row its words leave takes the VM's general operator in place (`CallOut::Binary`,
+    /// Whether a Number row its words leave takes the VM's general operator in place (`general_binary`,
     /// `general_unary`, `general_update`). A frame that keeps declining answers `false`, and the row stays unresolved.
     #[inline(always)]
     fn general_operators(&self) -> bool {
@@ -156,6 +155,22 @@ pub trait NumericFrame<S: Stage>:
         _operator: u32,
         _source: Register,
     ) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+
+    /// The VM's binary operator `binary` (`Vm::binary`), run in place where a row's words do not decide it: the
+    /// word it defines with the fact the frame keeps of it. `None` where the frame has no host, or the operator
+    /// raised, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn general_binary(&mut self, _stage: &mut S, _binary: GeneralBinary) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+
+    /// The truth of the VM's binary operator `binary` (ToBoolean of `Vm::binary`, `Vm::binary_truthy`), run in
+    /// place where a comparison's words do not decide it: the canonical boolean with the fact the frame keeps of
+    /// it. `None` where the frame has no host, or the operator raised, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn general_decision(&mut self, _stage: &mut S, _binary: GeneralBinary) -> Option<(S::Word, Self::Fact)> {
         None
     }
 
@@ -207,18 +222,42 @@ pub trait NumericFrame<S: Stage>:
     fn identity_typed(&mut self, _stage: &mut S, _operands: [Operand; 2]) -> bool {
         false
     }
+}
 
-    /// Whether a store row its plan leaves takes the VM's store in place (`CallOut::StoreField`,
-    /// `StoreElement`). A frame that keeps declining answers `false`, and the row stays unresolved.
+/// The frame `step` runs over: the operator rows' capability (`ArithFrame`) with every other row family's,
+/// and the VM's named loads and stores a property row its plan leaves takes in place.
+pub trait NumericFrame<S: Stage>:
+    ArithFrame<S>
+    + AllocationFrame<S>
+    + GlobalFrame<S>
+    + PropertyFrame<S>
+    + ElementFrame<S>
+    + CallFrame<S>
+    + EnvironmentFrame<S>
+    + HostStepFrame<S>
+{
+    /// The shard module of this frame type's out-of-line `step` (`step_out_of_line`), 0 to 3: frame types with
+    /// large instances name different shards, so that each instance gets its own codegen unit.
+    const STEP_SHARD: u8 = 0;
+
+    /// The VM's named read `lookup` (`Vm::load_field_step`) into `destination`: a site's nested chain, or an atom
+    /// read of its base through the cache, a getter running in place where the frame takes it. The word it defines
+    /// with the fact the frame keeps of it; `None` where the frame has no host, or the read raised or pushed its
+    /// getter, leaving the instruction to the interpreter.
     #[inline(always)]
-    fn general_stores(&self) -> bool {
-        false
+    fn field_load(
+        &mut self,
+        _stage: &mut S,
+        _lookup: FieldLookup,
+        _destination: Register,
+    ) -> Option<(S::Word, Self::Fact)> {
+        None
     }
 
-    /// Whether a load row its plan leaves takes the VM's read in place (`CallOut::LoadField`, `LoadElement`).
-    /// A frame that keeps declining answers `false`, and the row stays unresolved.
+    /// The VM's named store `store`: a placeholder word where it stored. `None` where the frame has no host, or the
+    /// store raised, leaving the instruction to the interpreter.
     #[inline(always)]
-    fn general_loads(&self) -> bool {
-        false
+    fn field_store(&mut self, _stage: &mut S, _store: NamedStore) -> Option<S::Word> {
+        None
     }
 }

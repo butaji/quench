@@ -1,7 +1,7 @@
 //! The allocation rows whose operands the instruction alone fixes: an empty object, an object
 //! literal over a register window or of two registers, a constant array, a closure, a literal
 //! template and a string concatenation. Each makes a
-//! heap value, so the frame's heap decides how (`Frame::allocate_value`): the interpreter
+//! heap value, so the frame's heap decides how (`AllocationFrame::allocate_value`): the interpreter
 //! allocates in place, a specializer calls out to an allocator that leaves for a due
 //! collection first.
 

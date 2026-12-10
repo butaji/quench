@@ -120,4 +120,3 @@ fn activation_is_irrelevant(function: &Function) -> bool {
             .all(|packed| packed.as_wide().op().traits().has(Traits::ACTIVATION_FREE))
 }
 
-pub(crate) use quench_runtime::vm::engine_types::JsEntryFacts;

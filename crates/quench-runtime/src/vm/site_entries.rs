@@ -122,22 +122,23 @@ impl FieldAddCacheSet {
     }
     /// `find`, preferring the entry whose chain proof holds for a receiver whose prototype
     /// `link` names: receivers of one shape under different prototypes (subclasses whose
-    /// constructors share their parent's stores) each keep an entry of their chain.
+    /// constructors share their parent's stores) each keep an entry of their chain. With the
+    /// entry, whether its proof holds, read once here.
     #[inline(always)]
     pub(in crate::vm) fn find_for(
         &self,
         source_shape: u32,
         atom: Atom,
         link: ProtoLink,
-    ) -> Option<&FieldAddCache> {
+    ) -> Option<(&FieldAddCache, bool)> {
         let first = self.find(source_shape, atom)?;
         if first.proof_holds(link) {
-            return Some(first);
+            return Some((first, true));
         }
         let proved = |cache: &&FieldAddCache| {
             cache.source_shape == source_shape && cache.atom == atom && cache.proof_holds(link)
         };
-        Some(self.rest().iter().find(proved).unwrap_or(first))
+        Some(self.rest().iter().find(proved).map_or((first, false), |cache| (cache, true)))
     }
     /// The indexes of the entries for receivers of `source_shape` adding `atom`, one per
     /// prototype chain the site recorded.

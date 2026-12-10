@@ -1,6 +1,7 @@
 //! iterator protocol: iterator protocol.
 
 use super::*;
+use crate::api::DescriptorFields;
 
 impl Vm {
     /// Whether neither `iterator` nor any prototype in its chain has `key`, which the shapes
@@ -312,7 +313,7 @@ impl Vm {
                     .get(WellKnownSymbol::ToStringTag)
                     .unwrap()
             };
-            vm.define_property_or_throw(p, receiver, key, PropertyDescriptorRecord::data(value))
+            vm.define_property_or_throw(p, receiver, key, DescriptorFields::<Value>::data(value))
         })?;
         Ok(Value::UNDEFINED)
     }

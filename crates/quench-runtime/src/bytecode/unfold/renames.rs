@@ -15,7 +15,9 @@ pub fn renamed(
     let a = renamed_field(op, InstructionField::A, instruction.a(), register, this)?;
     let b = match op.field_layout(InstructionField::B) {
         // A window of registers its C field counts (a concatenation's pieces): renamed as one block, as a call's.
-        FieldLayout::RegisterWindowBase => renamed_window(instruction.b(), instruction.c(), register)?,
+        FieldLayout::RegisterWindowBase => {
+            renamed_window(instruction.b(), instruction.c(), register)?
+        }
         _ => renamed_field(op, InstructionField::B, instruction.b(), register, this)?,
     };
     let c = match op.field_layout(InstructionField::C) {
@@ -100,7 +102,11 @@ fn renamed_immediate(
 /// The base of an argument window of `count` registers from `base` once renamed: a window renames as one block, each
 /// of its registers to the one after the base's rename; `None` where the rename splits it. An empty window reads no
 /// register, so it names none: its base is the first.
-fn renamed_window(base: Register, count: u16, register: &dyn Fn(Register) -> Register) -> Option<Register> {
+fn renamed_window(
+    base: Register,
+    count: u16,
+    register: &dyn Fn(Register) -> Register,
+) -> Option<Register> {
     if count == 0 {
         return Some(0);
     }

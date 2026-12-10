@@ -52,11 +52,13 @@ pub(super) fn call_forms(
         | u8::from(facts.settles_in_environment) * TARGET_SETTLES_IN_ENVIRONMENT
 }
 
-/// The forms of a construction: `TARGET_CONSTRUCTS` and `TARGET_INITIALIZES`. A construction
+/// The forms of a construction: `TARGET_CONSTRUCTS`, `TARGET_CONSTRUCTS_IN_ENVIRONMENT` and
+/// `TARGET_INITIALIZES`. A construction
 /// activates in place (`activate_in_lane`), which gathers no rest, and completes across programs as
 /// a call does (`Completion::CrossConstructs`); a forwarding one runs its program's keeping
 /// construction (`construct_keeping_activation_in_lane`), which another program's caller does not.
-/// An environment activation's window has no record to hold the `new.target` an arrow reads.
+/// An environment activation's window binds `this` alone, which leaves a body or arrow that reads
+/// `new.target` or another binding a frame (`Function::construct_reads_bindings_beside_this`).
 fn construct_forms(
     code: &ResidualProgram,
     body: &quench_runtime::bytecode::Function,
@@ -66,14 +68,13 @@ fn construct_forms(
     facts: ActivationFacts,
 ) -> u8 {
     let environment = facts.environment;
-    let settles = facts.settles;
-    u8::from(
-        shape.constructs
-            && !(environment && body.activation_bindings_observable(code))
-            && !settles
-            && !body.rest
-            && !(site.cross && plan.keeps_arguments),
-    ) * TARGET_CONSTRUCTS
+    let constructs = shape.constructs
+        && !(environment && body.construct_reads_bindings_beside_this(code))
+        && !facts.settles
+        && !body.rest
+        && !(site.cross && plan.keeps_arguments);
+    u8::from(constructs) * TARGET_CONSTRUCTS
+        | u8::from(constructs && environment) * TARGET_CONSTRUCTS_IN_ENVIRONMENT
         | initializes_form(body, shape, site, facts)
 }
 

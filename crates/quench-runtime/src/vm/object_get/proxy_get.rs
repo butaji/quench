@@ -154,7 +154,7 @@ impl Vm {
             ));
         }
         if descriptor.has_accessor_fields()
-            && descriptor.getter.is_none_or(Value::is_undefined)
+            && descriptor.get.is_none_or(Value::is_undefined)
             && !result.is_undefined()
         {
             return Err(self.type_error(

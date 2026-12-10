@@ -1,11 +1,11 @@
 //! The activation a lane body's call pushes for its target: the form the activation row chooses
 //! (`activation_form`), the push of it (`body_activate_in_lane`) and the warming of a constructor it enters.
 use super::*;
-use quench_runtime::staged::Concrete;
-use quench_runtime::staged::call_activation::step_activation_of;
 use crate::dispatch_fast::body_forms::Gathered;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call_activation::step_activation_of;
 use quench_runtime::staged::call_body::CallActivation;
 
 /// How the lane activates a call of `target` passed `argc` values, the activation row's three
@@ -84,7 +84,14 @@ fn warm_callee_in_lane(cx: *mut LaneContext, target: &ScriptCallTarget, construc
     };
     let respecializes = own.respecializes();
     if respecializes || (own.body_view_in_lane().is_none() && (constructs || own.warming())) {
-        specialize_in_lane(cx, own, target.function, respecializes || !constructs, &[], None);
+        specialize_in_lane(
+            cx,
+            own,
+            target.function,
+            respecializes || !constructs,
+            &[],
+            None,
+        );
     }
 }
 
@@ -109,7 +116,19 @@ fn activate_form_in_lane(
     );
     // SAFETY: the call's values are registers of the running function.
     let values = unsafe { call.values() };
-    step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LaneEnvironmentCall { cx, r: call.registers, ip: call.ip, target, passed: &values, this, constructs }, ())
+    step_activation_of(
+        &mut Concrete::new(std::ptr::null()),
+        &mut LaneEnvironmentCall {
+            cx,
+            r: call.registers,
+            ip: call.ip,
+            target,
+            passed: &values,
+            this,
+            constructs,
+        },
+        (),
+    )
     .ok()
 }
 

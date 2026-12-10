@@ -1,5 +1,6 @@
 use super::native_rows::Holder;
 use super::*;
+use crate::api::DescriptorFields;
 
 impl Vm {
     #[quench_macros::test_visible]
@@ -51,10 +52,7 @@ impl Vm {
         input: crate::heap::RootId,
         descriptors_root: &mut Option<crate::heap::RootId>,
         keys: &mut Vec<crate::heap::RootId>,
-        definitions: &mut Vec<(
-            crate::heap::RootId,
-            super::property_definition::RootedPropertyDescriptor,
-        )>,
+        definitions: &mut Vec<(crate::heap::RootId, DescriptorFields<RootId>)>,
     ) -> Result<Value, JsError> {
         if !self.is_object_like(self.heap.root_value(target).unwrap()) {
             return Err(self.type_error(p, "defineProperties target is not an object".into()));
@@ -81,10 +79,7 @@ impl Vm {
         p: &ResidualProgram,
         descriptors: crate::heap::RootId,
         keys: &[crate::heap::RootId],
-        definitions: &mut Vec<(
-            crate::heap::RootId,
-            super::property_definition::RootedPropertyDescriptor,
-        )>,
+        definitions: &mut Vec<(crate::heap::RootId, DescriptorFields<RootId>)>,
     ) -> Result<(), JsError> {
         for &key in keys {
             let object = self.heap.root_value(descriptors).unwrap();
@@ -99,10 +94,7 @@ impl Vm {
             let property = self.heap.root_value(key).unwrap();
             let view = self.get_index(p, object, property)?;
             let record = self.to_property_descriptor(p, view)?;
-            definitions.push((
-                key,
-                super::property_definition::RootedPropertyDescriptor::new(&mut self.heap, record),
-            ));
+            definitions.push((key, DescriptorFields::<RootId>::new(&mut self.heap, record)));
         }
         Ok(())
     }
@@ -112,10 +104,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         target: crate::heap::RootId,
-        definitions: &[(
-            crate::heap::RootId,
-            super::property_definition::RootedPropertyDescriptor,
-        )],
+        definitions: &[(crate::heap::RootId, DescriptorFields<RootId>)],
     ) -> Result<(), JsError> {
         for (key, descriptor) in definitions {
             let object = self.heap.root_value(target).unwrap();

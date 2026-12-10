@@ -200,7 +200,12 @@ pub trait IterationFrame<S: Stage> {
     fn atoms(&mut self) -> StepAtoms;
     /// `iterator`'s step by `method` where it runs no guest code (an array, String, Map or Set
     /// iterator over its intact `next`); `None` where the frame does not make it.
-    fn step_in_place(&mut self, stage: &mut S, method: S::Word, iterator: S::Word) -> Option<InPlace<S::Word>>;
+    fn step_in_place(
+        &mut self,
+        stage: &mut S,
+        method: S::Word,
+        iterator: S::Word,
+    ) -> Option<InPlace<S::Word>>;
     /// The continuation of a delivered step: past its value read where it `yielded`, else at its exit.
     fn continues(&mut self, yielded: bool) -> Self::Control;
 }

@@ -66,7 +66,14 @@ impl Vm {
         self.bind_parameter_locals(frame, function, context, args);
         let plan = function.call_plan(p);
         if let Some(slot) = function.arguments_slot {
-            self.bind_arguments_slot(frame, slot, function, context, args, plan.forwards_arguments)?;
+            self.bind_arguments_slot(
+                frame,
+                slot,
+                function,
+                context,
+                args,
+                plan.forwards_arguments,
+            )?;
         }
         self.initialize_frame_invocation(p, frame, function, context, args);
         // A body keeping its values to a last read (`KeptArguments::Passes`) forwards too: its frameless

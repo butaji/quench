@@ -1,6 +1,6 @@
-//! A lane body's call-outs (`staged::CallOut`: the value steps, `ForInNext`, a `Binary`, the
+//! A lane body's host steps (`Operation::host_step`: the value steps, `ForInNext`, a `Binary`, the
 //! environment, arguments and global-name steps), the one helper a row's slow
-//! case calls: it makes the step by the interpreter's own definition (`Vm::call_out`), as
+//! case calls: it makes the step by the interpreter's own definition (`Vm::call_out_row`), as
 //! `step_beside_activations_in_lane` does for a frameless activation, and continues, so no such
 //! record hands its body back.
 use super::body_calls::left_at;
@@ -159,7 +159,52 @@ pub(crate) unsafe extern "C" fn owner_step(
     if context == 0 {
         return crate::compiled::LANE_CALL_MISSED;
     }
-    unsafe { stepped(context, |cx| owner_record_step(cx, call_pc)) }
+    let cx = context as usize as *mut LaneContext;
+    let mut read = true;
+    let status = native_frames::in_innermost_frame(cx, || {
+        unsafe { outer_capture_read(cx, call_pc) }.unwrap_or_else(|| {
+            read = false;
+            unsafe { owner_record_step(cx, call_pc) }
+        })
+    });
+    // As `stepped`, but a capture read runs no guest code and allocates nothing: no base moved.
+    if !read {
+        unsafe {
+            refresh_body_bases(context);
+            refresh_region_bases_of(context)
+        };
+    }
+    status
+}
+
+/// The capture read at `call_pc` past the running function's own scope (a b-jit row decodes only depth
+/// zero), made as the owner step makes it first (`Vm::direct_capture`) from the environment of the scope that
+/// step reads (`scoped_names::running_environment`): the walk through function layers to a slot that holds
+/// its binding, which runs no guest code and allocates nothing, so the step's frame bookkeeping is not needed
+/// (lodash-collections: 238K owner steps of ~930 instructions, its compiled comparator slower than the
+/// interpreter). `LANE_CALL_COMPLETED` with the value in its register; `None` where the record is no such
+/// read or the walk declines (a `with` layer, a dead zone, a projected root slot): the owner step decides.
+///
+/// # Safety
+/// As `body_general_step`, with the innermost body's state in `cx` (`native_frames::in_innermost_frame`).
+unsafe fn outer_capture_read(cx: *mut LaneContext, call_pc: u64) -> Option<u64> {
+    let body = running_body_in_lane(cx);
+    let record = body.widened(body.code[call_pc as usize]);
+    if record.returns_from_frame() {
+        return None;
+    }
+    let operation = quench_runtime::staged::Operation::<(), ()>::decode(
+        record,
+        quench_runtime::staged::DecodeContext::EMPTY,
+    );
+    let (destination, (depth, slot), _) =
+        quench_runtime::staged::meaning_facts::capture_read(operation.as_ref())?;
+    let (env, captured) = super::scoped_names::running_environment(cx);
+    let vm = unsafe { vm(cx) };
+    let (slots, root) = vm.environment_capture_slots(env, captured, depth)?;
+    let value = vm.owned_capture(slots, root, slot)?;
+    unsafe { (*cx).registers }.set(destination, value);
+    Some(crate::compiled::LANE_CALL_COMPLETED)
 }
 
 /// `lane_body_step` for a row the planner packed (`LaneHelper::StepPacked`, `CallRow::HelperPacked`): its family

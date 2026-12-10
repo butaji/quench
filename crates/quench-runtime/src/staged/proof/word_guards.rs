@@ -7,11 +7,12 @@ use super::*;
 impl Int32<u64> {
     /// `guard` at the interpreter's stage: a tagged value's int32; `None` where it holds none.
     #[inline(always)]
-    pub fn checked(value: crate::Value) -> Option<Self> {
+    pub fn checked(value: crate::Value, edge: &FactEdge<'_>) -> Option<Self> {
         Self::guard(
             &mut super::super::Concrete::new(core::ptr::null()),
             value.to_bits(),
             (),
+            edge,
         )
     }
 }
@@ -21,8 +22,12 @@ impl Int32<u64> {
     /// `guard` lowered to a value's two dwords, for a frame that reads them in memory: the tag
     /// dword compared alone (`cmp dword [..+4], imm`), the value dword loaded only past it. An int
     /// word's high dword is exactly `INT_TAG_HIGH` (its payload is 32 bits), so this is `guard`.
-    #[inline(always)]
-    pub fn guard_halves(high: u32, low: impl FnOnce() -> u32) -> Option<Self> {
+    #[inline]
+    pub fn guard_halves(
+        high: u32,
+        low: impl FnOnce() -> u32,
+        _edge: &FactEdge<'_>,
+    ) -> Option<Self> {
         (high == crate::value::INT_TAG_HIGH).then(|| Int32(u64::from(low())))
     }
 }
@@ -33,7 +38,7 @@ impl Int32<u64> {
     /// (an int word's payload is 32 bits), tested as `(x ^ tag) | (y ^ tag)` shifted, for a row
     /// that takes both operands as int32s.
     #[inline(always)]
-    pub fn guard_pair(x: u64, y: u64) -> Option<(Self, Self)> {
+    pub fn guard_pair(x: u64, y: u64, _edge: &FactEdge<'_>) -> Option<(Self, Self)> {
         let tag = crate::value::ValueLayout::INT_TAG;
         (((x ^ tag) | (y ^ tag)) >> u32::BITS == 0)
             .then(|| (Int32(u64::from(x as u32)), Int32(u64::from(y as u32))))
@@ -42,13 +47,17 @@ impl Int32<u64> {
     /// stencil's `cvttsd2si`): its value converted back has the same bits (no fraction, no -0, in
     /// range). The round trip is the test, so any `truncate` gives a sound answer.
     #[inline(always)]
-    pub fn exact_by(number: Float64<u64>, truncate: impl FnOnce(f64) -> i32) -> Option<Self> {
+    pub fn exact_by(
+        number: Float64<u64>,
+        truncate: impl FnOnce(f64) -> i32,
+        _edge: &FactEdge<'_>,
+    ) -> Option<Self> {
         let int = truncate(f64::from_bits(number.0));
         (f64::from(int).to_bits() == number.0).then_some(Int32(u64::from(int as u32)))
     }
     /// ToInt32 of a proved binary64 whose truncation is exact (`value::exact_uint32`), else `None`.
     #[inline(always)]
-    pub fn exact_truncation(number: Float64<u64>) -> Option<Self> {
+    pub fn exact_truncation(number: Float64<u64>, _edge: &FactEdge<'_>) -> Option<Self> {
         crate::value::exact_uint32(f64::from_bits(number.0)).map(|uint32| Int32(u64::from(uint32)))
     }
 }
@@ -57,11 +66,12 @@ impl Int32<u64> {
 impl Float64<u64> {
     /// `guard` at the interpreter's stage: a tagged value's Number; `None` where it is none.
     #[inline(always)]
-    pub fn checked(value: crate::Value) -> Option<Self> {
+    pub fn checked(value: crate::Value, edge: &FactEdge<'_>) -> Option<Self> {
         Self::guard(
             &mut super::super::Concrete::new(core::ptr::null()),
             value.to_bits(),
             (),
+            edge,
         )
     }
 }
@@ -70,8 +80,13 @@ impl Float64<u64> {
 impl<W: Copy> Int32<W> {
     /// The int32 a proved binary64 is exactly (`value::exact_int32`: no fraction, no -0, in
     /// range), else leave at `miss`.
-    #[inline(always)]
-    pub fn exact<S>(stage: &mut S, number: Float64<W>, miss: <S as Stage>::Miss) -> Option<Self>
+    #[inline]
+    pub fn exact<S>(
+        stage: &mut S,
+        number: Float64<W>,
+        miss: <S as Stage>::Miss,
+        _edge: &FactEdge<'_>,
+    ) -> Option<Self>
     where
         S: NumericStage<Word = W, Cond = W> + super::super::machine::MachineScalar<Word = W>,
     {
@@ -80,8 +95,13 @@ impl<W: Copy> Int32<W> {
         Some(Int32(int))
     }
     /// The int32 a signed 64-bit integer word is, where the word fits one, else leave at `miss`.
-    #[inline(always)]
-    pub fn of_long<S>(stage: &mut S, word: W, miss: <S as Stage>::Miss) -> Option<Self>
+    #[inline]
+    pub fn of_long<S>(
+        stage: &mut S,
+        word: W,
+        miss: <S as Stage>::Miss,
+        _edge: &FactEdge<'_>,
+    ) -> Option<Self>
     where
         S: NumericStage<Word = W, Cond = W> + super::super::machine::MachineScalar<Word = W>,
     {

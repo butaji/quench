@@ -20,6 +20,7 @@ pub mod temporal_date_parse;
 pub mod temporal_date_projection;
 pub mod temporal_date_time;
 pub mod temporal_date_time_difference;
+pub mod temporal_difference_options;
 pub mod temporal_instant;
 pub mod temporal_instant_difference;
 pub mod temporal_instant_format;

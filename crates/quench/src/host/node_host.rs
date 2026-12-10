@@ -42,10 +42,7 @@ pub struct NodeHost {
     pub(crate) module_assets: crate::aot::ModuleAssetState,
     #[cfg(feature = "native-execution")]
     pub(crate) native_program_resolver: Option<Box<NativeProgramResolver>>,
-    /// Compiled library modules kept across runs (`compile_cache`).
-    pub(crate) compile_cache: crate::host::compile_cache::CompileCache,
-    /// Whether bootstrap has finished (`Host::initialize`, or `Host::resume` from a startup
-    /// snapshot): bootstrap's own programs decode back to back (`cached_program_decoded`).
+    /// Whether bootstrap has finished (`Host::initialize`, or `Host::resume` of a native image).
     pub(crate) bootstrapped: bool,
     pub(crate) shared_state: Rc<RefCell<SharedNodeState>>,
     /// The host services this executable links (`with_capabilities`).
@@ -418,7 +415,6 @@ impl NodeHost {
             capabilities,
             #[cfg(feature = "native-execution")]
             module_assets: Default::default(),
-            compile_cache: crate::host::compile_cache::CompileCache::from_environment(),
             #[cfg(feature = "native-execution")]
             native_program_resolver: None,
             bootstrapped: false,

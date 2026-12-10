@@ -74,8 +74,16 @@ pub enum BinaryProbe {
     BigInts,
 }
 
-const ADDITION: &[BinaryProbe] = &[BinaryProbe::Concat, BinaryProbe::Immediate, BinaryProbe::BigInts];
-const EXPONENTIAL: &[BinaryProbe] = &[BinaryProbe::Immediate, BinaryProbe::Exponent, BinaryProbe::BigInts];
+const ADDITION: &[BinaryProbe] = &[
+    BinaryProbe::Concat,
+    BinaryProbe::Immediate,
+    BinaryProbe::BigInts,
+];
+const EXPONENTIAL: &[BinaryProbe] = &[
+    BinaryProbe::Immediate,
+    BinaryProbe::Exponent,
+    BinaryProbe::BigInts,
+];
 const ARITHMETIC: &[BinaryProbe] = &[BinaryProbe::Immediate, BinaryProbe::BigInts];
 
 /// The probes of non-relation `operator`'s value, in the order they run.

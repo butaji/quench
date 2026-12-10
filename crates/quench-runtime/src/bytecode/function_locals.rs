@@ -349,6 +349,22 @@ impl Function {
                 })
     }
 
+    /// Whether a construction's environment window misses a binding the activation observes: the
+    /// window binds `this` alone (`window_environment`), so the body's own implicit reads beside
+    /// its class kind (`binding_reads_beside_class`), or an arrow it makes that reads another
+    /// (`arrow_chain_reads_bindings_beside_this`), as `new.target`, need a frame.
+    pub fn construct_reads_bindings_beside_this(&self, tables: &ResidualProgram) -> bool {
+        self.binding_reads_beside_class(tables)
+            || self
+                .instructions_of(|op| op == Op::MakeClosure)
+                .any(|instruction| {
+                    arrow_chain_reads_bindings_beside_this(
+                        tables,
+                        instruction.closure_function_index(),
+                    )
+                })
+    }
+
     /// Whether the activation itself may read its implicit bindings through a name or scope
     /// operation, or must keep them for its kind of activation.
     #[inline]

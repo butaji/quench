@@ -1,6 +1,7 @@
 //! The local-slot operations of `step`: plain and checked slot reads and writes, initialization, and
 //! the `++` and `--` of a local.
 use super::*;
+use crate::staged::LocalStep;
 
 /// The kinds of the local-slot operations (`local_step_of`).
 pub(super) const LOCAL_KINDS: &[u16] = &[
@@ -157,8 +158,19 @@ fn load_checked_local<S: NumericStage, F: NumericFrame<S>>(
     }
     match read_initialized_local(stage, frame, destination, slot, frame.miss()) {
         Some(value) => Step::Value(value),
-        None => Step::Unresolved,
+        None => by_binding_rules(stage, frame, LocalStep::Read { slot }, (None, Some(destination))),
     }
+}
+
+/// The host's step `step` over a local by the binding rules, where the frame's own slot access left it.
+fn by_binding_rules<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    step: LocalStep,
+    (operand, destination): (Option<Register>, Option<Register>),
+) -> Step<S::Word, F::Control> {
+    let answer = frame.local_step(stage, step, operand);
+    crate::staged::callout::defining(stage, frame, answer, destination)
 }
 
 /// A checked local write: an initializing store writes the slot, any other store writes an initialized
@@ -179,7 +191,8 @@ fn store_checked_local<S: NumericStage, F: NumericFrame<S>>(
         write_initialized_local(stage, frame, source, slot, miss)
     };
     let Some(value) = stored else {
-        return Step::Unresolved;
+        let step = LocalStep::Assign { slot, initialize: initializing };
+        return by_binding_rules(stage, frame, step, (Some(source), result));
     };
     if let Some(result) = result {
         let fact = frame.tagged_fact(source);
@@ -200,7 +213,7 @@ fn initialize_local<S: NumericStage, F: NumericFrame<S>>(
     if frame.store_local(stage, slot, hole, miss) {
         Step::Value(hole)
     } else {
-        Step::Unresolved
+        by_binding_rules(stage, frame, LocalStep::Open { slot }, (None, None))
     }
 }
 

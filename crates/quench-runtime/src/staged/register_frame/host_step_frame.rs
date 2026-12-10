@@ -1,25 +1,12 @@
 //! The host part of a register frame: the steps a row's words leave to the host, each a typed capability
 //! the frame answers in place by the interpreter's own definition.
 
-use super::{CallOut, Frame, GatheredCall, GlobalName, LocalStep, Protocol, Stage};
+use super::{Frame, GatheredCall, GlobalName, LocalStep, Protocol, Stage};
 use crate::bytecode::Register;
 
 /// A frame's answer to the steps a row leaves to the host; a frame with no host declines each, leaving the
 /// instruction to the interpreter.
 pub trait HostStepFrame<S: Stage>: Frame<S> {
-    /// The VM's own operation `operation` (`CallOut`), run in place where a row's words do not
-    /// decide it, defining `result` where the operation has one: the word it defined with the
-    /// fact the frame keeps of it, or a placeholder word where it defines none. `None` where the
-    /// frame has no host, or the operation raised, leaving the instruction to the interpreter.
-    #[inline(always)]
-    fn vm_step(
-        &mut self,
-        _stage: &mut S,
-        _operation: CallOut,
-        _result: Option<Register>,
-    ) -> Option<(S::Word, Self::Fact)> {
-        None
-    }
     /// The iteration, spread, literal, class, name or Wasm host step `step` over its operand registers,
     /// by the interpreter's own definition: the word it defines (a placeholder where it defines none) with
     /// the fact the frame keeps of it. `None` where the frame has no host or no fast arm of the step, or the
@@ -47,6 +34,19 @@ pub trait HostStepFrame<S: Stage>: Frame<S> {
         None
     }
 
+    /// A call's read of the name `atom` through cache `site` by the binding rules of the running
+    /// activation (`LoadNameCall`): the callee and its `this` (a `with` object holding the name, else
+    /// `undefined`), each with the fact the frame keeps of it. `None` where the frame has no host, or the
+    /// read raised, leaving the instruction to the interpreter.
+    fn name_call(
+        &mut self,
+        _stage: &mut S,
+        _atom: u32,
+        _site: u16,
+    ) -> Option<[(S::Word, Self::Fact); 2]> {
+        None
+    }
+
     /// The step `step` over the running activation's locals by its binding rules, over the register
     /// `operand` where it takes one (a stored value, an `arguments` index): the word it defines (a
     /// placeholder where it defines none) with the fact the frame keeps of it. `None` where the frame has no
@@ -65,7 +65,11 @@ pub trait HostStepFrame<S: Stage>: Frame<S> {
     /// value it returns with the fact the frame keeps of it. `None` where the frame has no host, or the call
     /// raised, leaving the instruction to the interpreter.
     #[inline(always)]
-    fn gathered_call(&mut self, _stage: &mut S, _call: GatheredCall) -> Option<(S::Word, Self::Fact)> {
+    fn gathered_call(
+        &mut self,
+        _stage: &mut S,
+        _call: GatheredCall,
+    ) -> Option<(S::Word, Self::Fact)> {
         None
     }
 

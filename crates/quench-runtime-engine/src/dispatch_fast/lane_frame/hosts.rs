@@ -8,7 +8,6 @@ use super::*;
 pub(super) struct LaneHost {
     pub(super) cx: *mut (),
     pub(super) allocate: AllocationMaker,
-    pub(super) define: ElementDefiner,
     pub(super) delete: PropertyDeleter,
     pub(super) read_name: NameReader,
     /// The `typeof` kind of a heap value, as the VM names it (`typeof_kind`), for a staged `typeof` row.
@@ -89,86 +88,65 @@ impl CaptureStores {
     pub(super) fn own(r: Registers) -> Self {
         Self {
             context: r.0.cast(),
-            store: store_own_capture_slot,
+            store: |context, depth, slot, value| {
+                if depth != 0 {
+                    return super::super::lane_reads::outer_capture_store(depth, slot, value);
+                }
+                super::super::capture_stores(Registers(context.cast()).capture())
+                    // SAFETY: the running function's dense capture slots, which admit this write
+                    // (`CAPTURE_STORES`); no collection runs in the lane.
+                    .and_then(|slots| unsafe {
+                        quench_runtime::tier_surface::EnvironmentSlots::write_storage(
+                            slots,
+                            usize::from(slot),
+                            value,
+                        )
+                    })
+                    .is_some()
+            },
         }
     }
 }
 
-/// `CaptureStores::own`'s store: a named force-inlined fn, which the row's known pointer inlines (a
-/// closure's `call_once` shim stayed an out-of-line call on every capture store).
-#[inline(always)]
-fn store_own_capture_slot(context: *mut (), depth: u16, slot: u16, value: Value) -> bool {
-    if depth != 0 {
-        return super::super::lane_reads::outer_capture_store(depth, slot, value);
-    }
-    let registers = Registers(context.cast());
-    super::super::capture_stores(registers.capture())
-        .or_else(|| super::super::lane_reads::frame_capture_stores(registers))
-        // SAFETY: the running function's dense capture slots, which admit this write
-        // (`CAPTURE_STORES`); no collection runs in the lane.
-        .and_then(|slots| unsafe {
-            quench_runtime::tier_surface::EnvironmentSlots::write_storage(
-                slots,
-                usize::from(slot),
-                value,
-            )
-        })
-        .is_some()
-}
-
-/// The lane context's steady decisions of a pair the words leave, erased of its host so the frame
-/// names no `H` (`Vm::relation_without_guest`).
+/// The lane context's steady decisions of a pair the words leave (`Vm::relation_without_guest`), each a direct
+/// call of the VM's answer in the running lane's context: none runs guest code.
 #[derive(Clone, Copy)]
-pub(super) struct Decisions {
-    pub(super) context: *mut (),
-    pub(super) decide: fn(*mut (), u32, Value, Value) -> Option<bool>,
-    /// The encoded `prototype` link of a constructor the VM proved Stable (`Vm::instanceof_fact`).
-    pub(super) prototype: fn(*mut (), Value) -> Option<u32>,
-    /// The base of the object record table.
-    pub(super) records: fn(*mut ()) -> Option<u64>,
-    /// `value instanceof constructor` by the VM's published proof of the constructor's chain (`Vm::record_instanceof`),
-    /// else the ordinary walk (`Vm::ordinary_instanceof`): neither runs guest code.
-    pub(super) instance: fn(*mut (), Value, Value) -> Option<bool>,
-}
+pub(super) struct Decisions(pub(super) *mut LaneContext);
 
 impl Decisions {
-    /// The decisions of the running lane's `cx`.
+    /// The relation `operator` of `left` and `right` the VM decides without guest code.
     #[inline(always)]
-    pub(super) fn of(cx: *mut LaneContext) -> Self {
-        Self {
-            context: cx.cast(),
-            decide: |context, operator, left, right| {
-                unsafe { vm(context.cast::<LaneContext>()) }
-                    .relation_without_guest(operator, left, right)
-            },
-            prototype: |context, constructor| {
-                unsafe { vm(context.cast::<LaneContext>()) }
-                    .instanceof_fact(constructor)
-                    .map(|fact| fact.link)
-            },
-            records: |context| {
-                unsafe { vm(context.cast::<LaneContext>()) }
-                    .heap_reads()
-                    .object_record_base()
-                    .map(|base| base as u64)
-            },
-            instance: instance_decision,
-        }
+    pub(super) fn decide(self, operator: u32, left: Value, right: Value) -> Option<bool> {
+        // SAFETY: the running lane's context, live for the row's step.
+        unsafe { vm(self.0) }.relation_without_guest(operator, left, right)
     }
-}
 
-/// `Decisions::instance`, recorded here as well as read (`proved_instanceof`) since the lane decides every steady `instanceof`. A named fn, not a closure, so rows in every shard inline it (earley-boyer +2.4% Ir otherwise).
-#[inline(always)]
-pub(super) fn instance_decision(
-    context: *mut (),
-    value: Value,
-    constructor: Value,
-) -> Option<bool> {
-    let machine = unsafe { vm(context.cast::<LaneContext>()) };
-    machine
-        .record_instanceof(value, constructor)
-        .or_else(|| machine.proved_instanceof(value, constructor))
-        .or_else(|| machine.ordinary_instanceof(value, constructor))
+    /// The encoded `prototype` link of a constructor the VM proved Stable (`Vm::instanceof_fact`).
+    #[inline(always)]
+    pub(super) fn prototype(self, constructor: Value) -> Option<u32> {
+        // SAFETY: as `decide`.
+        unsafe { vm(self.0) }.instanceof_fact(constructor).map(|fact| fact.link)
+    }
+
+    /// The base of the object record table.
+    #[inline(always)]
+    pub(super) fn records(self) -> Option<u64> {
+        // SAFETY: as `decide`.
+        unsafe { vm(self.0) }.heap_reads().object_record_base().map(|base| base as u64)
+    }
+
+    /// `value instanceof constructor` by the VM's published proof of the constructor's chain
+    /// (`Vm::record_instanceof`), recorded here as well as read (`proved_instanceof`) since the lane decides every
+    /// steady `instanceof`, else the ordinary walk (`Vm::ordinary_instanceof`).
+    #[inline(always)]
+    pub(super) fn instance(self, value: Value, constructor: Value) -> Option<bool> {
+        // SAFETY: as `decide`.
+        let machine = unsafe { vm(self.0) };
+        machine
+            .record_instanceof(value, constructor)
+            .or_else(|| machine.proved_instanceof(value, constructor))
+            .or_else(|| machine.ordinary_instanceof(value, constructor))
+    }
 }
 
 /// The lane context's own-field store and add hits, erased of its host so the frame names no `H`:
@@ -193,8 +171,8 @@ pub(super) struct FieldStores {
     /// the own entry it hit, which the record's hint takes.
     pub(super) polymorphic:
         fn(*mut (), Value, u32, u16, Value) -> Option<quench_runtime::vm::FieldCache>,
-    /// The VM's general cached write (`cached_field_write_hit`) of a public name, noting its
-    /// allocation; a private name leaves to its own path.
+    /// The VM's general cached write (`cached_field_write_hit`), noting its allocation; a private
+    /// name's store of a field the running function's brand holds (`private_store_in_lane`).
     pub(super) general: fn(*mut (), Value, u32, u16, Value) -> bool,
     /// The VM's own-field store a sinking read makes to `this` (`primary_own_field_store_hit`
     /// without widening); a refusal is the general path's.
@@ -251,7 +229,7 @@ impl FieldStores {
 }
 
 /// The VM's own-field store of `value` to `atom` through `site` (`FieldStores::own`).
-#[inline(always)]
+#[inline]
 fn field_own_store(
     context: *mut (),
     object: Value,
@@ -277,7 +255,7 @@ fn field_own_store(
 }
 
 /// The VM's add the proved chain makes (`FieldStores::proved`), noting its allocation.
-#[inline(always)]
+#[inline]
 fn field_proved_store(context: *mut (), object: Value, atom: u32, site: u16, value: Value) -> bool {
     let vm = unsafe { vm(context.cast::<LaneContext>()) };
     let added = vm.proved_field_add_hit(object, atom, value, site);
@@ -289,7 +267,7 @@ fn field_proved_store(context: *mut (), object: Value, atom: u32, site: u16, val
 }
 
 /// The VM's cached add (`FieldStores::primary`), noting its allocation.
-#[inline(always)]
+#[inline]
 fn field_primary_store(
     context: *mut (),
     object: Value,
@@ -309,7 +287,7 @@ fn field_primary_store(
 }
 
 /// The VM's store through the record's hint (`FieldStores::hinted`).
-#[inline(always)]
+#[inline]
 fn field_hinted_store(
     context: *mut (),
     object: Value,
@@ -327,7 +305,7 @@ fn field_hinted_store(
 }
 
 /// The VM's store through the record's own hint (`FieldStores::hinted_own`).
-#[inline(always)]
+#[inline]
 fn field_hinted_own_store(
     context: *mut (),
     object: Value,
@@ -340,7 +318,7 @@ fn field_hinted_own_store(
 }
 
 /// The VM's store through the site's polymorphic entries (`FieldStores::polymorphic`).
-#[inline(always)]
+#[inline]
 fn field_polymorphic_store(
     context: *mut (),
     object: Value,
@@ -362,8 +340,9 @@ fn field_polymorphic_store(
     )
 }
 
-/// The VM's general cached write of a public name (`FieldStores::general`), noting its allocation.
-#[inline(always)]
+/// The VM's general cached write (`FieldStores::general`), noting its allocation; a private name's
+/// store of a field the running function's brand holds (`private_store_in_lane`).
+#[inline]
 fn field_general_store(
     context: *mut (),
     object: Value,
@@ -373,11 +352,11 @@ fn field_general_store(
 ) -> bool {
     let cx = context.cast::<LaneContext>();
     let vm = unsafe { vm(cx) };
-    if vm.is_private_name(atom) {
-        return false;
-    }
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
+    if vm.is_private_name(atom) {
+        return private_store_in_lane(cx, code, object, atom, value);
+    }
     let stored = vm.cached_field_write_hit(code, object, atom, value, site);
     if stored {
         // Adding a property can allocate.
@@ -386,8 +365,30 @@ fn field_general_store(
     stored
 }
 
+/// The store of the private field `atom` of `object` under the running function's brand
+/// (`private_site_in_lane`), as `private_miss_value` reads it: `false`, nothing written, for an
+/// object without the field or a method or accessor of the name, which the general store decides.
+#[inline(never)]
+fn private_store_in_lane(
+    cx: *mut LaneContext,
+    code: &ResidualProgram,
+    object: Value,
+    atom: u32,
+    value: Value,
+) -> bool {
+    let Some((environment, function, frame)) = crate::dispatch_fast::private_site_in_lane(cx)
+    else {
+        return false;
+    };
+    let vm = unsafe { vm(cx) };
+    if frame {
+        return vm.set_private_field_value(code, object, atom, value);
+    }
+    vm.memoized_private_field_store(code, environment, function, (object, atom), value)
+}
+
 /// The VM's own-field store a sinking read makes to `this` (`FieldStores::sink`).
-#[inline(always)]
+#[inline]
 fn field_sink_store(context: *mut (), object: Value, atom: u32, site: u16, value: Value) -> bool {
     let cx = context.cast::<LaneContext>();
     let vm = unsafe { vm(cx) };

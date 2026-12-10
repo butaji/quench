@@ -1,5 +1,6 @@
 //! Call misses: the slow paths of function, native and spread calls.
 
+use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::{step_activation_of, step_entry_of};
@@ -101,7 +102,13 @@ type ForwardedCallee<'w> = Result<(Value, Value, &'w [Value]), Resumed>;
 /// The frameless callee, receiver and arguments `function_call_miss` forwards to: a `call` the site
 /// linked, the bound function the lane last called, or `Vm::forwarded_call`'s walk.
 #[inline(never)]
-fn forwarded_callee_in_lane<'w>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, window: &'w [Value]) -> ForwardedCallee<'w> {
+fn forwarded_callee_in_lane<'w>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    window: &'w [Value],
+) -> ForwardedCallee<'w> {
     // SAFETY: a call record's operand is `call`.
     let link = unsafe { (*ip).operand.call.memo } as usize;
     linked_callee_in_lane(cx, r, i, link, window)
@@ -111,23 +118,44 @@ fn forwarded_callee_in_lane<'w>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &
 
 /// `f.call(thisArg, ...args)` of a callee the site linked (`forwarded_target_in_lane`): the
 /// forwarding is one step, so its activation needs no walk of `forwarded_call`.
-fn linked_callee_in_lane<'w>(cx: *mut LaneContext, r: Registers, i: &LaneInstruction, link: usize, window: &'w [Value]) -> Option<ForwardedCallee<'w>> {
+fn linked_callee_in_lane<'w>(
+    cx: *mut LaneContext,
+    r: Registers,
+    i: &LaneInstruction,
+    link: usize,
+    window: &'w [Value],
+) -> Option<ForwardedCallee<'w>> {
     let vm = unsafe { vm(cx) };
     let linked = vm.script_call_holds(link, r.get(i.c))
-        && matches!(vm.function_record(r.get(i.b)), Some(FunctionRecord { kind: FunctionKind::Native(Native::FunctionCall), .. }));
+        && matches!(
+            vm.function_record(r.get(i.b)),
+            Some(FunctionRecord {
+                kind: FunctionKind::Native(Native::FunctionCall),
+                ..
+            })
+        );
     if !linked {
         return None;
     }
     if unsafe { (*cx).tiers_run } {
         note_forwarded_in_lane(vm, i, r.get(i.b), r.get(i.c));
     }
-    let (receiver, args) = window.split_first().map_or((Value::UNDEFINED, &[][..]), |(first, rest)| (*first, rest));
+    let (receiver, args) = window
+        .split_first()
+        .map_or((Value::UNDEFINED, &[][..]), |(first, rest)| (*first, rest));
     Some(Ok((r.get(i.c), receiver, args)))
 }
 
 /// The bound function the lane last called (`LaneStack::callees.bound_call`), its words read once:
 /// with bound arguments, their call; without, and with tiers off, its target where the site linked it.
-fn remembered_callee_in_lane<'w>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, link: usize, window: &'w [Value]) -> Option<ForwardedCallee<'w>> {
+fn remembered_callee_in_lane<'w>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    link: usize,
+    window: &'w [Value],
+) -> Option<ForwardedCallee<'w>> {
     let vm = unsafe { vm(cx) };
     let (bound, target, this, list) = vm.lane_stack.callees.bound_call?;
     if bound != r.get(i.b) {
@@ -136,14 +164,28 @@ fn remembered_callee_in_lane<'w>(cx: *mut LaneContext, r: Registers, ip: Ip, i: 
     if !list.is_undefined() {
         return Some(Err(bound_arguments_call_in_lane(cx, r, ip, i)));
     }
-    (vm.script_call_holds(link, target) && !unsafe { (*cx).tiers_run }).then_some(Ok((target, this, window)))
+    (vm.script_call_holds(link, target) && !unsafe { (*cx).tiers_run })
+        .then_some(Ok((target, this, window)))
 }
 
 /// `Vm::forwarded_call`'s walk of the callee: a native it reaches is called in place, a bound
 /// function with bound arguments takes their call.
-fn walked_callee_in_lane<'w>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, window: &'w [Value]) -> ForwardedCallee<'w> {
+fn walked_callee_in_lane<'w>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    window: &'w [Value],
+) -> ForwardedCallee<'w> {
     let vm = unsafe { vm(cx) };
-    let Some(quench_runtime::vm::function::Forwarded { callee, receiver, args, kind, through_call }) = vm.forwarded_call(r.get(i.b), r.get(i.c), window) else {
+    let Some(quench_runtime::vm::function::Forwarded {
+        callee,
+        receiver,
+        args,
+        kind,
+        through_call,
+    }) = vm.forwarded_call(r.get(i.b), r.get(i.c), window)
+    else {
         return Err(bound_arguments_call_in_lane(cx, r, ip, i));
     };
     if through_call && unsafe { (*cx).tiers_run } {
@@ -278,7 +320,7 @@ script_handler! {
             }
             return exit(ip);
         };
-        let (mut decoded, mut slot) = ([Value::UNDEFINED; FRAME_CALL_INLINE_ARGUMENTS], None);
+        let (mut decoded, mut slot) = ([Value::UNDEFINED; INLINE_ARGUMENTS], None);
         if let Some(call) = spread_linked_binding_in_lane(cx, (r, ip), i, (list, length), &mut decoded, &mut slot)
             && let Some((registers, base)) = linked_step(call)
         {
@@ -297,8 +339,6 @@ script_handler! {
     }
 }
 
-/// Values an applied frame call copies out without allocating their list.
-pub(super) const FRAME_CALL_INLINE_ARGUMENTS: usize = 8;
 
 script_handler! {
     /// `CallRest`: the spread of a rest parameter kept as a view. Its window holds the rest

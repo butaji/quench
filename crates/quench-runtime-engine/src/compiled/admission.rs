@@ -64,8 +64,6 @@ pub(crate) enum UnitKind {
     /// A hot regexp program's native search (`regexp_native::start`): always cleared, since only a VM
     /// under a compiling mode counts its searches toward one (`regexp_native::enable`).
     Regexp,
-    /// A JavaScript function's numeric or lane compile at an entry, when the Cranelift tiers run here.
-    Entry,
     /// A Wasm program's module compile at a root (`Vm::wasm_module_unit`): the program is Wasm, and a
     /// root-only compile names its root.
     WasmModule,
@@ -109,7 +107,7 @@ fn may_compile(kind: UnitKind) -> bool {
             within_trace_range(quench_runtime::trace::Dev::AotBodies, function)
         }
         UnitKind::Wasm | UnitKind::Base | UnitKind::Regexp => true,
-        UnitKind::WasmEager | UnitKind::Entry | UnitKind::WasmModule | UnitKind::Claim => {
+        UnitKind::WasmEager | UnitKind::WasmModule | UnitKind::Claim => {
             unreachable!("facts decide these kinds, in `specialize`")
         }
     }
@@ -176,15 +174,13 @@ impl CompiledUnit {
     }
 }
 
-/// The code-size policy of a unit of `kind`: a JavaScript function's numeric entry, a regexp
-/// program's search, or a lane body or region (every other kind).
+/// The code-size policy of a unit of `kind`: a regexp program's search, or a lane body or region
+/// (every other kind).
 fn code_ceiling(kind: UnitKind) -> usize {
     use quench_runtime::vm::tier_policy::{
-        AHEAD_BODY_MAX_CODE_BYTES, JS_COMPILED_MAX_CODE_BYTES, LANE_BODY_MAX_CODE_BYTES,
-        REGEXP_NATIVE_MAX_CODE_BYTES,
+        AHEAD_BODY_MAX_CODE_BYTES, LANE_BODY_MAX_CODE_BYTES, REGEXP_NATIVE_MAX_CODE_BYTES,
     };
     match kind {
-        UnitKind::Entry => JS_COMPILED_MAX_CODE_BYTES,
         UnitKind::Regexp => REGEXP_NATIVE_MAX_CODE_BYTES,
         // An image body compiles once, offline: the JIT lane body's warm-up bound is not its cost.
         UnitKind::Ahead(_) => AHEAD_BODY_MAX_CODE_BYTES,
@@ -199,7 +195,6 @@ fn gates_clear(kind: UnitKind, facts: &UnitFacts) -> Result<bool, Decision<Compi
         UnitKind::Base => base_gates(facts)?,
         UnitKind::WasmEager => facts.wasm_first_entry,
         UnitKind::Claim => facts.base_lane_allowed && !facts.wasm_program,
-        UnitKind::Entry => false,
         UnitKind::WasmModule => facts.wasm_program && facts.root_ok,
         UnitKind::Body
         | UnitKind::Region(_)
@@ -305,8 +300,6 @@ pub(crate) enum LaneRoute {
     Ahead,
     /// The stencil tier stitches it at once (`--b-jit`).
     Base,
-    /// It waits for callees that still compile, to call their bodies by their entries.
-    Deferred,
     /// The lane body tier plans it (`LanePlan` and the gates after it).
     Lane,
 }
@@ -318,8 +311,6 @@ pub(crate) struct LaneRouteFacts {
     pub(crate) ahead_image: bool,
     /// The process runs the stencil tier only (`jit_mode::base_only`).
     pub(crate) base_only: bool,
-    /// A start whose direct callees still compile (`body_tier_in_lane::callees_compiling`).
-    pub(crate) callees_compiling: bool,
 }
 
 /// The route of a function's lane body: the specializer decides it, as it decides each unit after.
@@ -328,8 +319,6 @@ pub(crate) fn route_for_lane(facts: LaneRouteFacts) -> LaneRoute {
         LaneRoute::Ahead
     } else if facts.base_only {
         LaneRoute::Base
-    } else if facts.callees_compiling {
-        LaneRoute::Deferred
     } else {
         LaneRoute::Lane
     }

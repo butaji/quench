@@ -133,18 +133,11 @@ impl LaneView {
         true
     }
 
-    /// The body whose verdict finds no place to learn retires, or falls back, when it never
-    /// completed or leaves on more than `retire_share` percent of its runs; otherwise it keeps
-    /// running. Whether the body was retired.
+    /// The body whose verdict finds no place to learn retires when it never completed or leaves
+    /// on more than `retire_share` percent of its runs; otherwise it keeps running. Whether the
+    /// body was retired.
     fn retire_unfit_body(&self, body: &mut LaneBody, leaves: u64, runs: u64) -> bool {
-        let LaneBody::Specialized {
-            leaves_at,
-            completed,
-            recompiles,
-            stuck,
-            ..
-        } = body
-        else {
+        let LaneBody::Specialized { completed, .. } = body else {
             return false;
         };
         // A body that keeps leaving where no other body would, and has never completed a
@@ -155,19 +148,15 @@ impl LaneView {
             // A body that leaves on more than `retire_share` of its runs costs its entry and
             // exit on each: it retires even where some runs complete (richards' TaskControlBlock.run
             // left on 85% of its calls and was kept because the rest completed).
-            let (keeps, leaves_at, recompiles, stuck) = (
-                completed.get() && !costly,
-                leaves_at.get(),
-                *recompiles,
-                *stuck,
-            );
-            return self.retire_stuck_body(body, keeps, leaves_at, recompiles, stuck);
+            self.retire_body(body, LaneBody::Declined);
+            self.release_from_tier();
+            return true;
         }
         false
     }
 
     /// A run that completed: counts it, credits the native callees on each credit period, and
-    /// promotes or optimizes the body at a doubling of its completions. Whether the body was retired.
+    /// optimizes the body at a doubling of its completions. Whether the body was retired.
     fn note_completed_run(
         &self,
         completed: &std::cell::Cell<bool>,
@@ -178,13 +167,7 @@ impl LaneView {
         if completions % NATIVE_CREDIT_RUNS == 0 {
             credit_native_callees(method);
         }
-        // A body compiled quick weighs the optimizing compile at each doubling of its runs, and the b-jit
-        // body the default mode started on weighs the u-jit compile the same way (`promote_base_body`).
-        if completions.is_power_of_two()
-            && self.promote_base_body(u32::try_from(completions).unwrap_or(u32::MAX))
-        {
-            return true;
-        }
+        // A body compiled quick weighs the optimizing compile at each doubling of its runs.
         let quick_ir = self.tier().history.get().quick_ir;
         if quick_ir != 0
             && completions.is_power_of_two()
@@ -200,85 +183,6 @@ impl LaneView {
             return true;
         }
         false
-    }
-
-    /// A body that keeps leaving where no other body would, and has never completed, or leaves
-    /// too often to keep: it falls back to the tier below, or retires. `completed`: its runs
-    /// complete often enough to keep a stencil body that took over. Whether the body was retired.
-    fn retire_stuck_body(
-        &self,
-        body: &mut LaneBody,
-        completed: bool,
-        leaves_at: LaneLeaves,
-        recompiles: u8,
-        stuck: LaneLeaves,
-    ) -> bool {
-        // Where the stencil tier runs too, the tier below takes it over (`LaneBodyHistory::base_fallback`):
-        // its next entry stitches the b-jit body, whose rows take any shape the u-jit body guarded.
-        let history = self.tier().history.get();
-        // The stencil body reads the places this one left at generically (`base_body::left_read_sites`).
-        let left = stuck.union(leaves_at);
-        if false {
-            self.tier().history.set(LaneBodyHistory {
-                base_fallback: true,
-                ..history
-            });
-            let next = LaneBody::Unspecialized {
-                entries: u32::from(self.tiers.lane_body.warmup()).saturating_sub(1),
-                recompiles,
-                stuck: left,
-            };
-            self.retire_body(body, next);
-            return true;
-        }
-        // The stencil body that took over keeps running where it completes: retiring it would leave its
-        // function no body at all (`LaneBody::Declined`), whose every call from a compiled caller leaves it.
-        if history.base_fallback && completed {
-            return false;
-        }
-        self.retire_body(body, LaneBody::Declined);
-        self.release_from_tier();
-        true
-    }
-
-    /// Retires the b-jit body the default mode started its function on once its `completions` repay the u-jit
-    /// compile over it (`lane_facts::promotes_base_body`): its next entry compiles the u-jit body.
-    fn promote_base_body(&self, completions: u32) -> bool {
-        let history = self.tier().history.get();
-        if !history.base_first || history.base_fallback {
-            return false;
-        }
-        let length = self.records.len() as u64;
-        let ir = crate::compiled::lane_facts::unplanned_ir(&self.tiers.loops, length);
-        if !crate::compiled::lane_facts::promotes_base_body(
-            self.tiers,
-            self,
-            length,
-            completions,
-            ir,
-        ) {
-            return false;
-        }
-        self.tier().history.set(LaneBodyHistory {
-            base_first: false,
-            promoted: true,
-            ..history
-        });
-        // SAFETY: as `lane_body`; the run that ended has finished, and nothing reads its body.
-        let body = unsafe { &mut *self.tier().tier_lane.get() };
-        let LaneBody::Specialized {
-            recompiles, stuck, ..
-        } = body
-        else {
-            return false;
-        };
-        let next = LaneBody::Unspecialized {
-            entries: u32::from(self.tiers.lane_body.warmup()) - 1,
-            recompiles: *recompiles,
-            stuck: *stuck,
-        };
-        self.retire_body(body, next);
-        true
     }
 
     /// Retires its quick body for the optimizing compile its runs repaid, which starts at its next

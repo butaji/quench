@@ -1601,7 +1601,7 @@ impl<'a> Compiler<'a> {
         let layout = self.early_capture_layout(id, &function, exit);
         let arguments_slot = function.arguments_slot;
         capture_layout::apply_function(&mut function, id as usize, &layout, &self.atoms);
-        let rewrite = self.start_rewrite(&mut function);
+        let rewrite = self.start_early_rewrite(id, &mut function);
         self.settle_early(&rewrite, &mut function);
         self.add_load_encoding(id, &function);
         self.replays.early_replays.insert(

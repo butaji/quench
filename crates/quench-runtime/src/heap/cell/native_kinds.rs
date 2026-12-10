@@ -149,25 +149,25 @@ impl Native {
         matches!(
             self,
             Self::DateGetTime
-            | Self::DateValueOf
-            | Self::DateGetTimezoneOffset
-            | Self::DateGetFullYear
-            | Self::DateGetMonth
-            | Self::DateGetDate
-            | Self::DateGetDay
-            | Self::DateGetHours
-            | Self::DateGetMinutes
-            | Self::DateGetSeconds
-            | Self::DateGetMilliseconds
-            | Self::DateGetUTCFullYear
-            | Self::DateGetUTCMonth
-            | Self::DateGetUTCDate
-            | Self::DateGetUTCDay
-            | Self::DateGetUTCHours
-            | Self::DateGetUTCMinutes
-            | Self::DateGetUTCSeconds
-            | Self::DateGetUTCMilliseconds
-            | Self::DateGetYear
+                | Self::DateValueOf
+                | Self::DateGetTimezoneOffset
+                | Self::DateGetFullYear
+                | Self::DateGetMonth
+                | Self::DateGetDate
+                | Self::DateGetDay
+                | Self::DateGetHours
+                | Self::DateGetMinutes
+                | Self::DateGetSeconds
+                | Self::DateGetMilliseconds
+                | Self::DateGetUTCFullYear
+                | Self::DateGetUTCMonth
+                | Self::DateGetUTCDate
+                | Self::DateGetUTCDay
+                | Self::DateGetUTCHours
+                | Self::DateGetUTCMinutes
+                | Self::DateGetUTCSeconds
+                | Self::DateGetUTCMilliseconds
+                | Self::DateGetYear
         )
     }
 
@@ -176,21 +176,21 @@ impl Native {
         matches!(
             self,
             Self::DateSetTime
-            | Self::DateSetFullYear
-            | Self::DateSetMonth
-            | Self::DateSetUTCMonth
-            | Self::DateSetDate
-            | Self::DateSetUTCDate
-            | Self::DateSetUTCFullYear
-            | Self::DateSetHours
-            | Self::DateSetMinutes
-            | Self::DateSetSeconds
-            | Self::DateSetMilliseconds
-            | Self::DateSetUTCHours
-            | Self::DateSetUTCMinutes
-            | Self::DateSetUTCSeconds
-            | Self::DateSetUTCMilliseconds
-            | Self::DateSetYear
+                | Self::DateSetFullYear
+                | Self::DateSetMonth
+                | Self::DateSetUTCMonth
+                | Self::DateSetDate
+                | Self::DateSetUTCDate
+                | Self::DateSetUTCFullYear
+                | Self::DateSetHours
+                | Self::DateSetMinutes
+                | Self::DateSetSeconds
+                | Self::DateSetMilliseconds
+                | Self::DateSetUTCHours
+                | Self::DateSetUTCMinutes
+                | Self::DateSetUTCSeconds
+                | Self::DateSetUTCMilliseconds
+                | Self::DateSetYear
         )
     }
 
@@ -199,16 +199,16 @@ impl Native {
         matches!(
             self,
             Self::DateToString
-            | Self::DateToDateString
-            | Self::DateToTimeString
-            | Self::DateToUTCString
-            | Self::DateToLocaleString
-            | Self::DateToLocaleDateString
-            | Self::DateToLocaleTimeString
-            | Self::DateToISOString
-            | Self::DateToJSON
-            | Self::DateToPrimitive
-            | Self::DateToTemporalInstant
+                | Self::DateToDateString
+                | Self::DateToTimeString
+                | Self::DateToUTCString
+                | Self::DateToLocaleString
+                | Self::DateToLocaleDateString
+                | Self::DateToLocaleTimeString
+                | Self::DateToISOString
+                | Self::DateToJSON
+                | Self::DateToPrimitive
+                | Self::DateToTemporalInstant
         )
     }
 

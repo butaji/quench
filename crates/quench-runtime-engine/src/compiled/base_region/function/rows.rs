@@ -100,7 +100,7 @@ fn own_step(instruction: WideInstruction) -> Option<crate::compiled::LaneHelper>
     if staged::Allocation::decode(instruction, &[]).is_some() {
         return Some(LaneHelper::AllocationStep);
     }
-    // Any other step the staged row makes as a call-out (`staged::CallOut`, not a decision a jump reads) is the VM's call-out
+    // Any other host step the staged row leaves (`Operation::host_step`, not a decision a jump reads) is the VM's step
     // over the running frame (`base_body::call_out_step`).
     if call_out_step(instruction, plain) {
         return Some(LaneHelper::CallOutStep);
@@ -126,15 +126,10 @@ fn value_operands(plain: WideInstruction) -> bool {
     }
 }
 
-/// Whether `instruction` is a call-out step: a staged row that makes a call-out other than a decision a jump reads.
+/// Whether `instruction` is a call-out step: a staged row that leaves a host step and takes no jump.
 fn call_out_step(instruction: WideInstruction, plain: WideInstruction) -> bool {
-    let row = crate::compiled::decoded(instruction);
     !plain.op().control_flow_layout().jumps()
-        && row.as_ref().is_some_and(|row| row.host_step().is_some())
-        && !matches!(
-            row.and_then(|row| row.call_out()),
-            Some((quench_runtime::staged::CallOut::Decide { .. }, _))
-        )
+        && crate::compiled::decoded(instruction).is_some_and(|row| row.host_step().is_some())
 }
 
 /// Whether a row may be followed by the completion of the activation with its result: it falls

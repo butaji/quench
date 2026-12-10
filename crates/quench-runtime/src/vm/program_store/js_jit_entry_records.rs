@@ -93,40 +93,6 @@ impl ProgramStore {
             .is_some_and(|program| program.has_function(function))
     }
 
-    /// Record the input guard outcome. Promotion checks only at prespecified
-    /// sample sizes; exact binomial cutoffs spend alpha across those looks.
-    pub fn note_js_function_entry(
-        &mut self,
-        id: ProgramId,
-        function: u32,
-        numeric: bool,
-        first_entry_candidate: bool,
-    ) -> bool {
-        let (compiled_functions, tiers) = (self.jit_code_cache.js_functions, self.tiers);
-        let can_track = self.js_jit_tracked_functions < JS_JIT_MAX_TRACKED_FUNCTIONS;
-        let Some(entry) = self.entry_mut(id) else {
-            return false;
-        };
-        let already_tracked = entry.jit_tiers.js(function).is_some();
-        let step = entry.jit_tiers.note_js_entry(
-            tiers,
-            function,
-            numeric,
-            first_entry_candidate,
-            compiled_functions,
-            can_track,
-        );
-        if !already_tracked && entry.jit_tiers.js(function).is_some() {
-            self.js_jit_tracked_functions += 1;
-        } else if !can_track && !already_tracked {
-            self.js_jit_tracking_exhaustions = self.js_jit_tracking_exhaustions.saturating_add(1);
-        }
-        if step.promotes() {
-            self.record_js_jit_promotion(id, function);
-        }
-        step.compiles()
-    }
-
     /// Memoize an unsupported bytecode shape separately from tier candidates.
     /// Cold bootstrap helpers therefore cannot consume the hot-function
     /// promotion table. Return its accumulated count only once diagnostic
@@ -274,42 +240,6 @@ impl ProgramStore {
             let counters = diagnostics.entry(key).or_default();
             write_function_census(counters, census);
             update_js_jit_counters(counters, parameter_count, numeric);
-        }
-    }
-
-    pub(super) fn record_js_jit_promotion(&mut self, id: ProgramId, function: u32) {
-        if let Some(counters) = self
-            .js_jit_diagnostics
-            .as_mut()
-            .and_then(|diagnostics| diagnostics.get_mut(&(id.raw(), function)))
-        {
-            counters.promotions = counters.promotions.saturating_add(1);
-        }
-    }
-
-    pub fn record_js_jit_compile(
-        &mut self,
-        id: ProgramId,
-        function: u32,
-        elapsed_ns: u64,
-        code_bytes: usize,
-        installed: bool,
-        rejection: Option<&'static str>,
-    ) {
-        if let Some(counters) = self
-            .js_jit_diagnostics
-            .as_mut()
-            .and_then(|diagnostics| diagnostics.get_mut(&(id.raw(), function)))
-        {
-            counters.compile_attempts = counters.compile_attempts.saturating_add(1);
-            counters.compile_successes = counters
-                .compile_successes
-                .saturating_add(u64::from(installed));
-            counters.compile_ns = counters.compile_ns.saturating_add(elapsed_ns);
-            counters.code_bytes = counters.code_bytes.saturating_add(code_bytes);
-            if rejection.is_some() {
-                counters.rejection_reason = rejection;
-            }
         }
     }
 

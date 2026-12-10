@@ -71,14 +71,23 @@ fn opcode_queries(staged: &std::path::Path) -> BTreeSet<String> {
         files.extend(entries.map(|entry| entry.unwrap().path()));
     }
     let mut queries = BTreeSet::new();
-    for file in files.iter().filter(|path| path.extension().is_some_and(|e| e == "rs")) {
+    for file in files
+        .iter()
+        .filter(|path| path.extension().is_some_and(|e| e == "rs"))
+    {
         for line in std::fs::read_to_string(file).unwrap().lines() {
             let Some(rest) = line.trim_start().strip_prefix("pub fn is_") else {
                 continue;
             };
-            let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
             let first = rest[name.len()..].split(',').next().unwrap_or("");
-            if ["WideInstruction", "Op)", ": Op", "Operation<"].iter().any(|ty| first.contains(ty)) {
+            if ["WideInstruction", "Op)", ": Op", "Operation<"]
+                .iter()
+                .any(|ty| first.contains(ty))
+            {
                 queries.insert(format!("is_{name}"));
             }
         }

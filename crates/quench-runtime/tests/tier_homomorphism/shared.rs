@@ -10,9 +10,9 @@ use quench_runtime::staged::numeric::{
     ArithmeticOperation, BitwiseOperation, IncDecOperation, RelationOperation, RemainderOperation,
 };
 use quench_runtime::staged::{
-    CallFrame, Concrete, Constant, Domain, Edge, ElementFrame, EnvironmentFrame, Float64, Frame,
-    GlobalFrame, Int32, IntFact, NegativeZero, NoPlans, NumberFact, NumberOperation, NumericFrame,
-    Operation, Overflow, PropertyFrame, Step, op_kind, step_of,
+    ArithFrame, CallFrame, Concrete, Constant, Domain, Edge, ElementFrame, EnvironmentFrame,
+    Float64, Frame, GlobalFrame, Int32, IntFact, NegativeZero, NoPlans, NumberFact,
+    NumberOperation, NumericFrame, Operation, Overflow, PropertyFrame, Step, op_kind, step_of,
 };
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
@@ -300,7 +300,9 @@ impl PropertyFrame<Concrete> for NumberFrame {
 }
 impl ElementFrame<Concrete> for NumberFrame {}
 
-impl NumericFrame<Concrete> for NumberFrame {
+impl quench_runtime::staged::AllocationFrame<Concrete> for NumberFrame {}
+
+impl ArithFrame<Concrete> for NumberFrame {
     fn int_operand(
         &mut self,
         _stage: &mut Concrete,
@@ -343,6 +345,8 @@ impl NumericFrame<Concrete> for NumberFrame {
         Domain::Float64
     }
 }
+
+impl NumericFrame<Concrete> for NumberFrame {}
 
 /// The result of one row run: the word it defined (as a Number), or `None` where it left at its
 /// miss edge.

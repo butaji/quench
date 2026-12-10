@@ -29,9 +29,7 @@ pub(crate) fn cross_leaf_call_in_lane(
         return None;
     }
     let this = leaf_this_in_lane(vm, target, form, r.get(i.c))?;
-    if !admits_window_in_lane(vm, target, argc) {
-        return None;
-    }
+    let argc = leaf_window_argc(vm, target, argc)?;
     vm.programs
         .record_js_jit_lane_entry(target.program(), target.function);
     Some(enter_cross_leaf_in_lane(

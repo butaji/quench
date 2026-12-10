@@ -169,11 +169,14 @@ impl InitializerScan {
     /// `if (!p) p = k`, before any store of `p`.
     pub(super) fn defaulted_parameter(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
         let [jump, load] = cursor.window::<DEFAULTED_PARAMETER_RECORDS>()?;
+        // Field A is a register only once the record is known to be the jump.
+        if jump.op() != Op::JumpTrue {
+            return None;
+        }
         let p = cursor.parameter(jump.register_a())?;
         let k = cursor.number(load)?;
         let unset = self.fallbacks[usize::from(p)].is_none() && !self.stores_parameter(p);
-        (jump.op() == Op::JumpTrue
-            && jump.jump_target() == cursor.target(DEFAULTED_PARAMETER_RECORDS)
+        (jump.jump_target() == cursor.target(DEFAULTED_PARAMETER_RECORDS)
             && load.result_register() == p
             && unset)
             .then(|| {
@@ -186,6 +189,9 @@ impl InitializerScan {
     /// else the constant's load into it, then the temporary's store.
     pub(super) fn conditional_store(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
         let [jump, copy, skip, load, set] = cursor.window::<CONDITIONAL_STORE_RECORDS>()?;
+        if jump.op() != Op::JumpFalse {
+            return None;
+        }
         let p = cursor.parameter(jump.register_a())?;
         let k = cursor.number(load)?;
         let copied = copy.result_register();
@@ -249,8 +255,7 @@ pub(super) fn conditional_jump_shaped(
     skip: &WideInstruction,
     p: Register,
 ) -> bool {
-    jump.op() == Op::JumpFalse
-        && jump.jump_target() == cursor.target(CONDITIONAL_LOAD_OFFSET)
+    jump.jump_target() == cursor.target(CONDITIONAL_LOAD_OFFSET)
         && copy.op() == Op::Move
         && copy.register_b() == p
         && copy.result_register() >= cursor.params

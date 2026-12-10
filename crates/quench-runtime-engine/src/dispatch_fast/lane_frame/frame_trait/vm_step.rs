@@ -1,21 +1,9 @@
-//! The call-out routes of the lane frame's `vm_step` and `protocol`: constant fields, operators, decisions,
-//! protocol steps and environment slots, each answered by the step that owns it.
+//! The host routes of the lane frame: operators, decisions, constant fields, protocol steps and environment
+//! slots, each answered by the step that owns it.
 
 use super::*;
 
 impl<const ACC: u8> LaneFrame<ACC> {
-    /// `frame_vm_step` out of line, the one place a call-out leaves the row (`Frame::out_of_line`); not cold, as a
-    /// string concatenation's row takes it on its own path.
-    #[inline(never)]
-    pub(super) fn out_of_line_vm_step(
-        &mut self,
-        stage: &mut Concrete,
-        operation: CallOut,
-        result: Option<Register>,
-    ) -> Option<(u64, Boxing)> {
-        self.frame_vm_step(stage, operation, result)
-    }
-
     /// `frame_protocol` out of line (`Frame::out_of_line`).
     #[inline(never)]
     pub(super) fn out_of_line_protocol(
@@ -25,38 +13,6 @@ impl<const ACC: u8> LaneFrame<ACC> {
         operands: [Option<Register>; 2],
     ) -> Option<(u64, Boxing)> {
         self.frame_protocol(stage, step, operands)
-    }
-
-    /// The lane frame's answer to a call-out; `None` when no step of the frame answers it.
-    #[inline(always)]
-    pub(super) fn frame_vm_step(
-        &mut self,
-        stage: &mut Concrete,
-        operation: CallOut,
-        _result: Option<Register>,
-    ) -> Option<(u64, Boxing)> {
-        if let Some((context, binary)) = self.binary
-            && let Some((left, right, operator)) = binary_call(operation)
-        {
-            let (left, right) = (
-                self.operand_word(stage, left)?,
-                self.operand_word(stage, right)?,
-            );
-            let (left, right) = (Value::from_bits(left), Value::from_bits(right));
-            // SAFETY: the running lane's context, live for the row's step.
-            return unsafe { binary(context, operator, left, right) }
-                .map(|value| (value.to_bits(), Boxing::Value));
-        }
-        self.frame_operation(operation)
-    }
-
-    /// The lane's unary operator of the register `source`, by the running lane's operator (`Frame::general_unary`).
-    #[inline]
-    pub(crate) fn frame_general_unary(&mut self, operator: u32, source: Register) -> Option<(u64, Boxing)> {
-        let ((context, _), unary) = (self.binary?, self.unary?);
-        let operand = self.read_value(source);
-        // SAFETY: the running lane's context, live for the row's step.
-        unsafe { unary(context, operator, operand) }.map(|value| (value.to_bits(), Boxing::Value))
     }
 
     /// Whether a receiver holds the constant fields its site caches, read in place.
@@ -71,26 +27,6 @@ impl<const ACC: u8> LaneFrame<ACC> {
         // SAFETY: the host's context is the running lane's.
         let held = unsafe { (host.constant_fields)(host.cx, receiver, site) };
         Some((Value::boolean(held).to_bits(), Boxing::Value))
-    }
-
-    /// The decision call-out.
-    #[inline]
-    pub(super) fn frame_operation(&mut self, operation: CallOut) -> Option<(u64, Boxing)> {
-        match operation {
-            CallOut::Decide {
-                left,
-                right,
-                operator,
-            } => {
-                let Decisions {
-                    context, decide, ..
-                } = self.decisions?;
-                let (left, right) = (self.read_value(left), self.read_value(right));
-                decide(context, operator, left, right)
-                    .map(|holds| (Value::boolean(holds).to_bits(), Boxing::Value))
-            }
-            _ => None,
-        }
     }
 
     /// A protocol step: a receiver's constant fields test, which reads one cache entry and the receiver's
@@ -120,7 +56,10 @@ impl<const ACC: u8> LaneFrame<ACC> {
         let (context, step) = self.names?;
         // Element by element, not `<[_; 2]>::map`, whose closure left out of line takes the
         // frame's address and keeps every field of the frame in memory on each row entry.
-        let operands = [self.step_operand(stage, first), self.step_operand(stage, second)];
+        let operands = [
+            self.step_operand(stage, first),
+            self.step_operand(stage, second),
+        ];
         // SAFETY: the running lane's context, live for the row's step.
         unsafe { step(context, protocol, operands) }.map(|value| (value.to_bits(), Boxing::Value))
     }
@@ -128,7 +67,8 @@ impl<const ACC: u8> LaneFrame<ACC> {
     /// The value of a protocol step's operand register, where the step names one.
     #[inline(always)]
     fn step_operand(&mut self, stage: &mut Concrete, register: Option<Register>) -> Option<Value> {
-        self.operand_word(stage, Operand::register(register?)).map(Value::from_bits)
+        self.operand_word(stage, Operand::register(register?))
+            .map(Value::from_bits)
     }
 
     /// `frame_local_step` out of line (`Frame::out_of_line`).
@@ -144,7 +84,11 @@ impl<const ACC: u8> LaneFrame<ACC> {
     /// A slot of a selectively captured environment (`environment_slot_read`), or a non-initializing
     /// store to a slot the frame's whole-storage write declines (`environment_slot_write`), or a clone.
     #[inline]
-    fn frame_local_step(&mut self, step: LocalStep, operand: Option<Register>) -> Option<(u64, Boxing)> {
+    fn frame_local_step(
+        &mut self,
+        step: LocalStep,
+        operand: Option<Register>,
+    ) -> Option<(u64, Boxing)> {
         match step {
             LocalStep::Load { slot } => {
                 let EnvironmentReads {
@@ -164,7 +108,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
                 } = self.environment?;
                 let value = self.registers.get(operand?);
                 // SAFETY: the running lane's context, live for the row's step.
-                unsafe { slot_write(context, slot, value) }
+                unsafe { slot_write(context, slot, value, false) }
                     .then_some((value.to_bits(), Boxing::Value))
             }
             LocalStep::Clone { plan } => self.frame_environment_clone(plan),

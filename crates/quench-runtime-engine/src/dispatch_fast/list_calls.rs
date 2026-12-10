@@ -1,6 +1,7 @@
 //! Calls whose arguments come from a list: applied calls and spread calls.
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 
 /// The argument list of a `Reflect.apply`-style call, its third argument (`apply_binding_in_lane`).
 const ARRAYLIKE_ARGUMENT: usize = 2;
@@ -9,7 +10,7 @@ use super::*;
 /// The values a listed call passes: copied out of the list (a forwarded or frame call may change it),
 /// or the list's first `.1` elements, held where the heap keeps them.
 pub(crate) enum Listed<'a> {
-    Copied(smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]>),
+    Copied(smallvec::SmallVec<[Value; INLINE_ARGUMENTS]>),
     Held(std::borrow::Cow<'a, [Value]>, usize),
 }
 
@@ -54,7 +55,11 @@ pub(crate) fn apply_binding_in_lane<'a>(
         _ => (argument(0), argument(1), *args.get(ARRAYLIKE_ARGUMENT)?),
     };
     let absent = native == Native::FunctionApply && (list.is_undefined() || list.is_null());
-    let listed = if absent { None } else { Some(unsafe { vm(cx) }.dense_list_length(list)?) };
+    let listed = if absent {
+        None
+    } else {
+        Some(unsafe { vm(cx) }.dense_list_length(list)?)
+    };
     list_binding_in_lane(cx, (r, ip), i, (callee, receiver), list, listed)
 }
 
@@ -82,7 +87,13 @@ pub(crate) fn list_binding_in_lane<'a>(
     let Some(target) = forwarded_target_in_lane(cx, ip, callee, length, &mut resolved).copied()
     else {
         let elements = listed_arguments(vm, list, length);
-        return Some(Err(Err(frame_list_call_in_lane(cx, (r, ip), i, (callee, receiver), &elements))));
+        return Some(Err(Err(frame_list_call_in_lane(
+            cx,
+            (r, ip),
+            i,
+            (callee, receiver),
+            &elements,
+        ))));
     };
     resolved_list_binding_in_lane(cx, ip, target, receiver, list, listed)
 }
@@ -105,7 +116,7 @@ fn listed_arguments(
     vm: &Vm,
     list: Value,
     length: usize,
-) -> smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]> {
+) -> smallvec::SmallVec<[Value; INLINE_ARGUMENTS]> {
     vm.heap_reads()
         .array_elements(list)
         .map_or_else(smallvec::SmallVec::new, |elements| {
@@ -122,7 +133,16 @@ fn frame_list_call_in_lane(
     (callee, receiver): (Value, Value),
     elements: &[Value],
 ) -> Ip {
-    passed_frame_call_in_lane(cx, r, ip, i, callee, receiver, FrameCallArguments::List(elements)).into_loop()
+    passed_frame_call_in_lane(
+        cx,
+        r,
+        ip,
+        i,
+        callee,
+        receiver,
+        FrameCallArguments::List(elements),
+    )
+    .into_loop()
 }
 
 /// `list_binding_in_lane` of a list-forwarding callee (`forwards_list`) over its `elements`.
@@ -131,21 +151,37 @@ fn forwarded_list_binding_in_lane<'a>(
     (r, ip): (Registers, Ip),
     i: &LaneInstruction,
     (callee, receiver): (Value, Value),
-    elements: smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]>,
+    elements: smallvec::SmallVec<[Value; INLINE_ARGUMENTS]>,
 ) -> Option<ListedCall<'a>> {
     use super::function::Forwarded;
     let vm = unsafe { vm(cx) };
-    let Forwarded { callee: target, receiver, args, kind, .. } = vm.forwarded_call(callee, receiver, elements)?;
+    let Forwarded {
+        callee: target,
+        receiver,
+        args,
+        kind,
+        ..
+    } = vm.forwarded_call(callee, receiver, elements)?;
     if !matches!(kind, Some(FunctionKind::User(..))) {
         return None;
     }
     let Some(activated) = passed_target_in_lane(cx, target, args.len()) else {
-        return Some(Err(Err(frame_list_call_in_lane(cx, (r, ip), i, (target, receiver), &args))));
+        return Some(Err(Err(frame_list_call_in_lane(
+            cx,
+            (r, ip),
+            i,
+            (target, receiver),
+            &args,
+        ))));
     };
     let Some(this) = call_this_in_lane(vm, &activated, receiver) else {
         return Some(Err(Err(exit(ip))));
     };
-    Some(Ok(ListedActivation { target: activated, values: Listed::Copied(args), this }))
+    Some(Ok(ListedActivation {
+        target: activated,
+        values: Listed::Copied(args),
+        this,
+    }))
 }
 
 /// `list_binding_in_lane` of the resolved callee `target`: its activation with `receiver` and the
@@ -166,7 +202,11 @@ fn resolved_list_binding_in_lane<'a>(
         Some(length) => Listed::Held(vm.heap_reads().array_elements(list)?.values_cow(), length),
         None => Listed::Held(std::borrow::Cow::Borrowed(&[][..]), 0),
     };
-    Some(Ok(ListedActivation { target, values, this }))
+    Some(Ok(ListedActivation {
+        target,
+        values,
+        this,
+    }))
 }
 
 /// `call_spread_miss` of a native other than a forwarding one or `eval`: the native's call
@@ -192,7 +232,7 @@ pub(crate) fn spread_native_call_in_lane(
         .heap_reads()
         .array_elements(list)?
         .iter()
-        .collect::<smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]>>();
+        .collect::<smallvec::SmallVec<[Value; INLINE_ARGUMENTS]>>();
     let value = native_value_in_lane(cx, ip, i, native, callee, receiver, &args);
     Some(native_complete_in_lane(cx, ip, i, value))
 }
@@ -238,7 +278,7 @@ pub(crate) fn spread_set_native_call_in_lane(
     if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 && !returning_call_admitted(cx) {
         return Some(Resumed::Exit(exit(ip)));
     }
-    let args: smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]> =
+    let args: smallvec::SmallVec<[Value; INLINE_ARGUMENTS]> =
         vm.heap_reads().set_entries(list)?.iter().collect();
     let value = native_value_in_lane(cx, ip, i, native, callee, receiver, &args);
     Some(native_complete_in_lane(cx, ip, i, value))

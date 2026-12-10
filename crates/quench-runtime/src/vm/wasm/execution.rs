@@ -206,7 +206,7 @@ impl Vm {
     fn encode_wasm_entry_arguments(
         &mut self,
         args: &[crate::WasmValue],
-    ) -> smallvec::SmallVec<[Value; super::super::wasm_js::WASM_INLINE_ARGUMENTS]> {
+    ) -> smallvec::SmallVec<[Value; super::super::call_arguments::INLINE_ARGUMENTS]> {
         args.iter()
             .copied()
             .map(|value| self.encode_wasm_value(value))

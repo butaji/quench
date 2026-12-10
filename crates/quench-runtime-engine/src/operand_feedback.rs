@@ -25,6 +25,15 @@ pub(crate) use kinds::OperandClass;
 pub use kinds::OperandKindsOps1;
 pub(crate) use quench_runtime::vm::engine_types::OperandKinds;
 
+/// Whether the running lane records operand feedback: only the native tiers read it
+/// (`Vm::site_operand_kinds`), so a run in which no tier runs (`--no-jit`) records none and its rows
+/// read no operands for it.
+#[inline(always)]
+pub(crate) fn recorded(cx: *mut LaneContext) -> bool {
+    // SAFETY: the running lane's context.
+    unsafe { (*cx).tiers_run }
+}
+
 /// Whether an instruction's record has a feedback byte: the arithmetic and comparison
 /// instructions whose lane handlers quicken on int32 operands.
 pub(crate) fn has_operand_feedback(op: Op) -> bool {

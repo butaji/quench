@@ -135,6 +135,7 @@ pub(crate) const fn capacity_class(len: usize) -> usize {
 /// Whether the arena range of `len` values has room for one more without moving: its capacity is a
 /// class of its length alone (`ordered_capacity`), so for a range that exists (`len` above zero)
 /// the room is a fact of the shape's length, which a staged add reads as a layout fact.
+#[inline]
 pub(crate) const fn range_has_room(len: usize) -> bool {
     len > 0 && len < capacity_class(len)
 }

@@ -7,8 +7,8 @@
 
 use crate::bitset::BitSet;
 use crate::bytecode::{
-    ConstructArguments, FieldBase, FieldLayout, ImmediateLayout, InstructionField, Register, RegisterWindow, WideInstruction,
-    for_each_instruction_successor,
+    ConstructArguments, FieldBase, FieldLayout, ImmediateLayout, InstructionField, Register,
+    RegisterWindow, WideInstruction, for_each_instruction_successor,
 };
 use crate::staged::numeric::ArithmeticOperation;
 use crate::staged::{NumberOperation, Operation};
@@ -102,7 +102,11 @@ pub fn may_read(instruction: WideInstruction, register: Register) -> bool {
 /// Whether a window, a field read's base or a construction's arguments named by a field of `instruction` hold
 /// `register`.
 fn field_layout_reads(instruction: WideInstruction, register: Register) -> bool {
-    let has = |layout: FieldLayout| InstructionField::ALL.iter().any(|field| instruction.op().field_layout(*field) == layout);
+    let has = |layout: FieldLayout| {
+        InstructionField::ALL
+            .iter()
+            .any(|field| instruction.op().field_layout(*field) == layout)
+    };
     (has(FieldLayout::RegisterWindowBase) && holds(instruction.register_window(), register))
         || (instruction.op().field_layout(InstructionField::B) == FieldLayout::FieldBase
             && FieldBase(instruction.b()).register_index() == Some(register))
@@ -120,7 +124,9 @@ fn immediate_reads(instruction: WideInstruction, register: Register) -> bool {
     let named = match op.immediate_layout() {
         ImmediateLayout::CallWindow
         | ImmediateLayout::CallWindowWithEvalFlags
-        | ImmediateLayout::SingleArgumentCallWindowWithEvalFlags => holds(instruction.call_window(), register),
+        | ImmediateLayout::SingleArgumentCallWindowWithEvalFlags => {
+            holds(instruction.call_window(), register)
+        }
         ImmediateLayout::RegisterPair => {
             let (first, second) = instruction.register_pair();
             first == register || second == register

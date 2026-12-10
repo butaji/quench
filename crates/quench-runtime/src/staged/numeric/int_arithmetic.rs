@@ -7,7 +7,7 @@ use super::*;
 /// a widened overflow defines the binary64 result (`widened_result`), and any other leaves at `miss`.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
-pub(super) fn int_arithmetic_result<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn int_arithmetic_result<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -44,7 +44,7 @@ pub(super) fn int_arithmetic_result<S: NumericStage, F: NumericFrame<S>>(
 
 /// The widening int32 `result` of `operation`: the binary64 result where `overflowed` (or its `-0`) widens it.
 #[inline(always)]
-fn widened_result<S: NumericStage, F: NumericFrame<S>>(
+fn widened_result<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -85,7 +85,7 @@ fn widened_result<S: NumericStage, F: NumericFrame<S>>(
 /// The widened result of a stage that knows whether the result widens: the binary64 of the operands where it does,
 /// else the int32 `result`.
 #[inline(always)]
-fn known_widened<S: NumericStage, F: NumericFrame<S>>(
+fn known_widened<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -105,7 +105,7 @@ fn known_widened<S: NumericStage, F: NumericFrame<S>>(
 /// Defines `destination` with the int32 `result` of `operation`, leaving to `miss` where it is a `-0` product
 /// and `zero` asks for the exit.
 #[inline(always)]
-fn int_result_unless_negative_zero<S: NumericStage, F: NumericFrame<S>>(
+fn int_result_unless_negative_zero<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,

@@ -23,6 +23,18 @@ pub(crate) enum LaneControl {
     Suspend(Suspending<u64>),
 }
 
+impl LaneControl {
+    /// The edge a conditional jump takes: its target where `condition` holds, else the record after it.
+    #[inline(always)]
+    pub(super) const fn branch(condition: bool) -> Self {
+        Self::Edge(if condition {
+            Edge::Target
+        } else {
+            Edge::Following
+        })
+    }
+}
+
 /// How the running activation suspends in place (`generator_yields::suspend_at_in_lane`).
 #[derive(Clone, Copy)]
 pub(crate) enum Suspender {

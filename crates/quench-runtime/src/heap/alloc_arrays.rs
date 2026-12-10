@@ -24,7 +24,7 @@ impl Heap {
     pub fn alloc_array(&mut self, object: ArrayObject) -> Value {
         let prototype = object.proto();
         self.admit_object_contents(&object);
-        self.alloc_slotless_array_of(object, prototype)
+        self.alloc_admitted_array(object, prototype)
     }
 
     /// `alloc_array` of a fresh array (`ArrayObject::fresh`) of `prototype` and `elements`,
@@ -32,19 +32,14 @@ impl Heap {
     #[inline(always)]
     pub(crate) fn alloc_fresh_array(&mut self, prototype: Value, elements: ArrayElements) -> Value {
         let object = ArrayObject::fresh(prototype, elements);
-        self.alloc_slotless_array_of(object, prototype)
+        self.alloc_admitted_array(object, prototype)
     }
 
-    /// `alloc_array` of an array with no named property (`ArrayObject::fresh`: the empty
-    /// shape, no property store), whose admission to the slot-type ledger
-    /// (`admit_object_contents`) has no slot to note or recode.
+    /// Places `object` in the array space once its slots are in the slot-type ledger: a fresh
+    /// array (`ArrayObject::fresh`) has none to note, and `alloc_array` admitted the named
+    /// properties of any other (an arguments object's) first.
     #[inline(always)]
-    pub(super) fn alloc_slotless_array_of(
-        &mut self,
-        object: ArrayObject,
-        prototype: Value,
-    ) -> Value {
-        debug_assert!(object.shape() == 0);
+    pub(super) fn alloc_admitted_array(&mut self, object: ArrayObject, prototype: Value) -> Value {
         self.mark_prototype(prototype);
         self.charge_array_payload(array_payload_bytes(&object));
         #[cfg(feature = "profile-aggregate")]
@@ -85,7 +80,7 @@ impl Heap {
             None => ArrayElements::from_fn(len, element),
         };
         let object = ArrayObject::fresh(prototype, elements);
-        self.alloc_slotless_array_of(object, prototype)
+        self.alloc_admitted_array(object, prototype)
     }
 
     /// A new array of `prototype` holding `len` holes as a double backing
@@ -96,7 +91,7 @@ impl Heap {
     pub(crate) fn alloc_holes_array(&mut self, prototype: Value, len: usize) -> Value {
         let elements = ArrayElements::double_holes(len);
         let object = ArrayObject::fresh(prototype, elements);
-        self.alloc_slotless_array_of(object, prototype)
+        self.alloc_admitted_array(object, prototype)
     }
 
     /// `alloc_literal_array` of `len` copies of `value`, whose fallback is one slice-filled
@@ -114,7 +109,7 @@ impl Heap {
             None => ArrayElements::filled(len, value),
         };
         let object = ArrayObject::fresh(prototype, elements);
-        self.alloc_slotless_array_of(object, prototype)
+        self.alloc_admitted_array(object, prototype)
     }
 
     /// A new array of `prototype`, with no properties, whose elements are the values of `parts`
@@ -133,7 +128,7 @@ impl Heap {
             None => ArrayElements::from_parts(parts),
         };
         let object = ArrayObject::fresh(prototype, elements);
-        self.alloc_slotless_array_of(object, prototype)
+        self.alloc_admitted_array(object, prototype)
     }
 
     /// The allocation ledger's charge for one cell owning `payload` bytes beyond its slot, of

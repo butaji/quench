@@ -51,7 +51,7 @@ impl Vm {
             return Err(self.type_error(p, "Options must be an object".into()));
         }
         let calendar_name = self.temporal_option_string(p, value, "calendarName")?;
-        let fractional_value = self.get_option_property(p, value, "fractionalSecondDigits")?;
+        let fractional_value = read_option(self, p, value, "fractionalSecondDigits")?;
         let fractional_is_number = fractional_value.as_number().is_some();
         let fractional_text = self.option_text(p, fractional_value)?;
         let offset = self.temporal_option_string(p, value, "offset")?;
@@ -98,7 +98,7 @@ impl Vm {
         options: Value,
         name: &str,
     ) -> Result<Option<String>, JsError> {
-        let value = self.get_option_property(p, options, name)?;
+        let value = read_option(self, p, options, name)?;
         if value.is_undefined() {
             Ok(None)
         } else {

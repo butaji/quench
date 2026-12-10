@@ -40,6 +40,8 @@ pub mod js_step_head;
 mod layout_offset_checks;
 /// The stencil layout numbers, one source for the stencils (`#[path]`) and the runtime's const checks.
 pub mod layout_offsets;
+/// The native record layouts `layout_offsets` re-exports, shared with the stencils.
+pub mod native_record_layouts;
 /// The object, array and record words (storage forms, tags, prototype ranges, record blocks), shared with the stencils.
 pub mod object_encoding;
 /// The head of an object's extras record (inline values, arena start, element backing).
@@ -110,6 +112,8 @@ mod operator_plan;
 pub use operator_plan::{BinaryProbe, RelationProbe, binary_probes, is_relation, relation_probes};
 mod edge;
 pub use edge::Edge;
+mod fact_edge;
+pub use fact_edge::{EdgeEvent, FactEdge};
 
 mod captures;
 pub mod compare;
@@ -121,7 +125,7 @@ pub mod meaning_fast;
 mod meaning_instructions;
 mod meaning_parts;
 pub mod meaning_residual;
-pub use callout::{CallOut, HostStep, NumericUpdate, OperandValues};
+pub use callout::{GeneralBinary, HostStep, KeyedStore, NamedStore, NumericUpdate};
 #[allow(unused_imports)]
 pub use compare::{Comparison, nullish_of};
 pub use concrete::Concrete;
@@ -129,12 +133,12 @@ pub use decode::{DecodeContext, Fields};
 pub use generic::{decide as equality_decided, number_strict_equal};
 #[allow(unused_imports)]
 pub use global::{GlobalBinding, GlobalFrame, lexical_read};
-pub use names::{GlobalName, LocalStep, Protocol};
 #[cfg(not(stencil_build))]
 pub use names::{GlobalLexicalAccess, global_lexical_access};
+pub use names::{GlobalName, LocalStep, Protocol};
 #[allow(unused_imports)]
-pub use numeric::{Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage, Overflow};
-pub use spread::{GatheredCall, Passing};
+pub use numeric::{ArithFrame, Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage, Overflow};
+pub use spread::{GatheredCall, OperandValues, Passing};
 pub mod add;
 pub mod add_plan;
 pub mod builtins;
@@ -189,7 +193,6 @@ pub mod call_complete;
 pub mod call_construct;
 pub mod call_environment;
 pub mod call_getter;
-pub mod runtime_activation;
 pub mod call_iteration;
 pub mod call_keeping;
 pub mod call_leaf;
@@ -204,9 +207,11 @@ pub mod frame;
 pub(crate) mod holder;
 pub mod inlined_call;
 pub(crate) mod iteration;
+pub mod iteration_steps;
 pub mod naming;
 pub(crate) mod native_frame;
 pub mod protocol;
+pub mod runtime_activation;
 /// String.prototype.replace/replaceAll with a string pattern: the plan and the write, once.
 pub(crate) mod string_replace;
 /// String search builtins (indexOf, lastIndexOf, includes, startsWith, endsWith) and cuts (slice, substring, substr).
@@ -254,17 +259,18 @@ mod guard;
 #[cfg(not(stencil_build))]
 pub mod int32;
 pub mod poll;
-mod steps;
-pub mod value;
 /// The residual image's dynamic word (`aot::residual`): boxing and tag rows.
 pub mod residual_word;
+mod steps;
+pub mod value;
 pub use apart::step_apart;
 mod control;
 mod generic;
 #[allow(unused_imports)]
 pub use steps::{
-    RowStep, row_step, step, step_arith, step_back_edge_of, step_flow, step_generic, step_keyed, step_local,
-    step_names, step_number, step_of, step_out_of_line, step_property, step_value,
+    RowStep, row_step, step, step_arith, step_back_edge_of, step_element, step_flow, step_generic, step_keyed,
+    step_literal, step_local, step_names, step_number, step_of, step_out_of_line, step_property,
+    step_value,
     step_wasm_access, step_wasm_float, step_wasm_int, step_wasm_jump, step_wasm_state,
     step_wasm_vector,
 };
@@ -325,9 +331,9 @@ pub use stage::{
 mod register_frame;
 #[allow(unused_imports)]
 pub use register_frame::{
-    Constant, EnvironmentFrame, Frame, HostStepFrame, Step, WasmFrame, WasmRep, jump_if, load_this, logical_not,
-    read_arguments_binding, read_initialized_local, read_local, write_initialized_local,
-    write_local,
+    AllocationFrame, Constant, EnvironmentFrame, Frame, HostStepFrame, Step, WasmFrame, WasmRep, jump_if, load_this,
+    logical_not, read_arguments_binding, read_initialized_local, read_local,
+    write_initialized_local, write_local,
 };
 
 #[path = "staged/miss_routes.rs"]
@@ -341,6 +347,10 @@ pub use fused_rows::*;
 #[path = "staged/fused_chains.rs"]
 mod fused_chains;
 pub use fused_chains::*;
+
+#[path = "staged/fused_index.rs"]
+mod fused_index;
+pub use fused_index::*;
 
 #[path = "staged/fused_settings.rs"]
 mod fused_settings;

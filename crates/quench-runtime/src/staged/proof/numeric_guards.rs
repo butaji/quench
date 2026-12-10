@@ -57,6 +57,7 @@ impl<W: Copy> Int32<W> {
         tagged: W,
         nullish: S::Cond,
         miss: S::Miss,
+        edge: &FactEdge<'_>,
     ) -> Option<W>
     where
         S::Miss: Copy,
@@ -70,7 +71,7 @@ impl<W: Copy> Int32<W> {
             },
             #[inline(always)]
             |stage| {
-                let number = Float64::guard(stage, tagged, miss)?;
+                let number = Float64::guard(stage, tagged, miss, edge)?;
                 stage.to_int32(number.0, miss)
             },
         )

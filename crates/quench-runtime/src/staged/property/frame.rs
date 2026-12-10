@@ -40,12 +40,6 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         None
     }
 
-    /// The base of the object record table, which prototype reads and stores address.
-    #[inline(always)]
-    fn object_records(&mut self, _stage: &mut S) -> Option<S::Word> {
-        None
-    }
-
     /// The bound `this` a field access names; a frame whose entry proved it bound answers it
     /// without the test. An unbound `this` leaves at `miss`.
     #[inline(always)]
@@ -322,7 +316,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
     ) -> Option<()> {
         None
     }
-    /// The VM's Math call of `callee` on the first `count` of `arguments` (`CallOut`'s Math
+    /// The VM's Math call of `callee` on the first `count` of `arguments` (a Math
     /// function of Numbers, `number::math_inline_call`), which runs no guest code: the value, or
     /// `None` where the call is not one the frame computes in place. The callee's identity is
     /// the VM's, read from the function record, so no row names the native.
@@ -433,6 +427,13 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         _miss: S::Miss,
     ) -> Option<(S::Word, Self::Fact)> {
         None
+    }
+
+    /// Whether the frame answers `index_get_host` at all. Only a concrete frame may answer `false`:
+    /// the read then leaves with no code made for its miss.
+    #[inline(always)]
+    fn reads_index_host(&self) -> bool {
+        true
     }
 
     /// `base[key]` where no dense or typed element read answers it: a hole read through the

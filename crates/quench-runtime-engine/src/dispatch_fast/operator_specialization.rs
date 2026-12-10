@@ -69,7 +69,33 @@ pub(super) fn specialize_plain_operators(
             kinds,
             speculating,
         );
+        quicken_fixed_unary(instruction, &mut records[pc]);
     }
+}
+
+/// Gives a plain `Unary` record of a Number operator (`+`, `-`) or a string part's operator that still runs
+/// its generated row with no accumulator field its operator's `fixed_unary_row`, which neither decodes nor
+/// dispatches on it.
+fn quicken_fixed_unary(instruction: WideInstruction, record: &mut LaneInstruction) {
+    use oxc_ast::ast::UnaryOperator::{UnaryNegation, UnaryPlus};
+    use quench_runtime::bytecode::{UNARY_ADD_OPERAND_STRING, UNARY_TO_STRING_PRIMITIVE};
+    const OP: u16 = quench_runtime::staged::UNARY_ROW;
+    const NEGATION: u32 = UnaryNegation as u32;
+    const PLUS: u32 = UnaryPlus as u32;
+    if plain_row_accumulator::<OP>(record.handler) != Some(0)
+        || instruction.result_flags() != 0
+        || instruction.numeric_local_target().is_some()
+    {
+        return;
+    }
+    let handler: Handler = match instruction.unary_operator() {
+        NEGATION => lane_frame::fixed_unary_row::<OP, { NEGATION as u8 }>,
+        PLUS => lane_frame::fixed_unary_row::<OP, { PLUS as u8 }>,
+        UNARY_TO_STRING_PRIMITIVE => lane_frame::fixed_unary_row::<OP, { UNARY_TO_STRING_PRIMITIVE as u8 }>,
+        UNARY_ADD_OPERAND_STRING => lane_frame::fixed_unary_row::<OP, { UNARY_ADD_OPERAND_STRING as u8 }>,
+        _ => return,
+    };
+    record.handler = handler as *const ();
 }
 
 /// The generic operator row of record `record`, the record at `pc` running `instruction`, where the
@@ -84,7 +110,7 @@ fn specialize_operator_record(
     speculating: &mut Vec<(u32, *const (), *const ())>,
 ) {
     use lane_frame::OPERANDS_REGISTER_INT32;
-    let Some(acc) = plain_operator_accumulator(record.handler) else {
+    let Some(acc) = plain_row_accumulator::<{ quench_runtime::staged::BINARY_ROW }>(record.handler) else {
         return;
     };
     if accumulator_free && acc != 0 {
@@ -120,12 +146,12 @@ fn equality_row_of(acc: usize, operator: u32) -> Option<Handler> {
     })
 }
 
-/// The accumulator index (`0` none, `1` B, `2` C) of a plain `Binary` record still running its
+/// The accumulator index (`0` none, `1` B, `2` C) of a plain record of row `ROW` still running its
 /// generated row, or `None` once another row has taken the record.
-fn plain_operator_accumulator(handler: *const ()) -> Option<usize> {
+fn plain_row_accumulator<const ROW: u16>(handler: *const ()) -> Option<usize> {
     macro_rules! row_at {
         ($acc:expr) => {
-            generated_row!(quench_runtime::staged::BINARY_ROW, $acc, FLAG_UNREAD) as Handler
+            generated_row!(ROW, $acc, FLAG_UNREAD) as Handler
                 as *const ()
         };
     }

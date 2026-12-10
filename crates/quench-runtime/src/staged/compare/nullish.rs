@@ -31,7 +31,7 @@ fn nullish_value(kind: ValueType) -> Value {
 /// The nullish comparison `(expected, strict, negated)` of the tested operand, as a comparison jump that
 /// `negate`s its outcome sees it: the equal edge is the one the jump's taken edge names.
 #[inline(always)]
-pub(super) fn nullish_outcome<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn nullish_outcome<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     tested: Operand,
@@ -51,7 +51,7 @@ pub(super) fn nullish_outcome<S: NumericStage, F: NumericFrame<S>>(
 /// already decides it folds the test, else the word's tag does, and the equal edge refines the
 /// register. A heap cell an IsHTMLDDA object may be leaves at the miss edge.
 #[inline(always)]
-fn nullish<S: NumericStage, F: NumericFrame<S>>(
+fn nullish<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     tested: Operand,
@@ -89,7 +89,7 @@ fn nullish<S: NumericStage, F: NumericFrame<S>>(
 /// Refines the tested `register` on its equal edge to the nullish type the test makes it, and where it is a direct
 /// object (`nullable_object`) on the other edge to the direct object family: that edge's reads of it test no tag.
 #[inline(always)]
-fn refine_nullish<S: NumericStage, F: NumericFrame<S>>(
+fn refine_nullish<S: NumericStage, F: ArithFrame<S>>(
     frame: &mut F,
     register: Register,
     (expected, strict, nullable_object): (ValueType, bool, bool),
@@ -116,7 +116,7 @@ fn refine_nullish<S: NumericStage, F: NumericFrame<S>>(
 /// Whether the tagged `word` is nullish: one compare where it is strictly `expected` (or `null`, where it is a
 /// direct object, which no IsHTMLDDA cell is), else loosely, which may leave at the miss edge.
 #[inline(always)]
-fn nullish_test<S: NumericStage, F: NumericFrame<S>>(
+fn nullish_test<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     word: S::Word,
@@ -163,7 +163,7 @@ fn known_equal(ty: Type, expected: ValueType, strict: bool) -> Option<bool> {
 /// can exist, a legacy heap cell outside the object and array records may be it (equal to both),
 /// which no word decides: it leaves at the miss edge.
 #[inline(always)]
-fn loosely_nullish<S: NumericStage, F: NumericFrame<S>>(
+fn loosely_nullish<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     word: S::Word,

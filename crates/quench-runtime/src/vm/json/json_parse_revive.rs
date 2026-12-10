@@ -1,6 +1,7 @@
 //! Vm JSON: json parse revive.
 
 use super::*;
+use crate::api::DescriptorFields;
 
 impl Vm {
     pub(super) fn json_object(&mut self) -> Value {
@@ -28,10 +29,10 @@ impl Vm {
             let raw_text_value = vm.heap.alloc_string(text);
             vm.with_call_roots([raw_text_value], |vm| {
                 let key = vm.heap.alloc_string(vm.atom_name(raw_atom).into());
-                let descriptor = PropertyDescriptorRecord {
+                let descriptor = DescriptorFields::<Value> {
                     writable: Some(false),
                     configurable: Some(false),
-                    ..PropertyDescriptorRecord::data(raw_text_value)
+                    ..DescriptorFields::<Value>::data(raw_text_value)
                 };
                 vm.define_own_property_record(p, object, key, descriptor)?;
                 vm.object_prevent_extensions(p, &[object])
@@ -308,7 +309,7 @@ impl Vm {
                         p,
                         holder,
                         key,
-                        PropertyDescriptorRecord::data(value),
+                        DescriptorFields::<Value>::data(value),
                     )
                     .map(|_| ())
                 }

@@ -224,11 +224,11 @@ impl Vm {
     ) -> bool {
         // The caller proved `object` an extensible ordinary object of `shape` whose prototype
         // `link` names.
-        let Some((set, cache)) = self.field_add_entry_for(site, shape, atom, link) else {
+        let Some((set, cache, proved)) = self.field_add_entry_for(site, shape, atom, link) else {
             return false;
         };
         let (target_shape, slot, transition) = (cache.target_shape, cache.slot, cache.transition());
-        if !cache.proof_holds(link) && !self.prove_field_add_chain(set, shape, atom, link) {
+        if !proved && !self.prove_field_add_chain(set, shape, atom, link) {
             return false;
         }
         // An object record outside dictionary storage, whose exact shape is the entry's source
@@ -274,7 +274,7 @@ impl Vm {
     }
 
     /// `field_add_entry` for a receiver whose prototype `link` names: the entry whose chain
-    /// proof holds for it where the site keeps one (`FieldAddCacheSet::find_for`).
+    /// proof holds for it where the site keeps one, and whether it holds (`FieldAddCacheSet::find_for`).
     #[inline(always)]
     pub(super) fn field_add_entry_for(
         &self,
@@ -282,17 +282,16 @@ impl Vm {
         shape: u32,
         atom: Atom,
         link: ProtoLink,
-    ) -> Option<(usize, &FieldAddCache)> {
+    ) -> Option<(usize, &FieldAddCache, bool)> {
         // SAFETY: as `field_add_entry`'s.
         let set = unsafe { self.field.add_indices.get_unchecked(site) };
         if set == NO_FIELD_ADD_SET {
             return None;
         }
         let set = set as usize;
-        Some((
-            set,
-            unsafe { self.field.add_sets.get_unchecked(set) }.find_for(shape, atom, link)?,
-        ))
+        let (cache, proved) =
+            unsafe { self.field.add_sets.get_unchecked(set) }.find_for(shape, atom, link)?;
+        Some((set, cache, proved))
     }
 
     /// Adds `atom` to `object` of `shape` at `slot` by a cached transition to `target_shape`.

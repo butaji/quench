@@ -12,27 +12,6 @@ use super::*;
 /// The index of the first guest argument in argv: the executable and the entry's path precede it.
 const GUEST_ARGV_START: usize = 2;
 
-/// The status of the process that builds a startup snapshot or image, or dumps one, when its
-/// environment selects that.
-fn startup_build_mode() -> Option<Result<ExitCode, String>> {
-    // A process started to build a startup snapshot builds it instead (`startup_snapshot`);
-    // its bootstrap cannot read the environment, so the variable stays out of the snapshot.
-    if let Some(path) = std::env::var_os(crate::host::startup_snapshot::SNAPSHOT_BUILD_ENV) {
-        return Some(
-            crate::host::startup_snapshot::build(Path::new(&path)).map(|()| ExitCode::SUCCESS),
-        );
-    }
-    if let Some(path) = std::env::var_os(crate::host::startup_image::IMAGE_BUILD_ENV) {
-        return Some(
-            crate::host::startup_image::build(Path::new(&path)).map(|()| ExitCode::SUCCESS),
-        );
-    }
-    if crate::host::startup_image::dumping() {
-        return Some(crate::host::startup_image::dump());
-    }
-    None
-}
-
 /// The status of a command line that its startup environment or its options refuse before any
 /// entry is read.
 fn startup_refusal(args: &[String]) -> Result<Option<ExitCode>, String> {
@@ -140,9 +119,6 @@ fn residual_status(
 pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<ExitCode, String> {
     #[cfg(feature = "profile-memory")]
     profile_startup_boundary("node_cli_entry");
-    if let Some(status) = startup_build_mode() {
-        return status;
-    }
     crate::host::resident_pages::map_touched_pages_only();
     let args = arguments.into_iter().collect::<Vec<_>>();
     let check = args

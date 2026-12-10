@@ -4,7 +4,7 @@
 
 use super::element_rows::ElementView;
 use super::elements::DenseView;
-use super::{PropertyFrame, Stage, value};
+use super::{ArithFrame, KeyedStore, PropertyFrame, Stage, value};
 use crate::bytecode::{Operand, Register};
 
 /// The element frame's contract for a stencil. The only method a stencil frame must override is
@@ -14,7 +14,40 @@ use crate::bytecode::{Operand, Register};
 /// the fast-then-host join), so they are not overrides. `index_get_host` is declared on `PropertyFrame`,
 /// which this trait extends, and refuses there (`None`); `stored` is the same fast-then-slow join as
 /// `element_probed`. Neither is redeclared here, since a second declaration would make the call ambiguous.
-pub trait ElementFrame<S: Stage>: PropertyFrame<S> {
+pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
+    /// Whether a store row its plan leaves takes the VM's store in place (`field_store`, `element_store`). A frame
+    /// that keeps declining answers `false`, and the row stays unresolved.
+    #[inline(always)]
+    fn general_stores(&self) -> bool {
+        false
+    }
+
+    /// Whether a load row its plan leaves takes the VM's read in place (`field_load`, `element_load`). A frame
+    /// that keeps declining answers `false`, and the row stays unresolved.
+    #[inline(always)]
+    fn general_loads(&self) -> bool {
+        false
+    }
+
+    /// The VM's indexed read of `base[key]` (`Vm::load_element_step`) into `destination`, a symbol key's getter in
+    /// place as `field_load`'s. `None` where the frame has no host, or the read raised or pushed its getter.
+    #[inline(always)]
+    fn element_load(
+        &mut self,
+        _stage: &mut S,
+        _operands: [Operand; 2],
+        _destination: Register,
+    ) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+
+    /// The VM's keyed store `store`: a placeholder word where it stored. `None` where the frame has no host, or the
+    /// store raised, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn element_store(&mut self, _stage: &mut S, _store: KeyedStore) -> Option<S::Word> {
+        None
+    }
+
     /// The dense view of the array in base register `base` that the frame's array storage proofs
     /// hold, its readable elements, or its writable ones where `writable` (a store replacing in
     /// place). A frame that proves no storage answers `None`, and the access takes its own proof.

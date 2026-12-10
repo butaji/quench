@@ -94,8 +94,8 @@ impl std::fmt::Debug for EncodedRecords {
     }
 }
 
-/// Bytes a host kept for a compiled program (`Host::kept_compiled_program`), which the program
-/// decoded from them keeps for as long as it lives.
+/// Bytes a program was decoded from (its compact form, or a snapshot's), which the program keeps
+/// for as long as it lives.
 pub type KeptBytes = std::rc::Rc<dyn AsRef<[u8]>>;
 
 /// That a program is valid without validating it: this build's compiler output, compiled and

@@ -18,14 +18,15 @@ script_handler! {
             FieldSiteTier::Inherited => returning_field_hit::<RETURNING_FIELD_INHERITED>(unsafe { vm(cx) }, code, object, i.c),
             FieldSiteTier::Nested | FieldSiteTier::General | FieldSiteTier::Getter | FieldSiteTier::Polymorphic => None,
         });
-        let Some(value) = value else {
+        // An own hit binds the row's hint, which reads it from now on.
+        if let (Some(_), FieldSiteTier::Own, Some(object)) = (value, tier, object) {
+            local_fields::bind_local_field_hint(cx, ip, object, i.c);
+        }
+        // A read the site's tier does not hold (another shape, an array's length) that runs no guest code.
+        let plain = || object.and_then(|object| plain_field_in_lane(unsafe { vm(cx) }, object, i.imm()));
+        let Some(value) = value.or_else(plain) else {
             sibling!(row_get_field_miss, r, ip, Carried::script(cx))
         };
-        // An own hit binds the row's hint, which reads it from now on: this read is the row's.
-        if let (FieldSiteTier::Own, Some(object)) = (tier, object) {
-            local_fields::bind_local_field_hint(cx, ip, object, i.c);
-            resume!(cx, general_step(cx, r, ip, Carried::script(cx)))
-        }
         r.set(i.a, value);
         next!(cx, r, following(ip), Carried::script(cx))
     }
@@ -112,4 +113,15 @@ pub(super) enum PrivateRead {
     Value(Value),
     /// A private accessor's getter, called with the object.
     Getter(Value, Value),
+}
+
+/// A named read of `object` that runs no guest code: an array's or a string's `length`, else the data property the
+/// plain chain holds (`Vm::plain_named_get`); `None` leaves it to the general read.
+fn plain_field_in_lane(vm: &Vm, object: Value, atom: u32) -> Option<Value> {
+    if atom == vm.atom.length {
+        return vm
+            .array_length_value(object)
+            .or_else(|| vm.string_length_value(object));
+    }
+    vm.plain_named_get(object, atom)
 }

@@ -168,7 +168,19 @@ fn environment_getter_in_lane(
     let Some(this) = call_this_in_lane(vm, &target, base) else {
         return Some(Err(exit(ip)));
     };
-    Some(step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LaneEnvironmentCall { cx, r, ip, target: &target, passed: &[], this, constructs: false }, ()))
+    Some(step_activation_of(
+        &mut Concrete::new(std::ptr::null()),
+        &mut LaneEnvironmentCall {
+            cx,
+            r,
+            ip,
+            target: &target,
+            passed: &[],
+            this,
+            constructs: false,
+        },
+        (),
+    ))
 }
 
 /// A `GetField` record's value where caches answer it (`LaneFrame::cached_read`): one read of a

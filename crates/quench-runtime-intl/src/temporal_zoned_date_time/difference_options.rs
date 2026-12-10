@@ -6,7 +6,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         options: Value,
-    ) -> Result<ZonedDateTimeDifferenceOptions, JsError> {
+    ) -> Result<DifferenceOptions, JsError> {
         if !options.is_undefined() && !self.is_object_like(options) {
             return Err(self.type_error(p, "Invalid options".into()));
         }
@@ -14,7 +14,7 @@ impl Vm {
         let increment = self.read_difference_increment(p, options)?;
         let rounding_mode = self
             .difference_option_string(p, options, "roundingMode")?
-            .unwrap_or_else(|| "trunc".to_owned());
+            .unwrap_or_else(|| DEFAULT_ROUNDING_MODE.to_owned());
         let smallest_value = self
             .difference_option_string(p, options, "smallestUnit")?
             .unwrap_or_else(|| "nanosecond".to_owned());
@@ -28,7 +28,7 @@ impl Vm {
                 .ok_or_else(|| self.range_error(p, "Invalid largestUnit".into()))?
         };
         self.validate_difference_options(p, (smallest, largest), &rounding_mode, increment)?;
-        Ok(ZonedDateTimeDifferenceOptions {
+        Ok(DifferenceOptions {
             largest,
             smallest,
             increment,
@@ -70,7 +70,7 @@ impl Vm {
         if options.is_undefined() {
             Ok(Value::UNDEFINED)
         } else {
-            self.get_option_property(p, options, name)
+            read_option(self, p, options, name)
         }
     }
 
@@ -140,7 +140,7 @@ impl Vm {
         native: Native,
         left: &ZonedDateTimeRecord,
         right: &ZonedDateTimeRecord,
-        options: &ZonedDateTimeDifferenceOptions,
+        options: &DifferenceOptions,
     ) -> Result<Value, JsError> {
         let direction = if native == Native::TemporalZonedDateTimeSince {
             -1_i128

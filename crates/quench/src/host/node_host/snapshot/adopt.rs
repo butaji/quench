@@ -35,7 +35,6 @@ impl NodeHost {
                 &mut fresh.native_program_resolver,
             );
         }
-        adopt(&mut self.compile_cache, &mut fresh.compile_cache);
         adopt(&mut self.capabilities, &mut fresh.capabilities);
         adopt(&mut self.commonjs_entry, &mut fresh.commonjs_entry);
         adopt(&mut self.inline_source, &mut fresh.inline_source);

@@ -295,9 +295,6 @@ impl Traits {
     pub(crate) const REGISTER_ROW: Self = Self(0, 1 << 2);
     /// An op the general step does nothing for (`Nop`), or that is never dispatched (`Wide`, the wide marker).
     pub(crate) const NO_STEP: Self = Self(0, 1 << 3);
-    /// An op whose step is its owner's own (`Vm::owner_step`) alone, with no staged row first: an environment
-    /// local's load or store and a by-name store.
-    pub(crate) const OWNER_ONLY: Self = Self(0, 1 << 4);
     /// An op its staged row decides on the interpreter's frame alone, which never declines: the general step
     /// runs the row and nothing else.
     pub(crate) const ROW_ONLY: Self = Self(0, 1 << 5);

@@ -1,4 +1,4 @@
-//! The call-out rows in compiled mode (`staged::CallOut`): a lane body decides a row's common case
+//! The host-step rows in compiled mode (`Operation::host_step`): a lane body decides a row's common case
 //! by words and calls the VM's own operation for the rest, so every program prints what the
 //! interpreter prints, including the slow cases: string and BigInt equality, a symbol or
 //! object property key, and the iterator protocol over a generator.

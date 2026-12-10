@@ -81,14 +81,29 @@ pub(in crate::dispatch_fast) unsafe fn frame_call_activation(
     if unsafe { (*cx).script_calls }
         && let Some(target) = vm.in_loop_call_target(code, callee)
     {
-        return push_frame_call_in_lane(cx, r, ip, i, target, callee, this, FrameCallArguments::Window(0));
+        return push_frame_call_in_lane(
+            cx,
+            r,
+            ip,
+            i,
+            target,
+            callee,
+            this,
+            FrameCallArguments::Window(0),
+        );
     }
     started_call_in_lane(cx, r, ip, i, callee)
 }
 
 /// A callee the general loop does not push as a body: an async body's job or a generator's window started
 /// in place; any other leaves the lane, its record resolving anew.
-fn started_call_in_lane(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, callee: Value) -> Resumed {
+fn started_call_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    callee: Value,
+) -> Resumed {
     super::start_async_call_in_lane(cx, r, ip, i, callee)
         .or_else(|| generator_windows::start_called_generator(cx, r, ip, i, callee))
         .unwrap_or_else(|| {
@@ -98,7 +113,11 @@ fn started_call_in_lane(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInst
 }
 
 /// `frame_call_row`, installed as record `i`'s handler at `ip` from now on.
-pub(in crate::dispatch_fast) fn frame_call_form(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction) -> Option<Handler> {
+pub(in crate::dispatch_fast) fn frame_call_form(
+    cx: *mut LaneContext,
+    ip: Ip,
+    i: &LaneInstruction,
+) -> Option<Handler> {
     let row = frame_call_row(cx, i)?;
     requicken(ip, row);
     Some(row)
@@ -106,12 +125,16 @@ pub(in crate::dispatch_fast) fn frame_call_form(cx: *mut LaneContext, ip: Ip, i:
 
 /// The frame call row of record `i` (`CallForm::frame`), returning its callee's completion where the record
 /// does; `None` for a returning record the lane does not admit (`returning_call_admitted`).
-pub(in crate::dispatch_fast) fn frame_call_row(cx: *mut LaneContext, i: &LaneInstruction) -> Option<Handler> {
+pub(in crate::dispatch_fast) fn frame_call_row(
+    cx: *mut LaneContext,
+    i: &LaneInstruction,
+) -> Option<Handler> {
     use protocol_misses::script_call::{FRAME, RETURNS};
     if i.a & quench_runtime::bytecode::RETURN_REGISTER == 0 {
         return Some(call_row::<{ protocol_family::SCRIPT_CALL | FRAME as u16 }>());
     }
-    returning_call_admitted(cx).then(|| call_row::<{ protocol_family::SCRIPT_CALL | (FRAME | RETURNS) as u16 }>())
+    returning_call_admitted(cx)
+        .then(|| call_row::<{ protocol_family::SCRIPT_CALL | (FRAME | RETURNS) as u16 }>())
 }
 
 /// Whether the lane runs a frame call to its target itself. A callee of another program runs in the
@@ -191,7 +214,13 @@ fn loop_frame_in_lane(call: &FrameCall, vm: &mut Vm) -> Resumed {
         unsafe { &*arguments },
         call.i.a & quench_runtime::bytecode::REGISTER_MASK,
     );
-    pushed_frame_in_lane(call.cx, vm, (frame, call_pc, call.ip), call.returns(), pushed)
+    pushed_frame_in_lane(
+        call.cx,
+        vm,
+        (frame, call_pc, call.ip),
+        call.returns(),
+        pushed,
+    )
 }
 
 /// The values a pushed frame copies: the call window's past the forwarded call's `skip` (its own

@@ -42,13 +42,23 @@ fn incoming(function: &ir::Function) -> SecondaryMap<ir::Block, Option<Vec<Incom
     let dfg = &function.dfg;
     let mut incoming: SecondaryMap<ir::Block, Option<Vec<Incoming>>> = SecondaryMap::new();
     let mut opaque = Vec::new();
-    for inst in function.layout.blocks().flat_map(|block| function.layout.block_insts(block)) {
-        let plain = matches!(dfg.insts[inst].opcode(), ir::Opcode::Jump | ir::Opcode::Brif);
-        let destinations = dfg.insts[inst].branch_destination(&dfg.jump_tables, &dfg.exception_tables);
+    for inst in function
+        .layout
+        .blocks()
+        .flat_map(|block| function.layout.block_insts(block))
+    {
+        let plain = matches!(
+            dfg.insts[inst].opcode(),
+            ir::Opcode::Jump | ir::Opcode::Brif
+        );
+        let destinations =
+            dfg.insts[inst].branch_destination(&dfg.jump_tables, &dfg.exception_tables);
         for (at, call) in destinations.iter().enumerate() {
             let block = call.block(&dfg.value_lists);
             match plain {
-                true => incoming[block].get_or_insert_with(Vec::new).push((inst, at)),
+                true => incoming[block]
+                    .get_or_insert_with(Vec::new)
+                    .push((inst, at)),
                 false => opaque.push(block),
             }
         }
@@ -60,7 +70,12 @@ fn incoming(function: &ir::Function) -> SecondaryMap<ir::Block, Option<Vec<Incom
 }
 
 /// The one value other than `param` that `calls` pass as parameter `index`, if they pass exactly one.
-fn sole_argument(dfg: &ir::DataFlowGraph, calls: &[Incoming], index: usize, param: ir::Value) -> Option<ir::Value> {
+fn sole_argument(
+    dfg: &ir::DataFlowGraph,
+    calls: &[Incoming],
+    index: usize,
+    param: ir::Value,
+) -> Option<ir::Value> {
     let mut sole = None;
     for &(inst, at) in calls {
         let call = dfg.insts[inst].branch_destination(&dfg.jump_tables, &dfg.exception_tables)[at];
@@ -77,9 +92,15 @@ fn sole_argument(dfg: &ir::DataFlowGraph, calls: &[Incoming], index: usize, para
 
 /// Drops parameter `index`, `param`, from its block and its argument from `calls`, and makes `param` an alias of
 /// `value`.
-fn remove(dfg: &mut ir::DataFlowGraph, calls: &[Incoming], index: usize, (param, value): (ir::Value, ir::Value)) {
+fn remove(
+    dfg: &mut ir::DataFlowGraph,
+    calls: &[Incoming],
+    index: usize,
+    (param, value): (ir::Value, ir::Value),
+) {
     for &(inst, at) in calls {
-        let destinations = dfg.insts[inst].branch_destination_mut(&mut dfg.jump_tables, &mut dfg.exception_tables);
+        let destinations =
+            dfg.insts[inst].branch_destination_mut(&mut dfg.jump_tables, &mut dfg.exception_tables);
         destinations[at].remove(index, &mut dfg.value_lists);
     }
     dfg.remove_block_param(param);
@@ -96,9 +117,12 @@ mod tests {
     /// it returns what the header holds.
     fn looping(changes: bool) -> ir::Function {
         let mut signature = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
-        signature.params.extend([AbiParam::new(types::I64), AbiParam::new(types::I64)]);
+        signature
+            .params
+            .extend([AbiParam::new(types::I64), AbiParam::new(types::I64)]);
         signature.returns.push(AbiParam::new(types::I64));
-        let mut function = ir::Function::with_name_signature(ir::UserFuncName::default(), signature);
+        let mut function =
+            ir::Function::with_name_signature(ir::UserFuncName::default(), signature);
         let mut context = FunctionBuilderContext::new();
         let mut builder = FunctionBuilder::new(&mut function, &mut context);
         let [entry, header, back, exit] = [(); 4].map(|_| builder.create_block());
@@ -110,11 +134,17 @@ mod tests {
         builder.switch_to_block(header);
         builder.ins().brif(y, back, &[], exit, &[]);
         builder.switch_to_block(back);
-        builder.ins().jump(header, &[if changes { y } else { held }.into()]);
+        builder
+            .ins()
+            .jump(header, &[if changes { y } else { held }.into()]);
         builder.switch_to_block(exit);
         builder.ins().return_(&[held]);
         builder.seal_all_blocks();
-        builder.finalize(quench_runtime::vm::jit_backend::target_isa().unwrap().frontend_config());
+        builder.finalize(
+            quench_runtime::vm::jit_backend::target_isa()
+                .unwrap()
+                .frontend_config(),
+        );
         function
     }
 

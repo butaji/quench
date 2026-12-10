@@ -96,7 +96,9 @@ impl ElementFrame<Concrete> for Probe {
 
 impl crate::staged::CallFrame<Concrete> for Probe {}
 
-impl NumericFrame<Concrete> for Probe {
+impl crate::staged::AllocationFrame<Concrete> for Probe {}
+
+impl ArithFrame<Concrete> for Probe {
     fn int_operand(
         &mut self,
         _stage: &mut Concrete,
@@ -125,6 +127,8 @@ impl NumericFrame<Concrete> for Probe {
     fn int_fact(&self) {}
     fn number_fact(&self) {}
 }
+
+impl NumericFrame<Concrete> for Probe {}
 
 /// An array of `elements` in `heap`, and a probe frame holding it in register 0 and `key` in 1.
 fn array_of(heap: &mut Heap, elements: &[Value]) -> Value {

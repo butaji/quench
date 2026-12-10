@@ -2,7 +2,7 @@
 use super::frame::ClosedFrame;
 use super::*;
 
-impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     /// The operator's value the caller computed at the program's edge (`ClosedPlans::host`).
     fn general_unary(
         &mut self,
@@ -10,6 +10,16 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         _operator: u32,
         _source: Register,
     ) -> Option<(ir::Value, Rep)> {
+        self.plans.host
+    }
+
+    /// The operator's value the caller computed at the program's edge (`ClosedPlans::host`).
+    fn general_binary(&mut self, _stage: &mut Emit<'_, '_>, _binary: staged::GeneralBinary) -> Option<(ir::Value, Rep)> {
+        self.plans.host
+    }
+
+    /// The decision the caller made at the program's edge (`ClosedPlans::host`).
+    fn general_decision(&mut self, _stage: &mut Emit<'_, '_>, _binary: staged::GeneralBinary) -> Option<(ir::Value, Rep)> {
         self.plans.host
     }
 
@@ -163,6 +173,8 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         Rep::Float64
     }
 }
+
+impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {}
 
 /// `operation` emitted into `builder` by its staged Number row (`staged::numeric::step`) over the caller's
 /// `homes`, its word (a relation's condition, which defines no register): `Err(Residue)` where the row left or emitted a guard the facts did not decide, which the caller

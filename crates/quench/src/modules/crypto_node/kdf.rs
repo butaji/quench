@@ -79,10 +79,21 @@ fn pbkdf2_bytes(c: &mut Context<'_>, parameters: Pbkdf2Parameters) -> Outcome {
         iterations,
         length,
     } = parameters;
-    let derived =
-        crate::modules::crypto_pbkdf2::derive(&digest, &password, &salt, iterations, length);
-    let derived = derived.map_err(|stack| derive_failed(c, &stack))?;
-    super::buffer(c, derived.to_vec())
+    let bytes = pbkdf2_output(c, &digest, &password, &salt, iterations, length)?;
+    super::buffer(c, bytes)
+}
+
+/// PBKDF2's output bytes for a digest already fetched.
+fn pbkdf2_output(
+    c: &mut Context<'_>,
+    digest: &crate::modules::crypto_digest::Digest,
+    password: &[u8],
+    salt: &[u8],
+    iterations: u32,
+    length: usize,
+) -> Result<Vec<u8>, RootedError> {
+    let derived = crate::modules::crypto_pbkdf2::derive(digest, password, salt, iterations, length);
+    Ok(derived.map_err(|stack| derive_failed(c, &stack))?.to_vec())
 }
 
 /// `crypto.pbkdf2Sync(password, salt, iterations, keylen, digest)`.
@@ -349,7 +360,7 @@ fn hkdf_parameters(c: &mut Context<'_>, args: &[RootId]) -> Result<HkdfParameter
         return Err(errors::out_of_range(
             c,
             "info",
-            "must not contain more than 1024 bytes",
+            &format!("must not contain more than {HKDF_MAX_INFO_BYTES} bytes"),
             size,
         ));
     }
@@ -399,9 +410,7 @@ pub(crate) fn pbkdf2_derive(
     length: usize,
 ) -> Result<Vec<u8>, RootedError> {
     let digest = digest(c, digest_name)?;
-    let derived =
-        crate::modules::crypto_pbkdf2::derive(&digest, password, salt, iterations, length);
-    Ok(derived.map_err(|stack| derive_failed(c, &stack))?.to_vec())
+    pbkdf2_output(c, &digest, password, salt, iterations, length)
 }
 
 fn hkdf_bytes(c: &mut Context<'_>, parameters: HkdfParameters) -> Outcome {

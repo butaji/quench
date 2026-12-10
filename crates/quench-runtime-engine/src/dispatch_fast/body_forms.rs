@@ -3,11 +3,12 @@
 //! the decode gave, so a register call, a known call, a method call and a construction run the
 //! same helper. The running activation's registers, `this` and function come from the running
 //! body, which a native callee's frame makes the innermost (`native_frames::in_innermost_frame`).
+use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 use super::*;
-use quench_runtime::staged::call_activation::step_entry_of;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::Register;
+use quench_runtime::staged::call_activation::step_entry_of;
 use quench_runtime::staged::protocol::fill_call;
 use quench_runtime::staged::{
     Arguments, Callee, Concrete, DecodeContext, FunctionId, Invocation, Passed, Receiver,
@@ -15,7 +16,7 @@ use quench_runtime::staged::{
 use quench_runtime::vm::field_cache::FieldCacheProbe;
 
 /// Values a call gathers from its register list, kept inline up to what a call usually passes.
-pub(crate) type Gathered = SmallVec<[Value; GATHERED_INLINE_VALUES]>;
+pub(crate) type Gathered = SmallVec<[Value; INLINE_ARGUMENTS]>;
 
 /// The values a call passes: a window's, in place, or a list's, gathered.
 pub(crate) enum Values<'a> {
@@ -209,7 +210,19 @@ impl<'a> BodyCall<'a> {
             Arguments::Window { first, count } => {
                 // SAFETY: the record's window of the registers holds its values.
                 let passed = unsafe { self.registers.0.add(usize::from(first)).cast_const() };
-                step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<false, false> { cx, r: self.registers, ip: self.ip, target, passed, this, constructs }, (count, ()))
+                step_entry_of(
+                    &mut Concrete::new(std::ptr::null()),
+                    &mut LanePlainEntry::<false, false> {
+                        cx,
+                        r: self.registers,
+                        ip: self.ip,
+                        target,
+                        passed,
+                        this,
+                        constructs,
+                    },
+                    (count, ()),
+                )
             }
             Arguments::List(_) => self.push_listed(cx, target, this, constructs),
         }

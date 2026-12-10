@@ -1,20 +1,31 @@
 //! Script call misses: the slow paths of script call records.
 
 use super::*;
-use quench_runtime::staged::call_activation::step_entry_of;
-use quench_runtime::staged::call_activation::step_activation_of;
 use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call_activation::step_activation_of;
+use quench_runtime::staged::call_activation::step_entry_of;
 
 /// The call form a site calls a linked target whose entry is not a plain activation with, from now on:
 /// an environment or keeping activation its own handler, a leaf its leaf form, and any other entry the
 /// out-of-line form, which sorts them out.
 fn entry_call_form(entry: CallEntry, i: &LaneInstruction) -> Handler {
     match entry {
-        CallEntry::Environment => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::ENVIRONMENT as u16 }>(),
-        CallEntry::Settles => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::SETTLES as u16 }>(),
-        CallEntry::Keeps | CallEntry::Gathers => protocol_handler::<{ quench_runtime::bytecode::CALL_ROW as u16 }, ACC_NONE, { protocol_family::ENTRY | protocol_misses::entry::SCRIPT_CALL_KEEPING as u16 }>(),
+        CallEntry::Environment => call_row::<
+            { protocol_family::SCRIPT_CALL | protocol_misses::script_call::ENVIRONMENT as u16 },
+        >(),
+        CallEntry::Settles => call_row::<
+            { protocol_family::SCRIPT_CALL | protocol_misses::script_call::SETTLES as u16 },
+        >(),
+        CallEntry::Keeps | CallEntry::Gathers => protocol_handler::<
+            { quench_runtime::bytecode::CALL_ROW as u16 },
+            ACC_NONE,
+            { protocol_family::ENTRY | protocol_misses::entry::SCRIPT_CALL_KEEPING as u16 },
+        >(),
         entry if entry.leaf_form() != NOT_LEAF => leaf_call_handler(entry, i),
-        _ => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(),
+        _ => {
+            call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(
+            )
+        }
     }
 }
 
@@ -334,7 +345,19 @@ pub(super) fn push_activation_in_lane<const GENERAL: bool, const SETTLES: bool>(
             ImmediateLayout::argument_count((*ip).imm()),
         )
     };
-    step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<GENERAL, SETTLES> { cx, r, ip, target, passed, this, constructs }, (argc, ()))
+    step_entry_of(
+        &mut Concrete::new(std::ptr::null()),
+        &mut LanePlainEntry::<GENERAL, SETTLES> {
+            cx,
+            r,
+            ip,
+            target,
+            passed,
+            this,
+            constructs,
+        },
+        (argc, ()),
+    )
 }
 
 /// The environment activation (`activate_environment_in_lane`) of settling `target`, called at
@@ -349,7 +372,19 @@ fn activate_settling_environment(
     passed: &[Value],
     this: Value,
 ) -> Result<(Registers, Ip), Ip> {
-    let entered = step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LaneEnvironmentCall { cx, r, ip, target, passed, this, constructs: false }, ());
+    let entered = step_activation_of(
+        &mut Concrete::new(std::ptr::null()),
+        &mut LaneEnvironmentCall {
+            cx,
+            r,
+            ip,
+            target,
+            passed,
+            this,
+            constructs: false,
+        },
+        (),
+    );
     let vm = unsafe { vm(cx) };
     // The caller attaches the promise's root to the activation (`SidePayload::Settles`), and
     // releases it where the activation is refused.

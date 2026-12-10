@@ -1,5 +1,6 @@
 use super::*;
 use crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES;
+use crate::temporal_difference_options::{ROUNDING_MODES, read_string_option};
 
 /// The options `toString` reads, validated.
 struct ToStringOptions {
@@ -56,7 +57,7 @@ impl Vm {
             if !fractional_value.is_undefined() {
                 fractional_digits = self.read_fractional_second_digits(p, fractional_value)?;
             }
-            if let Some(mode) = self.read_string_option(p, options, "roundingMode")? {
+            if let Some(mode) = read_string_option(self, p, options, "roundingMode")? {
                 rounding_mode = mode;
             }
             let smallest_atom = self.intern_atom("smallestUnit");
@@ -65,7 +66,7 @@ impl Vm {
                 smallest_unit = Some(self.read_smallest_unit(p, smallest_value)?);
             }
         }
-        if !PLAIN_TIME_ROUNDING_MODES.contains(&rounding_mode.as_str()) {
+        if !ROUNDING_MODES.contains(&rounding_mode.as_str()) {
             return Err(self.range_error(p, "Invalid roundingMode".into()));
         }
         Ok(ToStringOptions {

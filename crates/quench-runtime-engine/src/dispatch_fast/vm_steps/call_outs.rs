@@ -6,7 +6,7 @@ use super::*;
 /// `LANE_CALL_COMPLETED` with the result written to its register, `LANE_CALL_MISSED` where it
 /// raised (the error stashed for the general path, which re-runs the record and raises it), or
 /// `LANE_CALL_LEFT` where guest code it ran made the lane's activations frames, which leave the
-/// body at the next record. A decision (`CallOut::Decide`) completes with `LANE_CALL_HOLDS` where
+/// body at the next record. A decision (`NumericFrame::general_decision`) completes with `LANE_CALL_HOLDS` where
 /// the comparison held.
 pub(crate) unsafe extern "C" fn vm_operation_step(
     _vm: u64,
@@ -36,7 +36,12 @@ unsafe fn vm_operation_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
     let body = code.function(function as usize);
     let instruction = body.widened(body.code[call_pc as usize]);
     let Some(edge) = in_place_in_lane(cx, ip, |vm, code| {
-        vm.call_out_row(code, (function, call_pc as usize + 1), instruction, LaneRegisters(cx))
+        vm.call_out_row(
+            code,
+            (function, call_pc as usize + 1),
+            instruction,
+            LaneRegisters(cx),
+        )
     }) else {
         return raised_step_status(cx, r, ip);
     };
@@ -46,7 +51,11 @@ unsafe fn vm_operation_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
     if after.0 != r.0 {
         let resume = unsafe { call_out_resume((*cx).base, ip, instruction, edge) };
         let result = host_destination(code, instruction);
-        return left_at(cx, resume, result.map_or(Value::UNDEFINED, |register| after.get(register)));
+        return left_at(
+            cx,
+            resume,
+            result.map_or(Value::UNDEFINED, |register| after.get(register)),
+        );
     }
     if holds {
         crate::compiled::LANE_CALL_HOLDS

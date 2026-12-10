@@ -137,23 +137,8 @@ pub(super) fn handle_queue_drain(c: &mut Context<'_>, controller: RootId) -> Don
 }
 
 pub(super) fn call_pull_if_needed(c: &mut Context<'_>, controller: RootId) -> Done {
-    if !should_call_pull(c, controller)? {
-        return Ok(());
-    }
-    if flag(c, controller, PULLING)? {
-        return put_flag(c, controller, PULL_AGAIN, true);
-    }
-    put_flag(c, controller, PULLING, true)?;
-    let object = get(c, controller, SELF)?;
-    let pulled = run_algorithm(c, controller, PULL, &[object])?;
-    upon(
-        c,
-        pulled,
-        Some(Member::PullFulfilled),
-        Some(Member::PullRejected),
-        &[controller],
-    )
-    .map(drop)
+    let due = should_call_pull(c, controller)?;
+    super::super::readable::pull_when(c, controller, due, [Member::PullFulfilled, Member::PullRejected])
 }
 
 /// The element size and constructor of the view a BYOB read fills.

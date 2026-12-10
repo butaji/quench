@@ -128,7 +128,19 @@ fn push_import_activation(
     result: Option<quench_runtime::WasmType>,
 ) -> Resumed {
     let instance = unsafe { (*cx).instance };
-    let (registers, start) = step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<true, false> { cx, r, ip, target, passed: args.as_ptr(), this, constructs: false }, (argc.min(target.params), ()));
+    let (registers, start) = step_entry_of(
+        &mut Concrete::new(std::ptr::null()),
+        &mut LanePlainEntry::<true, false> {
+            cx,
+            r,
+            ip,
+            target,
+            passed: args.as_ptr(),
+            this,
+            constructs: false,
+        },
+        (argc.min(target.params), ()),
+    );
     let view = enter_import_return(cx, instance, memory, result);
     Resumed::At(registers, start, view)
 }

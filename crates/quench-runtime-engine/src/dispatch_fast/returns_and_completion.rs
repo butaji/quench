@@ -225,6 +225,17 @@ pub(super) fn complete_activation_in_lane(
     ) {
         return Some(resumed);
     }
+    complete_unchained_in_lane(cx, ip, value)
+}
+
+/// `complete_activation_in_lane` of an innermost activation no returning chain completes: one whose completion is
+/// flagged (`call_return::ChainCompletion::Flagged`), which the chain's walk declines at its first frame.
+#[inline(always)]
+pub(super) fn complete_unchained_in_lane(
+    cx: *mut LaneContext,
+    ip: Ip,
+    value: Value,
+) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
     let top = vm.lane_stack.top_frame()?;
     let completion = top.completion();

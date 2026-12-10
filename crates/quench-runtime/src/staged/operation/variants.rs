@@ -137,7 +137,7 @@ pub enum Operation<W, P> {
     #[allow(dead_code)] // no opcode decodes to it: a stencil row builds it
     ArrayAppend { array: Register, value: Register },
     /// The empty object, object or array literal, constant array, regexp literal, closure, literal template or string
-    /// concatenation `allocation` makes, defined into `destination`; a due collection leaves at the miss edge (`Frame::allocate_value`).
+    /// concatenation `allocation` makes, defined into `destination`; a due collection leaves at the miss edge (`AllocationFrame::allocate_value`).
     Allocate {
         destination: Register,
         allocation: Allocation,
@@ -148,7 +148,7 @@ pub enum Operation<W, P> {
     #[cfg(not(stencil_build))]
     SuperConstArrayObject2(superinstructions::ConstArrayPair<P>),
     /// Define element `index` of the literal array in `array` as `value` (`DefineArrayElement`), a
-    /// fresh hole of that array; the frame's element definer answers it (`Frame::define_element`).
+    /// fresh hole of that array; the frame's element definer answers it (`AllocationFrame::define_element`).
     DefineElement {
         array: Register,
         index: u32,
@@ -209,7 +209,7 @@ pub enum Operation<W, P> {
     /// Define `destination` as `undefined` (`void`).
     Void { destination: Register },
     /// The VM's unary `operator` (a `UnaryOperator`, or an internal unary test) of register `source`, defining
-    /// `destination` (`CallOut::Unary`): an operator no staged row decides.
+    /// `destination` (`NumericFrame::general_unary`): an operator no staged row decides.
     Unary {
         destination: Register,
         source: Register,

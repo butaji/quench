@@ -58,10 +58,17 @@ fn complete_by_kind_in_lane(
             return_from_in_lane::<false, false, false, true>(cx, value)
                 .map(|(r, next)| Resumed::At(r, next, Carried::script(cx)))
         }
+        // A construction whose result its caller returns (`return new C(…)`) completes the
+        // chain as any activation does, its receiver substituted (`setters::completed_value`).
         Some(Completion::Constructs) => return_from_in_lane::<false, false, true, false>(cx, value)
-            .map(|(r, next)| Resumed::At(r, next, Carried::script(cx))),
-        _ => common_completion_in_lane(cx, ip, value, completion)
+            .map(|(r, next)| Resumed::At(r, next, Carried::script(cx)))
             .or_else(|| complete_activation_in_lane(cx, ip, value)),
+        // Only a plain or crossing innermost can start a returning chain (`call_return::returning_chain`): any other
+        // completion, read once above, skips its walk.
+        Some(Completion::Plain | Completion::Cross) => common_completion_in_lane(cx, ip, value, completion)
+            .or_else(|| complete_activation_in_lane(cx, ip, value)),
+        _ => common_completion_in_lane(cx, ip, value, completion)
+            .or_else(|| complete_unchained_in_lane(cx, ip, value)),
     }
 }
 

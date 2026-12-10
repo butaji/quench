@@ -128,31 +128,6 @@ impl Vm {
         }
     }
 
-    /// `Runner::OwnedRow`: an owner's step, its staged row first, then the owner's own step on a miss.
-    fn run_owned_row(
-        &mut self,
-        p: &ResidualProgram,
-        f: usize,
-        i: WideInstruction,
-        pc: &mut usize,
-        allow_inline_calls: bool,
-    ) -> Result<StepResult, JsError> {
-        match self.step_row_of(
-            p,
-            f,
-            i,
-            pc,
-            allow_inline_calls,
-            crate::staged::DecodeContext::EMPTY,
-        ) {
-            RowRun::Done(_) => return Ok(StepResult::Continue),
-            RowRun::Declined => {}
-            RowRun::Stop(stop) => return stop,
-        }
-        self.owner_step(p, VarOwner::Frame(f), i, *pc)?;
-        Ok(StepResult::Continue)
-    }
-
     /// `Runner::Literal`: a literal's allocation or element definition, its staged row (`decode_literal`), run
     /// completed. Its return flags complete the frame as the record asks. A superinstruction's pair reads its four
     /// parts from the program's table.
@@ -198,7 +173,7 @@ impl Vm {
         Ok(StepResult::Continue)
     }
 
-    /// The runners `step_unlisted` leaves to this helper: the owner, literal, value and flow records, and the Wasm step.
+    /// The runners `step_unlisted` leaves to this helper: the literal, value and flow records, and the Wasm step.
     pub(super) fn step_unlisted_rest(
         &mut self,
         p: &ResidualProgram,
@@ -210,11 +185,6 @@ impl Vm {
     ) -> Result<StepResult, JsError> {
         match runner {
             // An environment local's or a by-name store's owner step, with no row first.
-            Runner::Owner => {
-                self.owner_step(p, VarOwner::Frame(f), i, *pc)?;
-                Ok(StepResult::Continue)
-            }
-            Runner::OwnedRow => self.run_owned_row(p, f, i, pc, allow_inline_calls),
             Runner::Literal => self.run_literal_record(p, f, i, pc, allow_inline_calls),
             Runner::Value => self.run_value_record(p, f, i, pc),
             Runner::Flow => self.run_flow_record(p, f, i, pc, allow_inline_calls),

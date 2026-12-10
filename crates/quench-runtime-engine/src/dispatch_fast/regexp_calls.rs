@@ -1,8 +1,8 @@
 //! `String.prototype.replace` whose result only `.length` reads.
+use super::native_calls::{in_place_site, kept_outcome, window_at};
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::native_calls::{in_place_site, kept_outcome, window_at};
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_native::{InPlaceBody, InPlaceCall, step_in_place_call_of};
 
@@ -47,12 +47,24 @@ struct ReplaceLength<'a> {
 }
 
 impl InPlaceBody<Concrete> for ReplaceLength<'_> {
-    fn in_place_value(&mut self, _stage: &mut Concrete, receiver: u64, arguments: u64, _miss: ()) -> Option<u64> {
+    fn in_place_value(
+        &mut self,
+        _stage: &mut Concrete,
+        receiver: u64,
+        arguments: u64,
+        _miss: (),
+    ) -> Option<u64> {
         let count = usize::from(ImmediateLayout::argument_count(self.i.imm()));
         // SAFETY: `step_in_place_call_of`'s window; the running lane's context, whose program
         // outlives the run.
-        let (args, vm, code) = unsafe { (window_at(arguments, count), vm(self.cx), &*(*self.cx).code) };
-        let outcome = vm.steady_string_replace_length(code, Native::StringReplace, Value::from_bits(receiver), args);
+        let (args, vm, code) =
+            unsafe { (window_at(arguments, count), vm(self.cx), &*(*self.cx).code) };
+        let outcome = vm.steady_string_replace_length(
+            code,
+            Native::StringReplace,
+            Value::from_bits(receiver),
+            args,
+        );
         kept_outcome(&mut self.raised, outcome)
     }
 }

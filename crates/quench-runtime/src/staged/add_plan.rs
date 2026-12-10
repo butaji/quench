@@ -64,7 +64,8 @@ impl Transition {
 }
 
 /// The interpreter's reading of `add_property`: `value` added to object record `record_id` of
-/// `heap` along `transition`; false changes nothing and leaves the add to the VM.
+/// `heap` along `transition`, in the storage `form` the caller read off it (`Transition::form`);
+/// false changes nothing and leaves the add to the VM.
 ///
 /// # Safety
 /// `record_id` names a live object record of `heap`, whose exact shape's storage length is the
@@ -74,11 +75,9 @@ pub unsafe fn concrete_add_property(
     heap: &mut Heap,
     record_id: u32,
     transition: Transition,
+    form: Form,
     value: crate::Value,
 ) -> bool {
-    let Some(form) = transition.form() else {
-        return false;
-    };
     // SAFETY: the caller's contract; the gate reads the heap before any write.
     let record = unsafe { heap.unlogged_object_record(record_id) } as u64;
     let mut stage = Concrete::storing(heap);
@@ -196,8 +195,11 @@ mod tests {
     /// The row's add of `value` to `object` by `transition`.
     fn add_by(heap: &mut Heap, object: Value, transition: Transition, value: Value) -> bool {
         let id = object.direct_object_index().expect("a direct object");
+        let Some(form) = transition.form() else {
+            return false;
+        };
         // SAFETY: a live record of the heap; the row proves its layout.
-        unsafe { concrete_add_property(heap, id, transition, value) }
+        unsafe { concrete_add_property(heap, id, transition, form, value) }
     }
 
     /// The row's add of `value` as the `len`th property of `object`, by the edge `len` to `len + 1`

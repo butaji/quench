@@ -157,8 +157,8 @@ use lane_frame::{
     FLAG_LOOP, FLAG_NAME_GLOBAL, FLAG_NAME_GLOBAL_SCOPED, FLAG_NAME_INTRINSIC, FLAG_NAME_LEXICAL,
     FLAG_NAME_NATIVE, FLAG_NAME_UNDEFINED, FLAG_ROOT, FLAG_SCOPE, FLAG_SET, FLAG_UNREAD,
     FLAG_WINDOW, admits_row, is_row, jump_row, jumps_by_row, name_row, operator_row, plain_row,
-    protocol_family, protocol_handler, returning_operator_miss, returning_operator_row, row_miss,
-    row_near, row_produces,
+    protocol_family, protocol_handler, returning_operator_miss, returning_operator_row, row_near,
+    row_produces,
 };
 use loop_body::LoopBody;
 pub(crate) mod capture_append;
@@ -318,8 +318,8 @@ pub use body_entry::*;
 mod plain_entry;
 #[allow(unused_imports)]
 pub use plain_entry::*;
-mod window_activation;
 mod planned_constructs;
+mod window_activation;
 #[allow(unused_imports)]
 pub use planned_constructs::*;
 #[allow(unused_imports)]
@@ -381,6 +381,7 @@ mod call_target_resolution;
 mod callback_runs;
 mod cross_call_misses;
 mod deferred_callbacks;
+mod environment_steps;
 mod field_define_rows;
 mod field_read_rows;
 mod frame_pushes;
@@ -414,6 +415,7 @@ mod script_call_target_tables;
 mod site_ids;
 mod stack_access;
 mod store_and_loop_rows;
+pub(crate) use miss_handlers::general_step;
 pub use {
     activations::*, call_target_resolution::*, callback_runs::*, deferred_callbacks::*,
     frame_pushes::*, handler_table::*, keeping_calls::*, lane_entry::*, lane_plan_report::*,
@@ -427,7 +429,6 @@ use {
     instruction_words::*, leaf_reads::*, miss_handlers::*, name_resolution_misses::*,
     store_and_loop_rows::*,
 };
-pub(crate) use miss_handlers::general_step;
 pub(crate) use {
     lane_returns::*, lane_thread_state::*, read_memo_rows::*, resumption::*, script_call_misses::*,
     site_ids::*,
@@ -447,7 +448,19 @@ pub(crate) fn activate_passed_in_lane(
     this: Value,
 ) -> Result<(Registers, Ip), Ip> {
     if target.entry == CallEntry::Environment {
-        return quench_runtime::staged::call_activation::step_activation_of(&mut quench_runtime::staged::Concrete::new(std::ptr::null()), &mut LaneEnvironmentCall { cx, r, ip, target, passed, this, constructs: false }, ());
+        return quench_runtime::staged::call_activation::step_activation_of(
+            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+            &mut LaneEnvironmentCall {
+                cx,
+                r,
+                ip,
+                target,
+                passed,
+                this,
+                constructs: false,
+            },
+            (),
+        );
     }
     activate_kept_in_lane::<true>(cx, r, ip, target, passed, this)
 }
@@ -456,12 +469,22 @@ pub(crate) fn activate_passed_in_lane(
 /// `LaneCompleted`): in its result register, or returned from the caller for a call that returns its
 /// result; the general path for `None`.
 #[inline]
-pub(crate) fn native_complete_in_lane(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, value: Option<Value>) -> Resumed {
+pub(crate) fn native_complete_in_lane(
+    cx: *mut LaneContext,
+    ip: Ip,
+    i: &LaneInstruction,
+    value: Option<Value>,
+) -> Resumed {
     let Some(value) = value else {
         return Resumed::Exit(exit(ip));
     };
     let mut call = lane_native_calls::LaneCompleted { cx, ip };
-    quench_runtime::staged::call_complete::step_call_completed_of(&mut quench_runtime::staged::Concrete::new(std::ptr::null()), &mut call, i.a, value.to_bits())
+    quench_runtime::staged::call_complete::step_call_completed_of(
+        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        &mut call,
+        i.a,
+        value.to_bits(),
+    )
 }
 
 /// The staged `BackEdge` row over a frame at a loop's edge (`LaneFrame::at_loop_edge`), which the loop
@@ -469,5 +492,8 @@ pub(crate) fn native_complete_in_lane(cx: *mut LaneContext, ip: Ip, i: &LaneInst
 #[inline]
 pub(crate) fn loop_edge_step(frame: &mut lane_frame::LaneFrame<ACC_NONE>) -> bool {
     let stage = &mut Concrete::new(std::ptr::null());
-    matches!(step_back_edge_of::<BACK_EDGE, _, _>(stage, frame, ()), Step::Value(_))
+    matches!(
+        step_back_edge_of::<BACK_EDGE, _, _>(stage, frame, ()),
+        Step::Value(_)
+    )
 }

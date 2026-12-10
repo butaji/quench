@@ -6,7 +6,9 @@ use super::*;
 mod frame_calls;
 #[path = "async_and_frame_calls/frame_construct.rs"]
 mod frame_construct;
-pub(super) use frame_calls::{frame_call_activation, frame_call_form, frame_call_row, push_frame_call_in_lane};
+pub(super) use frame_calls::{
+    frame_call_activation, frame_call_form, frame_call_row, push_frame_call_in_lane,
+};
 pub(super) use frame_construct::frame_construct_in_lane;
 
 /// `frame_call_in_lane` of an async function the general loop would push as a settling call
@@ -271,4 +273,3 @@ fn caller_completion_value(vm: &mut Vm, call: &PendingGeneralCall, value: Value)
     vm.active.registers = vm.frames[call.caller].registers.as_mut_ptr();
     vm.completed_call_value(&call.completion, call.caller, call.destination, value)
 }
-

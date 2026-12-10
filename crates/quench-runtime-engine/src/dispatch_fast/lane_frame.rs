@@ -9,7 +9,7 @@ use crate::ext_traits::*;
 use quench_runtime::bytecode::RegisterWindow;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::{
-    Allocation, CallOut, Comparison, Concrete, Constant, Edge, EnvironmentFrame, Float64, Form,
+    Allocation, ArithFrame, Comparison, Concrete, Constant, EdgeEvent, FactEdge, Edge, EnvironmentFrame, Float64, Form, GeneralBinary,
     Frame, GlobalBinding, Int32, IntFact, NumberOperation, NumericFrame, LocalStep, Operation, Protocol, Step,
     WasmFrame, WasmRep,
 };
@@ -18,10 +18,6 @@ use quench_runtime::typed_ir::Type;
 /// The maker of a frame's heap values: allocates in the lane context it is given and runs no
 /// guest code; `None` leaves the instruction to the general path.
 type AllocationMaker = unsafe fn(*mut (), Registers, Allocation) -> Option<Value>;
-
-/// The definer of a frame's array literal element (`define_element_in_lane`): the VM's definition of
-/// `value` at `index` into the literal array `array`; false leaves the definition to the general path.
-type ElementDefiner = unsafe fn(*mut (), u64, u32, u64) -> bool;
 
 /// The deleter of a frame's own `delete base[key]` hit: the `true` of a deletion that runs no
 /// guest code; `None` leaves the instruction to the general path.
@@ -87,10 +83,12 @@ pub(crate) use frame_state::*;
 mod env_frames;
 #[path = "lane_frame/frame_trait.rs"]
 mod frame_trait;
+pub(crate) use env_frames::open_environment_slot;
 use env_frames::*;
 pub(crate) use env_frames::aliases_arguments;
 #[path = "lane_frame/fields.rs"]
 mod fields;
+#[macro_use]
 #[path = "lane_frame/numeric_frame.rs"]
 mod numeric_frame;
 #[path = "lane_frame/property_frame.rs"]
@@ -99,6 +97,13 @@ pub(crate) use fields::*;
 #[path = "lane_frame/row_frames.rs"]
 mod row_frames;
 use row_frames::*;
+#[path = "lane_frame/literal_frame.rs"]
+mod literal_frame;
+pub(crate) use literal_frame::{literal_row, literal_step};
+#[path = "lane_frame/operator_frame.rs"]
+mod operator_frame;
+pub(crate) use operator_frame::operator_frame_row;
+use operator_frame::{element_read_row, operator_frame};
 #[path = "lane_frame/row_families.rs"]
 mod row_families;
 use row_families::*;
@@ -132,6 +137,9 @@ pub(crate) use call_forms::*;
 #[path = "lane_frame/operator_rows.rs"]
 mod operator_rows;
 pub(crate) use operator_rows::*;
+#[path = "lane_frame/unary_rows.rs"]
+mod unary_rows;
+pub(crate) use unary_rows::*;
 #[path = "lane_frame/lane_values.rs"]
 mod lane_values;
 pub(crate) use lane_values::*;
@@ -245,15 +253,10 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     /// The global object's own data field a global-name store writes through the record's hint,
     /// where the row is a `StoreName` (`global_name_store`).
     global_store: Option<GlobalStore>,
-    /// The lane's pure binary operation (`binary_values`), which answers a `Binary` or an
-    /// `Equality` call-out a row makes where its words do not decide it (`vm_step`).
-    binary: Option<(
-        *mut (),
-        unsafe fn(*mut (), u32, Value, Value) -> Option<Value>,
-    )>,
-    /// The lane's pure unary operation (`unary_values`), which answers a `Unary` call-out a generic
-    /// row makes where its words do not decide it (a template part's ToString of a Number).
-    unary: Option<unsafe fn(*mut (), u32, Value) -> Option<Value>>,
+    /// The lane context whose pure operators (`generic_binary_values`, `generic_unary_values`) answer the general
+    /// binary or unary operator a row leaves where its words do not decide it (`ArithFrame::general_binary`, a
+    /// template part's ToString of a Number), where the row takes them (`ArithFrame::general_operators`).
+    operators: Option<*mut LaneContext>,
     /// The lane context and the fast answers of a protocol step (`fast_protocol_step`), for
     /// the row that makes one (`Decoder::Names`).
     names: Option<(*mut (), NamesStep)>,
@@ -334,9 +337,6 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     /// Every register operand the record reads is an int32 its view proved (`slot_kinds`): read
     /// untested.
     operands_int: bool,
-    /// Every operand the record reads is a register (`register_operands`, proved by the row): an
-    /// operand's payload is its register, read without its kind.
-    register_operands: bool,
     /// How the running activation suspends in place, for a staged suspension row.
     suspends: Option<LaneSuspends>,
     /// The activation entries of the running lane context, for a staged prologue row (`PrologueFrame`);

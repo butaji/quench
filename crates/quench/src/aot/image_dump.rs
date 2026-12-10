@@ -19,7 +19,7 @@ mod capture;
 mod encode;
 mod finish;
 
-pub(crate) use adopt::{adopt, adopt_from, adoptable, append};
+pub(crate) use adopt::{adopt, append};
 pub(crate) use capture::{begin, write};
 pub(crate) use finish::finish;
 

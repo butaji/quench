@@ -15,12 +15,12 @@ mod snapshots;
 mod wasm;
 pub(crate) use native::CompiledScriptState;
 pub use native::{
-    ArrayPrimordial, BufferStorage, BuiltinBrand, BuiltinData, CollectionContext, CollectionPreview, CompiledScript,
-    DescriptorFields, DeserializerDelegate, Detach, ErrorSourcePosition, HostCallback,
-    HostFunction, HostFunctionDescriptor, HostFunctionId, HostWeakRoot, IntactBuiltin,
-    ModuleAcceptArguments, ModuleAcceptCallback, NativeArithmetic, NativeContext, PreparedScript,
-    PromiseSnapshot, RootScopeMark, RootedIterator, SerializerDelegate, SourceStackFrame,
-    SynchronousModule, ValueType,
+    ArrayPrimordial, BufferStorage, BuiltinBrand, BuiltinData, CollectionContext,
+    CollectionPreview, CompiledScript, DescriptorFields, DeserializerDelegate, Detach,
+    ErrorSourcePosition, HostCallback, HostFunction, HostFunctionDescriptor, HostFunctionId,
+    HostWeakRoot, IntactBuiltin, ModuleAcceptArguments, ModuleAcceptCallback, NativeArithmetic,
+    NativeContext, PreparedScript, PromiseSnapshot, RootScopeMark, RootedIterator,
+    SerializerDelegate, SourceStackFrame, SynchronousModule, ValueType,
 };
 
 /// The syntax context used when compiling source. Script and Module use
@@ -338,10 +338,7 @@ impl<H: Host> Runtime<H> {
     /// Execute the entry while leaving VM jobs queued for the embedder's
     /// event-loop checkpoint. Call `run_host_jobs` after host nextTick work,
     /// then `finish_deferred_execution` once the host loop is complete.
-    /// Compiles an application's entry program, as `Engine::compile` does, through the host's
-    /// compile cache (`Host::kept_compiled_program`), keyed by the entry's name, parse goal and
-    /// text: a program this build kept for them decodes instead, valid as the compiler output
-    /// it is. A program compiled here is validated before it is kept.
+    /// Compiles an application's entry program, as `Engine::compile` does, and proves it valid.
     pub fn compile_entry(
         &mut self,
         request: ExecutionRequest<'_>,
@@ -352,24 +349,9 @@ impl<H: Host> Runtime<H> {
                 "native guest code required: entry source compilation is unavailable",
             )]);
         }
-        let goal = match request.kind {
-            SourceKind::Script => "script",
-            SourceKind::Module => "module",
-            SourceKind::Eval => return Engine::compile(request),
-        };
-        let parts = [goal, request.source];
-        if let Some(bytes) = self.vm.host.kept_compiled_program(request.name, &parts)
-            && let Ok(program) = ResidualProgram::decode_trusted(bytes)
-            && program.source_name == request.name
-        {
-            return Ok(program);
-        }
+        let eval = request.kind == SourceKind::Eval;
         let program = Engine::compile(request)?;
-        if program.validate().is_ok() {
-            let bytes = program.encode_trusted();
-            self.vm
-                .host
-                .keep_compiled_program(&program.source_name, &parts, &bytes);
+        if !eval && program.validate().is_ok() {
             program.validated.establish();
         }
         Ok(program)

@@ -45,6 +45,8 @@ pub(crate) use crate::codes::typed_array_catalog;
 #[cfg(not(stencil_build))]
 pub(crate) use crate::staged::typed_array_catalog;
 
+#[path = "../../quench-runtime/src/staged/native_record_layouts.rs"]
+mod native_record_layouts;
 #[path = "../../quench-runtime/src/staged/layout_offsets.rs"]
 mod offsets;
 pub(crate) use offsets::*;

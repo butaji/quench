@@ -72,7 +72,7 @@ macro_rules! pairs {
 // The window pairs: a pair whose first row is a window local's installs its window record
 // (`FUSED_WINDOW`). The indices name `FUSED_ROWS` (its plain local-read and local-store pairs with a jump).
 macro_rules! window_pairs {
-    ($($pair:literal),*) => {
+    ($($pair:expr),*) => {
         [$((
             (|handler| is_window_row::<{ quench_runtime::staged::FUSED_ROWS[fused_index($pair)].0 }>(handler)) as fn(*const ()) -> bool,
             (|handler| plain_row::<{ quench_runtime::staged::FUSED_ROWS[fused_index($pair)].1 }>(handler)) as fn(*const ()) -> bool,
@@ -83,9 +83,28 @@ macro_rules! window_pairs {
     };
 }
 
+/// The `FUSED_ROWS` pairs a window local's row may head (`window_pairs!`).
+const WINDOW_PAIRS: [usize; 4] = [31, 34, 35, 63];
+
+/// The window pairs as `FUSED_ROWS` bits, the candidates `window_pair_record` tests.
+const WINDOW_PAIR_BITS: u128 = {
+    let mut bits = 0;
+    let mut k = 0;
+    while k < WINDOW_PAIRS.len() {
+        bits |= 1 << WINDOW_PAIRS[k];
+        k += 1;
+    }
+    bits
+};
+
 /// The window pairs' install table (`window_pairs!`).
 fn window_pair_table() -> [WindowPair; 4] {
-    window_pairs!(31, 34, 35, 63)
+    window_pairs!(
+        WINDOW_PAIRS[0],
+        WINDOW_PAIRS[1],
+        WINDOW_PAIRS[2],
+        WINDOW_PAIRS[3]
+    )
 }
 
 /// The fused pairs' install table: one entry per `FUSED_ROWS` index.  // AUDIT(TOD-2539 #59) open work order (do it, then delete this comment; never delete it unfixed): Size this table from the staged FUSED_ROWS length, not the literal 128, and build it from FUSED_ROWS only.
@@ -200,12 +219,30 @@ fn fused_pair_record(
     pairs: &[FusedPair],
     pc: usize,
 ) -> Option<(Handler, u64)> {
+    let candidates = quench_runtime::staged::pair_candidates(
+        install.decoded[pc].op(),
+        install.decoded[pc + 1].op(),
+    );
+    if candidates == 0 {
+        return None;
+    }
     let (first, second) = (records[pc].handler, records[pc + 1].handler);
-    window_pair_record(window_pairs, first, second).or_else(|| {
-        let pair = pairs
-            .iter()
+    let window = candidates & WINDOW_PAIR_BITS != 0;
+    let window = window.then(|| window_pair_record(window_pairs, first, second));
+    window.flatten().or_else(|| {
+        let pair = table_bits(candidates)
+            .map(|index| &pairs[index])
             .find(|(a, b, _, _, _, _, _)| a(first) && b(second))?;
         pair_settings(records, install, pc, pair)
+    })
+}
+
+/// The table indices of the set bits of `bits`, in order.
+pub(super) fn table_bits(mut bits: u128) -> impl Iterator<Item = usize> {
+    std::iter::from_fn(move || {
+        let index = bits.trailing_zeros() as usize;
+        bits &= bits.checked_sub(1)?;
+        Some(index)
     })
 }
 

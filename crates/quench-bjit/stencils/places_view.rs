@@ -22,7 +22,7 @@ use crate::staged::element_rows::ElementView;
 use crate::staged::elements::DenseView;
 use crate::staged::typed_elements::NativeKind;
 use crate::staged::{
-    CallFrame, Concrete, Constant, ElementFrame, Frame, GlobalFrame, NumericFrame, PropertyFrame,
+    CallFrame, Concrete, Constant, ElementFrame, Frame, GlobalFrame, ArithFrame, NumericFrame, PropertyFrame,
     entry,
 };
 use crate::staged::{TypedViewFact, Viewed};
@@ -158,7 +158,9 @@ impl<'a> Frame<Concrete> for PlacesView<'a> {
     }
 }
 
-impl<'a> NumericFrame<Concrete> for PlacesView<'a> {
+impl<'a> crate::staged::AllocationFrame<Concrete> for PlacesView<'a> {}
+
+impl<'a> ArithFrame<Concrete> for PlacesView<'a> {
     #[inline(always)]
     fn int32_operand(
         &mut self,
@@ -207,6 +209,8 @@ impl<'a> NumericFrame<Concrete> for PlacesView<'a> {
         self.places.number_fact()
     }
 }
+
+impl<'a> NumericFrame<Concrete> for PlacesView<'a> {}
 
 impl<'a> GlobalFrame<Concrete> for PlacesView<'a> {}
 impl<'a> CallFrame<Concrete> for PlacesView<'a> {}

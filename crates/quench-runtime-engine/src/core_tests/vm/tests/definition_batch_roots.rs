@@ -1,6 +1,7 @@
 //! VM regressions: definition batch roots.
 
 use super::*;
+use quench_runtime::DescriptorFields;
 
 type Compile =
     fn(&str, &str) -> Result<quench_runtime::ResidualProgram, Vec<quench_runtime::Diagnostic>>;
@@ -105,8 +106,7 @@ fn definition_record_stack_exhaustion_preserves_root_scopes() {
     let atom = vm.intern_atom("target");
     let target = vm.own_property(vm.realm.globals, atom).unwrap();
     let key = vm.heap.alloc_string("entry".into());
-    let record =
-        super::super::object_descriptors::PropertyDescriptorRecord::data(Value::number(42.0));
+    let record = DescriptorFields::<Value>::data(Value::number(42.0));
     let roots = vm.heap.root_count_for_test();
     let calls = vm.active.call_roots.len();
     let mut guards = Vec::new();

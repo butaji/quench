@@ -1,0 +1,11 @@
+# Edge sites: each file that opens a fact edge (`FactEdge::at`), per event
+# (`tests/staged_guards/coverage/fact_edges.rs`, `facts_are_tested_only_at_listed_edges`). Lines are
+# `file at:event count`. A new line is a reviewed decision that the file is where the fact is proved
+# once (a load, a link, a call's entry, an installation, an allocation, an invalidation, a miss).
+# total 12
+../../quench-bjit/stencils/places.rs at:Miss 1
+../../quench-bjit/stencils/places_proof.rs at:Miss 3
+../../quench-runtime-engine/src/dispatch_fast/lane_frame/numeric_frame.rs at:Miss 3
+../../quench-runtime-engine/src/dispatch_fast/lane_frame/operator_rows.rs at:Miss 2
+../../quench-runtime-engine/src/dispatch_fast/lane_frame/row_handlers.rs at:Miss 1
+vm/dispatch_frame/interpreter_frame/numeric_rows.rs at:Miss 2

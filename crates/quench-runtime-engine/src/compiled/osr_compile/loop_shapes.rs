@@ -7,7 +7,7 @@ use super::*;
 /// entry checks that shape once (`Heap::Shape`), so the reads of the receiver keep their known-shape rows.
 pub(super) fn loop_shapes(
     region: &LoopRegion,
-    observation: &Observation<'_>,
+    observation: &Observation,
 ) -> Vec<super::super::base_region::function::ShapeProto> {
     let code = region.instructions();
     read_shapes(region, observation)
@@ -34,7 +34,7 @@ pub(super) fn loop_shapes(
 /// shape drops the register; one that is not flat clears the flat flag only.
 fn read_shapes(
     region: &LoopRegion,
-    observation: &Observation<'_>,
+    observation: &Observation,
 ) -> std::collections::BTreeMap<quench_runtime::bytecode::Register, Option<(u32, bool)>> {
     let mut shapes = std::collections::BTreeMap::new();
     for (offset, index) in region.field_reads() {
@@ -54,7 +54,7 @@ fn read_shapes(
 /// `native_field_loads`), or `None` where it is no atom read or its loads disagree on the shape.
 fn read_shape(
     region: &LoopRegion,
-    observation: &Observation<'_>,
+    observation: &Observation,
     offset: u32,
     index: usize,
 ) -> Option<(quench_runtime::bytecode::Register, u32, bool)> {

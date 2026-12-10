@@ -77,7 +77,7 @@ pub(crate) use resolver::{
     entry_path, resolve_from_parent, resolve_kept, with_commonjs_resolver, with_import_resolver,
 };
 pub(super) use resolver::{exact_file_path, resolve, resolve_paths};
-pub(super) use source_kind::{failed_wrapper_goal_parsed, text_facts_cache};
+pub(super) use source_kind::failed_wrapper_goal_parsed;
 pub(crate) use source_kind::{
     package_scope_files, script_body, source_kind, source_kind_of_real_bytes, source_text,
 };

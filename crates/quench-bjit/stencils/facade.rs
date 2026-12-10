@@ -2,7 +2,7 @@
 //! `quench-runtime/src/staged/*.rs` compile unchanged under the stencil build: the layout
 //! numbers (`layout.rs`), a bare `Value`, and the stage the rows run on (`StencilStage`).
 
-pub(crate) use crate::layout::{INLINE_PROPERTIES as _INLINE, words};
+pub(crate) use crate::layout::words;
 
 /// A tagged word. Only its constants and bit conversions exist here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,7 +144,7 @@ pub(crate) mod value {
 pub(crate) mod units;
 
 pub(crate) mod value_vec {
-    pub(crate) use crate::layout::INLINE_PROPERTIES as INLINE_PROPERTY_COUNT;
+    pub(crate) use crate::layout::object_encoding::INLINE_PROPERTY_COUNT;
     /// What the shared rows' interpreter-side readers ask of an arena word; no stencil row calls it.
     pub(crate) const fn decode_staged_word(word: u64) -> super::Value {
         super::Value::from_bits(word)

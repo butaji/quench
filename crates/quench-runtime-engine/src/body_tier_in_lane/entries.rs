@@ -1,21 +1,10 @@
-//! When a lane body's entries warm it, specialize it again, or price it: the warm-up schedule, the
-//! recurrence of a rarely entered function, and the loops whose work a body holds.
+//! When a lane body's entries warm it, specialize it again, or price it: the warm-up schedule and the
+//! recurrence of a rarely entered function.
 
-use super::super::Tiers;
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::vm::tier_policy::{RECURRENT_ENTRIES, RECURRENT_TICKS};
-
-/// Whether the loop at `site` holds its function's work: its native runs' mean trip repays a region's entry on its own
-/// (`loop_model::trip_repays_entry`); before any native run, its interpreted iterations reached its region's admission.
-/// A short loop (union-find's root walks: a trip or two per call) does not, and its function takes its body.
-pub(super) fn holds_work(tiers: &Tiers, site: &quench_runtime::vm::engine_types::LoopSite) -> bool {
-    match site.tier.borrow().mean_trip() {
-        Some(trip) => crate::compiled::loop_model::trip_repays_entry(tiers, site.span(), trip),
-        None => site.needed.get() > 0 && site.taken.get() >= site.needed.get(),
-    }
-}
 
 #[quench_macros::ext(LaneViewEntryOps)]
 impl LaneView {
@@ -88,7 +77,6 @@ impl LaneView {
         // SAFETY: as `lane_body`; read only.
         let state = match unsafe { &*self.tier().tier_lane.get() } {
             LaneBody::Unspecialized { entries, .. } => format!("unspecialized:{entries}"),
-            LaneBody::Compiling { .. } => "compiling".into(),
             LaneBody::Specialized { .. } => "specialized".into(),
             LaneBody::Declined => "declined".into(),
             #[allow(unreachable_patterns)]

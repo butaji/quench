@@ -7,9 +7,9 @@ use super::*;
 /// `None` where the general path must.
 ///
 /// # Safety
-/// `cx` is the running lane's context and `r` its register file. Called through
-/// `LaneHost::allocate`, a constant function pointer in the inlined frame a row builds, so the
-/// call inlines and each handler keeps only its allocation's arm.
+/// `cx` is the running lane's context and `r` its register file. Called directly by a literal row's frame
+/// (`LiteralFrame`), and through `LaneHost::allocate`, a constant function pointer in the inlined frame a
+/// row builds, so the call inlines and each handler keeps only its allocation's arm.
 #[inline(always)]
 pub(crate) unsafe fn allocation_in_lane(
     cx: *mut (),
@@ -77,15 +77,15 @@ fn regexp_allocation(
 /// own run (`Vm::define_literal_element`); false where the general path must define it.
 ///
 /// # Safety
-/// `cx` is the running lane's context. Called through `LaneHost::define`, a constant function pointer.
+/// `cx` is the running lane's context (`LiteralFrame::define_element`).
 #[inline(always)]
 pub(super) unsafe fn define_element_in_lane(
-    cx: *mut (),
+    cx: *mut LaneContext,
     array: u64,
     index: u32,
     value: u64,
 ) -> bool {
-    let vm = unsafe { vm(cx.cast::<LaneContext>()) };
+    let vm = unsafe { vm(cx) };
     vm.define_literal_element(
         Value::from_bits(array),
         index as usize,

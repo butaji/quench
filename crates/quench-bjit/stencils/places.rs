@@ -15,9 +15,11 @@ use crate::layout::{
     CONTEXT_THIS, JS_STEP_ARRAY_RECORD_BASE, JS_STEP_EPOCH, JS_STEP_LOCAL_COUNT,
     JS_STEP_NATIVE_LOCALS, JS_STEP_OBJECT_RECORD_BASE, JS_STEP_STRING_RECORD_BASE,
 };
+pub(crate) use crate::places_proof::index_of;
+use crate::places_proof::{bitwise_place, int_place, number_place};
 use crate::staged::{
-    Concrete, Constant, Float64, Frame, GlobalFrame, Int32, IntFact, NumberFact, NumericFrame,
-    NumericStage, Stage, Step, string_length, value,
+    Concrete, Constant, Float64, Frame, GlobalFrame, Int32, ArithFrame, NumericFrame, NumericStage, Stage,
+    Step, string_length, value,
 };
 use crate::typed_ir::{Representation, Type};
 use crate::words::*;
@@ -27,7 +29,7 @@ pub(crate) const LEFT: Register = HOLE_A as Register;
 pub(crate) const RIGHT: Register = HOLE_B as Register;
 
 /// The representation of a place.
-const fn rep_of(place: u8) -> Representation {
+pub(crate) const fn rep_of(place: u8) -> Representation {
     match place {
         MEM | CONST => Representation::Tagged,
         MEMINT | IMM | PIN..=LAST_INT_PIN => Representation::Int32,
@@ -72,81 +74,6 @@ pub(crate) fn tagged_place<const P: u8, const H: u8>(s: &S) -> u64 {
         }
         Representation::Float64 => canonical(f64::from_bits(word)),
     }
-}
-
-/// The int32 an operand holds, proved here: an int place by its representation, a tagged word by
-/// the int32 guard (or the pair guard the row already ran, `ints`), a double exactly an int32.
-#[inline]
-fn int_place<const P: u8, const H: u8>(
-    s: &S,
-    ints: Option<(Int32<u64>, Int32<u64>)>,
-) -> Option<Int32<u64>> {
-    let word = read_place::<P, H>(s);
-    match rep_of(P) {
-        Representation::Int32 | Representation::Int64 => {
-            Some(Int32::by_fact(word, IntFact::int32_home()))
-        }
-        Representation::Tagged => match ints {
-            Some((left, right)) if H == HOLE_A || H == HOLE_B => {
-                Some(if H == HOLE_A { left } else { right })
-            }
-            _ => Int32::guard(&mut stage(), word, ()),
-        },
-        Representation::Float64 => Int32::exact_by(
-            Float64::by_fact(word, NumberFact::float64_home()),
-            truncate32,
-        ),
-    }
-}
-
-/// The binary64 bits of an operand, proved a Number. A constant place holds a Number the int32
-/// immediate cannot (`base_region/plan.rs` sends an int word to `IMM`): its word is the bits.
-#[inline]
-pub(crate) fn number_place<const P: u8, const H: u8>(s: &S) -> Option<Float64<u64>> {
-    let word = read_place::<P, H>(s);
-    match rep_of(P) {
-        _ if P == CONST => Some(Float64::by_fact(word, NumberFact::float64_home())),
-        Representation::Float64 => Some(Float64::by_fact(word, NumberFact::float64_home())),
-        Representation::Int32 | Representation::Int64 => Some(Float64::of_int(
-            &mut stage(),
-            Int32::by_fact(word, IntFact::int32_home()),
-        )),
-        Representation::Tagged => Float64::guard(&mut stage(), word, ()),
-    }
-}
-
-/// The int32 a bitwise operand speculates: an int word, or (where `numbers`) a double whose
-/// truncation fits an int32, which is its ToInt32.
-#[inline(always)]
-fn bitwise_place<const P: u8, const H: u8>(s: &S, numbers: bool) -> Option<Int32<u64>> {
-    let word = read_place::<P, H>(s);
-    match rep_of(P) {
-        Representation::Int32 | Representation::Int64 => {
-            Some(Int32::by_fact(word, IntFact::int32_home()))
-        }
-        Representation::Float64 => {
-            Int32::exact_truncation(Float64::by_fact(word, NumberFact::float64_home()))
-        }
-        // A `match`, not `or_else`: a closure can't be marked always-inline, and a call is no stencil's.
-        Representation::Tagged => match Int32::guard(&mut stage(), word, ()) {
-            Some(int) => Some(int),
-            None if numbers => {
-                Float64::guard(&mut stage(), word, ()).and_then(Int32::exact_truncation)
-            }
-            None => None,
-        },
-    }
-}
-
-/// The int32 an array index operand holds: an int32, or a double equal to one.
-#[inline(always)]
-pub(crate) fn index_of<const P: u8, const H: u8>(s: &S) -> Option<i32> {
-    if rep_of(P) != Representation::Float64 {
-        return int_place::<P, H>(s, None).map(|int| int.word() as u32 as i32);
-    }
-    let f = f64::from_bits(read_place::<P, H>(s));
-    let narrow = truncate32(f);
-    (f64::from_bits(widen(narrow as u32 as u64)) == f).then_some(narrow)
 }
 
 /// The tagged word of a Number operand a store writes.
@@ -406,6 +333,7 @@ impl Places {
         self.ints = Int32::guard_pair(
             by_place!(self, LEFT, tagged_place(&self.s)),
             by_place!(self, RIGHT, tagged_place(&self.s)),
+            &crate::staged::FactEdge::at(crate::staged::EdgeEvent::Miss),
         );
         self.ints.is_some()
     }
@@ -437,7 +365,9 @@ impl crate::staged::PropertyFrame<Concrete> for Places {
     }
 }
 
-impl NumericFrame<Concrete> for Places {
+impl crate::staged::AllocationFrame<Concrete> for Places {}
+
+impl ArithFrame<Concrete> for Places {
     /// ToInt32 of the operand: an int place as it is, a double truncated (`bitwise_place`).
     #[inline(always)]
     fn int32_operand(
@@ -490,6 +420,8 @@ impl NumericFrame<Concrete> for Places {
         Representation::Float64
     }
 }
+
+impl NumericFrame<Concrete> for Places {}
 
 #[path = "places/frame_impl.rs"]
 mod frame_impl;

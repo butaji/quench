@@ -165,17 +165,10 @@ impl Vm {
                 return Some((last_pc, terminal.register_a(), value));
             }
         }
-        let entry = TierEntry {
-            program: id,
-            function,
-            parameters: parameters.iter().copied().collect(),
-            facts: self.programs.js_entry_facts(id, function)?,
-        };
-        let entered = self.js_jit_at_entry(program, &entry);
-        if entered.is_none() {
-            self.programs.record_js_jit_fallback_entry(id, function);
-        }
-        entered
+        // No entry compiles at an activation: the entry is an interpreter fallback.
+        self.programs.js_entry_facts(id, function)?;
+        self.programs.record_js_jit_fallback_entry(id, function);
+        None
     }
 
     /// The callee's depth-0 capture under the same environment binding as the lane.
@@ -276,9 +269,8 @@ impl Vm {
 
     /// The JavaScript tier at the entry of `frame`, an initialized frame at PC zero, made
     /// wherever a frame is entered: the general loop, and the lane's in-place frame calls
-    /// (`frame_call_in_lane`). With the native result written to its return register, the PC
-    /// of the `Return` that completes the frame; else `None`, the entry counted as an
-    /// interpreter fallback, and the untouched frame runs from its entry.
+    /// (`frame_call_in_lane`). No entry compiles here, so each is counted as an interpreter
+    /// fallback and `None` is returned: the untouched frame runs from its entry.
     pub(crate) fn js_tier_frame_entry(
         &mut self,
         program: &ResidualProgram,
@@ -321,42 +313,8 @@ impl Vm {
                 &self.frames[frame].registers,
             );
         }
-        let compiled_entry = (facts.candidate && at_entry)
-            .then(|| self.candidate_frame_entry(program, frame, facts))
-            .flatten()
-            .and_then(|entry| self.js_jit_at_entry(program, &entry));
-        if let Some((return_pc, return_register, value)) = compiled_entry {
-            // The frame's own register file: a lane frame call reaches here before
-            // `active_registers` names the frame (`enter_script_frame_in_lane`).
-            self.frames[frame].registers[usize::from(return_register)] = value;
-            return Some(return_pc);
-        }
         self.record_frame_interpreter_entry(program, frame, program_id, function);
         None
-    }
-
-    /// The entry of the frame `frame` at its first instruction, with its parameter registers and the
-    /// facts of its function.
-    #[cfg(feature = "jit")]
-    fn candidate_frame_entry(
-        &self,
-        program: &ResidualProgram,
-        frame: usize,
-        facts: Rc<crate::js_compiled::JsEntryFacts>,
-    ) -> Option<TierEntry> {
-        let record = self.frames.get(frame)?;
-        let params = program.function_get(record.function as usize)?.params;
-        Some(TierEntry {
-            program: record.program,
-            function: record.function,
-            parameters: record
-                .registers
-                .iter()
-                .copied()
-                .take(usize::from(params))
-                .collect(),
-            facts,
-        })
     }
 
     /// Counts an entry of `function` that the interpreter runs, and starts the frame's interpreter

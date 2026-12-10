@@ -1,6 +1,7 @@
 //! Object static builtins: property definition.
 
 use super::*;
+use crate::api::DescriptorFields;
 
 impl Vm {
     pub(in crate::vm) fn descriptor_field(
@@ -81,7 +82,7 @@ impl Vm {
         &mut self,
         target: Value,
         key: PropertyKey,
-        descriptor: PropertyDescriptorRecord,
+        descriptor: DescriptorFields<Value>,
     ) -> Result<bool, JsError> {
         let existing = self.existing_own_key_value(target, key);
         let current = self
@@ -92,9 +93,8 @@ impl Vm {
         let descriptor_value = descriptor.value;
         let descriptor_accessor = descriptor.has_accessor_fields();
         let descriptor_data = descriptor.has_data_fields();
-        let current_record = (!is_new).then(|| {
-            PropertyDescriptorRecord::from_attributes(existing.unwrap_or(Value::UNDEFINED), current)
-        });
+        let current_record = (!is_new)
+            .then(|| DescriptorFields::from_attributes(existing.unwrap_or(Value::UNDEFINED), current));
         let extensible = self.key_extensible(target, key);
         if !descriptor.compatible_with(current_record, extensible, |a, b| self.same_value(a, b)) {
             return Ok(false);

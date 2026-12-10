@@ -45,8 +45,11 @@ impl ActivationCall<Concrete> for LaneEnvironmentCall<'_> {
     fn bind(&mut self) -> Result<(u16, Option<(u16, Value)>), Result<(Registers, Ip), Ip>> {
         let vm = unsafe { vm(self.cx) };
         let layout = self.layout();
-        let (_, argc) = environment_arguments(self.cx, vm, self.ip, self.target, layout.rest, self.passed).map_err(Err)?;
-        let arguments = arguments_local(vm, self.ip, self.target, layout, self.passed).map_err(Err)?;
+        let (_, argc) =
+            environment_arguments(self.cx, vm, self.ip, self.target, layout.rest, self.passed)
+                .map_err(Err)?;
+        let arguments =
+            arguments_local(vm, self.ip, self.target, layout, self.passed).map_err(Err)?;
         Ok((argc, arguments))
     }
 
@@ -78,18 +81,26 @@ impl EntersCall<Concrete> for LaneEnvironmentCall<'_> {
         let passed = window_arguments(target, layout, kept, argc, gathered);
         note_lane_this(vm, self.this, || unsafe { (*target.view).this_rows });
         let registers = vm.lane_stack.values.top().expose_provenance() as u64;
-        (registers, environment_row::EnvironmentEntry {
-            shape,
-            passed,
-            context: environment_row::WindowContext {
-                this: self.this.to_bits(),
-                env: target.env.to_bits(),
-                capture: target.capture.expose_provenance() as u64,
+        (
+            registers,
+            environment_row::EnvironmentEntry {
+                shape,
+                passed,
+                context: environment_row::WindowContext {
+                    this: self.this.to_bits(),
+                    env: target.env.to_bits(),
+                    capture: target.capture.expose_provenance() as u64,
+                },
             },
-        })
+        )
     }
 
-    fn entered(&mut self, _stage: &mut Concrete, registers: u64, (argc, arguments): (u16, Self::Bound)) -> Self::Out {
+    fn entered(
+        &mut self,
+        _stage: &mut Concrete,
+        registers: u64,
+        (argc, arguments): (u16, Self::Bound),
+    ) -> Self::Out {
         let vm = unsafe { vm(self.cx) };
         let target = self.target;
         let held = environment_shape(target, self.layout()).held();
@@ -98,12 +109,28 @@ impl EntersCall<Concrete> for LaneEnvironmentCall<'_> {
         unsafe {
             // The `arguments` local: the marker or the object made before the window, written past the `undefined` locals.
             if let Some((slot, value)) = arguments {
-                registers.add(usize::from(target.registers) + usize::from(WINDOW_LOCALS) + usize::from(slot)).write(value);
+                registers
+                    .add(
+                        usize::from(target.registers)
+                            + usize::from(WINDOW_LOCALS)
+                            + usize::from(slot),
+                    )
+                    .write(value);
             }
-            vm.lane_stack.values.set_top(registers.add(held + usize::from(argc) + lane_values::CONTEXT));
+            vm.lane_stack
+                .values
+                .set_top(registers.add(held + usize::from(argc) + lane_values::CONTEXT));
         }
         let callee_registers = Registers(registers);
-        let base = push_environment_activation(self.cx, vm, self.r, self.ip, target, (argc, self.constructs, self.crosses()), callee_registers);
+        let base = push_environment_activation(
+            self.cx,
+            vm,
+            self.r,
+            self.ip,
+            target,
+            (argc, self.constructs, self.crosses()),
+            callee_registers,
+        );
         (callee_registers, base)
     }
 }

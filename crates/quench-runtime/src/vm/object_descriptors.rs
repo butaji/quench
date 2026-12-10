@@ -1,5 +1,6 @@
 use super::property_key::PropertyKey;
 use super::*;
+use crate::api::DescriptorFields;
 use crate::bytecode::PropertyDefinitionMode;
 
 /// The fields of a property descriptor object (ECMA-262 PropertyDescriptor's six).
@@ -24,7 +25,6 @@ pub(super) enum TypedArrayIndexKey {
 
 #[path = "object_descriptors/record.rs"]
 mod record;
-pub use record::PropertyDescriptorRecord;
 
 mod descriptor_conversion;
 mod descriptor_lookup;
@@ -117,7 +117,7 @@ impl Vm {
                 p,
                 self.heap.root_value(result).unwrap(),
                 self.heap.root_value(*key).unwrap(),
-                PropertyDescriptorRecord::data(descriptor),
+                DescriptorFields::<Value>::data(descriptor),
             )?;
         }
         Ok(self.heap.root_value(result).unwrap())

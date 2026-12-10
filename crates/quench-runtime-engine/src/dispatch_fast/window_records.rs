@@ -62,19 +62,20 @@ pub(crate) fn window_local_handler(
     // A parameter a mapped `arguments` aliases is read and stored through that object's binding
     // rules, which the general step keeps (`Vm::load_local_binding`).
     if environment_slot && super::lane_frame::aliases_arguments(function) {
-        return Some(row_miss::<FLAG_UNREAD>(op));
+        return Some(super::lane_frame::row_miss::<FLAG_UNREAD>(op));
     }
     // A plain slot of a non-root function: the frame's own local, which the window holds too
     // (`plain_frame_local`). A program's root is not one: its slots may stand for bindings outside
     // its window (`Vm::root_binding`).
     let plain = function.parent.is_some() && plain_frame_local(function, own);
     if !plain {
-        // The record leaves for the general store, load or initialization (`row_miss`), which takes the
-        // binding rules of the activation it runs in. An environment slot keeps its own row.
+        // The record takes its hand handler (`checked_local_hand`): an environment slot's dead zone opens
+        // in place, any other access leaves for the general step, which takes the binding rules of the
+        // activation it runs in. An environment slot's load or store keeps its own row.
         return if environment_slot {
             None
         } else {
-            Some(row_miss::<FLAG_UNREAD>(op))
+            Some(super::lane_frame::checked_local_hand(op))
         };
     }
     plain_local_row(op)

@@ -1,7 +1,7 @@
 //! A conditional jump on a comparison of two operands (`Operation::CompareJump`, the fused
 //! `JumpBinaryFalse`): each comparison is decided once over the stage, and its answer picks the
 //! control edge through the frame's `branch`, so the interpreter, the lane and every other tier
-//! jump on one definition. A pair the words do not decide is the VM's (`CallOut::Decide`).
+//! jump on one definition. A pair the words do not decide is the VM's (`NumericFrame::general_decision`).
 
 #[path = "compare/equality.rs"]
 mod equality;
@@ -10,11 +10,11 @@ mod instanceof;
 #[path = "compare/nullish.rs"]
 mod nullish;
 
-pub use nullish::nullish_of;
 #[cfg(not(stencil_build))]
 pub(in crate::staged) use equality::equality;
+pub use nullish::nullish_of;
 
-use super::{CallOut, Domain, NumericFrame, NumericStage, Operation, Step};
+use super::{ArithFrame, Domain, GeneralBinary, NumericStage, Operation, Step};
 use crate::bytecode::Operand;
 #[cfg(not(stencil_build))]
 use crate::bytecode::WideInstruction;
@@ -61,14 +61,14 @@ pub enum Comparison {
     // decode that sees the constant's kind).
     Boolean { expected: bool, negated: bool },
     /// `value instanceof constructor` of two registers: its prototype-chain walk is no word test,
-    /// so the VM decides it (`CallOut::Decide`), guest code (`@@hasInstance`, a proxy) included.
+    /// so the VM decides it (`NumericFrame::general_decision`), guest code (`@@hasInstance`, a proxy) included.
     Instanceof,
-    /// `key in object` of two registers: no word decides it, so the VM does (`CallOut::Decide`,
+    /// `key in object` of two registers: no word decides it, so the VM does (`NumericFrame::general_decision`,
     /// `Vm::plain_in` for an ordinary object). The decode leaves `in` as `Operator`; a tier that
     /// has the VM's residual names it (`Comparison::by_vm`).
     Membership,
     /// A relation (`<`, `<=`, `>`, `>=`) of operands a tier proved are not both Numbers (a string
-    /// constant): the VM's decision by its own operator (`CallOut::Decide`, `Vm::string_relation`),
+    /// constant): the VM's decision by its own operator (`NumericFrame::general_decision`, `Vm::string_relation`),
     /// which leaves the row where a conversion would run guest code. The decode never names it.
     Decided(u32),
     /// Any other operator (`in` to a tier with no VM): no Number relation names it, so a tier
@@ -156,7 +156,7 @@ impl<W, P> Operation<W, P> {
 /// Run the comparison jump `operation`: the edge its answer takes, or `Unresolved` where the
 /// tier decides the comparison itself.
 #[inline(always)]
-pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn step_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -183,7 +183,7 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// `step_of` for any operation.
 #[inline(always)]
-pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn step<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -194,7 +194,7 @@ pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(
 /// Whether `comparison` of `operands` holds, for a jump that `negate`s it; `None` where only the
 /// interpreter decides it.
 #[inline(always)]
-fn outcome<S: NumericStage, F: NumericFrame<S>>(
+fn outcome<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     comparison: Comparison,
@@ -224,13 +224,12 @@ fn outcome<S: NumericStage, F: NumericFrame<S>>(
     }
 }
 
-/// Whether `comparison` of `[left, right]` holds where the words leave it, as the VM decides it, where the frame
-/// takes the general operators (`NumericFrame::general_operators`). A relation, an operator, or a comparison of a
-/// constant operand is `CallOut::Binary` (which takes constants); an equality the words leave is `CallOut::Equality`;
-/// a bitwise test is `CallOut::Decide` over two registers and `CallOut::DecideOperand` otherwise. A comparison of two
-/// registers the VM already decided (`decided_by_vm`) is no second ask. `None` where the frame keeps declining.
+/// Whether `comparison` of `[left, right]` holds where the words leave it, as the VM decides it
+/// (`NumericFrame::general_decision`), where the frame takes the general operators
+/// (`NumericFrame::general_operators`). A comparison of two registers the VM already decided (`decided_by_vm`) is
+/// no second ask. `None` where the frame keeps declining.
 #[inline(always)]
-fn by_vm<S: NumericStage, F: NumericFrame<S>>(
+fn by_vm<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     comparison: Comparison,
@@ -239,13 +238,13 @@ fn by_vm<S: NumericStage, F: NumericFrame<S>>(
     if !frame.general_operators() {
         return None;
     }
-    frame.out_of_line(|frame| by_vm_operator(stage, frame, comparison, [left, right]))
+    by_vm_operator(stage, frame, comparison, [left, right])
 }
 
 /// No stencil frame takes the VM's general operators, and the stencil build has no parser's operator codes.
 #[cfg(stencil_build)]
 #[inline(always)]
-fn by_vm_operator<S: NumericStage, F: NumericFrame<S>>(
+fn by_vm_operator<S: NumericStage, F: ArithFrame<S>>(
     _stage: &mut S,
     _frame: &mut F,
     _comparison: Comparison,
@@ -255,111 +254,78 @@ fn by_vm_operator<S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// `by_vm` of a frame that takes the VM's general operators: the VM decides the comparison the words left.
+/// In line: the frame's step answers a binary call by its words, with no frame handed over (`vm_step`).
 #[cfg(not(stencil_build))]
 #[inline(always)]
-fn by_vm_operator<S: NumericStage, F: NumericFrame<S>>(
+fn by_vm_operator<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     comparison: Comparison,
     [left, right]: [Operand; 2],
 ) -> Option<S::Cond> {
     let both_registers = left.register_index().is_some() && right.register_index().is_some();
-    let call = by_vm_call(comparison, [left, right], both_registers)?;
-    vm_decision(stage, frame, call)
+    let operator = by_vm_operator_code(comparison, both_registers)?;
+    vm_decision(stage, frame, GeneralBinary { operator, left, right })
 }
 
-/// The VM's call for `comparison` of `[left, right]` the words leave: a relation or an operator is `CallOut::Binary`
-/// (which takes constants), an equality `CallOut::Equality` (a constant operand the words do not hold), a bitwise
-/// test `Decide` or `DecideOperand`. A comparison of two registers the VM already decided is no call.
+/// The VM's operator for `comparison` the words leave: a relation's, an equality's, a bitwise test's, or the
+/// operator itself. A comparison of two registers the VM already decided (`decided_by_vm`) is none.
 #[cfg(not(stencil_build))]
-fn by_vm_call(
-    comparison: Comparison,
-    [left, right]: [Operand; 2],
-    both_registers: bool,
-) -> Option<CallOut> {
-    let binary = |operator| CallOut::Binary {
-        left,
-        right,
-        operator,
-    };
+fn by_vm_operator_code(comparison: Comparison, both_registers: bool) -> Option<u32> {
     Some(match comparison {
-        Comparison::Relation { relation, .. } => binary(relation.binary_operator()),
-        Comparison::Operator(operator) => binary(operator),
+        Comparison::Relation { relation, .. } => relation.binary_operator(),
+        Comparison::Operator(operator) => operator,
         Comparison::Instanceof | Comparison::Membership | Comparison::Decided(_)
             if !both_registers =>
         {
-            binary(comparison.operator()?)
+            comparison.operator()?
         }
-        Comparison::Equality { strict, negated } => CallOut::Equality {
-            left,
-            right,
-            strict,
-            negated,
-        },
-        Comparison::Bitwise(operation) => {
-            bitwise_decision([left, right], operation.binary_operator())
-        }
+        Comparison::Equality { strict, negated } => equality_binary_operator(strict, negated),
+        Comparison::Bitwise(operation) => operation.binary_operator(),
         _ => return None,
     })
 }
 
-/// The VM's decision of `call` (a comparison the words leave): whether its answer is `true`.
+/// The VM's decision of `binary` (a comparison the words leave): whether it holds.
 #[inline(always)]
-fn vm_decision<S: NumericStage, F: NumericFrame<S>>(
+fn vm_decision<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    call: CallOut,
+    binary: GeneralBinary,
 ) -> Option<S::Cond> {
-    let (decision, _) = frame.vm_step(stage, call, None)?;
+    let decision = vm_word(stage, frame, binary)?;
     Some(stage.eq_imm(decision, Value::TRUE.to_bits()))
 }
 
-/// The word the VM defines for `call`, where it decides it; `None` leaves the row. Out of line: a
+/// The canonical boolean the VM decides for `binary`, where it decides it; `None` leaves the row. Out of line: a
 /// leaving path, which the hit test never reaches.
-#[inline(always)]
-fn vm_word<S: NumericStage, F: NumericFrame<S>>(
+#[cfg_attr(not(stencil_build), cold, inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
+fn vm_word<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    call: CallOut,
+    binary: GeneralBinary,
 ) -> Option<S::Word> {
-    frame.vm_step(stage, call, None).map(|(word, _)| word)
+    frame.general_decision(stage, binary).map(|(word, _)| word)
 }
 
-/// The VM's decision of a bitwise test: `Decide` over two registers, `DecideOperand` where an operand is a constant.
-fn bitwise_decision([left, right]: [Operand; 2], operator: u32) -> CallOut {
-    match (left.register_index(), right.register_index()) {
-        (Some(left), Some(right)) => CallOut::Decide {
-            left,
-            right,
-            operator,
-        },
-        _ => CallOut::DecideOperand {
-            left,
-            right,
-            operator,
-        },
-    }
-}
-
-/// The VM's decision of `left operator right`: the call-out, whose operands are registers.
-fn decision_call([left, right]: [Operand; 2], operator: u32) -> Option<CallOut> {
-    Some(CallOut::Decide {
-        left: left.register_index()?,
-        right: right.register_index()?,
-        operator,
-    })
+/// The VM's decision of `left operator right` of two registers; `None` where an operand is no register.
+fn register_decision([left, right]: [Operand; 2], operator: u32) -> Option<GeneralBinary> {
+    left.register_index()?;
+    right.register_index()?;
+    Some(GeneralBinary { operator, left, right })
 }
 
 /// Whether `left operator right` holds, as the VM decides it; `None` where an operand is no
-/// register (the call-out carries registers) or the frame has no VM to ask.
+/// register or the frame has no VM to ask.
 #[inline(always)]
-fn decided_by_vm<S: NumericStage, F: NumericFrame<S>>(
+fn decided_by_vm<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operands: [Operand; 2],
     operator: u32,
 ) -> Option<S::Cond> {
-    vm_decision(stage, frame, decision_call(operands, operator)?)
+    vm_decision(stage, frame, register_decision(operands, operator)?)
 }
 
 /// What Static facts say of a comparison's two operands (`NumericFrame::static_operands`): two numbers of
@@ -378,7 +344,7 @@ pub enum PairFact {
 /// The equality of `[left, right]` as their facts decide it (`PairFact`), not for `negated`.
 #[cfg(not(stencil_build))]
 #[inline(always)]
-fn statically_equal<S: NumericStage, F: NumericFrame<S>>(
+fn statically_equal<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     [left, right]: [Operand; 2],
@@ -413,7 +379,7 @@ fn statically_equal<S: NumericStage, F: NumericFrame<S>>(
 /// Whether the tested operand is the one-encoding constant `expected` (not, for `negated`), by
 /// identity.
 #[inline(always)]
-fn identity<S: NumericStage, F: NumericFrame<S>>(
+fn identity<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     tested: Operand,
@@ -428,7 +394,7 @@ fn identity<S: NumericStage, F: NumericFrame<S>>(
 /// Whether the bits `operation` makes of the operands' ToInt32 are nonzero (`if (flags & MASK)`).
 /// An operand that is no Number leaves the row.
 #[inline(always)]
-fn bitwise<S: NumericStage, F: NumericFrame<S>>(
+fn bitwise<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     [left, right]: [Operand; 2],

@@ -34,7 +34,7 @@ pub(crate) fn append(path: &std::path::Path, dumps: &[Dump]) -> Result<(), Strin
 }
 
 /// Whether this start may map a dump: it runs under the configuration the dump was made in.
-pub(crate) fn adoptable() -> bool {
+fn adoptable() -> bool {
     ["QUENCH_DEV", "QUENCH_TRACE", "NODE_OPTIONS", DUMP_VARIABLE]
         .iter()
         .all(|name| std::env::var_os(name).is_none())
@@ -43,18 +43,13 @@ pub(crate) fn adoptable() -> bool {
 /// The runtime and entry of saved run `wait`, mapped from the dump this image carries; none
 /// where it carries none, or any of its addresses is taken, which leaves the process as it was.
 pub(crate) fn adopt(wait: usize) -> Option<*mut u8> {
-    adopt_from(std::path::Path::new("/proc/self/exe"), wait)
-}
-
-/// `adopt` from the dumps `path` ends with (`append`), which this binary made.
-pub(crate) fn adopt_from(path: &std::path::Path, wait: usize) -> Option<*mut u8> {
     // The dump's thread-local words, and every word naming them, are the fixed worker's.
     if !adoptable()
         || !(quench_alloc::FIXED_STACK_BASE as u64..ARENA_BASE).contains(&thread_pointer())
     {
         return None;
     }
-    let image = File::open(path).ok()?;
+    let image = File::open("/proc/self/exe").ok()?;
     let offset = dump_offset(&image, wait)?;
     let mut prefix = [0u8; HEADER_PREFIX_BYTES];
     image.read_exact_at(&mut prefix, offset).ok()?;

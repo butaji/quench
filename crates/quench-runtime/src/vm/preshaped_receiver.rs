@@ -336,7 +336,11 @@ impl Vm {
             };
         }
         let last = std::mem::replace(&mut entry.last, this);
-        if let Some(observed) = self.receiver_storage_len(last) {
+        // A receiver that holds no values tells nothing of what the constructor builds: one a
+        // constructor returned past (`if (v instanceof SemVer) return v`), whose sample as the
+        // cycle's first pinned the count at none for the cycle (semver-ranges: 4 moves each for
+        // the receivers of that cycle).
+        if let Some(observed) = self.receiver_storage_len(last).filter(|&len| len > 0) {
             let observed = observed.min(LEARNED_SLOTS_MAX) as u8;
             entry.slots = if entry.samples == 0 {
                 observed

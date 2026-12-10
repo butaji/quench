@@ -1,6 +1,7 @@
 //! object integrity builtins: extensibility integrity.
 
 use super::*;
+use crate::api::DescriptorFields;
 
 impl Vm {
     #[quench_macros::test_visible]
@@ -141,13 +142,13 @@ impl Vm {
         } else {
             false
         };
-        let record = PropertyDescriptorRecord {
+        let record = DescriptorFields::<Value> {
             value: None,
             writable: is_data.then_some(false),
             enumerable: None,
             configurable: Some(false),
-            getter: None,
-            setter: None,
+            get: None,
+            set: None,
         };
         let target = self.heap.root_value(object).unwrap();
         let property = self.heap.root_value(key).unwrap();

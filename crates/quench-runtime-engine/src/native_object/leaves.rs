@@ -50,7 +50,11 @@ fn reached_blocks(function: &ir::Function) -> Vec<ir::Block> {
     let mut next = 0;
     while let Some(&block) = reached.get(next) {
         next += 1;
-        reached.extend(graph.succ_iter(block).filter(|successor| seen.insert(*successor)));
+        reached.extend(
+            graph
+                .succ_iter(block)
+                .filter(|successor| seen.insert(*successor)),
+        );
     }
     reached
 }
@@ -126,7 +130,10 @@ pub(super) fn inline_leaves(
 }
 
 /// `function` with each call of a leaf among `leaves` (by declaration index) spliced in.
-fn spliced(function: ir::Function, leaves: &[Option<ir::Function>]) -> Result<ir::Function, String> {
+fn spliced(
+    function: ir::Function,
+    leaves: &[Option<ir::Function>],
+) -> Result<ir::Function, String> {
     let mut context = Context::for_function(function);
     context
         .inline(Leaves { functions: leaves })

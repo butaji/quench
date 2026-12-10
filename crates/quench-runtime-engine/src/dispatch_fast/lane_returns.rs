@@ -68,8 +68,9 @@ lane_handler! {
 return_handler! {
     /// `LoadConst` of the register the next record, a `Return`, returns
     /// (`specialize_constant_returns`): the constant's return in one record, as `return;` and
-    /// `return null;` compile. Any return past the common one writes the register and takes
-    /// the `Return` record's own path.
+    /// `return null;` compile. Any return past the common one completes as the `Return` record
+    /// after it does (`return_other_in_lane`): a constructor's implicit `return;` substitutes its
+    /// receiver in the lane, where the general step materialized every activation to run it.
     pub(super) fn return_constant_miss<LEAF: u8>(cx, r, ip, i, view) {
         let value = i.constant();
         // The common return is the `Return` row's own staged step (`step_activation_return_of`).
@@ -79,9 +80,15 @@ return_handler! {
         ) {
             resume!(cx, completions::resumed_script(cx, returned))
         }
-        // Any other completion is the `Return` record's, of the constant written to its register.
+        if let Some(resumed) = complete_returning_in_lane(cx, following(ip), value) {
+            resume!(cx, resumed)
+        }
+        // The `LoadConst`, then its `Return` record (`specialize_constant_returns` pairs them on
+        // one register), which completes every other activation in the lane: a general step
+        // left the lane for the rest of the activation (semver-ranges: a constructor's
+        // implicit `return;`, 184K general steps; 1.7% of its steady instructions).
         r.set(i.a, value);
-        sibling!(return_general_in_lane, r, ip, view)
+        next!(cx, r, following(ip), view)
     }
 }
 

@@ -3,6 +3,7 @@
 use super::*;
 use crate::bytecode::Register;
 use crate::staged::protocol_classes::ClassStep;
+use crate::vm::private_slots::refusals::PrivateAccess;
 
 impl Vm {
     /// The class, private-name and function-naming `step` of its operand values (`first` is the first operand register's
@@ -111,9 +112,7 @@ impl Vm {
             ClassStep::PrivateIn { atom } => {
                 let object = second.expect("a private `in` names its object");
                 if !self.is_object_like(object) {
-                    return Err(
-                        self.type_error(p, "right-hand side of 'in' is not an object".into())
-                    );
+                    return Err(self.private_in_error(p, atom, object));
                 }
                 Ok(Some(Value::boolean(
                     self.has_private_brand(p, object, atom),
@@ -133,12 +132,12 @@ impl Vm {
         if self.private_field_value(p, object, atom).is_some() {
             return Ok(());
         }
-        self.check_private_brand(p, object, atom)?;
+        self.check_private_brand(p, object, atom, PrivateAccess::Write)?;
         if self.private_field_value(p, object, atom).is_none()
             && self.own_property(object, atom).is_none()
             && self.property_accessor(object, atom).is_none()
         {
-            return Err(self.type_error(p, "private member is not present on this object".into()));
+            return Err(self.private_access_error(p, object, atom, PrivateAccess::Write));
         }
         Ok(())
     }

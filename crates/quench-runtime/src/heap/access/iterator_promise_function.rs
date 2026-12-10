@@ -76,6 +76,13 @@ impl Heap {
         Some(unsafe { self.iterator_records.get_live(record_id) })
     }
 
+    /// The first iterator record, which compiled code and the staged array values step index by a
+    /// direct iterator's handle (`NATIVE_ITERATOR_LAYOUT`); `None` before the first exists.
+    #[inline(always)]
+    pub fn iterator_record_base(&self) -> Option<*const IteratorRecord> {
+        self.iterator_records.base_ptr()
+    }
+
     /// `iterator`, mutably, past the write barrier.
     #[inline(always)]
     pub fn iterator_mut(&mut self, value: Value) -> Option<&mut IteratorRecord> {

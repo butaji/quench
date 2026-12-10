@@ -10,7 +10,7 @@ const LEAVES: (Overflow, NegativeZero) = (Overflow::Exit, NegativeZero::Exit);
 /// `operation` of one Number `source` in `domain`; a negation of `i32::MIN` widens and
 /// leaves at the miss edge, since its Number result is no int32.
 #[inline(always)]
-pub(super) fn unary<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn unary<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     op: UnaryOperation,
@@ -42,7 +42,7 @@ pub(super) fn unary<S: NumericStage, F: NumericFrame<S>>(
 
 /// `operation` of the binary64 `value`, defining `destination` with the result.
 #[inline(always)]
-fn float_unary<S: NumericStage, F: NumericFrame<S>>(
+fn float_unary<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -59,7 +59,7 @@ fn float_unary<S: NumericStage, F: NumericFrame<S>>(
 /// `operation` of the int32 `value` of `source`: `+` keeps it, and `-` of a zero or of `i32::MIN` (whose
 /// negation is no int32) takes the float or general row.
 #[inline(always)]
-fn int32_unary<S: NumericStage, F: NumericFrame<S>>(
+fn int32_unary<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -98,7 +98,7 @@ fn int32_unary<S: NumericStage, F: NumericFrame<S>>(
 
 /// `unary` of a Number operand in the float domain, else the VM's operator (`general_unary`).
 #[inline(always)]
-fn float_or_general_unary<S: NumericStage, F: NumericFrame<S>>(
+fn float_or_general_unary<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -136,7 +136,7 @@ fn unary_operator(_operation: NumberUnary) -> u32 {
 /// The VM's unary `operator` of the register `source`, defining `destination`, where the frame takes
 /// the general operator in place (`NumericFrame::general_operators`); otherwise the row stays unresolved.
 #[inline(always)]
-pub(super) fn general_unary<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn general_unary<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operator: u32,
@@ -154,7 +154,7 @@ pub(super) fn general_unary<S: NumericStage, F: NumericFrame<S>>(
 /// ToNumeric of a Number `source`: the Number itself, copied with its facts. Any other
 /// value leaves (the interpreter converts a BigInt or a primitive by its general path).
 #[inline(always)]
-pub(super) fn to_numeric<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn to_numeric<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     op: ToNumericOperation,
@@ -166,13 +166,18 @@ pub(super) fn to_numeric<S: NumericStage, F: NumericFrame<S>>(
     let miss = frame.miss();
     match frame.prove_number(stage, source, miss) {
         Some(()) => Step::Value(frame.move_register(stage, destination, source)),
-        None => general_update(stage, frame, (NumericUpdate::ToNumeric, source), destination),
+        None => general_update(
+            stage,
+            frame,
+            (NumericUpdate::ToNumeric, source),
+            destination,
+        ),
     }
 }
 
 /// `source ± 1` (`++`/`--`) of an int32 `source`: the int32 sum or difference with one.
 #[inline(always)]
-pub(super) fn increment<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn increment<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     op: IncDecOperation,
@@ -183,7 +188,12 @@ pub(super) fn increment<S: NumericStage, F: NumericFrame<S>>(
     } else {
         NumberArithmetic::Add
     };
-    let update = (NumericUpdate::Step { decrement: op.decrement }, op.source);
+    let update = (
+        NumericUpdate::Step {
+            decrement: op.decrement,
+        },
+        op.source,
+    );
     let Some(value) = frame
         .int_operand(stage, Operand::register(op.source), miss)
         .map(Int32::word)
@@ -202,7 +212,7 @@ pub(super) fn increment<S: NumericStage, F: NumericFrame<S>>(
 
 /// The int32 `value ± 1` of `op`'s destination; an overflow is the VM's update, which steps it as a double.
 #[inline(always)]
-fn int32_increment<S: NumericStage, F: NumericFrame<S>>(
+fn int32_increment<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     op: IncDecOperation,
@@ -229,7 +239,7 @@ fn int32_increment<S: NumericStage, F: NumericFrame<S>>(
 /// `source ± 1` of a binary64 `source`, where the int32 operand was no int32: a stage that found it no int32 (the
 /// interpreter's, or a tier that knows it a binary64) steps the binary64 by one; any other operand is the VM's update.
 #[inline(always)]
-fn float_increment<S: NumericStage, F: NumericFrame<S>>(
+fn float_increment<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -252,7 +262,7 @@ fn float_increment<S: NumericStage, F: NumericFrame<S>>(
 /// where the frame takes the general operator in place (`NumericFrame::general_operators`); otherwise the
 /// row stays unresolved.
 #[inline(always)]
-pub(super) fn general_update<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn general_update<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (update, source): (NumericUpdate, Register),

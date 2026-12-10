@@ -192,41 +192,20 @@ impl Vm {
         }
     }
 
-    /// Stores the program of a dynamic function source, reusing its kept compiled form when the
-    /// host has one and keeping the form it compiles otherwise.
+    /// Stores the program of a dynamic function source, compiled from its text.
     #[cfg(feature = "jit")]
     fn store_dynamic_function_program(
         &mut self,
         program: &ResidualProgram,
         dynamic: &crate::compile::DynamicFunctionSource,
     ) -> Result<super::super::program_store::ProgramId, JsError> {
-        let source_name = crate::compile::DYNAMIC_FUNCTION_SOURCE_NAME;
-        // A Function body compiles from its text alone, so its compiled form goes through the
-        // host's compile cache (`Host::kept_compiled_program`).
-        let kept_key = [self.specialization_part(), dynamic.text.as_str()];
-        let kept = self
-            .host
-            .kept_compiled_program(source_name, &kept_key)
-            .and_then(|bytes| {
-                let text = crate::bytecode::SourceText::Shared(std::sync::Arc::from(
-                    dynamic.text.as_str(),
-                ));
-                let specialized = self.specialized;
-                self.decode_cached_program(bytes, text, 0, source_name, specialized)
-                    .ok()
-            });
-        let compiled = kept.is_none();
-        let residual = match kept {
-            Some(residual) => residual,
-            None => self.specialize_dynamic_function(program, dynamic, source_name)?,
-        };
-        let Some(program_id) = self.store_dynamic_program(residual) else {
-            return Err(self.type_error(program, "dynamic program store is full".into()));
-        };
-        if compiled {
-            self.keep_compiled_dynamic_program(source_name, &kept_key, program_id);
-        }
-        Ok(program_id)
+        let residual = self.specialize_dynamic_function(
+            program,
+            dynamic,
+            crate::compile::DYNAMIC_FUNCTION_SOURCE_NAME,
+        )?;
+        self.store_dynamic_program(residual)
+            .ok_or_else(|| self.type_error(program, "dynamic program store is full".into()))
     }
 
     /// Specializes a dynamic function's source text, a syntax error or stack exhaustion throwing.
@@ -252,24 +231,6 @@ impl Vm {
                     .expect_err("dynamic Function syntax errors must throw")
             },
         )
-    }
-
-    /// Keeps the compiled form of the dynamic program `program_id` in the host's compile cache,
-    /// while the cache's budget of kept dynamic functions lasts.
-    fn keep_compiled_dynamic_program(
-        &mut self,
-        source_name: &str,
-        kept_key: &[&str; 2],
-        program_id: super::super::program_store::ProgramId,
-    ) {
-        if self.eval.dynamic_functions_to_keep > 0
-            && let Some(compiled) = self.programs.get(program_id)
-            && let Some(bytes) = self.encode_cached_program(&compiled)
-        {
-            self.host
-                .keep_compiled_program(source_name, kept_key, &bytes);
-            self.eval.dynamic_functions_to_keep -= 1;
-        }
     }
 
     /// Creates the closure of the dynamic function program `program_id` in `function_realm`.

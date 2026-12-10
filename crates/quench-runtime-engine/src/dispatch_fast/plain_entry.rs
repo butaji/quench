@@ -2,8 +2,9 @@
 #![allow(unused_imports)]
 use super::*;
 use quench_runtime::staged::Concrete;
-use quench_runtime::staged::call_activation::{concrete_admits_activation, step_entry_of, ActivationCall, EntersCall, PlainWindow};
-
+use quench_runtime::staged::call_activation::{
+    ActivationCall, EntersCall, PlainWindow, concrete_admits_activation, step_entry_of,
+};
 
 /// A plain window's entry in the lane (`staged::call_activation::step_entry_of`): the admitted call at
 /// `ip` of `target` from registers `r`, passed the values at `passed` (at most its parameters), with
@@ -19,17 +20,33 @@ pub(super) struct LanePlainEntry<'a, const GENERAL: bool, const SETTLES: bool> {
 }
 
 impl<'a, const GENERAL: bool, const SETTLES: bool> LanePlainEntry<'a, GENERAL, SETTLES> {
-        pub(super) fn new(cx: *mut LaneContext, (r, ip): (Registers, Ip), target: &'a ScriptCallTarget, passed: *const Value, (this, constructs): (Value, bool)) -> Self {
-        Self { cx, r, ip, target, passed, this, constructs }
+    pub(super) fn new(
+        cx: *mut LaneContext,
+        (r, ip): (Registers, Ip),
+        target: &'a ScriptCallTarget,
+        passed: *const Value,
+        (this, constructs): (Value, bool),
+    ) -> Self {
+        Self {
+            cx,
+            r,
+            ip,
+            target,
+            passed,
+            this,
+            constructs,
+        }
     }
 
     /// The staged entry (`step_entry_of`) of the `argc` passed values.
-        pub(super) fn enter(mut self, argc: u16) -> (Registers, Ip) {
+    pub(super) fn enter(mut self, argc: u16) -> (Registers, Ip) {
         step_entry_of(&mut Concrete::new(std::ptr::null()), &mut self, (argc, ()))
     }
 }
 
-impl<const GENERAL: bool, const SETTLES: bool> EntersCall<Concrete> for LanePlainEntry<'_, GENERAL, SETTLES> {
+impl<const GENERAL: bool, const SETTLES: bool> EntersCall<Concrete>
+    for LanePlainEntry<'_, GENERAL, SETTLES>
+{
     type Out = (Registers, Ip);
     type Bound = ();
     type Window = PlainWindow<u64>;
@@ -38,21 +55,57 @@ impl<const GENERAL: bool, const SETTLES: bool> EntersCall<Concrete> for LanePlai
     fn window(&mut self, _stage: &mut Concrete, argc: u16) -> (u64, PlainWindow<u64>) {
         // Only `script_call_settles_miss` activates a settling target, and it says so statically,
         // so the other call forms decide the completion without reading the target's entry.
-        debug_assert_eq!(SETTLES, self.target.settles(), "a settling target activates through its own call form");
+        debug_assert_eq!(
+            SETTLES,
+            self.target.settles(),
+            "a settling target activates through its own call form"
+        );
         let arguments = self.passed.expose_provenance() as u64;
-        let registers = unsafe { vm(self.cx) }.lane_stack.values.top().expose_provenance() as u64;
-        (registers, PlainWindow { arguments, count: argc, live: u16::from(self.target.fill).max(argc) })
+        let registers = unsafe { vm(self.cx) }
+            .lane_stack
+            .values
+            .top()
+            .expose_provenance() as u64;
+        (
+            registers,
+            PlainWindow {
+                arguments,
+                count: argc,
+                live: u16::from(self.target.fill).max(argc),
+            },
+        )
     }
 
     #[inline(always)]
-    fn entered(&mut self, _stage: &mut Concrete, registers: u64, (argc, ()): (u16, ())) -> (Registers, Ip) {
+    fn entered(
+        &mut self,
+        _stage: &mut Concrete,
+        registers: u64,
+        (argc, ()): (u16, ()),
+    ) -> (Registers, Ip) {
         let vm = unsafe { vm(self.cx) };
         let target = self.target;
         let registers = std::ptr::with_exposed_provenance_mut::<Value>(registers as usize);
         // SAFETY: capacity holds the window's admitted room (`ScriptCallTarget::room`).
-        unsafe { vm.lane_stack.values.set_top(registers.add(usize::from(target.registers) + lane_values::CONTEXT)) };
+        unsafe {
+            vm.lane_stack
+                .values
+                .set_top(registers.add(usize::from(target.registers) + lane_values::CONTEXT))
+        };
         let (r, ip, this, constructs) = (self.r, self.ip, self.this, self.constructs);
-        enter_window_of_in_lane::<GENERAL, SETTLES, true>(self.cx, vm, r, ip, target, Registers(registers), argc, this, constructs, None, None)
+        enter_window_of_in_lane::<GENERAL, SETTLES, true>(
+            self.cx,
+            vm,
+            r,
+            ip,
+            target,
+            Registers(registers),
+            argc,
+            this,
+            constructs,
+            None,
+            None,
+        )
     }
 }
 
@@ -65,10 +118,20 @@ pub(super) struct LanePlainActivation<'a> {
 }
 
 impl<'a> LanePlainActivation<'a> {
-        pub(super) fn new(cx: *mut LaneContext, r: Registers, ip: Ip, target: &'a ScriptCallTarget, arguments: u16, (this, constructs): (Value, bool)) -> Self {
+    pub(super) fn new(
+        cx: *mut LaneContext,
+        r: Registers,
+        ip: Ip,
+        target: &'a ScriptCallTarget,
+        arguments: u16,
+        (this, constructs): (Value, bool),
+    ) -> Self {
         // SAFETY: the call's window of `r` holds its values.
         let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
-        Self { entry: LanePlainEntry::new(cx, (r, ip), target, passed, (this, constructs)), arguments }
+        Self {
+            entry: LanePlainEntry::new(cx, (r, ip), target, passed, (this, constructs)),
+            arguments,
+        }
     }
 }
 
@@ -76,28 +139,47 @@ impl<'a> ActivationCall<Concrete> for LanePlainActivation<'a> {
     type Entry = LanePlainEntry<'a, true, false>;
     type Declined = Ip;
 
-        fn bind(&mut self) -> Result<(u16, ()), Result<(Registers, Ip), Ip>> {
-        let LanePlainEntry { cx, r, ip, target, this, constructs, .. } = self.entry;
+    fn bind(&mut self) -> Result<(u16, ()), Result<(Registers, Ip), Ip>> {
+        let LanePlainEntry {
+            cx,
+            r,
+            ip,
+            target,
+            this,
+            constructs,
+            ..
+        } = self.entry;
         // SAFETY: `ip` is a record of the running view.
         let argc = ImmediateLayout::argument_count(unsafe { (*ip).imm() });
         if plain_activation_refused(cx, unsafe { vm(cx) }, ip) {
             return Err(Err(exit(ip)));
         }
         if keeps_passed_values(target, argc) {
-            return Err(keeping_form_entry_in_lane(cx, r, ip, target, self.arguments, this, constructs));
+            return Err(keeping_form_entry_in_lane(
+                cx,
+                r,
+                ip,
+                target,
+                self.arguments,
+                this,
+                constructs,
+            ));
         }
         Ok((argc.min(target.params), ()))
     }
 
-        fn room(&mut self, _stage: &mut Concrete, _argc: u16) -> [(u64, u64); 2] {
-        lane_room(unsafe { vm(self.entry.cx) }, usize::from(self.entry.target.room))
+    fn room(&mut self, _stage: &mut Concrete, _argc: u16) -> [(u64, u64); 2] {
+        lane_room(
+            unsafe { vm(self.entry.cx) },
+            usize::from(self.entry.target.room),
+        )
     }
 
-        fn no_room(&mut self, _argc: u16) -> Ip {
+    fn no_room(&mut self, _argc: u16) -> Ip {
         script_call_frame_in_lane(self.entry.ip, usize::from(self.entry.target.room))
     }
 
-        fn entry(&mut self) -> &mut Self::Entry {
+    fn entry(&mut self) -> &mut Self::Entry {
         &mut self.entry
     }
 }
@@ -107,7 +189,10 @@ impl<'a> ActivationCall<Concrete> for LanePlainActivation<'a> {
 pub(super) fn lane_room(vm: &Vm, needed: usize) -> [(u64, u64); 2] {
     let stack = &vm.lane_stack;
     [
-        (stack.activation_count() as u64, stack.activation_limit.get() as u64),
+        (
+            stack.activation_count() as u64,
+            stack.activation_limit.get() as u64,
+        ),
         (stack.values.room() as u64, needed as u64),
     ]
 }

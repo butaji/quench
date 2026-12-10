@@ -28,6 +28,11 @@ pub(super) const TARGET_READS_IMPLICIT: u8 = 16;
 /// closures ride the window (`CallPlan::suspended_environment`).
 pub(super) const TARGET_SETTLES_IN_ENVIRONMENT: u8 = 32;
 
+/// `ScriptCallTarget::forms`: `new` activates it over an environment window
+/// (`LaneEnvironmentCall`): an environment body's, and a base class constructor's whose calls
+/// take a frame (`CallPlan::environment_activation`).
+pub(super) const TARGET_CONSTRUCTS_IN_ENVIRONMENT: u8 = 64;
+
 #[quench_macros::ext(ScriptCallTargetOps1)]
 impl ScriptCallTarget {
     /// The closure environment and captures pointer its activation's window holds
@@ -41,6 +46,12 @@ impl ScriptCallTarget {
     #[inline(always)]
     fn constructs(&self) -> bool {
         self.forms & TARGET_CONSTRUCTS != 0
+    }
+
+    /// `new` activates it over an environment window.
+    #[inline(always)]
+    fn constructs_in_environment(&self) -> bool {
+        self.forms & TARGET_CONSTRUCTS_IN_ENVIRONMENT != 0
     }
 
     /// `new` may run its body as the stores alone (`Function::only_initializes_this_fields`).
@@ -143,8 +154,6 @@ impl ScriptCallTarget {
     }
 }
 
-/// The rest values a gathering activation collects inline before its array is made.
-pub(super) const GATHERED_INLINE_VALUES: usize = 8;
 
 /// The size a script call cache entry keeps, one cache line, which each call reads.
 pub(super) const SCRIPT_CALL_TARGET_BYTES: usize = 64;
@@ -227,8 +236,5 @@ const _: () = assert!(FUNCTION_TARGETS.is_power_of_two());
 
 // A plan's values fill a receiver's inline slots (`ConstructPlan::allocate`).
 const _: () = assert!(INLINE_PROPERTY_COUNT <= CONSTRUCT_PLAN_FIELDS);
-
-// `ConstructPlan::defaulted` holds a bit per field.
-const _: () = assert!(CONSTRUCT_PLAN_FIELDS <= u8::BITS as usize);
 
 const _: () = assert!(CONSTRUCT_PLANS.is_power_of_two());

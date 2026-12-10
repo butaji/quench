@@ -1,6 +1,7 @@
 //! value serializer: decode containers.
 
 use super::*;
+use crate::api::DescriptorFields;
 
 impl Vm {
     /// `ReadHeader`, rejecting the header-less and pre-13 legacy formats.
@@ -184,7 +185,7 @@ impl Vm {
                 program,
                 object,
                 key,
-                PropertyDescriptorRecord::data(value),
+                DescriptorFields::<Value>::data(value),
             )?
         {
             return Err(ReadFailure::Invalid);

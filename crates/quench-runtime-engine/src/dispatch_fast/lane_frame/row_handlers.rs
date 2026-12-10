@@ -2,11 +2,18 @@
 
 use super::*;
 
-/// The hand handler of checked local access `op` (`row_miss`), which the lane takes for a record
-/// whose slot its frame's locals do not hold (an environment's, a mapped `arguments`' or a self
-/// binding's), as the row would only leave there.
+/// The hand handler of checked local access `op`, which the lane takes for a record whose slot its
+/// frame's locals do not hold (an environment's, a mapped `arguments`' or a self binding's): the
+/// opening of an environment slot's dead zone in place, else `row_miss`, as the row would only leave
+/// there.
 pub(crate) fn checked_local_hand(op: Op) -> Handler {
-    row_miss::<FLAG_UNREAD>(op)
+    // An environment slot's dead zone opens in place (`open_environment_slot_in_lane`).
+    match quench_runtime::staged::local_access_row(op) {
+        Some(quench_runtime::staged::LOCAL_INITIALIZE_ROW) => {
+            super::super::environment_steps::open_environment_slot_in_lane
+        }
+        _ => row_miss::<FLAG_UNREAD>(op),
+    }
 }
 
 /// Where opcode `op`'s row leaves when its words do not decide it: the VM's general step, or for
@@ -238,17 +245,24 @@ script_handler! {
             std::hint::assert_unchecked(register_operands(i));
             std::hint::assert_unchecked(i.a <= quench_runtime::bytecode::REGISTER_MASK);
         }
-        if r.int(i.b).is_none() || r.int(i.c).is_none() {
+        let edge = quench_runtime::staged::FactEdge::at(quench_runtime::staged::EdgeEvent::Miss);
+        if r.int(i.b, &edge).is_none() || r.int(i.c, &edge).is_none() {
             sibling!(general, r, ip, view)
         }
         let fields = LaneFields::<OP, FLAG_REGISTERS>(i);
         let Some(operation) = row_decode!(OP, FLAG_REGISTERS, fields) else { sibling!(general, r, ip, view) };
-        let mut stage = Concrete::new(std::ptr::null());
-        let mut frame = row_frame::<OP, ACC_NONE, FLAG_REGISTERS>(cx, r, ip, i, view);
-        frame.binary = None;
-        frame.operands_int = true;
-        frame.register_operands = true;
-        match row_step!(LaneFields::<OP, FLAG_REGISTERS>::OPCODE, &mut stage, &mut frame, operation) {
+        let step = if const { operator_frame_row(LaneFields::<OP, FLAG_REGISTERS>::OPCODE) } {
+            let mut frame = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
+            frame.general = false;
+            frame.operands_int = true;
+            frame.step::<OP>(operation)
+        } else {
+            let mut frame = row_frame::<OP, ACC_NONE, FLAG_REGISTERS>(cx, r, ip, i, view);
+            frame.operators = None;
+            frame.operands_int = true;
+            row_step!(LaneFields::<OP, FLAG_REGISTERS>::OPCODE, &mut Concrete::new(std::ptr::null()), &mut frame, operation)
+        };
+        match step {
             Step::Value(value) => {
                 if const { !quench_runtime::staged::row_writes_result(LaneFields::<OP, FLAG_REGISTERS>::OPCODE) } {
                     r.set(i.a, Value::from_bits(value));
