@@ -55,9 +55,7 @@ impl Vm {
             return Ok(Value::TRUE);
         }
         if let Some((proxy_target, handler)) = self.proxy_parts(target) {
-            if handler.is_null() {
-                return Err(self.type_error(p, "cannot access a revoked proxy".into()));
-            }
+            self.require_live_proxy(p, handler)?;
             return self.with_call_roots([proxy_target, handler], |vm| {
                 vm.delete_proxy_rooted(p, proxy_target, handler, key)
             });

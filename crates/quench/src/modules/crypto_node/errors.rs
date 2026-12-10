@@ -308,29 +308,7 @@ pub(crate) fn throw(c: &mut Context<'_>, error: CryptoError<'_>) -> RootedError 
     }
 }
 
-/// `ERR_INVALID_ARG_TYPE` with Node's formatted list of accepted types.
-pub(crate) fn invalid_type(
-    c: &mut Context<'_>,
-    value: RootId,
-    name: &str,
-    expected: &str,
-) -> RootedError {
-    match util_shared_vm::argument_type_error_with_expected(c, value, name, expected) {
-        Ok(error) | Err(error) => error,
-    }
-}
-
-/// `ERR_INVALID_ARG_VALUE`: `The argument 'name' reason. Received <inspected>`.
-pub(crate) fn invalid_value(
-    c: &mut Context<'_>,
-    value: RootId,
-    name: &str,
-    reason: &str,
-) -> RootedError {
-    match util_shared_vm::argument_value_error(c, value, name, reason) {
-        Ok(error) | Err(error) => error,
-    }
-}
+pub(crate) use crate::modules::util_shared_vm::{invalid_type, invalid_value};
 
 /// `ERR_OUT_OF_RANGE`: `The value of "name" is out of range. It must be range. Received value`.
 pub(crate) fn out_of_range(

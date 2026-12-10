@@ -181,16 +181,10 @@ fn thrown(c: &mut Context<'_>, built: Outcome) -> RootedError {
     }
 }
 
-fn invalid_type(c: &mut Context<'_>, value: RootId, name: &str, expected: &str) -> RootedError {
-    match super::util_shared_vm::argument_type_error_with_expected(c, value, name, expected) {
-        Ok(error) | Err(error) => error,
-    }
-}
+use super::util_shared_vm::invalid_type;
 
 fn invalid_value(c: &mut Context<'_>, value: RootId, name: &str) -> RootedError {
-    match super::util_shared_vm::argument_value_error(c, value, name, "is invalid") {
-        Ok(error) | Err(error) => error,
-    }
+    super::util_shared_vm::invalid_value(c, value, name, "is invalid")
 }
 
 fn require_function(c: &mut Context<'_>, value: RootId, name: &str) -> Result<(), RootedError> {

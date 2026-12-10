@@ -34,9 +34,7 @@ impl Vm {
         target: Value,
         handler: Value,
     ) -> Result<Value, JsError> {
-        if handler.is_null() {
-            return Err(self.type_error(p, "cannot access a revoked proxy".into()));
-        }
+        self.require_live_proxy(p, handler)?;
         let proxy = self.heap.root(proxy);
         let target = self.heap.root(target);
         let handler = self.heap.root(handler);
@@ -200,9 +198,7 @@ impl Vm {
         target: Value,
         handler: Value,
     ) -> Result<Value, JsError> {
-        if handler.is_null() {
-            return Err(self.type_error(p, "cannot access a revoked proxy".into()));
-        }
+        self.require_live_proxy(p, handler)?;
         self.with_proxy_roots(proxy, target, handler, |vm, target, handler| {
             vm.proxy_extensibility_rooted(p, target, handler)
         })

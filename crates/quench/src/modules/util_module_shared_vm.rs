@@ -78,14 +78,7 @@ pub(super) fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         .ok_or_else(|| RootedError::host("process is not initialized"))
 }
 
-fn validate_string(c: &mut Context<'_>, value: RootId, name: &str) -> Result<(), RootedError> {
-    if type_of(c, value) == ValueType::String {
-        return Ok(());
-    }
-    Err(super::util_shared_vm::argument_type_error(
-        c, value, name, "string",
-    )?)
-}
+use crate::modules::util_shared_vm::require_string as validate_string;
 
 /// The exports of `node:util`, in Node's order, and the formatter identities it shares.
 pub(crate) fn build(

@@ -361,7 +361,7 @@ impl Vm {
             FUNCTION_METADATA_ATTRIBUTES,
         )?;
         let length_shape = self.closure_shape(function);
-        let name = self.intern_atom("name");
+        let name = self.atom.runtime.name;
         self.set_property_with_attributes(
             function,
             name,

@@ -113,6 +113,31 @@ pub(crate) fn class<M: Members>(
     class_with(c, brand, member, length, inspect, true)
 }
 
+/// `class` with `members` installed on its prototype: the constructor and the prototype.
+pub(crate) fn member_class<M: Members>(
+    c: &mut Context<'_>,
+    brand: Brand,
+    (member, length, inspect): (M, u32, M),
+    members: &[ClassMember<M>],
+) -> Result<(RootId, RootId), RootedError> {
+    let constructor = class(c, brand, member, length, inspect)?;
+    let prototype = get(c, constructor, "prototype")?;
+    install(c, prototype, members)?;
+    Ok((constructor, prototype))
+}
+
+/// `member_class`, published in `table` under the brand's name.
+pub(crate) fn publish_class<M: Members>(
+    c: &mut Context<'_>,
+    table: RootId,
+    brand: Brand,
+    construction: (M, u32, M),
+    members: &[ClassMember<M>],
+) -> Done {
+    let (constructor, _) = member_class(c, brand, construction, members)?;
+    put(c, table, brand.name(), constructor)
+}
+
 /// `class`, with `Symbol.toStringTag` only when `tagged` (Node's encoding streams lack one).
 pub(crate) fn class_with<M: Members>(
     c: &mut Context<'_>,

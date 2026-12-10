@@ -80,16 +80,7 @@ pub(crate) fn instance(c: &mut Context<'_>, class: Root) -> Outcome {
     Ok(object)
 }
 
-/// A class constructor called without `new` throws as JavaScript's do.
-pub(crate) fn require_new(c: &mut Context<'_>, name: &str) -> Result<(), RootedError> {
-    if c.new_target_rooted().is_some() {
-        return Ok(());
-    }
-    let error = c.type_error_rooted(&format!(
-        "Class constructor {name} cannot be invoked without 'new'"
-    ))?;
-    Err(c.throw(error))
-}
+pub(crate) use crate::modules::js::require_new;
 
 /// A constructor whose prototype inherits `parent`'s, and which inherits `parent` itself.
 fn constructor(

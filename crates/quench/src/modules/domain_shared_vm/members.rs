@@ -8,11 +8,7 @@ pub(crate) fn construct(
     this: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    if c.new_target_rooted().is_none() {
-        let error =
-            c.type_error_rooted("Class constructor Domain cannot be invoked without 'new'")?;
-        return Err(c.throw(error));
-    }
+    crate::modules::js::require_new(c, "Domain")?;
     let state = state(c)?;
     let emitter = crate::host::shared_vm::commonjs::events_module(c)?;
     let init = get(c, emitter, "init")?;

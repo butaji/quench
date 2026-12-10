@@ -7,14 +7,15 @@ use super::readable::field::{
 };
 use super::readable::{dequeue, enqueue_with_size, peek, queue_length, reset_queue};
 use super::{
-    algorithm, arg, attach, callback, class, custom_inspect, deferred, dictionary, fail, flag, get,
-    install, install_symbol_getter, instance, intrinsic, is_pending, is_undefined, key, list,
-    literal, mark_handled, num, optional, put, put_flag, put_num, record, rejected, rejected_with,
+    algorithm, arg, attach, callback, custom_inspect, deferred, dictionary, fail, flag, get,
+    install_symbol_getter, instance, intrinsic, is_pending, is_undefined, key, list, literal,
+    mark_handled, num, optional, put, put_flag, put_num, record, rejected, rejected_with,
     released_error, resolved_undefined, run_algorithm, settle_undefined, size_algorithm, slots,
     state_of, this_state, throw, upon, Brand, ClassMember, Context, Dictionary, Done, Outcome,
     WebError,
 };
 use crate::modules::host_members::{captured, current, function, members};
+use crate::modules::webstreams_shared_vm::{member_class, publish_class};
 use quench_runtime::{RootId, RootedError};
 
 members!(
@@ -134,20 +135,29 @@ const CONTROLLER_MEMBERS: [ClassMember<Member>; 2] = [
 
 pub(super) fn build(c: &mut Context<'_>, table: RootId) -> Done {
     install_stream_class(c, table)?;
-    install_writer_class(c, table)?;
-    install_controller_class(c, table)
+    publish_class(
+        c,
+        table,
+        Brand::Writer,
+        (Member::WriterConstruct, 1, Member::WriterInspect),
+        &WRITER_MEMBERS,
+    )?;
+    publish_class(
+        c,
+        table,
+        Brand::WritableController,
+        (Member::ControllerConstruct, 0, Member::ControllerInspect),
+        &CONTROLLER_MEMBERS,
+    )
 }
 
 fn install_stream_class(c: &mut Context<'_>, table: RootId) -> Done {
-    let stream = class(
+    let (stream, prototype) = member_class(
         c,
         Brand::WritableStream,
-        Member::Construct,
-        0,
-        Member::Inspect,
+        (Member::Construct, 0, Member::Inspect),
+        &STREAM_MEMBERS,
     )?;
-    let prototype = get(c, stream, "prototype")?;
-    install(c, prototype, &STREAM_MEMBERS)?;
     install_symbol_getter(
         c,
         prototype,
@@ -163,30 +173,4 @@ fn install_stream_class(c: &mut Context<'_>, table: RootId) -> Done {
         "get [nodejs.stream.writable]",
     )?;
     put(c, table, Brand::WritableStream.name(), stream)
-}
-
-fn install_writer_class(c: &mut Context<'_>, table: RootId) -> Done {
-    let writer = class(
-        c,
-        Brand::Writer,
-        Member::WriterConstruct,
-        1,
-        Member::WriterInspect,
-    )?;
-    let prototype = get(c, writer, "prototype")?;
-    install(c, prototype, &WRITER_MEMBERS)?;
-    put(c, table, Brand::Writer.name(), writer)
-}
-
-fn install_controller_class(c: &mut Context<'_>, table: RootId) -> Done {
-    let controller = class(
-        c,
-        Brand::WritableController,
-        Member::ControllerConstruct,
-        0,
-        Member::ControllerInspect,
-    )?;
-    let prototype = get(c, controller, "prototype")?;
-    install(c, prototype, &CONTROLLER_MEMBERS)?;
-    put(c, table, Brand::WritableController.name(), controller)
 }

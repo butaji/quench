@@ -128,7 +128,7 @@ impl Vm {
         throwing: bool,
     ) -> Result<Value, JsError> {
         if throwing {
-            let return_atom = self.intern_atom("return");
+            let return_atom = self.atom.runtime.iterator_return;
             let return_method = self.get_property(p, receiver, return_atom)?;
             if !return_method.is_undefined() && !return_method.is_null() {
                 if !self.is_function(return_method) {

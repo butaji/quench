@@ -8,12 +8,13 @@ use super::readable::{
 };
 use super::writable::{self, error_if_needed};
 use super::{
-    algorithm, arg, attach, callback, class, custom_inspect, deferred, dictionary, fail, flag, get,
-    install, instance, is_undefined, literal, optional, put, put_flag, record, require_new,
-    run_algorithm, settle, settle_undefined, size_algorithm, this_state, throw, upon, Brand,
-    ClassMember, Context, Dictionary, Done, Outcome, WebError,
+    algorithm, arg, attach, callback, custom_inspect, deferred, dictionary, fail, flag, get,
+    instance, is_undefined, literal, optional, put, put_flag, record, require_new, run_algorithm,
+    settle, settle_undefined, size_algorithm, this_state, throw, upon, Brand, ClassMember, Context,
+    Dictionary, Done, Outcome, WebError,
 };
 use crate::modules::host_members::{function, members};
+use crate::modules::webstreams_shared_vm::publish_class;
 use quench_runtime::{RootId, RootedError};
 
 #[path = "transform/dispatch.rs"]
@@ -440,26 +441,20 @@ const CONTROLLER_MEMBERS: [ClassMember<Member>; 4] = [
 ];
 
 pub(super) fn build(c: &mut Context<'_>, table: RootId) -> Done {
-    let stream = class(
+    publish_class(
         c,
+        table,
         Brand::TransformStream,
-        Member::Construct,
-        0,
-        Member::Inspect,
+        (Member::Construct, 0, Member::Inspect),
+        &STREAM_MEMBERS,
     )?;
-    let prototype = get(c, stream, "prototype")?;
-    install(c, prototype, &STREAM_MEMBERS)?;
-    put(c, table, Brand::TransformStream.name(), stream)?;
-    let controller = class(
+    publish_class(
         c,
+        table,
         Brand::TransformController,
-        Member::ControllerConstruct,
-        0,
-        Member::ControllerInspect,
-    )?;
-    let prototype = get(c, controller, "prototype")?;
-    install(c, prototype, &CONTROLLER_MEMBERS)?;
-    put(c, table, Brand::TransformController.name(), controller)
+        (Member::ControllerConstruct, 0, Member::ControllerInspect),
+        &CONTROLLER_MEMBERS,
+    )
 }
 
 /// The readable or writable side of a transform stream's slots, as an object.

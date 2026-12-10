@@ -10,7 +10,7 @@ impl Vm {
         p: &ResidualProgram,
         receiver: Value,
     ) -> Result<Value, JsError> {
-        let return_atom = self.intern_atom("return");
+        let return_atom = self.atom.runtime.iterator_return;
         let method = match self.get_property(p, receiver, return_atom) {
             Ok(method) => method,
             Err(error) => return self.rejected_disposal_promise(p, error),

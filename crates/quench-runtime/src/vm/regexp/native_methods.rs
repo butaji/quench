@@ -108,7 +108,7 @@ impl Vm {
                 ));
             }
             let source_atom = vm.intern_atom("source");
-            let flags_atom = vm.intern_atom("flags");
+            let flags_atom = vm.atom.runtime.regexp_flags;
             let source = vm.get_property(p, receiver, source_atom)?;
             let source = vm.coerce_js_string(p, source)?;
             let flags = vm.get_property(p, receiver, flags_atom)?;

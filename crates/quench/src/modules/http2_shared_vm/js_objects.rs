@@ -24,6 +24,19 @@ pub(super) fn proxy(c: &mut Context<'_>, target: RootId, handler: RootId) -> Out
     c.construct_rooted(class, class, &[target, handler])
 }
 
+/// The `Proxy` over `target` with a `handler` instance, made once and kept in its
+/// `ProxySocket` slot (`session.socket`, `req.socket`, `res.socket`).
+pub(super) fn cached_socket_proxy(c: &mut Context<'_>, target: RootId, handler: Class) -> Outcome {
+    let cached = get_slot(c, target, Slot::ProxySocket)?;
+    if c.is_object_rooted(cached)? {
+        return Ok(cached);
+    }
+    let handler = class(c, handler)?;
+    let proxy = proxy(c, target, handler)?;
+    put_slot(c, target, Slot::ProxySocket, proxy)?;
+    Ok(proxy)
+}
+
 /// A `Proxy` handler of the given traps.
 pub(super) fn proxy_handler<M: crate::modules::host_members::Members>(
     c: &mut Context<'_>,
