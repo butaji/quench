@@ -9,7 +9,7 @@ use crate::ext_traits::*;
 use quench_runtime::bytecode::RegisterWindow;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::{
-    Allocation, Comparison, Concrete, Constant, Edge, EnvironmentFrame, Float64, Form, GeneralBinary,
+    Allocation, ArithFrame, Comparison, Concrete, Constant, EdgeEvent, FactEdge, Edge, EnvironmentFrame, Float64, Form, GeneralBinary,
     Frame, GlobalBinding, Int32, IntFact, NumberOperation, NumericFrame, LocalStep, Operation, Protocol, Step,
     WasmFrame, WasmRep,
 };
@@ -87,6 +87,7 @@ pub(crate) use env_frames::open_environment_slot;
 use env_frames::*;
 #[path = "lane_frame/fields.rs"]
 mod fields;
+#[macro_use]
 #[path = "lane_frame/numeric_frame.rs"]
 mod numeric_frame;
 #[path = "lane_frame/property_frame.rs"]
@@ -98,6 +99,10 @@ use row_frames::*;
 #[path = "lane_frame/literal_frame.rs"]
 mod literal_frame;
 pub(crate) use literal_frame::{literal_row, literal_step};
+#[path = "lane_frame/operator_frame.rs"]
+mod operator_frame;
+pub(crate) use operator_frame::operator_frame_row;
+use operator_frame::operator_frame;
 #[path = "lane_frame/row_families.rs"]
 mod row_families;
 use row_families::*;
@@ -247,15 +252,10 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     /// The global object's own data field a global-name store writes through the record's hint,
     /// where the row is a `StoreName` (`global_name_store`).
     global_store: Option<GlobalStore>,
-    /// The lane's pure binary operation (`binary_values`), which answers the general binary operator a row
-    /// leaves where its words do not decide it (`NumericFrame::general_binary`).
-    binary: Option<(
-        *mut (),
-        unsafe fn(*mut (), u32, Value, Value) -> Option<Value>,
-    )>,
-    /// The lane's pure unary operation (`unary_values`), which answers a `Unary` call-out a generic
-    /// row makes where its words do not decide it (a template part's ToString of a Number).
-    unary: Option<unsafe fn(*mut (), u32, Value) -> Option<Value>>,
+    /// The lane context whose pure operators (`generic_binary_values`, `generic_unary_values`) answer the general
+    /// binary or unary operator a row leaves where its words do not decide it (`ArithFrame::general_binary`, a
+    /// template part's ToString of a Number), where the row takes them (`ArithFrame::general_operators`).
+    operators: Option<*mut LaneContext>,
     /// The lane context and the fast answers of a protocol step (`fast_protocol_step`), for
     /// the row that makes one (`Decoder::Names`).
     names: Option<(*mut (), NamesStep)>,

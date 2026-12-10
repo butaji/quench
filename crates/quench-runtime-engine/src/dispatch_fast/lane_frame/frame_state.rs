@@ -26,8 +26,7 @@ macro_rules! vacant_frame {
             scope: None,
             environment: None,
             global_store: None,
-            binary: None,
-            unary: None,
+            operators: None,
             names: None,
             gc_values: None,
             clones: None,
@@ -159,6 +158,24 @@ impl<const ACC: u8> LaneFrame<ACC> {
             return self.registers.get(register);
         }
         carried_value::<ACC>(self.registers, self.view, self.accumulated, register)
+    }
+
+    /// The lane context of the row's pure operators, where it takes them (`lane_arith_frame!`).
+    #[inline(always)]
+    pub(super) fn operators(&self) -> Option<*mut LaneContext> {
+        self.operators
+    }
+
+    /// The steady decisions the row carries (`lane_arith_frame!`).
+    #[inline(always)]
+    pub(super) fn decisions(&self) -> Option<Decisions> {
+        self.decisions
+    }
+
+    /// Whether the record's form proved its register operands int32 (`lane_arith_frame!`).
+    #[inline(always)]
+    pub(super) fn operands_int(&self) -> bool {
+        self.operands_int
     }
 
     /// `cached_read` of a read whose private name, if any, has the private-name site

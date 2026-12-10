@@ -13,7 +13,7 @@ pub(super) use host_frame::*;
 use super::*;
 use crate::bytecode::{FieldLookup, Operand, Register, WideInstruction};
 use crate::staged::{
-    Concrete, Constant, Edge, EnvironmentFrame, Frame, GatheredCall, GeneralBinary, GlobalFrame, KeyedStore, NamedStore, GlobalName, LocalStep, NoPlans, NumericFrame,
+    Concrete, Constant, Edge, EnvironmentFrame, Frame, GatheredCall, GeneralBinary, GlobalFrame, KeyedStore, NamedStore, GlobalName, LocalStep, NoPlans, ArithFrame, NumericFrame,
     OperandValues, Operation, PropertyFrame, Protocol, Step,
 };
 

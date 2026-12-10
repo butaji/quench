@@ -188,7 +188,7 @@ pub fn step_local<S: NumericStage, F: NumericFrame<S>>(
 
 /// `step` of a numeric row (`RowStep::Number`).
 #[inline(always)]
-pub(crate) fn step_number_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_number_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -213,7 +213,7 @@ pub(crate) fn step_number_of<const KIND: u16, S: NumericStage, F: NumericFrame<S
 
 /// `step_number_of` for any operation.
 #[inline(always)]
-pub fn step_number<S: NumericStage, F: NumericFrame<S>>(
+pub fn step_number<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

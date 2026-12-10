@@ -9,22 +9,12 @@ use super::*;
 /// low 32 bits, float64 words hold their IEEE bits.
 ///
 /// A frame whose operands a numeric operation proves in its representation and whose result
-/// it defines with that representation's fact. The frame is the imperative edge: its operand reads
+/// it defines with that representation's fact: all a `Binary`, `Unary` or Number row reaches (`step_arith`,
+/// `step_number`), so an operator row's frame holds this capability and nothing of a property, call or heap row.
+/// The frame is the imperative edge: its operand reads
 /// are where an unproved word is first consumed (`EdgeEvent::Miss`), the only place a row's operand
 /// fact is tested; the row's body takes the `Int32`/`Float64` it hands back and holds no `FactEdge`.
-pub trait NumericFrame<S: Stage>:
-    Frame<S>
-    + AllocationFrame<S>
-    + GlobalFrame<S>
-    + PropertyFrame<S>
-    + ElementFrame<S>
-    + CallFrame<S>
-    + EnvironmentFrame<S>
-    + HostStepFrame<S>
-{
-    /// The shard module of this frame type's out-of-line `step` (`step_out_of_line`), 0 to 3: frame types with
-    /// large instances name different shards, so that each instance gets its own codegen unit.
-    const STEP_SHARD: u8 = 0;
+pub trait ArithFrame<S: Stage>: Frame<S> {
     /// The int32 word of `operand`, proved here; `None` where it is none (a frame whose
     /// facts prove it, or whose guard branches away at `miss`, always answers `Some`).
     fn int_operand(&mut self, stage: &mut S, operand: Operand, miss: S::Miss) -> Option<IntOf<S>>;
@@ -232,6 +222,23 @@ pub trait NumericFrame<S: Stage>:
     fn identity_typed(&mut self, _stage: &mut S, _operands: [Operand; 2]) -> bool {
         false
     }
+}
+
+/// The frame `step` runs over: the operator rows' capability (`ArithFrame`) with every other row family's,
+/// and the VM's general loads and stores a property or element row its plan leaves takes in place.
+pub trait NumericFrame<S: Stage>:
+    ArithFrame<S>
+    + AllocationFrame<S>
+    + GlobalFrame<S>
+    + PropertyFrame<S>
+    + ElementFrame<S>
+    + CallFrame<S>
+    + EnvironmentFrame<S>
+    + HostStepFrame<S>
+{
+    /// The shard module of this frame type's out-of-line `step` (`step_out_of_line`), 0 to 3: frame types with
+    /// large instances name different shards, so that each instance gets its own codegen unit.
+    const STEP_SHARD: u8 = 0;
 
     /// Whether a store row its plan leaves takes the VM's store in place (`field_store`, `element_store`). A frame
     /// that keeps declining answers `false`, and the row stays unresolved.

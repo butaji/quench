@@ -13,7 +13,7 @@ use crate::value::ValueLayout;
 /// value's name is the kind the frame proves of its cell (`Frame::type_of`); a frame that proves
 /// no kind leaves at the miss edge.
 #[inline(always)]
-pub(super) fn typeof_index<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn typeof_index<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -45,7 +45,7 @@ pub(super) fn typeof_index<S: NumericStage, F: NumericFrame<S>>(
 /// `typeof source` tested against the name at `index` in `TYPEOF_NAMES`, negated where `negated`
 /// (`typeof x === "name"`): the boolean where the value's name is known (`name_word`).
 #[inline(always)]
-pub(super) fn typeof_test<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn typeof_test<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -67,7 +67,7 @@ pub(super) fn typeof_test<S: NumericStage, F: NumericFrame<S>>(
 /// `typeof source` as its result string, into `destination`: the frame's interned string of the
 /// name `name_word` gives (`Frame::typeof_string`).
 #[inline(always)]
-pub(super) fn typeof_string<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn typeof_string<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -88,7 +88,7 @@ pub(super) fn typeof_string<S: NumericStage, F: NumericFrame<S>>(
 /// yields: where the tag class decides it, that index; a heap value's is the kind the frame proves
 /// of its cell (`Frame::type_of`). `None` where neither decides, which leaves at the miss edge.
 #[inline(always)]
-fn name_word<S: NumericStage, F: NumericFrame<S>>(
+fn name_word<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     bits: S::Word,

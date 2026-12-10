@@ -108,59 +108,45 @@ impl CaptureStores {
     }
 }
 
-/// The lane context's steady decisions of a pair the words leave, erased of its host so the frame
-/// names no `H` (`Vm::relation_without_guest`).
+/// The lane context's steady decisions of a pair the words leave (`Vm::relation_without_guest`), each a direct
+/// call of the VM's answer in the running lane's context: none runs guest code.
 #[derive(Clone, Copy)]
-pub(super) struct Decisions {
-    pub(super) context: *mut (),
-    pub(super) decide: fn(*mut (), u32, Value, Value) -> Option<bool>,
-    /// The encoded `prototype` link of a constructor the VM proved Stable (`Vm::instanceof_fact`).
-    pub(super) prototype: fn(*mut (), Value) -> Option<u32>,
-    /// The base of the object record table.
-    pub(super) records: fn(*mut ()) -> Option<u64>,
-    /// `value instanceof constructor` by the VM's published proof of the constructor's chain (`Vm::record_instanceof`),
-    /// else the ordinary walk (`Vm::ordinary_instanceof`): neither runs guest code.
-    pub(super) instance: fn(*mut (), Value, Value) -> Option<bool>,
-}
+pub(super) struct Decisions(pub(super) *mut LaneContext);
 
 impl Decisions {
-    /// The decisions of the running lane's `cx`.
+    /// The relation `operator` of `left` and `right` the VM decides without guest code.
     #[inline(always)]
-    pub(super) fn of(cx: *mut LaneContext) -> Self {
-        Self {
-            context: cx.cast(),
-            decide: |context, operator, left, right| {
-                unsafe { vm(context.cast::<LaneContext>()) }
-                    .relation_without_guest(operator, left, right)
-            },
-            prototype: |context, constructor| {
-                unsafe { vm(context.cast::<LaneContext>()) }
-                    .instanceof_fact(constructor)
-                    .map(|fact| fact.link)
-            },
-            records: |context| {
-                unsafe { vm(context.cast::<LaneContext>()) }
-                    .heap_reads()
-                    .object_record_base()
-                    .map(|base| base as u64)
-            },
-            instance: instance_decision,
-        }
+    pub(super) fn decide(self, operator: u32, left: Value, right: Value) -> Option<bool> {
+        // SAFETY: the running lane's context, live for the row's step.
+        unsafe { vm(self.0) }.relation_without_guest(operator, left, right)
     }
-}
 
-/// `Decisions::instance`, recorded here as well as read (`proved_instanceof`) since the lane decides every steady `instanceof`. A named fn, not a closure, so rows in every shard inline it (earley-boyer +2.4% Ir otherwise).
-#[inline(always)]
-pub(super) fn instance_decision(
-    context: *mut (),
-    value: Value,
-    constructor: Value,
-) -> Option<bool> {
-    let machine = unsafe { vm(context.cast::<LaneContext>()) };
-    machine
-        .record_instanceof(value, constructor)
-        .or_else(|| machine.proved_instanceof(value, constructor))
-        .or_else(|| machine.ordinary_instanceof(value, constructor))
+    /// The encoded `prototype` link of a constructor the VM proved Stable (`Vm::instanceof_fact`).
+    #[inline(always)]
+    pub(super) fn prototype(self, constructor: Value) -> Option<u32> {
+        // SAFETY: as `decide`.
+        unsafe { vm(self.0) }.instanceof_fact(constructor).map(|fact| fact.link)
+    }
+
+    /// The base of the object record table.
+    #[inline(always)]
+    pub(super) fn records(self) -> Option<u64> {
+        // SAFETY: as `decide`.
+        unsafe { vm(self.0) }.heap_reads().object_record_base().map(|base| base as u64)
+    }
+
+    /// `value instanceof constructor` by the VM's published proof of the constructor's chain
+    /// (`Vm::record_instanceof`), recorded here as well as read (`proved_instanceof`) since the lane decides every
+    /// steady `instanceof`, else the ordinary walk (`Vm::ordinary_instanceof`).
+    #[inline(always)]
+    pub(super) fn instance(self, value: Value, constructor: Value) -> Option<bool> {
+        // SAFETY: as `decide`.
+        let machine = unsafe { vm(self.0) };
+        machine
+            .record_instanceof(value, constructor)
+            .or_else(|| machine.proved_instanceof(value, constructor))
+            .or_else(|| machine.ordinary_instanceof(value, constructor))
+    }
 }
 
 /// The lane context's own-field store and add hits, erased of its host so the frame names no `H`:

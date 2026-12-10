@@ -49,8 +49,7 @@ pub(super) fn value_frame<const OP: u16, const ACC: u8>(
         captures,
         callee: callee_of::<OP>(cx),
         reads: captured_reads_of::<OP>(cx),
-        binary: binary_of::<OP>(cx),
-        unary: unary_of::<OP>(),
+        operators: operators_of::<OP>(cx),
         ..LaneFrame::<ACC>::hosted(r, view, cx)
     })
 }
@@ -88,29 +87,11 @@ fn callee_of<const OP: u16>(
     }
 }
 
-/// A `Unary` row's pure binary (`binary_values`), which its words leave to the lane before the general step.
+/// A `Unary` row's pure operators (`LaneFrame::operators`), which its words leave to the lane before the general
+/// step: a template part's ToString of a Number among them.
 #[inline]
-fn binary_of<const OP: u16>(
-    cx: *mut LaneContext,
-) -> Option<(
-    *mut (),
-    unsafe fn(*mut (), u32, Value, Value) -> Option<Value>,
-)> {
-    if const { OP == quench_runtime::staged::UNARY_ROW } {
-        Some((cx.cast(), generic_binary_values))
-    } else {
-        None
-    }
-}
-
-/// A `Unary` row's pure unary (`unary_values`), which a template part's ToString of a Number takes.
-#[inline]
-fn unary_of<const OP: u16>() -> Option<unsafe fn(*mut (), u32, Value) -> Option<Value>> {
-    if const { OP == quench_runtime::staged::UNARY_ROW } {
-        Some(generic_unary_values)
-    } else {
-        None
-    }
+fn operators_of<const OP: u16>(cx: *mut LaneContext) -> Option<*mut LaneContext> {
+    (const { OP == quench_runtime::staged::UNARY_ROW }).then_some(cx)
 }
 
 /// A generic row's word-decided answers, and the pure binary of its call-outs (`binary_values`); its operands
@@ -130,13 +111,10 @@ pub(super) fn generic_frame<const OP: u16, const ACC: u8>(
     }) {
         return None;
     }
-    let binary: unsafe fn(*mut (), u32, Value, Value) -> Option<Value> = generic_binary_values;
     let names: NamesStep = fast_protocol_step;
-    let unary: unsafe fn(*mut (), u32, Value) -> Option<Value> = generic_unary_values;
     Some(LaneFrame::<ACC> {
-        binary: Some((cx.cast(), binary)),
-        unary: Some(unary),
-        decisions: Some(Decisions::of(cx)),
+        operators: Some(cx),
+        decisions: Some(Decisions(cx)),
         reads: Reads::of_jump(cx, None),
         names: Some((cx.cast(), names)),
         ..LaneFrame::<ACC>::new(r, view)

@@ -5,7 +5,7 @@ use super::*;
 
 /// The Math function `operation` of one Number `source`, as a double.
 #[inline(always)]
-pub(super) fn math<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn math<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     op: MathOperation,
@@ -25,7 +25,7 @@ pub(super) fn math<S: NumericStage, F: NumericFrame<S>>(
 
 /// `Math.max` or `Math.min` of two Numbers, a double; any other operand leaves.
 #[inline(always)]
-pub(super) fn extreme<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn extreme<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     op: ExtremeOperation,
@@ -45,7 +45,7 @@ pub(super) fn extreme<S: NumericStage, F: NumericFrame<S>>(
 
 /// `Math.imul` of two int32s: their wrapping product, `math::multiply`; any other operand leaves.
 #[inline(always)]
-pub(super) fn imul<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn imul<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     op: ImulOperation,

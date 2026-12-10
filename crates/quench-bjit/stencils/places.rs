@@ -18,7 +18,7 @@ use crate::layout::{
 pub(crate) use crate::places_proof::index_of;
 use crate::places_proof::{bitwise_place, int_place, number_place};
 use crate::staged::{
-    Concrete, Constant, Float64, Frame, GlobalFrame, Int32, NumericFrame, NumericStage, Stage,
+    Concrete, Constant, Float64, Frame, GlobalFrame, Int32, ArithFrame, NumericFrame, NumericStage, Stage,
     Step, string_length, value,
 };
 use crate::typed_ir::{Representation, Type};
@@ -367,7 +367,7 @@ impl crate::staged::PropertyFrame<Concrete> for Places {
 
 impl crate::staged::AllocationFrame<Concrete> for Places {}
 
-impl NumericFrame<Concrete> for Places {
+impl ArithFrame<Concrete> for Places {
     /// ToInt32 of the operand: an int place as it is, a double truncated (`bitwise_place`).
     #[inline(always)]
     fn int32_operand(
@@ -420,6 +420,8 @@ impl NumericFrame<Concrete> for Places {
         Representation::Float64
     }
 }
+
+impl NumericFrame<Concrete> for Places {}
 
 #[path = "places/frame_impl.rs"]
 mod frame_impl;

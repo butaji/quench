@@ -250,13 +250,6 @@ impl<const ACC: u8> LaneFrame<ACC> {
         value: u64,
         constructor: u64,
     ) -> Option<bool> {
-        let Decisions {
-            context, instance, ..
-        } = self.decisions?;
-        instance(
-            context,
-            Value::from_bits(value),
-            Value::from_bits(constructor),
-        )
+        self.decisions?.instance(Value::from_bits(value), Value::from_bits(constructor))
     }
 }

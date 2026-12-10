@@ -302,7 +302,7 @@ impl ElementFrame<Concrete> for NumberFrame {}
 
 impl quench_runtime::staged::AllocationFrame<Concrete> for NumberFrame {}
 
-impl NumericFrame<Concrete> for NumberFrame {
+impl ArithFrame<Concrete> for NumberFrame {
     fn int_operand(
         &mut self,
         _stage: &mut Concrete,
@@ -345,6 +345,8 @@ impl NumericFrame<Concrete> for NumberFrame {
         Domain::Float64
     }
 }
+
+impl NumericFrame<Concrete> for NumberFrame {}
 
 /// The result of one row run: the word it defined (as a Number), or `None` where it left at its
 /// miss edge.

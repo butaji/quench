@@ -41,7 +41,7 @@ pub enum NegativeZero {
 
 #[path = "numeric/frame.rs"]
 mod frame;
-pub use frame::NumericFrame;
+pub use frame::{ArithFrame, NumericFrame};
 #[path = "numeric/operation.rs"]
 mod operation;
 pub use operation::{
@@ -128,7 +128,7 @@ fn constant_int32(_number: f64) -> i32 {
 
 /// Run the Number `operation` on `frame`; its word, or `Unresolved` where it left.
 #[inline(always)]
-pub(crate) fn step<S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: NumberOperation,
@@ -160,7 +160,7 @@ pub mod kind {
 /// unresolved in a `const` test, which rustc drops before code generation, so a stencil row instantiates only its
 /// own arm. `kind::ANY` is `step`.
 #[inline(always)]
-pub fn step_of<const KIND: u8, S: NumericStage, F: NumericFrame<S>>(
+pub fn step_of<const KIND: u8, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: NumberOperation,
@@ -199,7 +199,7 @@ macro_rules! gated {
 
 /// The two-operand Number operations (`step_of`'s first route); every other operation falls through to `unary_step`.
 #[inline(always)]
-fn binary_step<const KIND: u8, S: NumericStage, F: NumericFrame<S>>(
+fn binary_step<const KIND: u8, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: NumberOperation,
@@ -231,7 +231,7 @@ fn binary_step<const KIND: u8, S: NumericStage, F: NumericFrame<S>>(
 /// The one-operand Number operations (`step_of`'s second route). The binary operations above never reach it, so
 /// any other value is unresolved: the general path decides it exactly.
 #[inline(always)]
-fn unary_step<const KIND: u8, S: NumericStage, F: NumericFrame<S>>(
+fn unary_step<const KIND: u8, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: NumberOperation,

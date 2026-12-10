@@ -328,7 +328,7 @@ impl<R: HostRegisters> crate::staged::ElementFrame<Concrete> for HostFrame<'_, R
 /// row takes the VM's general operator in place, whose result is a tagged value (`Fact` is `()`).
 impl<R: HostRegisters> crate::staged::AllocationFrame<Concrete> for HostFrame<'_, R> {}
 
-impl<R: HostRegisters> NumericFrame<Concrete> for HostFrame<'_, R> {
+impl<R: HostRegisters> ArithFrame<Concrete> for HostFrame<'_, R> {
     fn int_operand(
         &mut self,
         _stage: &mut Concrete,
@@ -407,3 +407,5 @@ impl<R: HostRegisters> NumericFrame<Concrete> for HostFrame<'_, R> {
     fn int_fact(&self) {}
     fn number_fact(&self) {}
 }
+
+impl<R: HostRegisters> NumericFrame<Concrete> for HostFrame<'_, R> {}

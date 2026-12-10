@@ -101,7 +101,7 @@ impl PropertyFrame<Concrete> for ConcreteFrame<'_> {
 
 impl ElementFrame<Concrete> for ConcreteFrame<'_> {}
 
-impl NumericFrame<Concrete> for ConcreteFrame<'_> {
+impl ArithFrame<Concrete> for ConcreteFrame<'_> {
     fn int_operand(
         &mut self,
         stage: &mut Concrete,
@@ -145,6 +145,8 @@ impl NumericFrame<Concrete> for ConcreteFrame<'_> {
     fn int_fact(&self) {}
     fn number_fact(&self) {}
 }
+
+impl NumericFrame<Concrete> for ConcreteFrame<'_> {}
 
 /// The `typeof` name index the row defines for `value`, or `None` where it leaves for the
 /// value's cell.

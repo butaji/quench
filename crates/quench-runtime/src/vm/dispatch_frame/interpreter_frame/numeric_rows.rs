@@ -1,8 +1,8 @@
 use super::*;
 use crate::bytecode::FieldLookup;
-use crate::staged::{EdgeEvent, FactEdge, GeneralBinary, KeyedStore, NamedStore, NumericFrame};
+use crate::staged::{ArithFrame, EdgeEvent, FactEdge, GeneralBinary, KeyedStore, NamedStore, NumericFrame};
 
-impl NumericFrame<Concrete> for InterpreterFrame<'_> {
+impl ArithFrame<Concrete> for InterpreterFrame<'_> {
     /// The VM's unary operator of the register `source` at the frame's site. A raise is stashed for the runner.
     #[inline(always)]
     fn general_unary(
@@ -114,6 +114,29 @@ impl NumericFrame<Concrete> for InterpreterFrame<'_> {
         true
     }
 
+    /// The local `local` takes `word` as `fact` boxes it: an int32 word as its value, a binary64 word as a Number.
+    #[inline(always)]
+    fn store_numeric_local(
+        &mut self,
+        _stage: &mut Concrete,
+        local: Register,
+        word: u64,
+        fact: InterpreterFact,
+    ) -> bool {
+        if usize::from(local) >= self.locals_len {
+            return false;
+        }
+        let value = match fact {
+            InterpreterFact::Value => Value::from_bits(word),
+            InterpreterFact::Double => Value::number(f64::from_bits(word)),
+        };
+        // SAFETY: `local` is inside the frame's local slots.
+        unsafe { *self.locals.add(usize::from(local)) = value };
+        true
+    }
+}
+
+impl NumericFrame<Concrete> for InterpreterFrame<'_> {
     /// The interpreter takes the VM's named and keyed stores in place, where a store row's plan leaves them.
     #[inline(always)]
     fn general_stores(&self) -> bool {
@@ -162,26 +185,5 @@ impl NumericFrame<Concrete> for InterpreterFrame<'_> {
         let (program, site) = (self.program, self.site);
         let stored = self.vm().keyed_store(program, site, store);
         crate::vm::call_out::stash_raise(&mut self.raised, stored).map(|()| 0)
-    }
-
-    /// The local `local` takes `word` as `fact` boxes it: an int32 word as its value, a binary64 word as a Number.
-    #[inline(always)]
-    fn store_numeric_local(
-        &mut self,
-        _stage: &mut Concrete,
-        local: Register,
-        word: u64,
-        fact: InterpreterFact,
-    ) -> bool {
-        if usize::from(local) >= self.locals_len {
-            return false;
-        }
-        let value = match fact {
-            InterpreterFact::Value => Value::from_bits(word),
-            InterpreterFact::Double => Value::number(f64::from_bits(word)),
-        };
-        // SAFETY: `local` is inside the frame's local slots.
-        unsafe { *self.locals.add(usize::from(local)) = value };
-        true
     }
 }

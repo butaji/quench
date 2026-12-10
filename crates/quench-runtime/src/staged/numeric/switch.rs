@@ -7,7 +7,7 @@ use super::*;
 /// is its own label's slot where it is an int32 or an integral double in the run; every other value (a string,
 /// an object, a fraction) takes `count`, the default.
 #[inline(always)]
-pub(super) fn int_case<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn int_case<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     op: IntCaseOperation,
@@ -31,7 +31,7 @@ pub(super) fn int_case<S: NumericStage, F: NumericFrame<S>>(
 /// any other word is read as the double it holds (`int_case_double`). An int32 is its own value: the int32 tag
 /// alone decides, and no float work runs for it.
 #[inline(always)]
-fn tagged_case_slot<S: NumericStage, F: NumericFrame<S>>(
+fn tagged_case_slot<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &F,
     op: IntCaseOperation,

@@ -6,7 +6,7 @@ use super::*;
 /// `left % right` in `domain`: an int32 remainder leaves at a zero divisor (NaN) and at a zero with a negative
 /// dividend (`-0`, `i32::MIN % -1` included).
 #[inline(always)]
-pub(super) fn remainder<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn remainder<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     op: RemainderOperation,
@@ -28,7 +28,7 @@ pub(super) fn remainder<S: NumericStage, F: NumericFrame<S>>(
 
 /// The binary64 `left % right`: the integral remainder where it answers, else `%` of the two Numbers.
 #[inline(always)]
-fn binary64_remainder<S: NumericStage, F: NumericFrame<S>>(
+fn binary64_remainder<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -50,7 +50,7 @@ fn binary64_remainder<S: NumericStage, F: NumericFrame<S>>(
 /// The int32 `left % right`, leaving at a zero divisor (unless `divisor_nonzero`) and at a zero with a negative
 /// dividend where `zero` asks for the exit.
 #[inline(always)]
-fn int32_remainder<S: NumericStage, F: NumericFrame<S>>(
+fn int32_remainder<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -82,7 +82,7 @@ fn int32_remainder<S: NumericStage, F: NumericFrame<S>>(
 /// no fmod. Every other pair takes the binary64 remainder. `None` where an operand is no Number,
 /// which leaves the row.
 #[inline(always)]
-fn remainder_number<S: NumericStage, F: NumericFrame<S>>(
+fn remainder_number<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     left: Operand,
@@ -116,7 +116,7 @@ fn remainder_number<S: NumericStage, F: NumericFrame<S>>(
 
 /// `left % right` of two binary64 operands (`float_word`), the general remainder.
 #[inline(always)]
-fn remainder_float<S: NumericStage, F: NumericFrame<S>>(
+fn remainder_float<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     left: Operand,

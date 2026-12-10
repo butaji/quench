@@ -22,7 +22,7 @@ use crate::staged::property::{FieldPlan, PlanSource, PrototypeProof, StorePlan};
 use crate::staged::region::Region;
 use crate::staged::slot_store::{own_flat_store, store_admitted};
 use crate::staged::{
-    CallFrame, Concrete, Constant, ElementFrame, Frame, GlobalBinding, GlobalFrame, NumericFrame,
+    CallFrame, Concrete, Constant, ElementFrame, Frame, GlobalBinding, GlobalFrame, ArithFrame, NumericFrame,
     Operation, PropertyFrame, Stage, Step, entry, lexical_read, step_names_of,
 };
 use crate::typed_ir::Representation;
@@ -222,11 +222,21 @@ impl<'a, const N: usize> Frame<Concrete> for PlannedPlaces<'a, N> {
     fn heap_records(&mut self, stage: &mut Concrete) -> Option<(u64, u64, u64)> {
         self.places.heap_records(stage)
     }
+
+    /// The object record table, which a row's receiver and prototype reads address; a table the
+    /// process has not reserved leaves.
+    #[inline(always)]
+    fn object_records(&mut self, stage: &mut Concrete) -> Option<u64> {
+        let records = word_at(payload(&self.places.s), JS_STEP_OBJECT_RECORD_BASE);
+        let present = stage.ne_imm(records, 0u32);
+        stage.guard(present, ())?;
+        Some(records)
+    }
 }
 
 impl<'a, const N: usize> crate::staged::AllocationFrame<Concrete> for PlannedPlaces<'a, N> {}
 
-impl<'a, const N: usize> NumericFrame<Concrete> for PlannedPlaces<'a, N> {
+impl<'a, const N: usize> ArithFrame<Concrete> for PlannedPlaces<'a, N> {
     #[inline(always)]
     fn int_operand(
         &mut self,
@@ -265,6 +275,8 @@ impl<'a, const N: usize> NumericFrame<Concrete> for PlannedPlaces<'a, N> {
         self.places.number_fact()
     }
 }
+
+impl<'a, const N: usize> NumericFrame<Concrete> for PlannedPlaces<'a, N> {}
 
 impl<'a, const N: usize> GlobalFrame<Concrete> for PlannedPlaces<'a, N> {
     /// The lexical binding the row names (`lexical`), else the dynamic global the row's read answers.
@@ -321,16 +333,6 @@ impl<'a, const N: usize> PropertyFrame<Concrete> for PlannedPlaces<'a, N> {
             ops: self.ops,
             held: self.held,
         }
-    }
-
-    /// The object record table, which a row's receiver and prototype reads address; a table the
-    /// process has not reserved leaves.
-    #[inline(always)]
-    fn object_records(&mut self, stage: &mut Concrete) -> Option<u64> {
-        let records = word_at(payload(&self.places.s), JS_STEP_OBJECT_RECORD_BASE);
-        let present = stage.ne_imm(records, 0u32);
-        stage.guard(present, ())?;
-        Some(records)
     }
 
     /// The activation's bound receiver, from the payload (the `THIS_*` rows); a held read's receiver.

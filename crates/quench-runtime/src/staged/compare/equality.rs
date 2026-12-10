@@ -8,7 +8,7 @@ use crate::staged::generic;
 /// (`generic::decide`), the VM's (`NumericFrame::general_decision`) otherwise; an operand that is no register
 /// leaves a pair the words do not decide at the frame's miss edge.
 #[inline(always)]
-pub(in crate::staged) fn equality<S: NumericStage, F: NumericFrame<S>>(
+pub(in crate::staged) fn equality<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     [left, right]: [Operand; 2],
@@ -39,7 +39,7 @@ pub(in crate::staged) fn equality<S: NumericStage, F: NumericFrame<S>>(
 /// The word of an equality the words left `decided` (`decision` is their boolean): the VM's call where the
 /// words leave it, the frame's miss edge where no call carries the pair (an operand that is no register).
 #[inline(always)]
-fn equality_word<S: NumericStage, F: NumericFrame<S>>(
+fn equality_word<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     [left, right]: [Operand; 2],

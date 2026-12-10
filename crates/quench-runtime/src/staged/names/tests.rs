@@ -259,7 +259,7 @@ impl crate::staged::CallFrame<Concrete> for Probe {}
 
 impl crate::staged::AllocationFrame<Concrete> for Probe {}
 
-impl NumericFrame<Concrete> for Probe {
+impl ArithFrame<Concrete> for Probe {
     fn general_binary(&mut self, _stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, ())> {
         if !self.answers() {
             return None;
@@ -295,6 +295,8 @@ impl NumericFrame<Concrete> for Probe {
     fn int_fact(&self) {}
     fn number_fact(&self) {}
 }
+
+impl NumericFrame<Concrete> for Probe {}
 
 fn run(frame: &mut Probe, operation: Row<u64, ()>) -> Step<u64, Edge> {
     step(&mut Concrete::new(std::ptr::null()), frame, operation)

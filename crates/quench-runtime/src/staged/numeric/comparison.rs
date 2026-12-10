@@ -5,7 +5,7 @@ use super::*;
 
 /// A relation of two operands in `domain`; its predicate word.
 #[inline(always)]
-pub(super) fn relation<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn relation<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     op: RelationOperation,
@@ -24,7 +24,7 @@ pub(super) fn relation<S: NumericStage, F: NumericFrame<S>>(
 
 /// A relation of two operands in `domain`, defining its Boolean in `destination`.
 #[inline(always)]
-pub(super) fn relation_value<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn relation_value<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     op: RelationValueOperation,
@@ -62,7 +62,7 @@ pub(super) fn relation_value<S: NumericStage, F: NumericFrame<S>>(
 #[cfg(not(stencil_build))]
 #[cold]
 #[inline(never)]
-fn operand_equality<S: NumericStage, F: NumericFrame<S>>(
+fn operand_equality<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     op: RelationValueOperation,
@@ -74,7 +74,7 @@ fn operand_equality<S: NumericStage, F: NumericFrame<S>>(
 /// The Boolean of an equality (`NotEqual` for `!=`, `!==`) of two operands the frame types as direct objects or
 /// `null` (`NumericFrame::identity_typed`): their words compare exactly, so no word needs a Number or the VM.
 #[cfg(not(stencil_build))]
-fn identical_value<S: NumericStage, F: NumericFrame<S>>(
+fn identical_value<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -100,7 +100,7 @@ fn identical_value<S: NumericStage, F: NumericFrame<S>>(
 
 /// Whether `relation` holds of two operands in `domain`; `None` where the frame proves neither.
 #[inline(always)]
-pub(in crate::staged) fn relation_holds<S: NumericStage, F: NumericFrame<S>>(
+pub(in crate::staged) fn relation_holds<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     left: Operand,
@@ -127,7 +127,7 @@ pub(in crate::staged) fn relation_holds<S: NumericStage, F: NumericFrame<S>>(
 /// other pair takes the binary64 compare (`relation_float`). A choice yields a predicate word, so the two
 /// arms each keep their own compare, and the word is read back as the condition.
 #[inline(always)]
-fn relation_number<S: NumericStage, F: NumericFrame<S>>(
+fn relation_number<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (left, right): (Operand, Operand),
@@ -160,7 +160,7 @@ fn relation_number<S: NumericStage, F: NumericFrame<S>>(
 
 /// `relation` of two Number operands as binary64 (`float_word`); `None` where an operand is no Number.
 #[inline(always)]
-fn relation_float<S: NumericStage, F: NumericFrame<S>>(
+fn relation_float<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (left, right): (Operand, Operand),

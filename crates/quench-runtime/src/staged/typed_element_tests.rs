@@ -89,7 +89,7 @@ impl crate::staged::CallFrame<Concrete> for Typed {}
 
 impl crate::staged::AllocationFrame<Concrete> for Typed {}
 
-impl NumericFrame<Concrete> for Typed {
+impl ArithFrame<Concrete> for Typed {
     fn int_operand(
         &mut self,
         _stage: &mut Concrete,
@@ -121,6 +121,8 @@ impl NumericFrame<Concrete> for Typed {
     fn int_fact(&self) {}
     fn number_fact(&self) {}
 }
+
+impl NumericFrame<Concrete> for Typed {}
 
 /// The kinds the rows address, each with the Number its element holds (`read`) and the bytes a
 /// store of a Number leaves (`written`), by Rust's conversions.

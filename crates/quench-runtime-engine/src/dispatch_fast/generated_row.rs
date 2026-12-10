@@ -378,6 +378,7 @@ view_handler! {
         let arithmetic = operation.is_float_arithmetic();
         if notes { frame.feedback = Some((cx, ip)); }
         let step = if const { literal_row(LaneFields::<OP, FLAG>::OPCODE) } { literal_step::<OP, ACC, FLAG>(cx, r, ip, view, operation) }
+            else if const { operator_frame_row(LaneFields::<OP, FLAG>::OPCODE) } { operator_frame::<OP, ACC>(cx, r, ip, view, notes).step(operation) }
             else { row_step!(LaneFields::<OP, FLAG>::OPCODE, &mut stage, &mut frame, operation) };
         if notes && !arithmetic && let Step::Value(value) = step {
             // SAFETY: the record is this arithmetic record of the running view.

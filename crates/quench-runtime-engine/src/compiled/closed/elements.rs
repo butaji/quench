@@ -240,7 +240,7 @@ impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         register: Register,
         miss: ir::Block,
     ) -> Option<ir::Value> {
-        use staged::NumericFrame as _;
+        use staged::ArithFrame as _;
         Some(
             self.number_operand(stage, Operand::register(register), miss)?
                 .word(),

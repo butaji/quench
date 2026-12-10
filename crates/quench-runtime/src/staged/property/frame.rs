@@ -40,12 +40,6 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         None
     }
 
-    /// The base of the object record table, which prototype reads and stores address.
-    #[inline(always)]
-    fn object_records(&mut self, _stage: &mut S) -> Option<S::Word> {
-        None
-    }
-
     /// The bound `this` a field access names; a frame whose entry proved it bound answers it
     /// without the test. An unbound `this` leaves at `miss`.
     #[inline(always)]

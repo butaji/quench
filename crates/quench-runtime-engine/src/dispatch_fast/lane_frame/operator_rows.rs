@@ -78,10 +78,9 @@ script_handler! {
             return exit(ip);
         };
         let mut stage = Concrete::new(std::ptr::null());
-        let binary: unsafe fn(*mut (), u32, Value, Value) -> Option<Value> = generic_binary_values;
         let mut frame = LaneFrame::<ACC_NONE> {
             reads: Reads::of_jump(cx, Some(i.constant())),
-            binary: Some((cx.cast(), binary)),
+            operators: Some(cx),
             ..row_frame::<{ quench_runtime::bytecode::BINARY_ROW as u16 }, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view)
         };
         match quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::NUMBER }, _, _>(&mut stage, &mut frame, number.into()) {
@@ -167,7 +166,7 @@ script_handler! {
         let Some(number) = number else { sibling!(full, r, ip, view) };
         let mut stage = Concrete::new(std::ptr::null());
         let mut frame = row_frame::<OP, ACC, FLAG_UNREAD>(cx, r, ip, i, view);
-        frame.binary = None;
+        frame.operators = None;
         if !proven {
             frame.reads = frame.reads.with_immediate(Value::integer(i.mode as u32 as i32));
         }
@@ -235,7 +234,7 @@ script_handler! {
         // below, not to the VM's binary call-out: the frame's `binary` makes `step_number` answer every
         // refusal through the call-out inside the step (`general_operators`), before the widening runs.
         // The `ANY` form keeps it, as it has no widening of its own.
-        if const { FORM != OPERANDS_ANY } { frame.binary = None; }
+        if const { FORM != OPERANDS_ANY } { frame.operators = None; }
         // The int32 constant the view folded into the record's `mode` (`specialize_plain_operators`, which
         // installs this form only with it): an int32 the row knows as one, so its constant's load, bounds
         // test and tag test fold away.

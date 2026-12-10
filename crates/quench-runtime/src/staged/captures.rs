@@ -196,7 +196,7 @@ mod tests {
 
     impl crate::staged::AllocationFrame<Concrete> for CaptureFrame {}
 
-    impl crate::staged::NumericFrame<Concrete> for CaptureFrame {
+    impl crate::staged::ArithFrame<Concrete> for CaptureFrame {
         fn int_operand(
             &mut self,
             _stage: &mut Concrete,
@@ -225,6 +225,8 @@ mod tests {
         fn int_fact(&self) {}
         fn number_fact(&self) {}
     }
+
+    impl crate::staged::NumericFrame<Concrete> for CaptureFrame {}
 
     fn frame(slots: &[Value]) -> CaptureFrame {
         CaptureFrame {

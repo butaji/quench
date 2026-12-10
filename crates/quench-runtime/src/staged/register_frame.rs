@@ -189,6 +189,12 @@ pub trait Frame<S: Stage> {
         None
     }
 
+    /// The base of the object record table, which prototype reads (an `instanceof` walk) and stores address.
+    #[inline(always)]
+    fn object_records(&mut self, _stage: &mut S) -> Option<S::Word> {
+        None
+    }
+
     /// The element store's host helper; `None` where the frame has no helper table.
     #[inline(always)]
     fn index_set_helper(

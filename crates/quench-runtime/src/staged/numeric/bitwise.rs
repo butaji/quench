@@ -11,7 +11,7 @@ const SHIFT_COUNT_MASK: u64 = 31;
 /// zero-fill shift leaves where its count is zero and its dividend negative (the Number is above
 /// `i32::MAX`, which no int32 holds).
 #[inline(always)]
-pub(super) fn bitwise_value<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn bitwise_value<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     op: BitwiseOperation,
@@ -43,7 +43,7 @@ pub(super) fn bitwise_value<S: NumericStage, F: NumericFrame<S>>(
 /// frame of tagged words writes as its boxed binary64 and any other frame leaves at. `None` where the int32 result
 /// is the common one.
 #[inline(always)]
-fn unsigned_shift<S: NumericStage, F: NumericFrame<S>>(
+fn unsigned_shift<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -73,7 +73,7 @@ fn unsigned_shift<S: NumericStage, F: NumericFrame<S>>(
 /// The tagged zero-fill shift: the result past int32 (`x >>> 0` of a negative `x`) is its boxed binary64 word,
 /// under the one tagged fact, else the int32 bits.
 #[inline(always)]
-fn tagged_unsigned_shift<S: NumericStage, F: NumericFrame<S>>(
+fn tagged_unsigned_shift<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -98,7 +98,7 @@ fn tagged_unsigned_shift<S: NumericStage, F: NumericFrame<S>>(
 
 /// `~source` of an int32 `source`: `-1 - source`, which never overflows.
 #[inline(always)]
-pub(super) fn bitwise_not<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn bitwise_not<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     op: BitwiseNotOperation,
