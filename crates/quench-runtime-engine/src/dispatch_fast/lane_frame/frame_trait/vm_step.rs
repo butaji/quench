@@ -16,7 +16,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     /// Whether a receiver holds the constant fields its site caches, read in place.
-    #[inline]
+    #[inline(always)]
     fn frame_constant_field_held(
         &mut self,
         receiver: Register,
@@ -118,7 +118,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
 
     /// The clone of the environment the row's plan names. It defines no register; its word is a
     /// placeholder the row does not write.
-    #[inline]
+    #[inline(always)]
     fn frame_environment_clone(&mut self, plan: u32) -> Option<(u64, Boxing)> {
         let EnvironmentClones {
             context,

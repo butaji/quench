@@ -25,6 +25,7 @@ pub(crate) struct SourceLayout {
 }
 
 impl SourceLayout {
+    #[inline]
     pub(crate) fn of(text: &str) -> Self {
         Self {
             line_starts: source_line_starts(text)

@@ -3,6 +3,7 @@
 use super::*;
 
 /// An integer's decimal digits, as Number::toString writes them.
+#[inline]
 pub(super) fn write_json_integer(value: i32, output: &mut JsonText) {
     output.append_bytes(itoa::Buffer::new().format(value).as_bytes());
 }
@@ -13,6 +14,7 @@ pub(super) type JsonText = Vec<u8>;
 /// A completed JSON text as a string. Every writer appends UTF-8: ASCII punctuation,
 /// literals and numbers, host strings, and JavaScript strings whose lone surrogates it
 /// escapes (`write_json_string`).
+#[inline]
 pub(super) fn json_text_str(text: &[u8]) -> &str {
     debug_assert!(
         std::str::from_utf8(text).is_ok(),
@@ -22,6 +24,7 @@ pub(super) fn json_text_str(text: &[u8]) -> &str {
     unsafe { std::str::from_utf8_unchecked(text) }
 }
 
+#[inline]
 pub(super) fn write_json_string(value: &JsString, output: &mut JsonText) {
     match value.units() {
         Units::Ascii(bytes) => write_json_utf8(bytes, output),
@@ -133,10 +136,12 @@ pub(super) fn write_json_scalar(scalar: char, output: &mut JsonText) {
 }
 
 /// The `\uXXXX` escape of `code`.
+#[inline]
 pub(super) fn write_unicode_escape(code: u32, output: &mut JsonText) {
     let _ = write!(output, "\\u{code:04x}");
 }
 
+#[inline]
 pub(super) fn write_indent(output: &mut JsonText, gap: &str, depth: usize) {
     for _ in 0..depth {
         output.append_bytes(gap.as_bytes());

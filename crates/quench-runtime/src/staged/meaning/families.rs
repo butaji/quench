@@ -26,6 +26,7 @@ pub fn is_jump_binary_false(instruction: WideInstruction) -> bool {
 /// A read of a binding by name (`LoadName`, `LoadNameCall`, `LoadNameTypeof`): the catalog's
 /// `loads_name`. The name reads are proved rows (`decode_load_name`), which take a proof, so
 /// the name read is classified through that decode, and `typeof` through the global-typeof row.
+#[inline]
 pub fn loads_name(instruction: WideInstruction) -> bool {
     if Operation::<(), ()>::decode_load_name(instruction, ()).is_some() {
         return true;
@@ -37,6 +38,7 @@ pub fn loads_name(instruction: WideInstruction) -> bool {
 }
 
 /// A binary operation of two operands (`Binary`): its equality row or the VM's operator.
+#[inline]
 pub fn is_binary(instruction: WideInstruction) -> bool {
     // A record that also completes the frame (`return a * b`) has no plain decode; it is a binary
     // record by the staged meaning, whatever operation its plain form decodes to.
@@ -75,6 +77,7 @@ pub fn is_unary(instruction: WideInstruction) -> bool {
 }
 
 /// A numeric increment or decrement (`IncDec`), into a register or a numeric local.
+#[inline]
 pub fn is_inc_dec(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(
@@ -86,6 +89,7 @@ pub fn is_inc_dec(instruction: WideInstruction) -> bool {
 }
 
 /// A conversion to a numeric value (`ToNumeric`).
+#[inline]
 pub fn is_to_numeric(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::Number(NumberOperation::ToNumeric(ToNumericOperation { .. }))) => true,
@@ -103,6 +107,7 @@ pub fn is_get_field(instruction: WideInstruction) -> bool {
 }
 
 /// A copy of a register into another (`Move`).
+#[inline]
 pub fn is_move(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::Move { .. }) => true,
@@ -111,6 +116,7 @@ pub fn is_move(instruction: WideInstruction) -> bool {
 }
 
 /// A read of a capture (`LoadCapture`), whose result flags the decode takes as none.
+#[inline]
 pub fn is_load_capture(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::LoadCapture { .. }) => true,
@@ -119,6 +125,7 @@ pub fn is_load_capture(instruction: WideInstruction) -> bool {
 }
 
 /// A read of `this` (`LoadThis`).
+#[inline]
 pub fn is_load_this(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::LoadThis { .. }) => true,
@@ -127,6 +134,7 @@ pub fn is_load_this(instruction: WideInstruction) -> bool {
 }
 
 /// An unconditional jump (`Jump`).
+#[inline]
 pub fn is_jump(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::Jump) => true,
@@ -135,6 +143,7 @@ pub fn is_jump(instruction: WideInstruction) -> bool {
 }
 
 /// A jump on a register's truthiness, taken where the register is truthy (`JumpTrue`).
+#[inline]
 pub fn is_jump_true(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::JumpIf { taken, .. }) => taken,
@@ -143,6 +152,7 @@ pub fn is_jump_true(instruction: WideInstruction) -> bool {
 }
 
 /// A jump on a register's truthiness, taken where the register is falsy (`JumpFalse`).
+#[inline]
 pub fn is_jump_false(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::JumpIf { taken, .. }) => !taken,
@@ -151,6 +161,7 @@ pub fn is_jump_false(instruction: WideInstruction) -> bool {
 }
 
 /// A return of a register (`Return`).
+#[inline]
 pub fn is_return(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::Return { .. }) => true,
@@ -159,6 +170,7 @@ pub fn is_return(instruction: WideInstruction) -> bool {
 }
 
 /// The record of a return of `register` (`Return`), built with the same operands a return record carries.
+#[inline]
 pub fn return_instruction(register: Register) -> WideInstruction {
     WideInstruction::new(Op::Return, register, 0, 0, 0)
 }
@@ -191,6 +203,7 @@ fn stitchable_control(instruction: WideInstruction) -> bool {
 }
 
 /// A store of a binding by name (`StoreName`), which the global store row decodes.
+#[inline]
 pub fn stores_name(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::GlobalWrite { .. }) => true,
@@ -213,6 +226,7 @@ pub fn is_numeric_unary(instruction: WideInstruction) -> bool {
 
 /// A call through its forms (`Call`), not a construction: `Construct` decodes to the same call
 /// operation, so the record's class narrows it.
+#[inline]
 pub fn is_call(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::Call(_)) => means(instruction, Meaning::Call),
@@ -221,6 +235,7 @@ pub fn is_call(instruction: WideInstruction) -> bool {
 }
 
 /// A construction (`Construct`), plain or `super(...)`.
+#[inline]
 pub fn is_construct(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::Call(_) | Operation::SuperCall { .. }) => {
@@ -232,12 +247,14 @@ pub fn is_construct(instruction: WideInstruction) -> bool {
 
 /// A plain call or construction record of any form, decoded or not, read from the catalog's `PLAIN_CALL` and
 /// `CONSTRUCTION` rows. Unlike `is_call` and `is_construct`, it includes the eval-flag forms those exclude.
+#[inline]
 pub fn is_call_record(instruction: WideInstruction) -> bool {
     let traits = instruction.op().traits();
     traits.has(Traits::PLAIN_CALL) || traits.has(Traits::CONSTRUCTION)
 }
 
 /// An element read `base[key]` (`GetIndex`), over a register base or a frame-local base.
+#[inline]
 pub fn is_get_index(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::ElementRead { .. } | Operation::ElementReadOperand { .. }) => true,
@@ -246,6 +263,7 @@ pub fn is_get_index(instruction: WideInstruction) -> bool {
 }
 
 /// A read of a local binding whole, checked for initialization (`LoadLocal`).
+#[inline]
 pub fn is_load_local(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::LoadLocalChecked { .. }) => true,
@@ -254,6 +272,7 @@ pub fn is_load_local(instruction: WideInstruction) -> bool {
 }
 
 /// A check that a register is not `null` or `undefined` before destructuring (`RequireObjectCoercible`).
+#[inline]
 pub fn is_require_object_coercible(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::RequireObjectCoercible { .. }) => true,
@@ -262,6 +281,7 @@ pub fn is_require_object_coercible(instruction: WideInstruction) -> bool {
 }
 
 /// The async iterator of a value (`GetAsyncIterator`).
+#[inline]
 pub fn is_get_async_iterator(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::Protocol {
@@ -273,6 +293,7 @@ pub fn is_get_async_iterator(instruction: WideInstruction) -> bool {
 }
 
 /// A Number addition (`NumericAdd`): the Number `+` the record's operator field names.
+#[inline]
 pub fn is_numeric_add(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::Number(NumberOperation::Arithmetic(ArithmeticOperation {
@@ -284,6 +305,7 @@ pub fn is_numeric_add(instruction: WideInstruction) -> bool {
 }
 
 /// A Number multiplication (`NumericMultiply`): the Number `*` the record's operator field names.
+#[inline]
 pub fn is_numeric_multiply(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::Number(NumberOperation::Arithmetic(ArithmeticOperation {
@@ -307,6 +329,7 @@ pub fn is_yield(instruction: WideInstruction) -> bool {
 }
 
 /// An `await` (`Suspend` of `Suspension::Await`), which resumes with the result of the value in its register B.
+#[inline]
 pub fn is_await(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::Suspend {
@@ -318,6 +341,7 @@ pub fn is_await(instruction: WideInstruction) -> bool {
 }
 
 /// Pushes an iterator's cleanup record (`IteratorCleanupPush`).
+#[inline]
 pub fn is_iterator_cleanup_push(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::IteratorCleanupPush { .. }) => true,
@@ -326,6 +350,7 @@ pub fn is_iterator_cleanup_push(instruction: WideInstruction) -> bool {
 }
 
 /// Pops the innermost iterator cleanup record (`IteratorCleanupPop`).
+#[inline]
 pub fn is_iterator_cleanup_pop(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::IteratorCleanupPop) => true,

@@ -315,6 +315,8 @@ macro_rules! crypto {
         method "cryptoDhKeyPairJobNew" (0) => create_dh_pair,
         #[cfg(quench_openssl_provider)]
         method "cryptoNamedKeyPairJobNew" (0) => create_named_pair,
+        #[cfg(quench_openssl_provider)]
+        method "cryptoDerivedDone" (2) => derived_done,
         method "cryptoSecretJobNew" (5) => create,
         method "cryptoSecretJobRun" (0) => run,
         method "cryptoSecretJobExecutor" (2) => executor,

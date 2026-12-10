@@ -49,6 +49,7 @@ pub(crate) struct RewriteRanges {
 
 impl RewriteRanges {
     /// The ranges of a program whose functions `deferred` lists in any order.
+    #[inline]
     pub(crate) fn new(kept_pending: bool, mut deferred: Vec<u32>) -> Self {
         deferred.sort_unstable();
         Self {
@@ -59,6 +60,7 @@ impl RewriteRanges {
     }
 
     /// Whether function `id`'s rewrites wait for its first read.
+    #[inline]
     pub(crate) fn defers(&self, id: usize) -> bool {
         self.deferred.binary_search(&(id as u32)).is_ok()
     }

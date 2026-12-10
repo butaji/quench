@@ -61,6 +61,7 @@ impl Vm {
         })
     }
 
+    #[inline]
     pub fn native_field_load_descriptors(
         &self,
         site: u16,
@@ -286,6 +287,7 @@ impl Vm {
     /// its words are raw doubles, or where no store has typed the slot yet, so a first Number
     /// store could make them raw. A type within Number may still widen to raw doubles, so a
     /// reader depends on it (`SlotDependency`); any other type stays tagged.
+    #[inline]
     pub fn tagged_slot_type(&self, shape: u32, slot: u16) -> Option<crate::typed_ir::Type> {
         let ty = self.heap.slot_type(shape, usize::from(slot));
         (!self.heap.slot_holds_raw_doubles(shape, usize::from(slot))

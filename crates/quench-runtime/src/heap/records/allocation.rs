@@ -151,10 +151,18 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// of it is refunded at the next collection (`retire_cursor`). `None` only where the space is full.
     #[inline(always)]
     pub(in crate::heap) fn bump_id(&mut self, allocated: &mut usize) -> Option<RecordId> {
-        match self.cursor_take() {
-            Some(id) => Some(id),
-            None => self.bump_id_slow(allocated),
+        if let Some(id) = self.cursor_take() {
+            return Some(id);
         }
+        // A swept space reuses its holes one id at a time: an id of the loaded free word, as
+        // `claim_uninit` takes it, inline. Behind the cold call it was 84% of V8-v7 Splay's
+        // allocations, about 45 instructions each.
+        if self.free_word != 0 {
+            *allocated += 1;
+            self.live += 1;
+            return Some(self.take_free_word_id());
+        }
+        self.bump_id_slow(allocated)
     }
 
     /// `bump_id` where the cursor is spent: a new run, or the per-id claim where a run cannot be made.
@@ -251,6 +259,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
     /// Whether the block at `block_index` may give its pages back: no id of it is in use, and a
     /// record was written in it since its pages were last returned.
+    #[inline]
     pub(super) fn returnable(&self, block_index: usize) -> bool {
         self.dirty.contains(block_index) && !self.blocks[block_index].in_use()
     }

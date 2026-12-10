@@ -114,7 +114,7 @@ pub(super) fn word_formed_slot<S: Stage, F: PropertyFrame<S>>(
     frame: &mut F,
     (owner, direct): (Owner, bool),
     at: &Reached<S::Word, S::Cond>,
-    word: u32,
+    (word, form): (u32, Option<u32>),
     (slot, rep, storage_len): (u16, Representation, usize),
     miss: S::Miss,
 ) -> Option<S::Word> {
@@ -127,7 +127,8 @@ pub(super) fn word_formed_slot<S: Stage, F: PropertyFrame<S>>(
         return Some(read_slot_value(stage, layout, slot, rep));
     }
     let shaped = ic::guard_layout(stage, at, word, miss)?;
-    let bits = ic::layout_form(word);
+    // A form the site fixed is the layout's own: a constant, not a read of the layout table.
+    let bits = form.unwrap_or_else(|| ic::layout_form(word));
     frame.prove_shape(stage, owner, (shape, shaped), direct);
     let formed = Reached {
         formed: Some(bits),

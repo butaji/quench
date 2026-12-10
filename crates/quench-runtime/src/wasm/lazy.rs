@@ -21,6 +21,7 @@ pub struct WasmLazyBody {
 
 impl WasmLazyCode {
     /// `bytes` are the module's from offset `base` on and hold every body in `bodies`.
+    #[inline]
     pub fn new(bytes: Box<[u8]>, base: usize, bodies: Vec<WasmLazyBody>) -> Self {
         Self {
             bytes,
@@ -30,6 +31,7 @@ impl WasmLazyCode {
     }
 
     /// Each defined function's declared callable type, in module order.
+    #[inline]
     pub(super) fn callable_types(&self) -> Vec<WasmCallableType> {
         self.bodies
             .iter()

@@ -32,8 +32,8 @@ pub fn gated_poll<S: Stage>(
     stage
         .choose_leaving(
             quiet,
-            |_| Some(zero),
-            |stage| {
+            #[inline(always)] |_| Some(zero),
+            #[inline(always)] |stage| {
                 let flag = stage.load_u64(Region::Dispatch.mutable(), flag_slot, 0);
                 back_edge_poll(stage, flag, miss).map(|()| zero)
             },

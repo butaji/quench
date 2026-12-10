@@ -19,6 +19,7 @@ impl Heap {
     pub fn memory_policy(&self) -> MemoryPolicy {
         self.memory_policy
     }
+    #[inline]
     pub(super) fn pacing(&self) -> pacing::GenerationalPacing {
         self.memory_policy.pacing().sized(&self.pacing_state)
     }
@@ -79,6 +80,7 @@ impl Heap {
 
     /// Direct records exist. They are swept only serially, and a minor collection traces
     /// them only serially; a full collection may mark them in parallel (`parallel_mark`).
+    #[inline]
     pub(super) fn has_direct_records(&self) -> bool {
         self.record_families()
             .iter()
@@ -120,6 +122,7 @@ impl Heap {
         self.parallel_mark_forced = true;
     }
 
+    #[inline]
     pub(super) fn parallel_mark_forced(&self) -> bool {
         #[cfg(test)]
         return self.parallel_mark_forced;
@@ -130,6 +133,7 @@ impl Heap {
 
 impl Heap {
     /// Record and payload bytes occupied now: live plus unswept garbage before a sweep.
+    #[inline]
     pub(super) fn occupied_resident_bytes(&mut self) -> usize {
         let payload = self.payload_bytes;
         self.record_families_mut()
@@ -152,6 +156,7 @@ impl Heap {
     }
 
     /// Visits every cell in the slot heap.
+    #[inline]
     pub(crate) fn for_each_cell(&mut self, mut visit: impl FnMut(&Cell)) {
         for (_, slab) in self.slots.slabs_mut() {
             for slot in slab.iter() {
@@ -164,6 +169,7 @@ impl Heap {
 
     /// Visits the elements of every Wasm table in the slot heap, mutably: the same walk as
     /// `for_each_cell`, for the writers that rewrite rows (`WasmTableElements::refresh_bodies`).
+    #[inline]
     pub fn for_each_wasm_table_mut(&mut self, mut visit: impl FnMut(&mut WasmTableElements)) {
         for (_, slab) in self.slots.slabs_mut() {
             for slot in slab.iter_mut() {
@@ -176,6 +182,7 @@ impl Heap {
 
     /// Every live legacy cell, without needing `&mut` (census and diagnostics).
     #[cfg(feature = "profile-gc-time")]
+    #[inline]
     pub(crate) fn for_each_live_cell(&self, mut visit: impl FnMut(&Cell)) {
         for slot in self.slots.iter() {
             if let Some(cell) = &slot.cell {
@@ -184,6 +191,7 @@ impl Heap {
         }
     }
 
+    #[inline]
     pub(crate) fn live_slots(&self) -> usize {
         self.slots.len() - self.free_slots
             + self
@@ -211,6 +219,7 @@ impl Heap {
     /// value write or layout change retires the readers subscribed under its exact shape and
     /// clears the mark. No extras are made, so once written it takes every fast store again
     /// (a prototype mark's extras would keep it off them for good). `None` for a non-object.
+    #[inline]
     pub(crate) fn mark_own_constant(&mut self, object: Value) -> Option<()> {
         self.object_mut(object)?.mark_constant();
         Some(())
@@ -274,7 +283,12 @@ impl Heap {
                 access::widen_narrow_run(object, &mut self.properties);
                 Some(object)
             }
-            None => self.object_mut(prototype),
+            // A cell's object (a function marked as a constructor's dependency) widens as well.
+            None => {
+                let (object, properties) = self.object_and_arena_mut(prototype)?;
+                access::widen_narrow_run(object, properties);
+                Some(object)
+            }
         }
     }
 

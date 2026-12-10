@@ -19,6 +19,8 @@ pub(super) fn encode_output(
         #[cfg(quench_openssl_provider)]
         Output::Derived(material) => encode_bytes(c, &material),
         #[cfg(quench_openssl_provider)]
+        Output::Buffer(material) => super::super::buffer_shared_vm::from_vec(c, material.to_vec()),
+        #[cfg(quench_openssl_provider)]
         Output::KeyPair(pair) => encode_pair(c, record, pair, mode),
         #[cfg(quench_openssl_provider)]
         Output::Kem(result) => encode_kem(c, result, mode),

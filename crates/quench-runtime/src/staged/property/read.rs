@@ -108,12 +108,12 @@ pub(super) fn record_read<S: Stage, F: PropertyFrame<S>>(
 ) -> Option<S::Word> {
     match plan {
         FieldPlan::Ops(ops) => ops_read(stage, frame, (owner, readable), object, ops, miss),
-        FieldPlan::Own { layout, slot } => own_read(
+        FieldPlan::Own { layout, slot, form } => own_read(
             stage,
             frame,
             (owner, readable),
             object,
-            (layout, slot),
+            (layout, slot, form),
             miss,
         ),
         FieldPlan::Inherited {
@@ -254,11 +254,11 @@ fn own_read<S: Stage, F: PropertyFrame<S>>(
     frame: &mut F,
     (owner, readable): (Owner, bool),
     object: S::Word,
-    (layout, slot): (u32, u16),
+    (layout, slot, form): (u32, u16, Option<u32>),
     miss: S::Miss,
 ) -> Option<S::Word> {
     let at = frame.receiver_record(stage, owner, object, readable, miss)?;
-    own_slot(stage, frame, (owner, !readable), &at, (layout, slot), miss)
+    own_slot(stage, frame, (owner, !readable), &at, (layout, slot, form), miss)
 }
 
 /// `ops` over the receiver's record, where they miss the VM's entry lookup of `entry`.
@@ -444,8 +444,8 @@ fn inline_plan<S: Stage, F: PropertyFrame<S>>(
 ) -> Option<S::Word> {
     match plan {
         FieldPlan::Ops(ops) => ops_read(stage, frame, (owner, false), object, ops, miss),
-        FieldPlan::Own { layout, slot } => {
-            own_read(stage, frame, (owner, false), object, (layout, slot), miss)
+        FieldPlan::Own { layout, slot, form } => {
+            own_read(stage, frame, (owner, false), object, (layout, slot, form), miss)
         }
         FieldPlan::Inherited {
             shape,

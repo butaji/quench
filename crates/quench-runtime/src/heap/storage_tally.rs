@@ -16,6 +16,7 @@ pub(super) const REASON_SAME_CLASS: usize = 2;
 pub(super) const RSS_PAGE_KB: usize = 4;
 
 /// The resident set of this process from `/proc/self/statm`, in KB; zero where it is unreadable.
+#[inline]
 pub(super) fn resident_set_kb() -> usize {
     std::fs::read_to_string("/proc/self/statm")
         .ok()
@@ -33,6 +34,7 @@ pub(super) struct Tally {
 }
 
 impl Tally {
+    #[inline]
     pub(super) fn take(&mut self, values: impl Iterator<Item = Value>) {
         self.containers += 1;
         for value in values {
@@ -54,6 +56,7 @@ impl Tally {
         )
     }
 
+    #[inline]
     pub(super) fn narrow_savings(&self) -> usize {
         self.narrow * BYTES_SAVED_PER_NARROW_VALUE
     }
@@ -99,6 +102,7 @@ impl Heap {
     }
 
     /// The live cells per kind as `kind:count/KB` entries, joined by commas.
+    #[inline]
     pub(super) fn census_kinds_text(&self) -> String {
         self.census_cell_kinds()
             .iter()
@@ -134,6 +138,7 @@ impl Heap {
     }
 
     /// Tallies the live environments for `trace_storage_census`: their count and their slots.
+    #[inline]
     pub(super) fn census_environments(&self, census: &mut StorageCensus) {
         self.environment_records.for_each_live(|_, environment| {
             census.environments.containers += 1;

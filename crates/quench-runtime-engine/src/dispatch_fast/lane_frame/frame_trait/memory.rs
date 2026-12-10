@@ -13,7 +13,7 @@ const RETURN_IN_LANE: [fn(*mut LaneContext, Registers, Value) -> Option<Resumed>
 ];
 
 impl<const ACC: u8> LaneFrame<ACC> {
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_scoped_name(
         &mut self,
         _stage: &mut Concrete,
@@ -43,7 +43,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         .then_some(())
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_scoped_store(
         &mut self,
         _stage: &mut Concrete,
@@ -57,7 +57,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         unsafe { store(context, self.registers, ip, atom, value) }.then_some(())
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_scoped_local_store(
         &mut self,
         _stage: &mut Concrete,
@@ -96,15 +96,15 @@ impl<const ACC: u8> LaneFrame<ACC> {
         ))
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_environment(&mut self, _stage: &mut Concrete) -> Option<(u64, Boxing)> {
-        let EnvironmentReads { context, read, .. } = self.environment?;
+        let EnvironmentReads { context, window, read, .. } = self.environment?;
         // SAFETY: the running lane's context, live for the row's step.
-        let storage = unsafe { read(context) }?;
+        let storage = unsafe { read(context, window) }?;
         Some((storage as u64, Boxing::Value))
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_environment_write(
         &mut self,
         _stage: &mut Concrete,
@@ -116,9 +116,9 @@ impl<const ACC: u8> LaneFrame<ACC> {
         if self.scope.is_some() {
             return None;
         }
-        let EnvironmentReads { context, write, .. } = self.environment?;
+        let EnvironmentReads { context, window, write, .. } = self.environment?;
         // SAFETY: as `environment`; `write` took the environment's barrier, and no collection runs in the lane.
-        let storage = unsafe { write(context, slot) }?;
+        let storage = unsafe { write(context, slot, window) }?;
         // An initializing store defines over the binding's dead zone; any other stores to a live binding.
         let value = Value::from_bits(value);
         let stored = if initialize {
@@ -137,7 +137,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         stored.then_some(())
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_wasm_read(
         &mut self,
         _stage: &mut Concrete,
@@ -152,7 +152,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         })
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_wasm_write(
         &mut self,
         _stage: &mut Concrete,
@@ -169,7 +169,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         Some(value.to_bits())
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_return_raw(
         &mut self,
         stage: &mut Concrete,
@@ -182,7 +182,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         Some(LaneControl::Resumed(resumed))
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_ret(
         &mut self,
         _stage: &mut Concrete,
@@ -196,7 +196,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         Some(LaneControl::Resumed(resumed))
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_wasm_global_load(
         &mut self,
         _stage: &mut Concrete,
@@ -208,7 +208,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         Some(value.to_bits())
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_wasm_global_store(
         &mut self,
         _stage: &mut Concrete,
@@ -227,7 +227,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         stored.then_some(())
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_wasm_instance_slot(
         &mut self,
         _stage: &mut Concrete,
@@ -239,7 +239,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         Some(value.to_bits())
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_vector_constant(
         &mut self,
         stage: &mut Concrete,
@@ -251,7 +251,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         unsafe { (vectors.read)(vectors.context, Value::from_bits(word)) }
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_set_vector(
         &mut self,
         _stage: &mut Concrete,
@@ -265,7 +265,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         Some(value.to_bits())
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_direct_memory(&mut self) -> Option<&mut [u8]> {
         let (bytes, length) = self.memory?;
         if length == 0 {
@@ -276,7 +276,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         Some(unsafe { std::slice::from_raw_parts_mut(bytes, length) })
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_wasm_memory(
         &mut self,
         _stage: &mut Concrete,
@@ -298,7 +298,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         ))
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_wasm_memory_page_bits(
         &mut self,
         _stage: &mut Concrete,

@@ -182,7 +182,10 @@ script_handler! {
             resume!(cx, general_step(cx, r, ip, Carried::script(cx)))
         }
         let geometry_base = base.is_some_and(|base| geometry_read_in_lane(unsafe { vm(cx) }, base, i.imm()).is_some());
+        let proxy_base = base.is_some_and(|base| (unsafe { vm(cx) }).proxy_parts(base).is_some());
         let handler: Option<Handler> = match field_site_tier_in_lane(unsafe { vm(cx) }, code, i) {
+            // A proxy's read is its `get` trap's activation on the lane (`read_get_trap`), as a getter's is.
+            _ if proxy_base => Some(protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>()),
             // A site that read a typed array's, DataView's, Map's or Set's geometry mostly
             // reads such views, as a loop over one does: the host read row answers it first.
             _ if geometry_base => Some(single_base_handler(
@@ -296,6 +299,14 @@ script_handler! {
         };
         if let Some(handler) = handler {
             requicken(ip, handler);
+        }
+        // A read the caches answer continues in the lane; only a read they do not answer takes
+        // the general step, which makes the activations beside the frame frames.
+        if i.a & quench_runtime::bytecode::RETURN_REGISTER == 0 {
+            if let Some(value) = unsafe { field_value_in_lane(cx, r, i) } {
+                r.set(i.a, value);
+                next!(cx, r, following(ip), Carried::script_in(cx, view))
+            }
         }
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }

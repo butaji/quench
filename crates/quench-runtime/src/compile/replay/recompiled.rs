@@ -11,6 +11,7 @@ pub(crate) struct Recompiled {
 
 /// Compiles function `id` of `program` again from its source, as the load compiled it.
 /// Without the source routes (`source_routes`) a function never compiles again.
+#[inline]
 pub(crate) fn recompile(
     program: &crate::bytecode::ResidualProgram,
     id: u32,
@@ -63,6 +64,7 @@ pub(super) fn replay_entries(
 }
 
 #[cfg(not(feature = "verify-replay"))]
+#[inline]
 pub(super) fn replay_entries(
     _compiler: &super::super::Compiler<'_>,
     _program: &crate::bytecode::ResidualProgram,

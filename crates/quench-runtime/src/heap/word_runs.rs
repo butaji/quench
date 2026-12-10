@@ -38,6 +38,7 @@ pub unsafe fn double_read_run(
 ///
 /// # Safety
 /// `first + step * k` is below the backing's length for every `k < len`.
+#[inline]
 pub unsafe fn double_stores_present(
     words: *const u64,
     (first, step): (i64, i64),

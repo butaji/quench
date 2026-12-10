@@ -170,7 +170,7 @@ pub(crate) fn complete_construct<S: Stage>(
 ) -> S::Word {
     stage.choose(
         object,
-        |_| value,
+        #[inline(always)] |_| value,
         #[inline(always)]
         |stage| {
             stage.load_u64(

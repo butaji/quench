@@ -65,7 +65,7 @@ fn run_sync(
         }
     }
 }
-fn run_async(
+pub(super) fn run_async(
     c: &mut Context<'_>,
     job: RootId,
     record: RootId,

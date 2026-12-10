@@ -63,7 +63,7 @@ impl Vm {
             return Some(value);
         }
         let (value, hit) = self.megamorphic_field_entry_hit(p, object, atom, cache)?;
-        if let PolymorphicHit::Own(entry) = hit {
+        if let Some(entry) = hit.hint() {
             rehint(entry);
         }
         Some(value)

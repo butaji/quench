@@ -16,7 +16,7 @@ use quench_runtime::staged::call_body::CallActivation;
 /// `None`, where none holds. The one chooser of the lane's own calls and of a body's: the interpreter's
 /// `script_call_full_miss` reads `is_some` for its activation test, where a target that forwards or
 /// is an environment is already routed away.
-#[inline]
+#[inline(always)]
 pub(crate) fn activation_form(
     target: &ScriptCallTarget,
     argc: u16,

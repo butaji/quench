@@ -45,6 +45,7 @@ pub(super) fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError
         | Failure::DhBits(_)
         | Failure::Cipher(_)
         | Failure::Hkdf(_)
+        | Failure::Derive(_)
         | Failure::Kmac(_) => unreachable!("split_job_failure answers the fixed-message stacks"),
     }
 }
@@ -59,6 +60,7 @@ fn split_job_failure(
         Failure::DhBits(stack) => Ok((stack, "Diffie-Hellman derivation failed")),
         Failure::Cipher(stack) => Ok((stack, "AES cipher operation failed")),
         Failure::Hkdf(stack) => Ok((stack, "HKDF derivation failed")),
+        Failure::Derive(stack) => Ok((stack, crate::modules::crypto_node::kdf::DERIVE_FAILED)),
         Failure::Kmac(stack) => Ok((stack, "KMAC derivation failed")),
         other => Err(other),
     }

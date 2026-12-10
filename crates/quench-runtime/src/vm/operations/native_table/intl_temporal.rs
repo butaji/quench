@@ -329,6 +329,7 @@ const fn intl_temporal_set() -> ConstBitSet<{ words_for(Native::COUNT as usize) 
 }
 
 /// Whether `native` is an Intl or Temporal native that `intl_temporal_call` serves.
+#[inline]
 pub(super) fn is_intl_temporal_native(native: Native) -> bool {
     INTL_TEMPORAL_SET.contains(native as usize)
 }

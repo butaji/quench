@@ -74,8 +74,13 @@ pub enum FieldPlan<'a> {
     /// An own read of the receiver's record by its layout word and slot: the ops
     /// `[GuardLayout(layout), LoadSlot { slot, storage_len: slot + 1, rep: Tagged, .. }]` held by
     /// value, so a frame whose plan is run-time data (a lane record's hint) keeps it in registers
-    /// rather than in a list it addresses.
-    Own { layout: u32, slot: u16 },
+    /// rather than in a list it addresses. `form` is the storage form the site fixed (the layout's
+    /// own, `ic::layout_form`), which the read takes as a constant; `None` reads it from the layout.
+    Own {
+        layout: u32,
+        slot: u16,
+        form: Option<u32>,
+    },
     /// The VM's entry lookup of `kind` for the receiver (`PropertyFrame::field_entry`), with no
     /// op over its record.
     Entry(EntryKind),
@@ -203,6 +208,7 @@ impl StoreArm {
     }
 
     /// This arm guarded by the layout id `shape` names (`layout`), where it stores a tagged word.
+    #[inline]
     pub fn as_layout(self) -> Self {
         Self {
             layout: !self.raw_double,

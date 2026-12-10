@@ -17,6 +17,7 @@ pub(super) const SPARSE_ENTRY_SLOTS: usize = size_of::<(usize, Value)>() / size_
 
 /// Whether `present` elements of an array of `length` fill as many dense slots as its
 /// length, so dense storage takes no more words than sparse entries would.
+#[inline]
 pub(super) fn dense_storage_fits(present: usize, length: usize) -> bool {
     present.saturating_mul(SPARSE_ENTRY_SLOTS) >= length
 }

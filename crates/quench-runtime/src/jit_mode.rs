@@ -90,6 +90,13 @@ impl JitMode {
         }
     }
 
+    /// Whether a hot regexp program climbs past the stencil tier to its Cranelift search
+    /// (`staged::regexp::emit_search`, the staged match rows projected, not a lowering of their
+    /// own): in the modes that run the optimizing projection, `--u-jit` and the default.
+    pub fn optimizes_regexps(self) -> bool {
+        matches!(self, Self::UltraOnly | Self::Full)
+    }
+
     /// Whether any of `tiers` may run in this mode.
     #[inline]
     pub fn allows_any(self, tiers: &[Tier]) -> bool {

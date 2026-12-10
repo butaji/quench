@@ -9,6 +9,7 @@ impl ArrayElements {
         self.header().owners == 0 && self.capacity() != 0
     }
 
+    #[inline]
     pub(crate) fn leave_nursery(&mut self) {
         if self.is_young() {
             self.detach();
@@ -17,6 +18,7 @@ impl ArrayElements {
 
     /// `leave_nursery` of the backing of an array a collection keeps: a narrow copy where it
     /// has one (`narrowed`), as unwritten young literals mostly stay unwritten.
+    #[inline]
     pub(crate) fn survive_nursery(&mut self) {
         if self.is_young() {
             match self.narrowed(Self::layout(self.len()).size()) {
@@ -38,6 +40,7 @@ impl ArrayElements {
     }
 
     /// A fresh allocation of `layout` for a backing's header, which the caller writes.
+    #[inline]
     pub(super) fn allocate_header(layout: Layout) -> NonNull<Header> {
         // SAFETY: the layout has a non-zero size (the header).
         let pointer = unsafe { alloc(layout) }.cast::<Header>();
@@ -110,6 +113,7 @@ impl ArrayElements {
     }
 
     /// Requested allocation extent; the shared static empty header owns no allocation.
+    #[inline]
     pub(crate) fn allocated_bytes(&self) -> usize {
         match self.capacity() {
             0 => 0,

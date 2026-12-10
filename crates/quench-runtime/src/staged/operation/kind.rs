@@ -110,6 +110,7 @@ pub(crate) const fn admits(kind: u16, variants: &[u16]) -> bool {
 }
 
 /// Whether a dispatcher instantiated for `kind` runs a catch-all arm after arms for `variants`.
+#[inline]
 pub(crate) const fn outside(kind: u16, variants: &[u16]) -> bool {
     kind == ANY || !admits(kind, variants)
 }

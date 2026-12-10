@@ -336,7 +336,9 @@ pub(crate) fn initialize_stores_in_lane(
 ) -> Option<(Value, bool)> {
     let template = vm.inline_construct_template_by(callee, constructor)?;
     let (prototype, source_shape) = (template.proto(), template.shape());
-    let this = vm.allocate_object(template);
+    // The receiver as the constructor's [[Construct]] makes it: in its constant layout, whose
+    // fields the stores then write in place (`Vm::held_field_write`).
+    let this = vm.allocate_construct_receiver(template, constructor, callee);
     let mut planned = Some(initial_construct_plan(callee, prototype, source_shape));
     let nested = std::cell::Cell::new(None);
     let added = adds(
@@ -351,11 +353,10 @@ pub(crate) fn initialize_stores_in_lane(
             planned = planned.and_then(|plan| plan_with_store(plan, store, value, &nested));
         },
     );
-    if !added {
-        return Some((this, false));
+    if added {
+        publish_added_plan(vm, callee, planned, this, source_shape);
     }
-    publish_added_plan(vm, callee, planned, this, source_shape);
-    Some((this, true))
+    Some((this, added))
 }
 
 /// `plan` extended by the store `store`, which gives `value`, or for a nested construction

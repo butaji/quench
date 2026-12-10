@@ -41,7 +41,7 @@ pub(crate) fn cross_leaf_call_in_lane(
 /// lane stack's top, its leaf record entered as a crossing activation, then the target's program
 /// entered.
 #[allow(clippy::too_many_arguments)]
-#[inline]
+#[inline(always)]
 fn enter_cross_leaf_in_lane(
     cx: *mut LaneContext,
     r: Registers,

@@ -82,6 +82,7 @@ const POSITIONED_MESSAGES: [(JsonSyntax, &str); 13] = [
 
 impl JsonSyntax {
     /// The message of an error V8 reports with its position, which follows the message.
+    #[inline]
     pub(super) fn positioned_message(self) -> &'static str {
         POSITIONED_MESSAGES
             .iter()

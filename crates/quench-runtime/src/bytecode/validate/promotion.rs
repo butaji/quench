@@ -82,6 +82,7 @@ pub(super) fn promotion_eligible(
 /// Whether the `arguments` object of `function` lets its locals promote: a rest parameter is
 /// promoted where the list binds its names directly, and promoted parameters leave their slots,
 /// which only an aliasing `arguments` reads.
+#[inline]
 pub(super) fn arguments_permit_promotion(
     function: &super::super::Function,
     atoms: &super::super::AtomTable,
@@ -92,6 +93,7 @@ pub(super) fn arguments_permit_promotion(
 
 /// Whether a function that makes closures leaves its promoted slots alone: only parameters are
 /// promoted, under a selective capture layout that captures none of them.
+#[inline]
 pub(super) fn closures_leave_parameters(
     function: &super::super::Function,
     promoted: &[super::super::LocalRegister],
@@ -155,6 +157,7 @@ pub(super) fn promoted_atom_valid(
         && entry.local != function.self_binding_slot.unwrap_or(u16::MAX)
 }
 
+#[inline]
 pub(super) fn instruction_uses_promoted_local(
     instruction: super::super::WideInstruction,
     function: &super::super::Function,

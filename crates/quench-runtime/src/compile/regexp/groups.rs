@@ -39,6 +39,7 @@ fn paths_can_coexist(left: &[(usize, usize)], right: &[(usize, usize)]) -> bool 
     })
 }
 
+#[inline]
 pub(super) fn group_name_at(pattern: &str, start: usize) -> Result<&str, String> {
     let close = find_close_bracket(pattern, start).ok_or_else(invalid_pattern)?;
     let name = &pattern[start..close];
@@ -48,6 +49,7 @@ pub(super) fn group_name_at(pattern: &str, start: usize) -> Result<&str, String>
     Ok(name)
 }
 
+#[inline]
 pub(super) fn find_close_bracket(pattern: &str, start: usize) -> Option<usize> {
     pattern.as_bytes()[start..]
         .iter()

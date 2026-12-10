@@ -79,11 +79,7 @@ impl Vm {
                 self.heap
                     .property_get_flat(receiver, usize::from(entry.slot))
             };
-            return Some((
-                value,
-                PolymorphicHit::Own(FieldCache::own(shape, entry.slot)),
-                0,
-            ));
+            return Some((value, PolymorphicHit::own(receiver, entry.slot), 0));
         }
         let holder = self.heap.record_prototype(receiver)?;
         let entry = set.get(shape, holder.exact_shape())?;
@@ -114,11 +110,7 @@ impl Vm {
                     self.heap
                         .property_get_flat(receiver, usize::from(entry.slot))
                 };
-                return Some((
-                    value,
-                    PolymorphicHit::Own(FieldCache::own(shape, entry.slot)),
-                    0,
-                ));
+                return Some((value, PolymorphicHit::own(receiver, entry.slot), 0));
             }
             // A prototype outside the records takes the slow path.
             let holder = self.heap.record_prototype(receiver)?;
@@ -139,6 +131,7 @@ impl Vm {
     /// A read after `cached_field_hit` missed, up to the point where it would run guest code:
     /// that probe tried the site's own, megamorphic and holder entries, so the data lookup of
     /// `get_field_miss` alone. `None` leaves the read to `get_property`.
+    #[inline]
     pub fn probed_field_miss_value(
         &mut self,
         object: Value,

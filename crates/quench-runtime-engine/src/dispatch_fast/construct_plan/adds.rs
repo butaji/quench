@@ -48,9 +48,9 @@ pub(crate) fn add_stores_in_lane(
         let Some(value) = value else {
             return false;
         };
-        if !vm.field_add_atom_eligible(store.atom)
-            || !vm.primary_field_add_hit(code, this, store.atom, value, store.site)
-        {
+        let added = vm.field_add_atom_eligible(store.atom)
+            && vm.primary_field_add_hit(code, this, store.atom, value, store.site);
+        if !added && !vm.held_field_write(this, store.atom, value) {
             return false;
         }
         each(store, value);

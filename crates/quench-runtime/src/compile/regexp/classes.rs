@@ -45,6 +45,7 @@ fn set_escape_starts_at(bytes: &[u8], start: usize) -> bool {
     start + 1 < bytes.len() && bytes[start] == b'\\' && is_character_class_escape(bytes[start + 1])
 }
 
+#[inline]
 pub(super) fn is_character_class_escape(escaped: u8) -> bool {
     matches!(
         escaped,

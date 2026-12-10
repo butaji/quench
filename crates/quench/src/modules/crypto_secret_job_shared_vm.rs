@@ -14,6 +14,8 @@ mod asymmetric;
 #[path = "crypto_secret_job_shared_vm/create.rs"]
 mod create;
 #[cfg(quench_openssl_provider)]
+mod derive;
+#[cfg(quench_openssl_provider)]
 #[path = "crypto_secret_job_shared_vm/digests.rs"]
 mod digests;
 #[path = "crypto_secret_job_shared_vm/encode.rs"]
@@ -51,6 +53,8 @@ mod sign;
 mod work;
 
 pub(crate) use create::create;
+#[cfg(quench_openssl_provider)]
+pub(crate) use derive::{derive_async, derived_done, Derivation, Derived};
 #[cfg(quench_openssl_provider)]
 pub(crate) use encode::encode_bytes;
 pub(crate) use install::install;
@@ -120,6 +124,9 @@ enum Output {
     Cipher(Vec<u8>),
     #[cfg(quench_openssl_provider)]
     Derived(Material),
+    /// A derivation's bytes its callback receives as a `Buffer` (`derive_async`).
+    #[cfg(quench_openssl_provider)]
+    Buffer(Material),
     #[cfg(quench_openssl_provider)]
     KeyPair(super::crypto_keypair_request::Pair),
     #[cfg(quench_openssl_provider)]
@@ -146,6 +153,9 @@ enum Failure {
     Cipher(openssl::error::ErrorStack),
     #[cfg(quench_openssl_provider)]
     Hkdf(openssl::error::ErrorStack),
+    /// `crypto.pbkdf2`, `scrypt` or `hkdf`'s failure (`derive_async`).
+    #[cfg(quench_openssl_provider)]
+    Derive(openssl::error::ErrorStack),
     #[cfg(quench_openssl_provider)]
     Kmac(openssl::error::ErrorStack),
     #[cfg(quench_openssl_provider)]
@@ -223,13 +233,11 @@ fn uint(c: &mut Context<'_>, arg: RootId) -> Result<u32, RootedError> {
         _ => Err(fail(c, "Expected uint32 crypto job argument")),
     }
 }
+/// The jobs' shared API, built by the first job or binding that needs it (`crypto.pbkdf2` runs a
+/// job before any code asks for the binding).
 fn api(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    node_state(c)
-        .borrow()
-        .builtin_cache
-        .get(CACHE)
-        .copied()
-        .ok_or_else(|| RootedError::host("Secret job binding not installed"))
+    let cached = node_state(c).borrow().builtin_cache.get(CACHE).copied();
+    cached.map_or_else(|| install::install_api(c), Ok)
 }
 /// The first `N` of a job's JavaScript arguments, `undefined` where the call omitted one.
 fn arguments<const N: usize>(args: &[RootId], missing: RootId) -> [RootId; N] {

@@ -47,6 +47,7 @@ const fn steady_family(native: Native) -> u16 {
             | Native::ArrayPop
             | Native::StringCharCodeAt
             | Native::StringCharAt
+            | Native::StringCodePointAt
             | Native::MapGet
             | Native::MapHas
             | Native::SetHas

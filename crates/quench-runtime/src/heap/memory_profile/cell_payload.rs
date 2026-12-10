@@ -3,6 +3,7 @@
 use super::*;
 
 /// The bytes a cell owns beyond its slot: its object's extra storage and its own payload.
+#[inline]
 pub(super) fn cell_bytes(cell: &Cell) -> usize {
     let object_extra_bytes = cell
         .object()

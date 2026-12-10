@@ -377,7 +377,7 @@ fn property_key<S: NumericStage, F: ArithFrame<S> + HostStepFrame<S>>(
     let mut converted = None;
     let key = stage.choose_leaving(
         string,
-        |_| Some(bits),
+        #[inline(always)] |_| Some(bits),
         #[inline(always)]
         |stage| {
             let (key, fact) = frame.property_key(stage, source)?;
@@ -446,7 +446,7 @@ fn decided_equality<S: NumericStage, F: ArithFrame<S>>(
 ) -> Option<S::Word> {
     stage.choose_leaving(
         decided,
-        |_| Some(decision),
+        #[inline(always)] |_| Some(decision),
         #[inline(always)]
         |stage| frame.general_binary(stage, call).map(|(word, _)| word),
     )

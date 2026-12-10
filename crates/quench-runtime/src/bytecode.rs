@@ -263,6 +263,7 @@ macro_rules! opcodes {
                 matches!(self.immediate_role(), ImmediateRole::WideInstructionIndex)
             }
 
+            #[inline(always)]
             pub const fn from_index(index: usize) -> Option<Self> {
                 if index < Self::COUNT {
                     // SAFETY: `opcodes!` emits a contiguous repr(u16) enum.

@@ -119,7 +119,7 @@ fn gathering_linked_binding_in_lane<'a>(
 
 /// The room a gathering activation of `target` takes for `argc` values: its own, plus the values
 /// themselves when its rest view keeps them (`TARGET_REST_VIEW`).
-#[inline]
+#[inline(always)]
 fn gathering_room(target: &ScriptCallTarget, argc: u16) -> usize {
     usize::from(target.room)
         + if target.forms & TARGET_REST_VIEW != 0 {
@@ -164,7 +164,7 @@ fn plain_linked_binding_in_lane<'a>(
 
 /// Whether `target` takes the `argc` values of the linked call `i` as a plain call's push: it keeps
 /// none of them, is passed at most its parameters or drops the rest, and the lane has room for it.
-#[inline]
+#[inline(always)]
 fn plain_linked_admits_in_lane(
     cx: *mut LaneContext,
     i: &LaneInstruction,

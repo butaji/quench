@@ -17,7 +17,7 @@ impl PreparedShape {
 
     /// The shape of an activation `target` admits for `argc` values: the activation it makes, and
     /// the header of a callback that keeps nothing.
-    #[inline]
+    #[inline(always)]
     fn admitted(caller: &LaneContext, call: Ip, target: &ScriptCallTarget, argc: usize) -> Self {
         let (params, registers) = (usize::from(target.params), usize::from(target.registers));
         let keeps = target.forwards() || argc > params && !target.drops_extra_arguments();

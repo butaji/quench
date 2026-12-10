@@ -79,6 +79,7 @@ impl ProtoLink {
     }
 
     /// The link whose encoding is `bits` (`bits`'s inverse).
+    #[inline]
     pub(crate) fn from_bits(bits: u32) -> Self {
         Self(bits)
     }

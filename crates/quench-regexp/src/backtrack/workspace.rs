@@ -139,6 +139,7 @@ impl Program {
         Some(ran)
     }
 
+    #[inline]
     fn is_class_run(&self) -> bool {
         self.class_run.is_some()
     }

@@ -25,6 +25,12 @@ pub(crate) const fn row_miss<const FLAG: u8>(op: Op) -> Handler {
     if local_result_site(op as u16, FLAG) {
         return general_step_in_lane;
     }
+    // A `Binary` the row leaves tries the lane's pure operation before the general step.
+    if quench_runtime::staged::computes_binary(op)
+        && matches!(quench_runtime::staged::miss(op), quench_runtime::staged::Miss::General)
+    {
+        return super::super::binary_miss_in_lane;
+    }
     match quench_runtime::staged::miss(op) {
         quench_runtime::staged::Miss::WalkScopes => super::super::load_capture_walk_miss,
         quench_runtime::staged::Miss::StoreNameFirst => match FLAG {
@@ -169,8 +175,8 @@ pub(super) fn kept_row_of<const OP: u16>(handler: *const (), object: bool) -> Op
 }
 
 /// Opcode `OP`'s row at `FLAG` for the accumulator field its unread row (`handler`) carries: the
-/// kept rows (`kept_row_of`) and the registers rows (`registers_row`).
-pub(super) fn row_at_flag<const OP: u16, const FLAG: u8>(handler: *const ()) -> Option<Handler> {
+/// kept rows (`kept_row_of`), the registers rows (`registers_row`) and a window's count rows.
+pub(crate) fn row_at_flag<const OP: u16, const FLAG: u8>(handler: *const ()) -> Option<Handler> {
     let unread: [Handler; ACC_POSITIONS] = [
         generated_row!(OP, ACC_NONE, FLAG_UNREAD),
         generated_row!(OP, ACC_A, FLAG_UNREAD),

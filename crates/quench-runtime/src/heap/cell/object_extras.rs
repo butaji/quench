@@ -83,6 +83,7 @@ impl ObjectExtras {
         self.rare.as_deref_mut()
     }
 
+    #[inline]
     pub(super) fn rare_mut(&mut self) -> &mut RareExtras {
         self.rare.get_or_insert_with(Box::default)
     }
@@ -102,6 +103,7 @@ pub(crate) enum StructuredSerialization {
 }
 
 impl ObjectExtras {
+    #[inline]
     pub(super) fn allocated_bytes(&self) -> usize {
         std::mem::size_of::<Self>() + self.rare().map_or(0, RareExtras::allocated_bytes)
     }

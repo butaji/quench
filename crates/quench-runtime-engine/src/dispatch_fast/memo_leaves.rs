@@ -162,7 +162,7 @@ fn nested_memo_of(vm: &Vm, code: &ResidualProgram, site: u32) -> MemoLeaf {
 }
 
 /// The element hit of a memo: its array's dense element the parameter `index` names.
-#[inline]
+#[inline(always)]
 fn element_hit(
     vm: &Vm,
     base: u16,
@@ -177,7 +177,7 @@ fn element_hit(
 }
 
 /// The length hit of a memo: the `length` of its field's array.
-#[inline]
+#[inline(always)]
 fn length_hit(
     vm: &Vm,
     base: u16,
@@ -191,7 +191,7 @@ fn length_hit(
 }
 
 /// The nested hit of a memo: its field's object's own field `second`.
-#[inline]
+#[inline(always)]
 fn nested_hit(
     vm: &Vm,
     base: u16,

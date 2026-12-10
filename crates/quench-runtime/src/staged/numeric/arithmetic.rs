@@ -70,7 +70,7 @@ pub(super) fn number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
     let boxed_int = frame.int_result(stage, packed);
     let boxed = stage.choose_leaving(
         taken,
-        |_| Some(boxed_int),
+        #[inline(always)] |_| Some(boxed_int),
         #[inline(always)]
         |stage| {
             let number = float_operation(stage, frame, (left, right), operation)?;

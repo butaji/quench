@@ -24,6 +24,7 @@ impl std::ops::Deref for WasmHostSignature {
 
 impl WasmHostSignature {
     /// The declarations the signature's declared types resolve in.
+    #[inline]
     pub(crate) fn declarations(&self) -> Option<&super::super::WasmTypes> {
         self.owner.as_deref().map(|owner| &owner.declarations)
     }

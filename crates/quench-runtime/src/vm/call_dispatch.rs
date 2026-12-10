@@ -3,6 +3,7 @@
 use super::*;
 
 impl Vm {
+    #[inline]
     pub fn call_value(
         &mut self,
         p: &ResidualProgram,
@@ -335,6 +336,7 @@ impl Vm {
     }
 
     /// Counts collections; see `Heap::collection_epoch`.
+    #[inline]
     pub(crate) fn collection_epoch(&self) -> u64 {
         self.heap.collection_epoch()
     }

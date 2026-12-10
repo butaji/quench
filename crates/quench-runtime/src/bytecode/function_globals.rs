@@ -5,12 +5,14 @@ use super::*;
 
 impl Function {
     /// Releases the spare capacity of the tables a compilation grew, once it is finished.
+    #[inline]
     pub(crate) fn shrink_to_fit(&mut self) {
         crate::compile::trim_slack(&mut self.code);
         crate::compile::trim_slack(&mut self.wide);
     }
 
     /// The TypeScript parameter types, by argument index (`FunctionRare::declared_parameters`).
+    #[inline]
     pub fn declared_parameters(&self) -> &[u16] {
         match &self.rare {
             Some(rare) => &rare.declared_parameters[..],
@@ -19,6 +21,7 @@ impl Function {
     }
 
     /// The class constructor's instance initializer (`FunctionRare::instance_initializer`).
+    #[inline]
     pub fn instance_initializer(&self) -> Option<u32> {
         self.rare
             .as_deref()
@@ -26,6 +29,7 @@ impl Function {
     }
 
     /// Sets the TypeScript parameter types, boxing the rare parts on first use.
+    #[inline]
     pub(crate) fn set_declared_parameters(&mut self, languages: crate::heap::ThinBoxSlice<u16>) {
         self.rare
             .get_or_insert_with(Default::default)
@@ -33,6 +37,7 @@ impl Function {
     }
 
     /// Sets the instance initializer, boxing the rare parts on first use.
+    #[inline]
     pub(crate) fn set_instance_initializer(&mut self, initializer: u32) {
         self.rare
             .get_or_insert_with(Default::default)
@@ -51,12 +56,14 @@ impl Function {
         }
     }
 
+    #[inline]
     pub(super) fn global_declarations_or_none(&self) -> Option<&GlobalDeclarations> {
         self.rare
             .as_deref()
             .and_then(|rare| rare.global_declarations.as_deref())
     }
 
+    #[inline]
     pub fn global_lexical_atoms(&self) -> &[Atom] {
         self.global_declarations_or_none()
             .map_or(&[], |declarations| &declarations.lexical)
@@ -90,16 +97,19 @@ impl Function {
         ))
     }
 
+    #[inline]
     pub fn global_var_atoms(&self) -> &[Atom] {
         self.global_declarations_or_none()
             .map_or(&[], |declarations| &declarations.var)
     }
 
+    #[inline]
     pub fn global_function_atoms(&self) -> &[Atom] {
         self.global_declarations_or_none()
             .map_or(&[], |declarations| &declarations.function)
     }
 
+    #[inline]
     pub fn global_annex_b_var_atoms(&self) -> &[Atom] {
         self.global_declarations_or_none()
             .map_or(&[], |declarations| &declarations.annex_b_var)
@@ -173,6 +183,7 @@ impl Function {
             .filter_map(|(slot, _)| u16::try_from(slot).ok())
     }
 
+    #[inline]
     pub fn global_immutable_atoms(&self) -> &[Atom] {
         self.global_declarations_or_none()
             .map_or(&[], |declarations| &declarations.immutable)

@@ -13,6 +13,10 @@ const UNDEFINED_TEXT: &[u8] = b"undefined";
 /// (`JsString::copies_whole`); a longer one is a rope of its parts.
 const STRING_CONCAT_MAX_BYTES: usize = 512;
 
+/// The texts of a concatenation's Numbers that are not int32s, formatted once when measured and
+/// written from here in order; an int32 is measured by its digits and written in place.
+type DoubleTexts = smallvec::SmallVec<[crate::number_to_string::Short; 1]>;
+
 impl Vm {
     /// `string_concat` of parts that are numbers, booleans, null, undefined and flat ASCII or
     /// Latin-1 strings, short together: the total length is measured first (`narrow_part_len`),
@@ -26,13 +30,11 @@ impl Vm {
         count: usize,
         part: impl Fn(&Self, usize) -> Value,
     ) -> Option<JsString> {
-        // A Number part is formatted here once, and its text is written from this list.
-        let mut texts = smallvec::SmallVec::<
-            [Option<crate::number_to_string::Short>; STRING_CONCAT_INLINE_PARTS],
-        >::with_capacity(count);
-        let (length, latin1) = self.measure_concat_parts(count, &part, &mut texts)?;
-        let fill =
-            |out: &mut [std::mem::MaybeUninit<u8>]| self.fill_concat_parts(&texts, &part, out);
+        let mut doubles = DoubleTexts::new();
+        let (length, latin1) = self.measure_concat_parts(count, &part, &mut doubles)?;
+        let fill = |out: &mut [std::mem::MaybeUninit<u8>]| {
+            self.fill_concat_parts(count, &doubles, &part, out);
+        };
         Some(if latin1 {
             JsString::from_latin1_filled(length, fill)
         } else {
@@ -41,50 +43,57 @@ impl Vm {
     }
 
     /// The total byte length of the parts of `ascii_string_concat`, and whether a flat Latin-1
-    /// part holds a unit past U+007F; each Number's text is kept in `texts`. `None` for a part
-    /// that does not join, or for a total past `STRING_CONCAT_MAX_BYTES`.
+    /// part holds a unit past U+007F: an int32 counts its digits, any other Number is formatted
+    /// once into `doubles`. `None` for a part that does not join, or for a total past
+    /// `STRING_CONCAT_MAX_BYTES`.
     fn measure_concat_parts(
         &self,
         count: usize,
         part: &impl Fn(&Self, usize) -> Value,
-        texts: &mut smallvec::SmallVec<
-            [Option<crate::number_to_string::Short>; STRING_CONCAT_INLINE_PARTS],
-        >,
+        doubles: &mut DoubleTexts,
     ) -> Option<(usize, bool)> {
         let mut length = 0;
         let mut latin1 = false;
         for index in 0..count {
             let value = part(self, index);
-            let text = number_part_text(value);
-            length += match &text {
-                Some(text) => text.len(),
-                None => {
-                    let (part_length, past_ascii) = self.narrow_part_len(value)?;
-                    latin1 |= past_ascii;
-                    part_length
-                }
+            length += if let Some(int) = value.as_int() {
+                int_text_len(int)
+            } else if let Some(number) = value.as_number() {
+                let text = number_text(number);
+                let text_length = text.len();
+                doubles.push(text);
+                text_length
+            } else {
+                let (part_length, past_ascii) = self.narrow_part_len(value)?;
+                latin1 |= past_ascii;
+                part_length
             };
             if length > STRING_CONCAT_MAX_BYTES {
                 return None;
             }
-            texts.push(text);
         }
         Some((length, latin1))
     }
 
-    /// Writes the parts into `out` in order: each Number from its measured `texts` entry, each
-    /// other part by `write_narrow_part`. The parts fill exactly the length measured for them.
+    /// Writes the parts into `out` in order: an int32's digits in place, any other Number from its
+    /// measured `doubles` text, each other part by `write_narrow_part`. The parts fill exactly the
+    /// length measured for them.
     fn fill_concat_parts(
         &self,
-        texts: &[Option<crate::number_to_string::Short>],
+        count: usize,
+        doubles: &[crate::number_to_string::Short],
         part: &impl Fn(&Self, usize) -> Value,
         out: &mut [std::mem::MaybeUninit<u8>],
     ) {
-        let mut at = 0;
-        for (index, text) in texts.iter().enumerate() {
-            at = match text {
-                Some(text) => put_text(out, at, text),
-                None => self.write_narrow_part(part(self, index), out, at),
+        let (mut at, mut double) = (0, doubles.iter());
+        for index in 0..count {
+            let value = part(self, index);
+            at = if let Some(int) = value.as_int() {
+                put_text(out, at, itoa::Buffer::new().format(int).as_bytes())
+            } else if value.as_number().is_some() {
+                put_text(out, at, double.next().expect("a measured text per Number"))
+            } else {
+                self.write_narrow_part(value, out, at)
             };
         }
         assert_eq!(at, out.len(), "the parts fill the length measured for them");
@@ -153,16 +162,11 @@ impl Vm {
     }
 }
 
-/// The text of a Number part, an int32 or a double, held on the stack; `None` for any other part.
+/// The length of an int32's decimal text, its sign included.
 #[inline(always)]
-fn number_part_text(value: Value) -> Option<crate::number_to_string::Short> {
-    if let Some(int) = value.as_int() {
-        let mut text = crate::number_to_string::Short::new();
-        text.try_extend(itoa::Buffer::new().format(int).as_bytes())
-            .expect("an int32's decimal text fits a Short");
-        return Some(text);
-    }
-    value.as_number().map(number_text)
+fn int_text_len(int: i32) -> usize {
+    let digits = int.unsigned_abs().checked_ilog10().map_or(1, |log| log as usize + 1);
+    usize::from(int < 0) + digits
 }
 
 /// Number::toString(10) of `number` as ASCII text, held on the stack.

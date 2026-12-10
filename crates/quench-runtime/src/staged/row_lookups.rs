@@ -3,31 +3,37 @@
 use super::*;
 
 /// Whether `op` copies a register (`Move`).
+#[inline]
 pub const fn copies_register(op: Op) -> bool {
     matches!(op, Op::Move)
 }
 
 /// Whether `op` is a Wasm SIMD operator (`WasmSimd`) on the lane's vector registers.
+#[inline]
 pub const fn wasm_simd(op: Op) -> bool {
     matches!(op, Op::WasmSimd)
 }
 
 /// Whether `op` is a Wasm `i8x16.shuffle` (`WasmSimdShuffle`), whose lane indices are its constant.
+#[inline]
 pub const fn wasm_simd_shuffle(op: Op) -> bool {
     matches!(op, Op::WasmSimdShuffle)
 }
 
 /// Whether `op` is a Wasm effective address (`WasmMemoryAddress`) of the function's memory.
+#[inline]
 pub const fn wasm_memory_address(op: Op) -> bool {
     matches!(op, Op::WasmMemoryAddress)
 }
 
 /// Whether `op` is a generic Wasm memory load (`WasmMemoryLoad`) of the function's memory.
+#[inline]
 pub const fn wasm_memory_load(op: Op) -> bool {
     matches!(op, Op::WasmMemoryLoad)
 }
 
 /// Whether `op` is a generic Wasm memory store (`WasmMemoryStore`) of the function's memory.
+#[inline]
 pub const fn wasm_memory_store(op: Op) -> bool {
     matches!(op, Op::WasmMemoryStore)
 }
@@ -53,12 +59,14 @@ pub const LOAD_ENV_LOCAL_ROW: u16 = Op::LoadEnvLocal as u16;
 /// The local slot a local-access record names. An environment window's record carries its register
 /// count above the slot (`dispatch_fast::specialize_environment_window`), so the slot is the low half
 /// of its immediate; every local decoder reads it through here.
+#[inline]
 pub const fn window_slot(imm: u32) -> u16 {
     (imm & u16::MAX as u32) as u16
 }
 
 /// The register base of the environment window a local-access record names, where its immediate
 /// carries one (`window_slot` names the slot above it); `0` where none is named.
+#[inline]
 pub const fn window_base(imm: u32) -> u16 {
     (imm >> u16::BITS) as u16
 }
@@ -81,6 +89,7 @@ pub const fn local_access_row(op: Op) -> Option<u16> {
 
 /// Whether `op` is a checked local access: its row reads and writes the frame's own locals in
 /// place, and leaves to the general step (`Miss::General`) for any slot those locals do not hold.
+#[inline]
 pub const fn checked_local(op: Op) -> bool {
     op.traits().has(Traits::CHECKED_LOCAL)
 }
@@ -114,6 +123,7 @@ pub const fn row_writes_result(op: Op) -> bool {
 // HAND-WRITTEN [dispatches per opcode or row]
 // Why: reads the truthiness an opcode jumps on from the opcode itself, not from the staged jump row.
 // Delete by: the staged jump row should carry its taken truthiness (Operation JumpIf taken), decoded from the instruction.
+#[inline]
 pub const fn truth_jump(op: Op) -> Option<bool> {
     match op {
         Op::JumpFalse => Some(false),
@@ -124,6 +134,7 @@ pub const fn truth_jump(op: Op) -> Option<bool> {
 
 /// The `Op` of the `*_ROW` constant `row`, the bridge from a row constant to the opcode a record is
 /// built with (`WideInstruction::new`). Panics on a constant no opcode carries.
+#[inline]
 pub const fn row_op(row: u16) -> Op {
     match Op::from_index(row as usize) {
         Some(op) => op,

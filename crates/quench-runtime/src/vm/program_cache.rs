@@ -11,6 +11,7 @@ pub(in crate::vm) enum StringConstantKey<'a> {
 }
 
 impl Vm {
+    #[inline]
     pub(crate) fn store_module_program(&mut self, program: ResidualProgram) -> Option<ProgramId> {
         let program = self.intern_program_atoms(program);
         self.store_module_program_shared(Rc::new(program))
@@ -27,6 +28,7 @@ impl Vm {
         Some(id)
     }
 
+    #[inline]
     pub(crate) fn store_dynamic_program(&mut self, program: ResidualProgram) -> Option<ProgramId> {
         let program = self.intern_program_atoms(program);
         self.store_dynamic_program_shared(Rc::new(program))
@@ -253,11 +255,13 @@ impl Vm {
     /// changed.
     /// The field cache entries of `program`'s sites, for generated code that reads them
     /// (`NATIVE_FIELD_CACHE_LAYOUT`); valid until the cache table grows or is replaced.
+    #[inline]
     pub fn program_field_entries(&self, program: ProgramId) -> Option<usize> {
         let layout = self.program.cache_layouts.get(program.raw() as usize)?;
         Some(self.field.caches.entries_from(layout.field_base) as usize)
     }
 
+    #[inline]
     pub(crate) fn refresh_active_field_entries(&mut self) {
         // Every context's entries point into the table that moved.
         self.programs.bump_context_epoch();
@@ -332,10 +336,12 @@ impl Vm {
 
     /// Whether the active program may record cache entries at `index`: every index but its
     /// shared overflow site, if it has one.
+    #[inline]
     pub fn field_cache_records(&self, index: usize) -> bool {
         self.active_cache_layout().shared_uncached_field != Some(index)
     }
 
+    #[inline]
     pub(crate) fn method_cache_index(&self, site: usize) -> usize {
         self.active_cache_layout().method_base + site
     }

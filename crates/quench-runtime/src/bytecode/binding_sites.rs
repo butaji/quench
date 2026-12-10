@@ -22,9 +22,11 @@ pub(crate) struct EvalBinding {
 
 impl EvalBinding {
     /// Canonical atom order for construction, scope projection and decoding.
+    #[inline]
     pub(crate) fn sort_by_atom(bindings: &mut [Self]) {
         bindings.sort_unstable_by_key(|binding| binding.atom);
     }
+    #[inline]
     pub(crate) fn conflicts_with_var(self) -> bool {
         matches!(self.location, EvalBindingLocation::Local(_))
             && self.declaration == EvalBindingDeclaration::Lexical
@@ -41,6 +43,7 @@ pub(crate) enum EvalBindingDeclaration {
 }
 
 impl EvalBindingDeclaration {
+    #[inline]
     pub(crate) fn from_binary_tag(tag: u8) -> Result<Self, String> {
         [Self::Lexical, Self::CatchParameter, Self::Variable]
             .into_iter()
@@ -72,6 +75,7 @@ impl LexicalBindingKind {
         Self::PrivateName,
     ];
 
+    #[inline]
     pub(crate) fn capture_prefix(self) -> &'static str {
         match self {
             Self::Mutable => "\0quench:lexical-capture:",
@@ -81,6 +85,7 @@ impl LexicalBindingKind {
         }
     }
 
+    #[inline]
     pub(crate) fn from_binary_tag(tag: u8) -> Result<Self, String> {
         Self::ALL
             .into_iter()
@@ -89,6 +94,7 @@ impl LexicalBindingKind {
     }
 }
 
+#[inline]
 pub(crate) fn private_identity_label(identity: &str) -> Option<&str> {
     let identity = identity.strip_prefix("\0quench:private:")?;
     let (_, label) = identity.rsplit_once(':')?;

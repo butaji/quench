@@ -49,6 +49,9 @@ fn fast_protocol_arm(
         Protocol::Class(ClassStep::DefineComputedField { key }) => {
             fast_define_computed_field(cx, vm, key, first, second)
         }
+        Protocol::Class(ClassStep::DefineField { atom, site }) => {
+            fast_define_field(cx, vm, (atom, site), first, second)
+        }
         // A spread onto the literal's array with no elisions before it, from a source whose
         // iteration runs no guest code: the append defines no register, so its value is unused.
         Protocol::AppendArray {
@@ -61,7 +64,7 @@ fn fast_protocol_arm(
 
 /// The fast answer of a literal step: a template object's cache or load of the running frame, and the copy of
 /// data properties.
-#[inline]
+#[inline(always)]
 fn fast_literal_step(
     cx: *mut (),
     vm: &mut Vm,
@@ -91,7 +94,7 @@ fn fast_literal_step(
 }
 
 /// `SetFunctionNameKey` of the function `first` by the key `second` under `prefix`.
-#[inline]
+#[inline(always)]
 fn fast_set_function_name(
     vm: &mut Vm,
     first: Option<Value>,
@@ -105,7 +108,7 @@ fn fast_set_function_name(
 }
 
 /// The spread of `second` onto the array `first`, when its iteration is intact in place.
-#[inline]
+#[inline(always)]
 fn fast_spread_append(vm: &mut Vm, first: Option<Value>, second: Option<Value>) -> Option<Value> {
     let (array, source) = (first?, second?);
     if !vm.spread_intact_in_place(array, source) {
@@ -116,7 +119,7 @@ fn fast_spread_append(vm: &mut Vm, first: Option<Value>, second: Option<Value>) 
 }
 
 /// The intrinsic values iterator of the array `source`, while its iteration is intact.
-#[inline]
+#[inline(always)]
 fn fast_get_iterator(vm: &mut Vm, source: Option<Value>) -> Option<Value> {
     let source = source?;
     if !vm.array_iteration_intact(source) {
@@ -131,7 +134,7 @@ fn fast_get_iterator(vm: &mut Vm, source: Option<Value>) -> Option<Value> {
 }
 
 /// The for-in state over the listed keys of `source`.
-#[inline]
+#[inline(always)]
 fn fast_for_in_start(vm: &mut Vm, source: Option<Value>) -> Option<Value> {
     let source = source?;
     let keys = vm.listed_for_in_keys(source)?;
@@ -142,7 +145,7 @@ fn fast_for_in_start(vm: &mut Vm, source: Option<Value>) -> Option<Value> {
 }
 
 /// The running frame a template object is cached in, where the lane has no frames of its own.
-#[inline]
+#[inline(always)]
 fn template_frame(cx: *mut (), vm: &Vm) -> Option<usize> {
     // SAFETY: the context is the running lane's, live for the row's step.
     let frame = unsafe { (*cx.cast::<LaneContext>()).frame() };
@@ -154,7 +157,7 @@ fn template_frame(cx: *mut (), vm: &Vm) -> Option<usize> {
 /// object key's `toString` or `valueOf` runs guest code, so it takes the general step. A proxy target's define
 /// runs its trap, and a keeping activation beside the lane holds registers that are not the frame's, so both
 /// leave to the general step too.
-#[inline]
+#[inline(always)]
 fn fast_define_computed_field(
     cx: *mut (),
     vm: &mut Vm,
@@ -190,8 +193,33 @@ fn fast_define_computed_field(
     Some(Value::UNDEFINED)
 }
 
-/// `CopyDataProperties` of `source` into `target`, except the keys of the `exclusions` register.
+/// `DefineField` of `atom` on `second` with `first` (`Vm::define_field_cached`), in a lane activation
+/// too: its immediates and the running function name everything the define reads, so no frame
+/// materializes for it (each class field a constructor defined left the lane, ~7K instructions).
+/// A proxy's define runs its trap, and a define that throws leaves, both to the general step.
 #[inline]
+fn fast_define_field(
+    cx: *mut (),
+    vm: &mut Vm,
+    (atom, site): (u32, u16),
+    first: Option<Value>,
+    second: Option<Value>,
+) -> Option<Value> {
+    let (value, object) = (first?, second?);
+    if vm.proxy_parts(object).is_some() {
+        return None;
+    }
+    let context = cx.cast::<LaneContext>();
+    let function = super::super::running_function_in_lane(context);
+    // SAFETY: the context's program outlives the lane run.
+    let program = unsafe { &*(*context).code };
+    vm.define_field_cached(program, object, atom, value, site, function).ok()?;
+    note_allocation(vm);
+    Some(Value::UNDEFINED)
+}
+
+/// `CopyDataProperties` of `source` into `target`, except the keys of the `exclusions` register.
+#[inline(always)]
 fn fast_copy_data_properties(
     cx: *mut (),
     vm: &mut Vm,

@@ -4,13 +4,16 @@ use super::*;
 
 impl Heap {
     #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
+    #[inline]
     pub(crate) fn record_vm_gc_phase(&mut self, phase: usize, started: std::time::Instant) {
         self.gc_profile.vm_phase_nanos[phase] += started.elapsed().as_nanos() as u64;
     }
     #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
+    #[inline]
     pub(crate) const fn gc_profile(&self) -> GcProfile {
         self.gc_profile
     }
+    #[inline]
     pub(crate) fn sparse_get(&self, array: Value, index: usize) -> Option<Value> {
         self.sparse_arrays
             .as_ref()?

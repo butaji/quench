@@ -94,6 +94,7 @@ impl UniqueElements {
         Some(value)
     }
 
+    #[inline]
     pub(crate) fn truncate(&mut self, len: usize) {
         if len < self.0.len() {
             self.recount(0, others(&self[len..]));
@@ -176,6 +177,7 @@ impl UniqueElements {
         self.set_len(new_len);
     }
 
+    #[inline]
     pub fn capacity(&self) -> usize {
         self.0.capacity()
     }

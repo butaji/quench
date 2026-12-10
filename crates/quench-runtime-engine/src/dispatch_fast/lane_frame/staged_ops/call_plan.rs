@@ -111,7 +111,7 @@ pub(super) fn relink_callee<'a>(
 
 /// Whether the admitted `target` serves the call `call` makes with `count` arguments: its admission is the lane's, its
 /// parameters take the argument count (`call::concrete_fits`), and a leaf form names its leaf.
-#[inline]
+#[inline(always)]
 pub(super) fn admits_call(
     call: &LaneCall,
     stack: &LaneStack,
@@ -146,7 +146,7 @@ pub(super) fn admits_call(
 /// receiver register and a window, whose returning form the call's `returns` matches, and which does not forward. A
 /// returning call is admitted by its form alone (`CallForm::returns`, which `specialize_script_calls` sets where
 /// `returning_call_admitted` holds for the function); a forwarding call is never.
-#[inline]
+#[inline(always)]
 pub(super) fn proved_form(
     call: &LaneCall,
     site: &quench_runtime::staged::Invocation,
@@ -162,7 +162,7 @@ pub(super) fn proved_form(
 
 /// The cache entry a call site admits for `callee` (`call_entry`): the entry its link names where that entry holds
 /// `callee`, else the callee's own entry in the cache (`relink_callee`). `None` where the cache holds no entry of it.
-#[inline]
+#[inline(always)]
 pub(super) fn cached_target<'a>(
     call: &LaneCall,
     stack: &'a LaneStack,

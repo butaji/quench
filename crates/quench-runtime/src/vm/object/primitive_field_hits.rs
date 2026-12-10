@@ -86,6 +86,7 @@ impl Vm {
     /// data property its site caches (`string_prototype_field_hit`): specialized code
     /// reading neither `length` nor an index, which the string itself answers, nor a name
     /// no shape answers. It depends on the site alone, so a handler checks it once.
+    #[inline]
     pub fn string_field_site_cacheable(&self, p: &ResidualProgram, atom: Atom) -> bool {
         atom != self.atom.length
             && self.specialized
@@ -104,6 +105,7 @@ impl Vm {
     /// Whether a number primitive's read of `atom` in `p` can take the `Number.prototype`
     /// data property its site caches (`number_prototype_field_hit`): a number has no own
     /// properties, so any name the field cache admits.
+    #[inline]
     pub fn number_field_site_cacheable(&self, p: &ResidualProgram, atom: Atom) -> bool {
         self.specialized
             && p.specialized

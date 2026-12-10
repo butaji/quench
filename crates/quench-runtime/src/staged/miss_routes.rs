@@ -38,6 +38,7 @@ pub enum NameLoad {
 // HAND-WRITTEN [dispatches per opcode or row]
 // Why: matches the three by-name load opcodes to pick the NameLoad kind, deciding which name read a row is by hand.
 // Delete by: a name-load field on the staged row (staged/meaning.rs) should answer this, so the match on the opcode goes away.
+#[inline]
 pub const fn name_load(op: Op) -> Option<NameLoad> {
     match op {
         Op::LoadName => Some(NameLoad::Read),

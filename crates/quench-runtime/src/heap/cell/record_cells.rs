@@ -22,6 +22,7 @@ pub enum CollectionStorage {
 impl CollectionStorage {
     /// The entry storage this collection owns, which allocation and live weight charge
     /// (`Cell::payload_bytes`).
+    #[inline]
     pub(crate) fn payload_bytes(&self) -> usize {
         match self {
             Self::Map(entries) => entries.payload_bytes(),
@@ -32,6 +33,7 @@ impl CollectionStorage {
 
 impl CollectionRecord {
     /// The kind a Map or Set reports as.
+    #[inline]
     pub(crate) fn cell_kind(&self) -> super::super::CellKind {
         match self.entries {
             CollectionStorage::Map(_) => super::super::CellKind::Map,
@@ -77,6 +79,7 @@ pub type FunctionRecord = crate::staged::record_heads::FunctionRecord<Object, Fu
 
 impl FunctionRecord {
     /// The program whose code this function runs, which keeps that program alive.
+    #[inline]
     pub(crate) fn program(&self) -> Option<ProgramId> {
         match self.kind {
             FunctionKind::User(program, _) => Some(program),
@@ -86,6 +89,7 @@ impl FunctionRecord {
 
     /// The creation realm this function carries when it is not the VM's main realm; `None`
     /// means the main realm (`Vm::record_realm`).
+    #[inline]
     pub(crate) fn realm_override(&self) -> Option<Value> {
         self.object.function_realm_override()
     }

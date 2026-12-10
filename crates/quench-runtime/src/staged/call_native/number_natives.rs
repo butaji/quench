@@ -27,6 +27,7 @@ pub enum MathCall {
 impl MathCall {
     /// The value `Math.max` (`maximum`) or `Math.min` folds its arguments from, and returns for
     /// none: the identity of the extreme, which a NaN argument still overrides.
+    #[inline]
     pub(crate) const fn extreme_start(maximum: bool) -> f64 {
         if maximum {
             f64::NEG_INFINITY
@@ -42,11 +43,13 @@ impl MathCall {
     }
 
     /// Whether the function takes one Number (`Math.sqrt`, `Math.clz32`, `Math.sin`, ...).
+    #[inline]
     pub(crate) const fn reads_one_number(self) -> bool {
         matches!(self, Self::Unary(_) | Self::LeadingZeros | Self::Libm(_))
     }
 
     /// The number of arguments the function's operation reads: two for the binary functions, else one.
+    #[inline]
     pub const fn arity(self) -> u16 {
         match self {
             Self::Extreme(_) | Self::Imul | Self::Binary(_) => MATH_BINARY_ARITY,
