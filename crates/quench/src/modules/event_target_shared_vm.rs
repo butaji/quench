@@ -212,16 +212,7 @@ pub(super) fn missing_args(c: &mut Context<'_>, names: &[&str]) -> RootedError {
     }
 }
 
-/// The TypeError a class constructor called without `new` throws.
-pub(super) fn require_new(c: &mut Context<'_>, class: &str) -> Result<(), RootedError> {
-    if c.new_target_rooted().is_some() {
-        return Ok(());
-    }
-    let error = c.type_error_rooted(&format!(
-        "Class constructor {class} cannot be invoked without 'new'"
-    ))?;
-    Err(c.throw(error))
-}
+pub(super) use crate::modules::js::require_new;
 
 /// `${value}`: ToString, a Symbol throwing.
 pub(super) fn to_dom_string(c: &mut Context<'_>, value: RootId) -> Result<RootId, RootedError> {

@@ -75,12 +75,7 @@ pub(crate) mod private_slot {
 }
 
 /// A plain `TypeError`, as undici's Web IDL layer throws.
-pub(crate) fn type_error(c: &mut Context<'_>, message: &str) -> RootedError {
-    match c.type_error_rooted(message) {
-        Ok(error) => c.throw(error),
-        Err(error) => error,
-    }
-}
+pub(crate) use crate::modules::js::type_error;
 
 /// `TypeError [ERR_INVALID_THIS]: Illegal invocation`, undici's brand check failure.
 pub(crate) fn illegal_invocation(c: &mut Context<'_>) -> RootedError {

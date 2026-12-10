@@ -189,15 +189,7 @@ pub(super) fn set_private(
     c.define_data_property_rooted(object, key, value, true, false, false)?;
     Ok(())
 }
-pub(super) fn new_only(c: &mut Context<'_>, name: &str) -> Result<(), RootedError> {
-    if c.new_target_rooted().is_some() {
-        return Ok(());
-    }
-    let error = c.type_error_rooted(&format!(
-        "Class constructor {name} cannot be invoked without 'new'"
-    ))?;
-    Err(c.throw(error))
-}
+pub(super) use crate::modules::js::require_new as new_only;
 pub(crate) fn validate_function(
     c: &mut Context<'_>,
     value: RootId,
