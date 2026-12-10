@@ -63,8 +63,12 @@ fn complete_by_kind_in_lane(
         Some(Completion::Constructs) => return_from_in_lane::<false, false, true, false>(cx, value)
             .map(|(r, next)| Resumed::At(r, next, Carried::script(cx)))
             .or_else(|| complete_activation_in_lane(cx, ip, value)),
-        _ => common_completion_in_lane(cx, ip, value, completion)
+        // Only a plain or crossing innermost can start a returning chain (`call_return::returning_chain`): any other
+        // completion, read once above, skips its walk.
+        Some(Completion::Plain | Completion::Cross) => common_completion_in_lane(cx, ip, value, completion)
             .or_else(|| complete_activation_in_lane(cx, ip, value)),
+        _ => common_completion_in_lane(cx, ip, value, completion)
+            .or_else(|| complete_unchained_in_lane(cx, ip, value)),
     }
 }
 
