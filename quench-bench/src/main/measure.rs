@@ -288,7 +288,7 @@ pub(crate) fn nonnegative(value: libc::c_long) -> u64 {
 pub(crate) fn peak_rss_bytes(raw_rss: libc::c_long) -> Option<u64> {
     let rss = u64::try_from(raw_rss).ok()?;
     if cfg!(target_os = "linux") {
-        rss.checked_mul(1024)
+        rss.checked_mul(KIBIBYTE)
     } else {
         Some(rss)
     }

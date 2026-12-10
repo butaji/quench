@@ -172,23 +172,24 @@ pub(super) fn invert_branches_over_jumps(function: &mut BcFunction) {
         &function.binding_sites,
     );
     for pc in 0..function.code.len().saturating_sub(1) {
-        let (branch, skipped) = (function.code[pc], function.code[pc + 1]);
+        let skipped_pc = pc + 1;
+        let (branch, skipped) = (function.code[pc], function.code[skipped_pc]);
         if branch.is_wide() || skipped.is_wide() {
             continue;
         }
         let Some(inverted) = NEGATED_JUMPS[branch.op() as usize] else {
             continue;
         };
-        if protected.contains(pc + 1)
+        if protected.contains(skipped_pc)
             || skipped.op() != JUMP
-            || branch.jump_target() as usize != pc + 2
-            || skipped.jump_target() as usize <= pc + 1
+            || branch.jump_target() as usize != skipped_pc + 1
+            || skipped.jump_target() as usize <= skipped_pc
         {
             continue;
         }
         let target = skipped.jump_target();
         function.code[pc] = Instr::new(inverted, branch.register_a(), 0, 0, target);
-        function.code[pc + 1] = Instr::new(NOP, 0, 0, 0, 0);
+        function.code[skipped_pc] = Instr::new(NOP, 0, 0, 0, 0);
     }
 }
 

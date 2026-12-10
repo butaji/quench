@@ -5,14 +5,13 @@ use std::{collections::BTreeMap, path::Path};
 const LINUX_KERNEL_MAX_CPUS: usize = 8192;
 const LIBUV_MODEL_BUFFER_BYTES: usize = 64;
 const LINUX_CPU_TICKS_PER_SECOND: u64 = 100;
-const MILLISECONDS_PER_SECOND: u64 = 1000;
-const LINUX_CPU_TICK_MILLISECONDS: u64 = MILLISECONDS_PER_SECOND / LINUX_CPU_TICKS_PER_SECOND;
+const LINUX_CPU_TICK_MILLISECONDS: u64 = 1000 / LINUX_CPU_TICKS_PER_SECOND;
 const CPU_STAT_FIELDS_THROUGH_IRQ: usize = 6;
 const KILOHERTZ_PER_MEGAHERTZ: u64 = 1000;
 
-/// The CPU rows of `/proc/stat`, keyed by online CPU id.
-fn stat_cpus(stat: &str) -> BTreeMap<usize, CpuInfo> {
-    let mut cpus = BTreeMap::new();
+/// The CPU rows of `/proc/stat`, by online CPU id: the slot of an id absent from the file is `None`.
+fn stat_cpus(stat: &str) -> Vec<Option<CpuInfo>> {
+    let mut cpus = Vec::new();
     for line in stat.lines() {
         let mut fields = line.split_whitespace();
         let Some(id) = fields
@@ -31,26 +30,26 @@ fn stat_cpus(stat: &str) -> BTreeMap<usize, CpuInfo> {
         let [user, nice, sys, idle, _iowait, irq] = parsed.as_slice() else {
             break;
         };
-        cpus.insert(
-            id,
-            CpuInfo {
-                model: "unknown".to_owned(),
-                speed: 0,
-                times: CpuTimes {
-                    user: user * LINUX_CPU_TICK_MILLISECONDS,
-                    nice: nice * LINUX_CPU_TICK_MILLISECONDS,
-                    sys: sys * LINUX_CPU_TICK_MILLISECONDS,
-                    idle: idle * LINUX_CPU_TICK_MILLISECONDS,
-                    irq: irq * LINUX_CPU_TICK_MILLISECONDS,
-                },
+        if cpus.len() <= id {
+            cpus.resize_with(id + 1, || None);
+        }
+        cpus[id] = Some(CpuInfo {
+            model: "unknown".to_owned(),
+            speed: 0,
+            times: CpuTimes {
+                user: user * LINUX_CPU_TICK_MILLISECONDS,
+                nice: nice * LINUX_CPU_TICK_MILLISECONDS,
+                sys: sys * LINUX_CPU_TICK_MILLISECONDS,
+                idle: idle * LINUX_CPU_TICK_MILLISECONDS,
+                irq: irq * LINUX_CPU_TICK_MILLISECONDS,
             },
-        );
+        });
     }
     cpus
 }
 
 /// Applies the `model name` of each `/proc/cpuinfo` processor block.
-fn apply_models(cpus: &mut BTreeMap<usize, CpuInfo>, info: &str) {
+fn apply_models(cpus: &mut [Option<CpuInfo>], info: &str) {
     for block in info.split("\n\n") {
         let fields: BTreeMap<_, _> = block
             .lines()
@@ -60,7 +59,7 @@ fn apply_models(cpus: &mut BTreeMap<usize, CpuInfo>, info: &str) {
         let Some(cpu) = fields
             .get("processor")
             .and_then(|id| id.parse::<usize>().ok())
-            .and_then(|id| cpus.get_mut(&id))
+            .and_then(|id| cpus.get_mut(id)?.as_mut())
         else {
             continue;
         };
@@ -98,10 +97,12 @@ pub(crate) fn cpus() -> Vec<CpuInfo> {
     if let Ok(info) = std::fs::read_to_string("/proc/cpuinfo") {
         apply_models(&mut cpus, &info);
     }
-    for (id, cpu) in &mut cpus {
-        cpu.speed = cpu_speed_megahertz(*id);
+    for (id, cpu) in cpus.iter_mut().enumerate() {
+        if let Some(cpu) = cpu {
+            cpu.speed = cpu_speed_megahertz(id);
+        }
     }
-    cpus.into_values().collect()
+    cpus.into_iter().flatten().collect()
 }
 
 /// Apply libuv's cgroup CPU quota after the scheduler affinity count.

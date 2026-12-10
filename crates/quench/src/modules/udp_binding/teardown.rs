@@ -8,7 +8,7 @@ pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
     let state = std::mem::take(&mut shared.borrow_mut().udp);
     let contexts = release_weak_roots(runtime, state.identities, state.send_brands);
-    let roots = socket_roots(state.endpoints, state.closed);
+    let roots = socket_roots(state.endpoints.into_values(), state.closed.into_values());
     for root in roots {
         runtime.release_root(root);
     }
@@ -41,16 +41,19 @@ fn push_pending_roots(roots: &mut Vec<RootId>, pending: Pending<SendToken>) {
     roots.extend([pending.token.request, pending.token.handle]);
 }
 
-fn socket_roots(endpoints: HashMap<u64, Socket>, closed: HashMap<u64, Closed>) -> Vec<RootId> {
+fn socket_roots(
+    endpoints: impl IntoIterator<Item = Socket>,
+    closed: impl IntoIterator<Item = Closed>,
+) -> Vec<RootId> {
     let mut roots = Vec::new();
-    for (_, mut socket) in endpoints {
+    for mut socket in endpoints {
         roots.push(socket.owner);
         roots.extend(socket.reader);
         for pending in socket.io.pending.drain(..) {
             push_pending_roots(&mut roots, pending);
         }
     }
-    for (_, closed) in closed {
+    for closed in closed {
         if let Closed::WaitingNativeClose { handle, pending } = closed {
             roots.extend(handle);
             for pending in pending {

@@ -8,6 +8,24 @@ use openssl::{
 };
 use std::ffi::{CStr, CString};
 
+/// DER tags used by the PKCS#8 and SubjectPublicKeyInfo encodings of PQC keys.
+pub(super) const DER_INTEGER: u8 = 0x02;
+pub(super) const DER_OCTET_STRING: u8 = 0x04;
+pub(super) const DER_OID: u8 = 0x06;
+pub(super) const DER_SEQUENCE: u8 = 0x30;
+/// The flag of a DER length in long form, and the lengths below which the short form (one byte) is used.
+pub(super) const DER_LONG_FORM_FLAG: u8 = 0x80;
+pub(super) const DER_SHORT_FORM_LIMIT: usize = 128;
+/// Header capacity a TLV reserves beyond its value (tag and length).
+const DER_HEADER_RESERVE: usize = 6;
+/// The primitive context-specific tag [0] that marks seed-only ML-DSA private material.
+const PQC_SEED_TAG: u8 = 0x80;
+/// Base64 characters on a PEM body line.
+const PEM_LINE_CHARS: usize = 64;
+/// Private key bytes of ML-DSA and ML-KEM keys in JWK form.
+const ML_DSA_PRIVATE_BYTES: usize = 32;
+const ML_KEM_PRIVATE_BYTES: usize = 64;
+
 pub(super) fn octet_param(
     key: *const openssl_sys::EVP_PKEY,
     name: &CStr,
@@ -43,9 +61,9 @@ pub(super) fn octet_param(
 }
 
 fn der_tlv(tag: u8, value: &[u8]) -> Vec<u8> {
-    let mut encoded = Vec::with_capacity(value.len() + 6);
+    let mut encoded = Vec::with_capacity(value.len() + DER_HEADER_RESERVE);
     encoded.push(tag);
-    if value.len() < 128 {
+    if value.len() < DER_SHORT_FORM_LIMIT {
         encoded.push(value.len() as u8);
     } else {
         let bytes = value.len().to_be_bytes();
@@ -53,7 +71,7 @@ fn der_tlv(tag: u8, value: &[u8]) -> Vec<u8> {
             .iter()
             .position(|byte| *byte != 0)
             .unwrap_or(bytes.len() - 1);
-        encoded.push(0x80 | (bytes.len() - first) as u8);
+        encoded.push(DER_LONG_FORM_FLAG | (bytes.len() - first) as u8);
         encoded.extend_from_slice(&bytes[first..]);
     }
     encoded.extend_from_slice(value);
@@ -64,7 +82,7 @@ fn pem_encode(der: &[u8]) -> Vec<u8> {
     use base64::Engine;
     let encoded = base64::engine::general_purpose::STANDARD.encode(der);
     let mut pem = String::from("-----BEGIN PRIVATE KEY-----\n");
-    for line in encoded.as_bytes().chunks(64) {
+    for line in encoded.as_bytes().chunks(PEM_LINE_CHARS) {
         pem.push_str(std::str::from_utf8(line).expect("base64 is ASCII"));
         pem.push('\n');
     }
@@ -92,15 +110,15 @@ pub(super) fn pqc_seed_pkcs8(
         return Ok(None);
     };
     let oid = Asn1Object::from_str(algorithm.name()).map_err(KeyError::OpenSsl)?;
-    let algorithm_identifier = der_tlv(0x30, &der_tlv(0x06, oid.as_slice()));
+    let algorithm_identifier = der_tlv(DER_SEQUENCE, &der_tlv(DER_OID, oid.as_slice()));
     // The ML-DSA PKCS#8 profile marks seed-only material with primitive
     // context-specific tag [0] (0x80), followed by the seed bytes.
-    let seed = der_tlv(0x80, &seed);
-    let private_key = der_tlv(0x04, &seed);
-    let mut contents = vec![0x02, 0x01, 0x00];
+    let seed = der_tlv(PQC_SEED_TAG, &seed);
+    let private_key = der_tlv(DER_OCTET_STRING, &seed);
+    let mut contents = vec![DER_INTEGER, 0x01, 0x00];
     contents.extend_from_slice(&algorithm_identifier);
     contents.extend_from_slice(&private_key);
-    let der = der_tlv(0x30, &contents);
+    let der = der_tlv(DER_SEQUENCE, &contents);
     if format == Format::Der {
         return Ok(Some(der));
     }
@@ -124,8 +142,8 @@ fn akp_private<'a>(
         .get("priv")
         .map(|value| {
             let expected_len = match descriptor.family {
-                KeyFamily::MlDsa => Some(32),
-                KeyFamily::MlKem => Some(64),
+                KeyFamily::MlDsa => Some(ML_DSA_PRIVATE_BYTES),
+                KeyFamily::MlKem => Some(ML_KEM_PRIVATE_BYTES),
                 _ => None,
             };
             if expected_len.is_some_and(|len| value.len() != len) {

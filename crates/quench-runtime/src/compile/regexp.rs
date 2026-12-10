@@ -1,4 +1,10 @@
 const HEX_ESCAPE_DIGITS: usize = 2;
+/// Escape and group-opener widths in bytes: `\X`, `\cX`, `\p{`, `(?<=` and `(?=`.
+const ESCAPE_PREFIX_LENGTH: usize = 2;
+const CONTROL_ESCAPE_LENGTH: usize = 3;
+const BRACED_ESCAPE_PREFIX_LENGTH: usize = 3;
+const LOOKBEHIND_OPEN_LENGTH: usize = 4;
+const LOOKAHEAD_OPEN_LENGTH: usize = 3;
 use quench_regexp::UNICODE_ESCAPE_DIGITS;
 const MAX_UNICODE_CODEPOINT: u32 = char::MAX as u32;
 #[path = "regexp/classes.rs"]
@@ -67,11 +73,16 @@ fn escape_end(
     match escaped {
         '1'..='9' => backreference_end(chars, index, capture_count),
         'c' => control_escape_end(chars, index),
-        'u' => validate_unicode_escape(chars, index + 2),
-        'x' => validate_fixed_hex_escape(chars, index + 2, HEX_ESCAPE_DIGITS),
-        'p' | 'P' => Ok(skip_braced_escape(chars, index + 2)),
-        'k' => Ok(skip_delimited_escape(chars, index + 2, '<', '>')),
-        'q' if unicode_sets => Ok(skip_braced_escape(chars, index + 2)),
+        'u' => validate_unicode_escape(chars, index + ESCAPE_PREFIX_LENGTH),
+        'x' => validate_fixed_hex_escape(chars, index + ESCAPE_PREFIX_LENGTH, HEX_ESCAPE_DIGITS),
+        'p' | 'P' => Ok(skip_braced_escape(chars, index + ESCAPE_PREFIX_LENGTH)),
+        'k' => Ok(skip_delimited_escape(
+            chars,
+            index + ESCAPE_PREFIX_LENGTH,
+            '<',
+            '>',
+        )),
+        'q' if unicode_sets => Ok(skip_braced_escape(chars, index + ESCAPE_PREFIX_LENGTH)),
         character => letter_escape_end(index, character),
     }
 }
@@ -95,12 +106,12 @@ fn backreference_end(chars: &[char], index: usize, capture_count: usize) -> Resu
 /// The index past a control escape `\cX` at `index`, whose letter must be ASCII.
 fn control_escape_end(chars: &[char], index: usize) -> Result<usize, String> {
     if !chars
-        .get(index + 2)
+        .get(index + ESCAPE_PREFIX_LENGTH)
         .is_some_and(|character| character.is_ascii_alphabetic())
     {
         return Err(invalid_pattern());
     }
-    Ok(index + 3)
+    Ok(index + CONTROL_ESCAPE_LENGTH)
 }
 
 /// The index past a two-character escape of `character`, which an alphabetic escape must name a class or control of.
@@ -113,7 +124,7 @@ fn letter_escape_end(index: usize, character: char) -> Result<usize, String> {
     {
         return Err(invalid_pattern());
     }
-    Ok(index + 2)
+    Ok(index + ESCAPE_PREFIX_LENGTH)
 }
 
 fn validate_unicode_escape(chars: &[char], start: usize) -> Result<usize, String> {
@@ -214,7 +225,11 @@ fn assertion_end(pattern: &str, index: usize, unicode: bool) -> Result<usize, St
     if !lookbehind && !lookahead {
         return Ok(index + 1);
     }
-    let body_start = if lookbehind { index + 4 } else { index + 3 };
+    let body_start = if lookbehind {
+        index + LOOKBEHIND_OPEN_LENGTH
+    } else {
+        index + LOOKAHEAD_OPEN_LENGTH
+    };
     let Some(close) = matching_group_end(pattern, body_start) else {
         return Ok(body_start);
     };
@@ -310,14 +325,16 @@ fn is_capturing_group(bytes: &[u8], open: usize) -> bool {
 fn is_braced_escape(bytes: &[u8], index: usize, unicode_sets: bool) -> bool {
     let named = matches!(bytes.get(index + 1), Some(b'u' | b'p' | b'P'))
         || unicode_sets && bytes.get(index + 1) == Some(&b'q');
-    named && bytes.get(index + 2) == Some(&b'{')
+    named && bytes.get(index + ESCAPE_PREFIX_LENGTH) == Some(&b'{')
 }
 
 /// The index past the braced escape at `index`, at its closing brace or the pattern's end.
 fn braced_escape_end(pattern: &str, index: usize) -> usize {
-    pattern[index + 3..]
+    pattern[index + BRACED_ESCAPE_PREFIX_LENGTH..]
         .find('}')
-        .map_or(pattern.len(), |offset| index + 4 + offset)
+        .map_or(pattern.len(), |offset| {
+            index + BRACED_ESCAPE_PREFIX_LENGTH + offset + 1
+        })
 }
 
 fn validate_unicode_quantifier_braces(pattern: &str, unicode_sets: bool) -> Result<(), String> {

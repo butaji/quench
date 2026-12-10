@@ -52,10 +52,13 @@ fn reorder_base_variants(parts: &mut [String]) {
     parts[index..].sort();
 }
 
+/// Elements of a transformed group before its optional script: the `t` marker and the language.
+const TRANSFORMED_LANGUAGE_PREFIX_LEN: usize = 2;
+
 fn reorder_transformed_variants(group: &mut [String]) {
     rename_transformed_names(group);
     alias_transformed_language(group);
-    if group.len() <= 2 {
+    if group.len() <= TRANSFORMED_LANGUAGE_PREFIX_LEN {
         return;
     }
     let index = transformed_prefix_end(group);
@@ -93,7 +96,7 @@ fn transformed_prefix_end(group: &mut [String]) -> usize {
     {
         return 1;
     }
-    let index = script_into_place(group, 2);
+    let index = script_into_place(group, TRANSFORMED_LANGUAGE_PREFIX_LEN);
     if group.get(index).is_some_and(|part| is_region_shape(part)) {
         index + 1
     } else {

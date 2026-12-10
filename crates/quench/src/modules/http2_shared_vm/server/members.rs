@@ -177,6 +177,8 @@ fn dispose_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Me
     }
 }
 
+const SERVER_STREAM_RAW_ARGUMENT: usize = 3;
+
 /// Server stream events and the upgrade listener count.
 /// Server stream events and the upgrade listener count.
 fn event_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
@@ -192,7 +194,7 @@ fn event_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Memb
                 response,
                 at(0),
                 at(1),
-                at(3),
+                at(SERVER_STREAM_RAW_ARGUMENT),
             )?;
             Ok(undefined)
         }

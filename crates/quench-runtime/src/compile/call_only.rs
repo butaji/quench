@@ -83,7 +83,7 @@ pub(super) fn prototype_unobservable_functions<'a>(
             found.extend(
                 stored
                     .into_iter()
-                    .filter(|start| uses.plain_functions.contains(start)),
+                    .filter(|start| uses.plain_functions.contains(*start as usize)),
             );
         }
     }
@@ -117,13 +117,13 @@ fn only_called(
 struct References {
     references: FxHashMap<ReferenceId, Use>,
     declarators: Vec<(SymbolId, Initial)>,
-    plain_functions: FxHashSet<u32>,
+    plain_functions: crate::bitset::BitSet,
     /// Every `arguments` read, whichever function's object it names.
     arguments_reads: Vec<Span>,
     /// The function expressions seen so far, checked against `arguments_reads` at the end.
     functions: Vec<Span>,
     /// The non-async arrows, plain whatever they read (`visit_arrow_function_expression`).
-    plain_arrows: FxHashSet<u32>,
+    plain_arrows: crate::bitset::BitSet,
 }
 
 /// The source start of `value` where it is a function expression or an arrow: the closures a
@@ -170,11 +170,13 @@ impl<'a> Visit<'a> for References {
                 .iter()
                 .any(|read| function.start <= read.start && read.end <= function.end)
             {
-                self.plain_functions.insert(function.start);
+                self.plain_functions.insert_growing(function.start as usize);
             }
         }
         let arrows = std::mem::take(&mut self.plain_arrows);
-        self.plain_functions.extend(arrows);
+        for arrow in arrows.iter() {
+            self.plain_functions.insert_growing(arrow);
+        }
     }
 
     fn visit_identifier_reference(&mut self, it: &IdentifierReference<'a>) {
@@ -223,7 +225,7 @@ impl<'a> Visit<'a> for References {
         // its body could read it by: stored only into a binding read only as a callee, its value
         // goes nowhere else. Its `this` is its maker's, read through the environment either way.
         if !it.r#async {
-            self.plain_arrows.insert(it.span.start);
+            self.plain_arrows.insert_growing(it.span.start as usize);
         }
         walk::walk_arrow_function_expression(self, it);
     }

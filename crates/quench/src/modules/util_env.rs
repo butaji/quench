@@ -25,9 +25,10 @@ fn closed_quote(content: &str, quote: u8, closing: usize) -> (String, &str) {
     } else {
         value.to_owned()
     };
-    let rest = content[closing + 1..]
+    let after_quote = &content[closing + 1..];
+    let rest = after_quote
         .find('\n')
-        .map_or("", |index| &content[closing + index + 2..]);
+        .map_or("", |index| &after_quote[index + 1..]);
     (value, rest)
 }
 
@@ -86,6 +87,9 @@ pub(crate) fn parse_env_file(input: &str) -> BTreeMap<String, String> {
     values
 }
 
+/// Arguments spanned by `--env-file <path>`, which takes its path as the next argument.
+const SEPARATED_PATH_WIDTH: usize = 2;
+
 /// One `--env-file` option: the requested path, whether it may be absent, and
 /// how many arguments it spans.
 struct EnvFileOption<'a> {
@@ -118,7 +122,7 @@ fn env_file_option(options: &[String], index: usize) -> Result<Option<EnvFileOpt
         return Ok(Some(EnvFileOption {
             path,
             optional: argument == "--env-file-if-exists",
-            width: 2,
+            width: SEPARATED_PATH_WIDTH,
         }));
     }
     if argument.starts_with("--env-file-") {

@@ -24,8 +24,11 @@ pub(crate) fn fixture_artifact(suite: Suite, file: &Path) -> Artifact {
     source
 }
 
+/// Hex digits of a SHA-256 digest.
+pub(crate) const SHA256_HEX_LEN: usize = 64;
+
 pub(crate) fn valid_sha256(hash: &str) -> bool {
-    hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+    hash.len() == SHA256_HEX_LEN && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 pub(crate) fn sha256(path: &Path) -> Option<String> {

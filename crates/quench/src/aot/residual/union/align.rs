@@ -2,6 +2,9 @@
 //! widths the classes share are the ones a read takes.
 use super::*;
 
+/// The fewest of a union's classes that share a field needing one place: a field one class holds is in place already.
+const MIN_SHARING_CLASSES: usize = 2;
+
 /// The decline of a union whose classes keep a field at different places (`Analysis::field_place`), which notes the
 /// fact (`Analysis::split_fields`): the text is for the report alone.
 pub(in crate::aot::residual) const SPLIT_FIELDS: &str = "a union's field at different places";
@@ -56,7 +59,7 @@ pub(in crate::aot::residual) fn align_units(facts: &Facts, unions: &[Vec<u32>]) 
                 .copied()
                 .filter(|class| facts.field(*class, atom).is_some())
                 .collect();
-            if holders.len() >= 2 && holders.len() < classes.len() {
+            if holders.len() >= MIN_SHARING_CLASSES && holders.len() < classes.len() {
                 units.push(holders);
             }
         }
@@ -86,7 +89,9 @@ pub(in crate::aot::residual) fn aligned(facts: &Facts, classes: &[u32]) -> bool 
             .iter()
             .filter_map(|class| facts.field(*class, *atom).map(|(at, _)| at))
             .collect();
-        indices.windows(2).all(|pair| pair[0] == pair[1])
+        indices
+            .first()
+            .is_none_or(|first| indices.iter().all(|index| index == first))
     })
 }
 

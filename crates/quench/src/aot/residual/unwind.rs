@@ -17,6 +17,8 @@ pub(crate) const REFERENCE_ERROR: usize = 3;
 pub(crate) const TYPE_ERROR: usize = 1;
 /// The words of an error's record: its class word (`ERROR_NAMES`), its message's bytes and their length.
 pub(crate) const ERROR_WORDS: usize = 3;
+/// The word of an error's record that holds its message's length.
+const MESSAGE_LENGTH_WORD: usize = 2;
 
 /// A function's span: its code's address, its code's bytes (with `FRAMED` where it keeps a frame record, clear for a
 /// leaf that runs on its caller's), and the end of its sites, which follow the previous span's
@@ -329,7 +331,7 @@ pub(crate) unsafe fn describe(error: usize) -> (&'static [u8], &'static [u8]) {
     unsafe {
         let words = error as *const usize;
         let name = ERROR_NAMES.get(*words).copied().unwrap_or(ERROR_NAMES[0]);
-        let (bytes, length) = (*words.add(1) as *const u8, *words.add(2));
+        let (bytes, length) = (*words.add(1) as *const u8, *words.add(MESSAGE_LENGTH_WORD));
         let message = if bytes.is_null() {
             &[][..]
         } else {

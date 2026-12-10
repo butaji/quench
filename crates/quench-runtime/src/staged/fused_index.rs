@@ -50,7 +50,11 @@ pub const fn pair_candidates(a: Op, b: Op) -> u128 {
 
 /// The chains that may start at the opcodes `ops` (one per fixed link), in table order.
 pub const fn chain_candidates(ops: [Op; CHAIN_FIXED_LINKS]) -> u64 {
-    CHAINS_BY_LINK[0][ops[0] as usize]
-        & CHAINS_BY_LINK[1][ops[1] as usize]
-        & CHAINS_BY_LINK[2][ops[2] as usize]
+    let mut candidates = u64::MAX;
+    let mut link = 0;
+    while link < CHAIN_FIXED_LINKS {
+        candidates &= CHAINS_BY_LINK[link][ops[link] as usize];
+        link += 1;
+    }
+    candidates
 }

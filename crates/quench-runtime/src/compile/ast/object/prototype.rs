@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// Arguments to the `\0quench:object-literal-prototype` helper: the object and its prototype.
+const OBJECT_PROTOTYPE_ARGUMENTS: u16 = 2;
+
 impl FunctionCompiler<'_, '_> {
     pub(super) fn is_object_literal_prototype(property: &ObjectProperty<'_>) -> bool {
         property.kind == PropertyKind::Init
@@ -40,7 +43,12 @@ impl FunctionCompiler<'_, '_> {
             result,
             callee,
             this,
-            crate::bytecode::ImmediateLayout::call_immediate(start, 2, false, false),
+            crate::bytecode::ImmediateLayout::call_immediate(
+                start,
+                OBJECT_PROTOTYPE_ARGUMENTS,
+                false,
+                false,
+            ),
         );
     }
 

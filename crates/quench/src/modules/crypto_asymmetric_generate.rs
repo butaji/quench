@@ -218,15 +218,20 @@ fn generate_dsa(bits: u32, divisor_bits: Option<u32>) -> Result<PKey<Private>, K
     c.generate_from_params()
 }
 
+/// The generator of the standard Diffie-Hellman groups.
+const WELL_KNOWN_GROUP_GENERATOR: u32 = 2;
+
 fn generate_dh(params: DhParameters<'_>, generator: u32) -> Result<PKey<Private>, KeyError> {
     let params = match params {
         DhParameters::Bits(bits) => Dh::generate_params(bits, generator)?,
         DhParameters::Prime(p) => {
             Dh::from_pqg(BigNum::from_slice(p)?, None, BigNum::from_u32(generator)?)?
         }
-        DhParameters::Group(name) => {
-            Dh::from_pqg(standard_group(name)?, None, BigNum::from_u32(2)?)?
-        }
+        DhParameters::Group(name) => Dh::from_pqg(
+            standard_group(name)?,
+            None,
+            BigNum::from_u32(WELL_KNOWN_GROUP_GENERATOR)?,
+        )?,
     };
     Ok(PKey::from_dh(params.generate_key()?)?)
 }

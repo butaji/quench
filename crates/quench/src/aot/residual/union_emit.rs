@@ -24,6 +24,8 @@ mod closures;
 /// The widest span of class numbers one dispatch table covers (and, shifted, the bound of its lowest class, whose
 /// bias is a load displacement).
 const TABLE_SPAN: u32 = 64;
+/// The shift that bounds a table's lowest class: a table is not built from a class at or past `TABLE_SPAN` << this.
+const TABLE_LOWEST_SHIFT: u32 = 16;
 
 /// The value a class lacking a union's field reads, where the field's place holds an int32-or-absent word, a
 /// Number (NaN), or an object word (`Word`: `undefined`'s word of the field's kind).
@@ -243,7 +245,7 @@ impl Emitter<'_, '_> {
             .map(|(class, _)| *class)
             .max()
             .unwrap_or_default();
-        if highest - lowest >= TABLE_SPAN || lowest >= TABLE_SPAN << 16 {
+        if highest - lowest >= TABLE_SPAN || lowest >= TABLE_SPAN << TABLE_LOWEST_SHIFT {
             return Ok(None);
         }
         let mut entries = vec![self.declaration_of(first)?.0; (highest - lowest + 1) as usize];

@@ -37,7 +37,7 @@ pub(crate) fn reserve_region() {
         if length == CHUNK_BYTES {
             return;
         }
-        length /= 2;
+        length >>= 1;
     }
 }
 

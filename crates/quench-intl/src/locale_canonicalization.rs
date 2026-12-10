@@ -21,10 +21,12 @@ pub struct InvalidLanguageTag;
 const SINGLETON_LENGTH: usize = 1;
 const KEY_LENGTH: usize = 2;
 const REGION_ALPHA_LENGTH: usize = 2;
-const REGION_DIGIT_LENGTH: usize = 3;
+pub const REGION_DIGIT_LENGTH: usize = 3;
 const SCRIPT_LENGTH: usize = 4;
 const DIGIT_VARIANT_LENGTH: usize = 4;
-const SHORT_LANGUAGE_LENGTHS: RangeInclusive<usize> = 2..=3;
+pub const SHORT_LANGUAGE_LENGTHS: RangeInclusive<usize> = 2..=3;
+/// The length of an extended language subtag, which follows a four-letter language.
+const EXTLANG_LENGTH: usize = 3;
 const REGISTERED_LENGTHS: RangeInclusive<usize> = 5..=8;
 const VARIANT_LENGTHS: RangeInclusive<usize> = 4..=8;
 const TRANSFORMED_VALUE_LENGTHS: RangeInclusive<usize> = 3..=8;
@@ -152,7 +154,8 @@ impl TagBuilder {
     }
 
     fn accept(&mut self, index: usize, part: &str) -> Result<(), InvalidLanguageTag> {
-        if part.is_empty() || index == 0 && self.four_letter_language && is_alpha_of_length(part, 3)
+        if part.is_empty()
+            || index == 0 && self.four_letter_language && is_alpha_of_length(part, EXTLANG_LENGTH)
         {
             return Err(InvalidLanguageTag);
         }

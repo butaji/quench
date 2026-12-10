@@ -8,6 +8,8 @@ use std::{
 };
 use zstd::zstd_safe::{self, zstd_sys as sys};
 const END: c_int = 2;
+/// zlib's `Z_BUF_ERROR`, which Node reports for a stream that ends mid-frame.
+const TRUNCATED_STREAM_ERRNO: c_int = -5;
 const SKIPPABLE_TAG_MASK: u8 = 0xf0;
 extern "C" {
     // Accept the native integer domain, including unsupported parameters that
@@ -373,7 +375,7 @@ impl Codec {
             .is_some_and(|p| p.size < FRAME_MAGIC.len());
         if !partial_prefix {
             return Err(Failure {
-                errno: -5,
+                errno: TRUNCATED_STREAM_ERRNO,
                 code: "Z_BUF_ERROR".into(),
                 message: "unexpected end of file".into(),
             });

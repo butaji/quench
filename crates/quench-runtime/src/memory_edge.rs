@@ -87,11 +87,14 @@ unsafe extern "C" {
     target_env = "gnu",
     any(feature = "profile-memory", feature = "profile-allocator")
 ))]
+/// Bytes in one kibibyte, the unit `/proc/self/smaps_rollup` reports in.
+const BYTES_PER_KIB: usize = 1024;
+
 fn smaps_rollup_kilobytes(field: &str) -> Option<usize> {
     let contents = std::fs::read_to_string("/proc/self/smaps_rollup").ok()?;
     let line = contents.lines().find(|line| line.starts_with(field))?;
     let kilobytes = line.split_whitespace().nth(1)?.parse::<usize>().ok()?;
-    Some(kilobytes * 1024)
+    Some(kilobytes * BYTES_PER_KIB)
 }
 
 #[cfg(all(

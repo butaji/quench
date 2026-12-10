@@ -2,6 +2,9 @@
 //! addresses and hands them to the pending TCP connect.
 use super::*;
 
+/// Argument position of the address family in a lookup callback.
+const ADDRESS_FAMILY_ARGUMENT: usize = 2;
+
 /// One lookup callback: the owner's state and the callback arguments.
 struct Delivery {
     socket: RootId,
@@ -236,7 +239,10 @@ fn read_delivery(
         all,
         error: args.first().copied().unwrap_or(undefined),
         ip: args.get(1).copied().unwrap_or(undefined),
-        family: args.get(2).copied().unwrap_or(undefined),
+        family: args
+            .get(ADDRESS_FAMILY_ARGUMENT)
+            .copied()
+            .unwrap_or(undefined),
         undefined,
     })
 }

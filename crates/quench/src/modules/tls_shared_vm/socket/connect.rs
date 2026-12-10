@@ -1,5 +1,9 @@
 //! `tls.connect`: option normalization and validation, then the client TLS socket.
 use super::*;
+use crate::modules::js::THIRD_ARGUMENT;
+
+/// The default `minDHSize` of a client TLS connection, in bits.
+const DEFAULT_MIN_DH_SIZE: f64 = 1024.0;
 
 pub(crate) fn connect(
     context: &mut NativeContext<'_>,
@@ -11,12 +15,12 @@ pub(crate) fn connect(
     let module = get(context, api, "module")?;
     let options = context.object_rooted()?;
     let undefined = context.undefined();
-    let default_min_dh_size = context.number(1024.0);
+    let default_min_dh_size = context.number(DEFAULT_MIN_DH_SIZE);
     set(context, options, "minDHSize", default_min_dh_size)?;
     let first = args.first().copied().unwrap_or(undefined);
     connect_target(context, options, first)?;
     let second = args.get(1).copied().unwrap_or(undefined);
-    let third = args.get(2).copied();
+    let third = args.get(THIRD_ARGUMENT).copied();
     apply_positional_options(context, options, first, second, third)?;
     apply_tls_defaults(context, options, module)?;
     validate_min_dh_size(context, options)?;

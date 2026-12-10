@@ -59,12 +59,14 @@ fn widened_in(a: IntRange, b: IntRange, stage: Widening) -> IntRange {
 
 /// The power of two a widened bound starts from: 2^0.
 const FIRST_POWER: i64 = 1;
+/// The factor by which a widened bound's bit length grows per join round.
+const WIDTH_GROWTH: u32 = 2;
 
 /// The power of two past the magnitude `bound` at twice its bit length, saturating: a chain of joins doubles the bits
 /// a round, so it reaches int32's end within five rounds where the bits a round would take thirty-one.
 fn width(bound: i64) -> i64 {
     FIRST_POWER
-        .checked_shl(2 * (u64::BITS - bound.unsigned_abs().leading_zeros()))
+        .checked_shl(WIDTH_GROWTH * (u64::BITS - bound.unsigned_abs().leading_zeros()))
         .filter(|power| *power > 0)
         .unwrap_or(i64::MAX)
 }

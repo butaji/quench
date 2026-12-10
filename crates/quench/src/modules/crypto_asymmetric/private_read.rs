@@ -1,5 +1,6 @@
 use super::KeyError;
 use super::ffi::{PEM_read_bio_PrivateKey, PasswordCallback, d2i_PKCS8PrivateKey_bio};
+use super::pqc::{DER_LONG_FORM_FLAG, DER_SEQUENCE, DER_SHORT_FORM_LIMIT};
 use foreign_types::ForeignType;
 use openssl::{
     error::ErrorStack,
@@ -23,23 +24,26 @@ unsafe extern "C" fn password(out: *mut c_char, size: c_int, _: c_int, data: *mu
     bytes.len() as c_int
 }
 
+/// A DER header in short form: a tag and one length byte.
+const DER_SHORT_HEADER_BYTES: usize = 2;
+
 fn encrypted_pkcs8(data: &[u8]) -> bool {
-    if data.first() != Some(&0x30) {
+    if data.first() != Some(&DER_SEQUENCE) {
         return false;
     }
     let Some(&length) = data.get(1) else {
         return false;
     };
-    let offset = if length < 128 {
-        2
+    let offset = if usize::from(length) < DER_SHORT_FORM_LIMIT {
+        DER_SHORT_HEADER_BYTES
     } else {
-        let n = (length & 127) as usize;
-        if n == 0 || n > std::mem::size_of::<usize>() || data.len() < 2 + n {
+        let n = (length & !DER_LONG_FORM_FLAG) as usize;
+        if n == 0 || n > std::mem::size_of::<usize>() || data.len() < DER_SHORT_HEADER_BYTES + n {
             return false;
         }
-        2 + n
+        DER_SHORT_HEADER_BYTES + n
     };
-    data.get(offset) == Some(&0x30)
+    data.get(offset) == Some(&DER_SEQUENCE)
 }
 
 fn read_private_key(
@@ -58,6 +62,9 @@ fn read_private_key(
     }
 }
 
+/// `openssl::version::number()` of OpenSSL 3.0.0.
+const OPENSSL_3_NUMBER: std::ffi::c_long = 0x3000_0000;
+
 fn decode_failure(data: &[u8], pass: Option<&[u8]>, pem: bool, requested: bool) -> KeyError {
     let errors = ErrorStack::get();
     if pass.is_none() && !pem && encrypted_pkcs8(data) {
@@ -66,7 +73,7 @@ fn decode_failure(data: &[u8], pass: Option<&[u8]>, pem: bool, requested: bool) 
         // OpenSSL 3 as well, while encrypted PEM retains OpenSSL's native
         // decoder error when no passphrase was supplied.
         KeyError::MissingPassphrase
-    } else if requested && pass.is_none() && openssl::version::number() < 0x3000_0000 {
+    } else if requested && pass.is_none() && openssl::version::number() < OPENSSL_3_NUMBER {
         KeyError::MissingPassphrase
     } else {
         KeyError::OpenSsl(errors)

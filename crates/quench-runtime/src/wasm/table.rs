@@ -4,6 +4,11 @@ use super::{Lowering, Reachability, WasmImportName, WasmReferenceInitializer};
 use crate::{Diagnostic, bytecode::Register, staged::wasm_emit};
 use wasmparser::{Operator, RefType, TableType};
 
+/// Operands a `table.set` pops beyond its index: the value.
+const TABLE_SET_OPERANDS: u16 = 2;
+/// Operands a `table.get` pops beyond its index: none.
+const TABLE_GET_OPERANDS: u16 = 1;
+
 /// A table's limits/type and its single evaluated-per-instance initializer.
 #[derive(Clone)]
 pub struct WasmTable {
@@ -223,7 +228,12 @@ impl Lowering<'_> {
             let value = if write { Some(self.pop()?) } else { None };
             let index = self.pop()?;
             let depth = self.depth;
-            self.depth = index + if write { 2 } else { 1 };
+            self.depth = index
+                + if write {
+                    TABLE_SET_OPERANDS
+                } else {
+                    TABLE_GET_OPERANDS
+                };
             let table = self.table_binding(table)?;
             let instruction = match value {
                 Some(value) => wasm_emit::table_set(value, table, index),

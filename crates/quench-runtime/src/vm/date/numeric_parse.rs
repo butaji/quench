@@ -1,6 +1,9 @@
 //! Parses the numeric `YYYY-MM-DD` and `THH:mm:ss.sss[offset]` forms of Date strings.
 use super::*;
 
+/// The digits of an offset written as one run, `hhmm`: an hour field and a minute field.
+const DATE_OFFSET_RUN_WIDTH: usize = DATE_OFFSET_FIELD_WIDTH * 2;
+
 pub(super) fn parse_numeric_date_parts(
     date: &str,
     time: Option<&str>,
@@ -140,10 +143,10 @@ fn offset_hour_minute(digits: &str, strict: bool) -> Option<(f64, f64)> {
             parse_date_digits(minute, DATE_OFFSET_FIELD_WIDTH, strict)?,
         ));
     }
-    if digits.len() == DATE_OFFSET_FIELD_WIDTH * 2
+    if digits.len() == DATE_OFFSET_RUN_WIDTH
         || (!strict
             && digits.len() > DATE_OFFSET_FIELD_WIDTH
-            && digits.len() < DATE_OFFSET_FIELD_WIDTH * 2)
+            && digits.len() < DATE_OFFSET_RUN_WIDTH)
     {
         let hour_width = digits.len() - DATE_OFFSET_FIELD_WIDTH;
         return Some((

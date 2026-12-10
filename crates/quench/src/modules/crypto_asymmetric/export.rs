@@ -7,6 +7,9 @@ use openssl::{
 };
 use std::ffi::{CStr, CString};
 
+/// The bytes a text parameter (a curve or group name) is read into.
+const TEXT_PARAM_CAPACITY: usize = 128;
+
 fn cipher(name: &str) -> Result<Cipher, KeyError> {
     let name = CString::new(name.split('\0').next().unwrap()).unwrap();
     let ptr = unsafe { openssl_sys::EVP_get_cipherbyname(name.as_ptr()) };
@@ -162,7 +165,7 @@ impl OwnedKey {
     }
     fn text_param(&self, name: &CStr) -> Option<String> {
         let mut n = 0;
-        let mut out = [0i8; 128];
+        let mut out = [0i8; TEXT_PARAM_CAPACITY];
         if unsafe {
             EVP_PKEY_get_utf8_string_param(
                 self.raw(),

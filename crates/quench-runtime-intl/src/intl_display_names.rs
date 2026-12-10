@@ -1,12 +1,12 @@
 use crate::intl_prelude::*;
 use std::ops::RangeInclusive;
 
+pub(crate) use quench_intl::{REGION_DIGIT_LENGTH, SHORT_LANGUAGE_LENGTHS};
+
 pub(crate) const ALPHA2_LENGTH: usize = 2;
 pub(crate) const SCRIPT_CODE_LENGTH: usize = 4;
 const CURRENCY_CODE_LENGTH: usize = 3;
-pub(crate) const REGION_DIGIT_LENGTH: usize = 3;
 pub(crate) const VARIANT_DIGIT_LENGTH: usize = 4;
-pub(crate) const SHORT_LANGUAGE_LENGTHS: RangeInclusive<usize> = 2..=3;
 pub(crate) const LONG_SUBTAG_LENGTHS: RangeInclusive<usize> = 5..=8;
 const SUBTAG_LENGTHS: RangeInclusive<usize> = 2..=8;
 const CALENDAR_LENGTHS: RangeInclusive<usize> = 3..=8;

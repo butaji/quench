@@ -56,10 +56,13 @@ fn bn_pointers(values: &[BigNum]) -> Vec<*mut openssl_sys::BIGNUM> {
 
 /// Hands the additional RSA primes to OpenSSL, which takes ownership of the
 /// BIGNUMs on success.
+/// The position of the coefficient in a multi-prime `oth` entry: prime, exponent, then coefficient.
+const OTH_COEFFICIENT: usize = 2;
+
 fn attach_multi_prime(rsa: &Rsa<Private>, oth: &[[Vec<u8>; 3]]) -> Result<(), KeyError> {
     let mut primes = multi_prime_column(oth, 0)?;
     let mut exps = multi_prime_column(oth, 1)?;
-    let mut coeffs = multi_prime_column(oth, 2)?;
+    let mut coeffs = multi_prime_column(oth, OTH_COEFFICIENT)?;
     let mut prime_ptrs = bn_pointers(&primes);
     let mut exp_ptrs = bn_pointers(&exps);
     let mut coeff_ptrs = bn_pointers(&coeffs);
@@ -109,12 +112,15 @@ fn import_rsa_jwk(jwk: &Jwk) -> Result<OwnedKey, KeyError> {
     Ok(OwnedKey::Private(PKey::from_rsa(rsa)?))
 }
 
+/// The SEC1 tag of an uncompressed EC point: `0x04` then x and y.
+const UNCOMPRESSED_POINT: u8 = 4;
+
 fn import_ec_jwk(jwk: &Jwk) -> Result<OwnedKey, KeyError> {
     let name = jwk.crv.as_deref().ok_or(KeyError::InvalidJwk)?;
     let nid = curve(name).ok_or_else(|| KeyError::InvalidCurve(name.to_owned()))?;
     let group = EcGroup::from_curve_name(nid)?;
-    let coordinate_size = (group.degree() as usize).div_ceil(8);
-    let mut point = vec![4];
+    let coordinate_size = (group.degree() as usize).div_ceil(u8::BITS as usize);
+    let mut point = vec![UNCOMPRESSED_POINT];
     point.extend(ec_jwk_coordinate(jwk, "x", coordinate_size)?);
     point.extend(ec_jwk_coordinate(jwk, "y", coordinate_size)?);
     let mut ctx = BigNumContext::new()?;

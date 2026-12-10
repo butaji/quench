@@ -311,10 +311,13 @@ fn view_window(
         let getter = get(c, desc, "get")?;
         values.push(c.call_rooted(getter, input, &[])?);
     }
+    let &[buffer, offset, length] = values.as_slice() else {
+        unreachable!("three view getters are read");
+    };
     Ok((
-        values[0],
-        c.to_number(values[1])? as usize,
-        c.to_number(values[2])? as usize,
+        buffer,
+        c.to_number(offset)? as usize,
+        c.to_number(length)? as usize,
     ))
 }
 

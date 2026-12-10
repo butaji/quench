@@ -4,6 +4,8 @@ const REFERENCE_YEAR_START: i32 = 1_932;
 const REFERENCE_YEAR_END: i32 = 1_972;
 const REFERENCE_MONTH_DAY_LIMIT: u32 = 31;
 const THIRTY_DAY_MONTH_LENGTH: u32 = 30;
+/// How many leading months of a fixed-length calendar have thirty days; the last has fewer.
+const FIXED_THIRTY_DAY_MONTHS: u32 = 12;
 const LUNISOLAR_REFERENCE_YEARS: &[(&str, u32, i32)] = &[
     ("M01L", 30, 1_970),
     ("M03L", 30, 1_955),
@@ -190,6 +192,6 @@ fn constrained_regular_month_reference(
 
 fn fixed_month_length(calendar: &str, code: &str) -> Option<u32> {
     let month = code.strip_prefix('M')?.parse::<u32>().ok()?;
-    (matches!(calendar, "coptic" | "ethiopic" | "ethioaa") && month <= 12)
+    (matches!(calendar, "coptic" | "ethiopic" | "ethioaa") && month <= FIXED_THIRTY_DAY_MONTHS)
         .then_some(THIRTY_DAY_MONTH_LENGTH)
 }

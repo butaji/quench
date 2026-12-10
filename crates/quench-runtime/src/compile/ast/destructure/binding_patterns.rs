@@ -51,7 +51,11 @@ impl FunctionCompiler<'_, '_> {
         let selected = self.reg();
         self.emit(Op::Move, selected, value, 0, 0);
         let undefined = self.literal(Constant::Undefined);
-        let missing = self.emit_binary(2, Operand::register(value), Operand::register(undefined));
+        let missing = self.emit_binary(
+            BinaryOperator::StrictEquality as u32,
+            Operand::register(value),
+            Operand::register(undefined),
+        );
         let skip = self.emit(Op::JumpFalse, missing, 0, 0, 0);
         let fallback = self.expression(&assignment.right);
         if let BindingPattern::BindingIdentifier(identifier) = &assignment.left
@@ -181,14 +185,21 @@ impl FunctionCompiler<'_, '_> {
 
     pub(super) fn require_object_coercible(&mut self, value: Register) {
         let null = self.literal(Constant::Null);
-        let is_null = self.emit_binary(2, Operand::register(value), Operand::register(null));
+        let is_null = self.emit_binary(
+            BinaryOperator::StrictEquality as u32,
+            Operand::register(value),
+            Operand::register(null),
+        );
         let skip_null = self.emit(Op::JumpFalse, is_null, 0, 0, 0);
         self.throw_object_coercion();
         let end = self.emit(Op::Jump, 0, 0, 0, 0);
         self.patch(skip_null);
         let undefined = self.literal(Constant::Undefined);
-        let is_undefined =
-            self.emit_binary(2, Operand::register(value), Operand::register(undefined));
+        let is_undefined = self.emit_binary(
+            BinaryOperator::StrictEquality as u32,
+            Operand::register(value),
+            Operand::register(undefined),
+        );
         let skip_undefined = self.emit(Op::JumpFalse, is_undefined, 0, 0, 0);
         self.throw_object_coercion();
         self.patch(end);

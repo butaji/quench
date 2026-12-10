@@ -136,9 +136,12 @@ pub(in crate::compile) fn reparse<'a>(
 ) -> Result<Reparsed<'a>, ReparseFailure> {
     // The bodies inside whose free names and ends a parse before found are skipped unread: a
     // body nested deep is otherwise read again by each function around it that compiles.
-    let mut known = rustc_hash::FxHashMap::default();
+    let mut known = Vec::new();
     let (names, recorded) = nesting_parts(nesting, text, offset, delta, &mut known);
-    let skip = |start: u32| known.get(&start).copied();
+    let skip = |start: u32| {
+        let index = known.binary_search_by_key(&start, |(key, _)| *key).ok()?;
+        Some(known[index].1)
+    };
     let lazy_from = names.is_some().then_some(offset + 1);
     let skipping = (!known.is_empty()).then_some(&skip);
     let (mut parsed, declared) = parse_hooked(
@@ -235,7 +238,7 @@ fn nesting_parts<'s>(
     text: &str,
     offset: u32,
     delta: u32,
-    known: &mut rustc_hash::FxHashMap<u32, u32>,
+    known: &mut Vec<(u32, u32)>,
 ) -> (Option<FreeNameCheck<'s>>, Option<&'s FxHashSet<u32>>) {
     match nesting {
         Nesting::Parse(found, direct) => {
@@ -299,7 +302,7 @@ fn stand_in_if_recorded<'a>(
 /// The bodies of `found` that lie in `text` (a function at `offset`, `delta` past its place in the
 /// program), keyed by their starts in `text`, with their ends.
 fn extend_known(
-    known: &mut rustc_hash::FxHashMap<u32, u32>,
+    known: &mut Vec<(u32, u32)>,
     found: &FreeNames,
     text: &str,
     offset: u32,

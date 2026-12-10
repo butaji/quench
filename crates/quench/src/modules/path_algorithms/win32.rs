@@ -2,6 +2,15 @@
 
 use super::common as shared;
 
+/// Length of a drive prefix (`C:`).
+pub(crate) const WIN32_DRIVE_PREFIX_LEN: usize = 2;
+/// Length of a drive root (`C:\`).
+pub(crate) const DRIVE_ROOT_LEN: usize = 3;
+/// Length of a UNC prefix (`\\`), which the server name starts after.
+pub(crate) const UNC_PREFIX_LEN: usize = 2;
+/// Length of a device namespace prefix (`\\.\` or `\\?\`).
+pub(crate) const DEVICE_NAMESPACE_PREFIX_LEN: usize = 4;
+
 pub(crate) fn resolve_root(chars: &[char]) -> (usize, String, bool) {
     let len = chars.len();
     let code = chars[0];
@@ -41,11 +50,11 @@ fn advance(chars: &[char], start: usize, keep: impl Fn(char) -> bool) -> usize {
 
 pub(crate) fn unc_scan(chars: &[char]) -> Option<(usize, String, usize)> {
     let len = chars.len();
-    let first_end = advance(chars, 2, |c| !shared::is_path_separator(c));
-    if first_end >= len || first_end == 2 {
+    let first_end = advance(chars, UNC_PREFIX_LEN, |c| !shared::is_path_separator(c));
+    if first_end >= len || first_end == UNC_PREFIX_LEN {
         return None;
     }
-    let first_part: String = chars[2..first_end].iter().collect();
+    let first_part: String = chars[UNC_PREFIX_LEN..first_end].iter().collect();
     let separators_end = advance(chars, first_end, shared::is_path_separator);
     if separators_end >= len || separators_end == first_end {
         return None;
@@ -63,7 +72,7 @@ pub(crate) fn match_unc(chars: &[char]) -> Option<(String, usize)> {
         let share: String = chars[last..j].iter().collect();
         Some((format!("\\\\{first_part}\\{share}"), j))
     } else {
-        Some((format!("\\\\{first_part}"), 4))
+        Some((format!("\\\\{first_part}"), DEVICE_NAMESPACE_PREFIX_LEN))
     }
 }
 

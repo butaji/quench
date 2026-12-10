@@ -13,6 +13,12 @@ use std::{
 };
 
 const WORKERS: usize = 2;
+/// A guarded fixture has exactly two run counts: N=0 and one positive count.
+const GUARD_RUN_COUNTS: usize = 2;
+/// Callgrind arguments: INPUT_DIR, FRESH_OUT_DIR, then the baseline and candidate binaries.
+const CALLGRIND_ARGUMENT_COUNT: usize = 4;
+/// Arguments of the default mode: INPUT_DIR, FRESH_OUT_DIR and at least one BINARY.
+const DEFAULT_MODE_MIN_ARGUMENT_COUNT: usize = 3;
 const CASE_TIMEOUT: Duration = Duration::from_secs(60);
 const CALLGRIND_TIMEOUT: Duration = Duration::from_secs(600);
 const INSTRUCTION_LIMIT_PERCENT: f64 = 1.0;
@@ -83,7 +89,7 @@ fn collect_guard_inputs(input: &Path) -> Result<GuardGroups, String> {
 fn guard_cases(groups: GuardGroups) -> Result<Vec<Case>, String> {
     let mut cases = Vec::new();
     for (fixture, runs) in groups {
-        if runs.len() != 2 || !runs.contains_key(&0) {
+        if runs.len() != GUARD_RUN_COUNTS || !runs.contains_key(&0) {
             return Err(format!("{fixture} needs N=0 and one positive run count"));
         }
         for (runs, path) in runs {
@@ -278,10 +284,10 @@ fn split_mode(args: &mut Vec<OsString>) -> Result<bool, String> {
     if callgrind {
         args.remove(0);
     }
-    if callgrind && args.len() != 4 {
+    if callgrind && args.len() != CALLGRIND_ARGUMENT_COUNT {
         return Err("Callgrind mode requires exactly a baseline and candidate".into());
     }
-    if args.len() < 3 {
+    if args.len() < DEFAULT_MODE_MIN_ARGUMENT_COUNT {
         return Err(
             "usage: verify-fixed-work [--callgrind] INPUT_DIR FRESH_OUT_DIR BINARY...".into(),
         );

@@ -43,11 +43,18 @@ fn check_raw_len(expected_len: Option<usize>, data: &[u8]) -> Result<(), KeyErro
 /// a mismatched parameter set before asking the provider to import it, which
 /// can otherwise accept the differently-sized octet string under another
 /// algorithm.
+/// Raw private key bytes of the SLH-DSA parameter sets, by security level.
+const SLH_DSA_128_PRIVATE_BYTES: usize = 64;
+const SLH_DSA_192_PRIVATE_BYTES: usize = 96;
+const SLH_DSA_256_PRIVATE_BYTES: usize = 128;
+/// The coordinates of an elliptic-curve public point: x and y.
+const EC_COORDINATES: usize = 2;
+
 fn slh_dsa_raw_private_len(name: &str) -> Option<usize> {
     match name {
-        name if name.contains("128") => Some(64),
-        name if name.contains("192") => Some(96),
-        name if name.contains("256") => Some(128),
+        name if name.contains("128") => Some(SLH_DSA_128_PRIVATE_BYTES),
+        name if name.contains("192") => Some(SLH_DSA_192_PRIVATE_BYTES),
+        name if name.contains("256") => Some(SLH_DSA_256_PRIVATE_BYTES),
         _ => None,
     }
 }
@@ -57,8 +64,8 @@ fn import_raw_ec_public(
     data: &[u8],
     ctx: &mut BigNumContext,
 ) -> Result<OwnedKey, KeyError> {
-    let width = (group.degree() as usize).div_ceil(8);
-    if data.len() != width + 1 && data.len() != width * 2 + 1 {
+    let width = (group.degree() as usize).div_ceil(u8::BITS as usize);
+    if data.len() != width + 1 && data.len() != width * EC_COORDINATES + 1 {
         return Err(KeyError::InvalidRawKey);
     }
     let point = EcPoint::from_bytes(group, data, ctx).map_err(|_| KeyError::InvalidRawKey)?;

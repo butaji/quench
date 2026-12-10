@@ -1,6 +1,17 @@
 //! Event handling for one recursive watch: rescans, stat refresh and change reporting.
 use super::*;
 
+const WATCH_FILE_ARGUMENT: usize = 2;
+const CAPTURED_ARGUMENT: usize = 3;
+const FILENAME_ARGUMENT: usize = 5;
+
+/// Argument `index` of the call, or `undefined` where the call passed fewer.
+fn arg_or_undefined(context: &mut NativeContext<'_>, args: &[RootId], index: usize) -> RootId {
+    args.get(index)
+        .copied()
+        .unwrap_or_else(|| context.undefined())
+}
+
 pub(crate) fn notify(
     context: &mut NativeContext<'_>,
     _: RootId,
@@ -8,12 +19,12 @@ pub(crate) fn notify(
 ) -> Result<RootId, RootedError> {
     let watcher = args.first().copied().unwrap_or_else(|| context.undefined());
     let data = args.get(1).copied().unwrap_or_else(|| context.undefined());
-    let mut file = args.get(2).copied().unwrap_or_else(|| context.undefined());
-    let mut captured = args.get(3).copied().unwrap_or_else(|| context.undefined());
+    let mut file = arg_or_undefined(context, args, WATCH_FILE_ARGUMENT);
+    let mut captured = arg_or_undefined(context, args, CAPTURED_ARGUMENT);
     if closed(context, data)? {
         return Ok(context.undefined());
     }
-    let filename = args.get(5).copied().unwrap_or_else(|| context.undefined());
+    let filename = arg_or_undefined(context, args, FILENAME_ARGUMENT);
     if is_directory_child_event(context, captured, filename)? {
         let undefined = context.undefined();
         let child = operation(context, "join", undefined, &[file, filename])?;

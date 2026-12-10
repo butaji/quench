@@ -47,13 +47,18 @@ pub(crate) fn capture_load_average() -> (Option<LoadAverage>, Option<String>) {
     )
 }
 
+/// Load averages in the output: one, five and fifteen minutes.
+const LOAD_AVERAGE_FIELDS: usize = 3;
+/// Bytes in one kibibyte, the unit that the platform tools report memory in.
+pub(crate) const KIBIBYTE: u64 = 1024;
+
 pub(crate) fn parse_load_average(text: &str) -> Option<LoadAverage> {
     let values = text
         .split(|character: char| {
             !character.is_ascii_digit() && character != '.' && character != '-'
         })
         .filter(|value| !value.is_empty())
-        .take(3)
+        .take(LOAD_AVERAGE_FIELDS)
         .map(str::parse::<f64>)
         .collect::<Result<Vec<_>, _>>()
         .ok()?;
@@ -121,11 +126,14 @@ pub(crate) fn parse_cpu_consumers(text: &str) -> Vec<CpuConsumer> {
     consumers
 }
 
+/// Field of `git ls-tree` output that names the object: mode, type, object, path.
+const LS_TREE_OBJECT_FIELD: usize = 2;
+
 pub(crate) fn corpus_record(suite: Suite, selected: &[PathBuf]) -> CorpusRecord {
     let corpus = suite.corpus();
     let pinned_revision = command_output("git", &["ls-tree", "HEAD", "--", corpus])
         .split_whitespace()
-        .nth(2)
+        .nth(LS_TREE_OBJECT_FIELD)
         .map(str::to_string);
     let checkout_revision = command_output("git", &["-C", corpus, "rev-parse", "HEAD"])
         .lines()
@@ -194,7 +202,7 @@ pub(crate) fn host_memory_bytes() -> Option<u64> {
             .next()?
             .parse::<u64>()
             .ok()?
-            .checked_mul(1024);
+            .checked_mul(KIBIBYTE);
     }
     command_output("sysctl", &["-n", "hw.memsize"])
         .trim()

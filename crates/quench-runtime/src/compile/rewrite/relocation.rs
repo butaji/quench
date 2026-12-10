@@ -69,7 +69,8 @@ pub(super) fn apply_rule(
         if site.sources[0] == FieldSite::NO_SOURCE {
             site.sources[0] = FieldSite::source_word(at(pc));
         }
-        site.sources[2] = FieldSite::source_word(at(second_pc));
+        site.sources[crate::bytecode::FieldPart::Sink as usize] =
+            FieldSite::source_word(at(second_pc));
     }
     Some(replacement)
 }

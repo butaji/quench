@@ -4,9 +4,15 @@ use super::*;
 /// start, and where its body ends.
 #[derive(Default, Debug)]
 pub(in crate::compile) struct FreeNames {
-    names: FxHashMap<u32, Box<[Box<str>]>>,
-    /// Each body's end, by its function's start, where it is known.
-    ends: std::collections::BTreeMap<u32, u32>,
+    /// Sorted by function start, one entry per start.
+    names: Vec<(u32, Box<[Box<str>]>)>,
+    /// Each body's end, by its function's start, where it is known; sorted by start.
+    ends: Vec<(u32, u32)>,
+}
+
+/// The index of `start` among the entries sorted by start, or where it would go.
+fn position<V>(entries: &[(u32, V)], start: u32) -> Result<usize, usize> {
+    entries.binary_search_by_key(&start, |(key, _)| *key)
 }
 
 impl FreeNames {
@@ -17,31 +23,39 @@ impl FreeNames {
         names: Box<[Box<str>]>,
         end: Option<u32>,
     ) {
-        self.names.insert(start, names);
-        match end {
-            Some(end) => self.ends.insert(start, end),
-            None => self.ends.remove(&start),
-        };
+        match position(&self.names, start) {
+            Ok(index) => self.names[index].1 = names,
+            Err(index) => self.names.insert(index, (start, names)),
+        }
+        match (position(&self.ends, start), end) {
+            (Ok(index), Some(end)) => self.ends[index].1 = end,
+            (Err(index), Some(end)) => self.ends.insert(index, (start, end)),
+            (Ok(index), None) => {
+                self.ends.remove(index);
+            }
+            (Err(_), None) => {}
+        }
     }
 
     pub(in crate::compile) fn get(&self, start: &u32) -> Option<&[Box<str>]> {
-        self.names.get(start).map(|names| &**names)
+        let index = position(&self.names, *start).ok()?;
+        Some(&*self.names[index].1)
     }
 
     pub(in crate::compile) fn contains_key(&self, start: &u32) -> bool {
-        self.names.contains_key(start)
+        position(&self.names, *start).is_ok()
     }
 
     /// Whether some function's subtree reads `name` from outside it.
     pub(in crate::compile) fn reads(&self, name: &str) -> bool {
         self.names
-            .values()
-            .any(|names| names.iter().any(|free| &**free == name))
+            .iter()
+            .any(|(_, names)| names.iter().any(|free| &**free == name))
     }
 
     #[cfg(test)]
     pub(in crate::compile) fn iter(&self) -> impl Iterator<Item = (&u32, &Box<[Box<str>]>)> {
-        self.names.iter()
+        self.names.iter().map(|(start, names)| (start, names))
     }
 
     /// The names with every position `delta` further on: a chunk's, found in its text alone.
@@ -65,7 +79,11 @@ impl FreeNames {
         &self,
         range: std::ops::Range<u32>,
     ) -> impl Iterator<Item = (u32, u32)> + '_ {
-        self.ends.range(range).map(|(start, end)| (*start, *end))
+        let from = self.ends.partition_point(|(start, _)| *start < range.start);
+        let to = self.ends.partition_point(|(start, _)| *start < range.end);
+        self.ends[from..to]
+            .iter()
+            .map(|(start, end)| (*start, *end))
     }
 }
 

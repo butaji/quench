@@ -1,6 +1,7 @@
 //! Runtime-neutral basename and extension operations.
 
 use super::common::{is_device_root, is_path_separator, is_posix_separator};
+use super::win32::{DRIVE_ROOT_LEN, UNC_PREFIX_LEN, WIN32_DRIVE_PREFIX_LEN};
 
 pub(crate) struct TailScan {
     pub start_part: usize,
@@ -61,7 +62,7 @@ fn root_end(chars: &[char], windows: bool) -> Option<usize> {
     if is_path_separator(chars[0]) {
         return Some(unc_root_end(chars));
     }
-    if len >= 2 && is_device_root(chars[0]) && chars[1] == ':' {
+    if len >= WIN32_DRIVE_PREFIX_LEN && is_device_root(chars[0]) && chars[1] == ':' {
         return drive_root_end(chars);
     }
     Some(0)
@@ -73,8 +74,8 @@ fn unc_root_end(chars: &[char]) -> usize {
     if len <= 1 || !is_path_separator(chars[1]) {
         return 1;
     }
-    let server_end = skip_while(chars, 2, |code| !is_path_separator(code));
-    if server_end >= len || server_end == 2 {
+    let server_end = skip_while(chars, UNC_PREFIX_LEN, |code| !is_path_separator(code));
+    if server_end >= len || server_end == UNC_PREFIX_LEN {
         return 1;
     }
     let separator_end = skip_while(chars, server_end, is_path_separator);
@@ -101,13 +102,17 @@ fn skip_while(chars: &[char], start: usize, skip: impl Fn(char) -> bool) -> usiz
 
 fn drive_root_end(chars: &[char]) -> Option<usize> {
     let len = chars.len();
-    if len <= 2 {
+    if len <= WIN32_DRIVE_PREFIX_LEN {
         return None;
     }
-    if !is_path_separator(chars[2]) {
-        return Some(2);
+    if !is_path_separator(chars[WIN32_DRIVE_PREFIX_LEN]) {
+        return Some(WIN32_DRIVE_PREFIX_LEN);
     }
-    if len == 3 { None } else { Some(3) }
+    if len == DRIVE_ROOT_LEN {
+        None
+    } else {
+        Some(DRIVE_ROOT_LEN)
+    }
 }
 
 fn whole_path(path: &str) -> PathParts {
@@ -191,8 +196,12 @@ pub(crate) fn dotless(scan: &TailScan) -> bool {
 }
 
 pub(crate) fn drive_offset(chars: &[char], windows: bool) -> usize {
-    if windows && chars.len() >= 2 && is_device_root(chars[0]) && chars[1] == ':' {
-        2
+    if windows
+        && chars.len() >= WIN32_DRIVE_PREFIX_LEN
+        && is_device_root(chars[0])
+        && chars[1] == ':'
+    {
+        WIN32_DRIVE_PREFIX_LEN
     } else {
         0
     }
@@ -298,8 +307,12 @@ impl SuffixScan {
 
 pub(crate) fn extname_str(path: &str, windows: bool) -> String {
     let chars: Vec<char> = path.chars().collect();
-    let start = if windows && chars.len() >= 2 && chars[1] == ':' && is_device_root(chars[0]) {
-        2
+    let start = if windows
+        && chars.len() >= WIN32_DRIVE_PREFIX_LEN
+        && chars[1] == ':'
+        && is_device_root(chars[0])
+    {
+        WIN32_DRIVE_PREFIX_LEN
     } else {
         0
     };

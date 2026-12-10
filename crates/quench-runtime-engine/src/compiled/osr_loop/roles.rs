@@ -315,18 +315,20 @@ pub(crate) fn held_paths(
     std::collections::BTreeMap<Register, FieldPath>,
     std::collections::BTreeMap<Register, FieldPath>,
 ) {
-    let stored_names: std::collections::BTreeSet<quench_runtime::bytecode::Atom> = instructions
+    let mut stored_names = quench_runtime::bitset::BitSet::default();
+    instructions
         .iter()
         .filter(|instruction| admitted_store(**instruction))
-        .map(|instruction| instruction.atom_index())
-        .collect();
+        .for_each(|instruction| {
+            stored_names.insert_growing(instruction.atom_index() as usize);
+        });
     let rooted: std::collections::BTreeMap<Register, FieldPath> =
         held_registers(instructions, sites, header_live, objects)
             .into_iter()
             .filter(|(_, path)| {
                 path.steps
                     .iter()
-                    .all(|(atom, _)| !stored_names.contains(atom))
+                    .all(|(atom, _)| !stored_names.contains(*atom as usize))
             })
             .collect();
     let paths = rooted

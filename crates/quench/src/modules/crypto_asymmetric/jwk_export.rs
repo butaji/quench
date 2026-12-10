@@ -32,9 +32,12 @@ fn octets(value: *const openssl_sys::BIGNUM) -> Result<Vec<u8>, KeyError> {
     Ok(unsafe { BigNumRef::from_ptr(value.cast_mut()) }.to_vec())
 }
 
+/// The most primes past the first two an RSA key may have.
+const MAX_EXTRA_PRIMES: i32 = 8;
+
 fn export_multi_prime(k: &Rsa<Private>, jwk: &mut Jwk) -> Result<(), KeyError> {
     let count = unsafe { RSA_get_multi_prime_extra_count(k.as_ptr()) };
-    if !(0..=8).contains(&count) {
+    if !(0..=MAX_EXTRA_PRIMES).contains(&count) {
         return Err(KeyError::InvalidJwk);
     }
     if count == 0 {
@@ -92,7 +95,7 @@ impl OwnedKey {
         let crv = jwk_curve(curve).ok_or_else(|| {
             KeyError::UnsupportedJwkCurve(curve.short_name().unwrap_or("unknown").to_owned())
         })?;
-        let width = group.degree().div_ceil(8) as i32;
+        let width = group.degree().div_ceil(u8::BITS) as i32;
         let mut x = BigNum::new()?;
         let mut y = BigNum::new()?;
         let mut ctx = BigNumContext::new()?;

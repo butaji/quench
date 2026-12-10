@@ -55,10 +55,6 @@ mod input;
 ))]
 #[path = "../../../quench-runtime/src/line_terminators.rs"]
 mod line_terminators;
-#[cfg(all(
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
 #[path = "replay_support/utf8.rs"]
 mod utf8;
 

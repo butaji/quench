@@ -9,7 +9,7 @@ mod elements;
 struct ClassCtx<'s, 'c, 'a> {
     class: &'c Class<'a>,
     scopes: &'s capture_scope::ScopeChain,
-    method_home_atoms: &'s FxHashMap<u32, Atom>,
+    method_home_atoms: &'s MethodHomeAtoms,
     homes: ClassHomes,
     derived: bool,
 }
@@ -30,9 +30,25 @@ struct ClassOpen {
     super_atom: Option<Atom>,
 }
 
+/// The home binding of each method of a class, by the method's start, sorted by start.
+#[derive(Default)]
+struct MethodHomeAtoms(Vec<(u32, Atom)>);
+
+impl std::ops::Index<&u32> for MethodHomeAtoms {
+    type Output = Atom;
+
+    fn index(&self, start: &u32) -> &Atom {
+        let index = self
+            .0
+            .binary_search_by_key(start, |(method, _)| *method)
+            .expect("a method with a home binding");
+        &self.0[index].1
+    }
+}
+
 /// A class's members: the home atoms of its methods and its fields and constructor.
 struct ClassMembers<'c, 'a> {
-    method_home_atoms: FxHashMap<u32, Atom>,
+    method_home_atoms: MethodHomeAtoms,
     fields: Vec<ClassField<'c>>,
     instance_fields: Vec<ClassField<'c>>,
     instance_private_methods: Vec<Atom>,
@@ -258,8 +274,8 @@ impl FunctionCompiler<'_, '_> {
         }
     }
 
-    fn declare_method_homes(&mut self, class: &Class<'_>) -> FxHashMap<u32, Atom> {
-        let mut method_home_atoms = FxHashMap::default();
+    fn declare_method_homes(&mut self, class: &Class<'_>) -> MethodHomeAtoms {
+        let mut method_home_atoms = Vec::new();
         for element in &class.body.body {
             if let ClassElement::MethodDefinition(method) = element {
                 let atom = self.hidden_local(&format!(
@@ -267,10 +283,11 @@ impl FunctionCompiler<'_, '_> {
                     crate::bytecode::HOME_BINDING_PREFIX,
                     method.span.start
                 ));
-                method_home_atoms.insert(method.span.start, atom);
+                method_home_atoms.push((method.span.start, atom));
             }
         }
-        method_home_atoms
+        method_home_atoms.sort_unstable_by_key(|(method, _)| *method);
+        MethodHomeAtoms(method_home_atoms)
     }
 
     /// The fields and auto accessors of a class body, in element order.

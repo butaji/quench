@@ -1,23 +1,39 @@
 use super::{BOOTSTRAP_BASE_SEED, BOOTSTRAP_INTERVAL_LEVEL};
+use crate::artifacts::SHA256_HEX_LEN;
+
+/// Hex digits of a git commit id (SHA-1).
+const GIT_REVISION_HEX_LEN: usize = 40;
+/// Elements that an even-length median averages.
+const MIDDLE_PAIR: usize = 2;
+/// Tails outside a two-sided interval.
+const TAILS: f64 = 2.0;
+/// FNV-1a offset basis and prime, which seed the per-comparison bootstrap.
+const DERIVE_SEED_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+const DERIVE_SEED_PRIME: u64 = 0x0000_0100_0000_01b3;
+/// Xorshift64 shift amounts and output multiplier.
+const XORSHIFT_SHIFT_FIRST: u32 = 12;
+const XORSHIFT_SHIFT_SECOND: u32 = 25;
+const XORSHIFT_SHIFT_THIRD: u32 = 27;
+const XORSHIFT_OUTPUT_MULTIPLIER: u64 = 0x2545_f491_4f6c_dd1d;
 
 pub(super) fn is_hex(value: &str) -> bool {
     value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 pub(super) fn is_sha256(value: &str) -> bool {
-    value.len() == 64 && is_hex(value)
+    value.len() == SHA256_HEX_LEN && is_hex(value)
 }
 
 pub(super) fn is_source_revision(value: &str) -> bool {
-    value.len() == 40 && is_hex(value)
+    value.len() == GIT_REVISION_HEX_LEN && is_hex(value)
 }
 
 pub(super) fn median(values: &[f64]) -> f64 {
     let mut sorted = values.to_vec();
     sorted.sort_by(f64::total_cmp);
-    let middle = sorted.len() / 2;
-    if sorted.len().is_multiple_of(2) {
-        (sorted[middle - 1] + sorted[middle]) / 2.0
+    let middle = sorted.len() / MIDDLE_PAIR;
+    if sorted.len().is_multiple_of(MIDDLE_PAIR) {
+        (sorted[middle - 1] + sorted[middle]) / MIDDLE_PAIR as f64
     } else {
         sorted[middle]
     }
@@ -50,7 +66,7 @@ pub(super) fn paired_bootstrap_log_ratio_interval(
         log_ratios_by_replicate.push(median(&log_ratios));
     }
     log_ratios_by_replicate.sort_by(f64::total_cmp);
-    let tail = (1.0 - BOOTSTRAP_INTERVAL_LEVEL) / 2.0;
+    let tail = (1.0 - BOOTSTRAP_INTERVAL_LEVEL) / TAILS;
     [
         quantile(&log_ratios_by_replicate, tail).exp(),
         quantile(&log_ratios_by_replicate, 1.0 - tail).exp(),
@@ -66,7 +82,7 @@ fn quantile(sorted: &[f64], probability: f64) -> f64 {
 }
 
 pub(super) fn derive_seed(path: &str, comparator: &str, metric: &str) -> u64 {
-    let mut hash = BOOTSTRAP_BASE_SEED ^ 0xcbf2_9ce4_8422_2325;
+    let mut hash = BOOTSTRAP_BASE_SEED ^ DERIVE_SEED_OFFSET;
     for byte in path
         .bytes()
         .chain([0])
@@ -75,7 +91,7 @@ pub(super) fn derive_seed(path: &str, comparator: &str, metric: &str) -> u64 {
         .chain(metric.bytes())
     {
         hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        hash = hash.wrapping_mul(DERIVE_SEED_PRIME);
     }
     hash
 }
@@ -93,11 +109,11 @@ impl XorShift64 {
 
     fn next(&mut self) -> u64 {
         let mut value = self.state;
-        value ^= value >> 12;
-        value ^= value << 25;
-        value ^= value >> 27;
+        value ^= value >> XORSHIFT_SHIFT_FIRST;
+        value ^= value << XORSHIFT_SHIFT_SECOND;
+        value ^= value >> XORSHIFT_SHIFT_THIRD;
         self.state = value;
-        value.wrapping_mul(0x2545_f491_4f6c_dd1d)
+        value.wrapping_mul(XORSHIFT_OUTPUT_MULTIPLIER)
     }
 
     fn index(&mut self, length: usize) -> usize {

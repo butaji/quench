@@ -75,14 +75,19 @@ fn spawn_exec_file(
 
 /// The `(arguments, options, callback)` operands of `execFile`, after its optional
 /// arguments are shifted into place and checked.
+/// The argument position of `execFile`'s options operand.
+const OPTIONS_OPERAND: usize = 2;
+/// The argument position of `execFile`'s callback operand.
+const CALLBACK_OPERAND: usize = 3;
+
 fn exec_file_operands(
     context: &mut NativeContext<'_>,
     args: &[RootId],
 ) -> Result<(RootId, RootId, RootId), RootedError> {
     let undefined = context.undefined();
     let mut arguments = args.get(1).copied().unwrap_or(undefined);
-    let mut options = args.get(2).copied().unwrap_or(undefined);
-    let mut callback = args.get(3).copied().unwrap_or(undefined);
+    let mut options = args.get(OPTIONS_OPERAND).copied().unwrap_or(undefined);
+    let mut callback = args.get(CALLBACK_OPERAND).copied().unwrap_or(undefined);
     shift_optional_operands(context, &mut arguments, &mut options, &mut callback)?;
     check_operands(context, options, callback)?;
     Ok((arguments, options, callback))

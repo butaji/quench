@@ -29,6 +29,8 @@ pub(super) struct States {
 /// compile. Under it a set writes a pc's own state and a join moves no checkpoint's changes; past it the states shrink
 /// to about the square root of their width per pc, at a diff per set (raytrace's compile: 1.55G Ir to 1.29G).
 const DENSE_KINDS: usize = 1 << 14;
+/// A point keeps its changes while they cover less than one `CHANGE_SHARE_DIVISOR`-th of its slots.
+const CHANGE_SHARE_DIVISOR: usize = 2;
 
 /// The pcs between checkpoints for `len` pcs of `width` slots: every pc where the states held whole fit
 /// `DENSE_KINDS`, else the least of a checkpoint's whole state spread over its pcs, `width / spacing`, against the
@@ -252,7 +254,7 @@ impl States {
                 next.push((slot as u32, joined));
             }
         }
-        self.points[pc] = match (changed, next.len() * 2 < base.len()) {
+        self.points[pc] = match (changed, next.len() * CHANGE_SHARE_DIVISOR < base.len()) {
             (false, _) => Point::Changed(old),
             (true, true) => Point::Changed(next.into()),
             (true, false) => {
@@ -299,7 +301,7 @@ fn changes(base: &[Val], state: &[Val]) -> Point {
     let mut changed = Vec::new();
     for (slot, (based, kind)) in base.iter().zip(state).enumerate() {
         if !same(based, kind) {
-            if (changed.len() + 1) * 2 >= state.len() {
+            if (changed.len() + 1) * CHANGE_SHARE_DIVISOR >= state.len() {
                 return Point::Whole(state.into());
             }
             changed.push((slot as u32, *kind));

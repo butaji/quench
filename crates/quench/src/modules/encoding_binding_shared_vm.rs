@@ -17,11 +17,14 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     Ok(binding)
 }
 
+/// The counts an `encodeIntoResults` array holds: the code units read and the bytes written.
+const ENCODE_INTO_RESULTS_LENGTH: f64 = 2.0;
+
 fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let global = c.global_root()?;
     let u32 = get(c, global, "Uint32Array")?;
-    let two = c.number(2.0);
-    let results = c.construct_rooted(u32, u32, &[two])?;
+    let length = c.number(ENCODE_INTO_RESULTS_LENGTH);
+    let results = c.construct_rooted(u32, u32, &[length])?;
     let u8 = get(c, global, "Uint8Array")?;
     let prototype = get(c, u8, "prototype")?;
     let typed = c.prototype_rooted(prototype)?;

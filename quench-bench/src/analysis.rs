@@ -26,6 +26,8 @@ const BOOTSTRAP_BASE_SEED: u64 = 0x51A7_BEEF_CAFE_2C31;
 const MINIMUM_SCORE_RATIO: f64 = 1.20;
 const V8_V7_MAXIMUM_RSS_RATIO: f64 = 0.80;
 const QUENCH: &str = "quench";
+/// Schema version of the analysis report this module writes.
+const ANALYSIS_REPORT_SCHEMA: u32 = 4;
 
 #[derive(Clone, Copy)]
 pub(crate) struct DiagnosticAbConfig {
@@ -100,7 +102,7 @@ fn suite_report(input: SuiteInput, input_path: &Path) -> Result<AnalysisReport, 
     let engine_provenance = engine_provenance(&input, engines);
     let analysis_runtime = format!("quench-bench Rust analyzer; {}", input.host.rustc);
     Ok(AnalysisReport {
-        schema: 4,
+        schema: ANALYSIS_REPORT_SCHEMA,
         created_unix_ns: now_ns(),
         input_report_path: input_path.display().to_string(),
         input_report_sha256,

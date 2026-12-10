@@ -1,5 +1,6 @@
 //! `fs.watch` and `fs.watchFile` registration: the watcher cache, its references and listeners.
 use super::*;
+use crate::modules::fs_watch_shared_vm::LISTENER_ARGUMENT;
 
 pub(crate) fn watch(
     context: &mut NativeContext<'_>,
@@ -9,7 +10,10 @@ pub(crate) fn watch(
     let filename = args.first().copied().unwrap_or_else(|| context.undefined());
     let path = resolved_path(context, filename)?;
     let supplied = args.get(1).copied().unwrap_or_else(|| context.undefined());
-    let listener = args.get(2).copied().unwrap_or_else(|| context.undefined());
+    let listener = args
+        .get(LISTENER_ARGUMENT)
+        .copied()
+        .unwrap_or_else(|| context.undefined());
     let (options, listener) = watch_options(context, supplied, listener)?;
     let cached = node_state(context)
         .borrow()

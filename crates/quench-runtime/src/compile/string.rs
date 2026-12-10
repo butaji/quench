@@ -1,9 +1,21 @@
 use oxc_ast::ast::{StringLiteral, TemplateElementValue};
 
 use crate::bytecode::Constant;
+use quench_regexp::UNICODE_ESCAPE_DIGITS;
 
 const OCTAL_ESCAPE_DIGITS_FOR_ZERO_TO_THREE: usize = 3;
 const OCTAL_ESCAPE_DIGITS_FOR_FOUR_TO_SEVEN: usize = 2;
+/// The digits of a `\xHH` escape.
+const HEX_BYTE_ESCAPE_DIGITS: usize = 2;
+/// The character escapes that denote one control unit, as `(escape, unit)`.
+const SIMPLE_ESCAPE_UNITS: [(char, u16); 6] = [
+    ('b', 8),
+    ('f', 12),
+    ('n', 10),
+    ('r', 13),
+    ('t', 9),
+    ('v', 11),
+];
 
 pub(super) fn constant(value: &StringLiteral<'_>) -> Constant {
     // The parser's value is the literal's, escapes decoded, unless it holds a lone surrogate,
@@ -84,7 +96,7 @@ fn decode_units(raw: &str, quoted: bool) -> Vec<u16> {
 fn push_escape(units: &mut Vec<u16>, chars: &mut std::str::Chars<'_>, escape: char) {
     match escape {
         'u' => push_unicode_escape(units, chars),
-        'x' => units.push(read_hex(chars, 2) as u16),
+        'x' => units.push(read_hex(chars, HEX_BYTE_ESCAPE_DIGITS) as u16),
         '\n' | '\u{2028}' | '\u{2029}' => {}
         '\r' => {
             if chars.clone().next() == Some('\n') {
@@ -101,15 +113,10 @@ fn push_escape(units: &mut Vec<u16>, chars: &mut std::str::Chars<'_>, escape: ch
 
 /// The code unit a single-letter control escape (`\b`, `\n`, ...) stands for.
 fn simple_escape_unit(escape: char) -> Option<u16> {
-    Some(match escape {
-        'b' => 8,
-        'f' => 12,
-        'n' => 10,
-        'r' => 13,
-        't' => 9,
-        'v' => 11,
-        _ => return None,
-    })
+    SIMPLE_ESCAPE_UNITS
+        .iter()
+        .find(|(name, _)| *name == escape)
+        .map(|&(_, unit)| unit)
 }
 
 /// Pushes the code point of a `\u` escape: four hex digits, or a braced code point.
@@ -118,7 +125,7 @@ fn push_unicode_escape(units: &mut Vec<u16>, chars: &mut std::str::Chars<'_>) {
         chars.next();
         braced_code_point(chars)
     } else {
-        read_hex(chars, 4)
+        read_hex(chars, UNICODE_ESCAPE_DIGITS)
     };
     if value <= crate::unicode::UTF16_MAX_CODE_UNIT {
         units.push(value as u16);
@@ -134,7 +141,7 @@ fn braced_code_point(chars: &mut std::str::Chars<'_>) -> u32 {
         if digit == '}' {
             break;
         }
-        value = value * 16 + hex(digit).unwrap_or(0) as u32;
+        value = value * crate::units::HEXADECIMAL_RADIX + hex(digit).unwrap_or(0) as u32;
     }
     value
 }
@@ -169,7 +176,7 @@ fn push_char(units: &mut Vec<u16>, value: char) {
 
 fn read_hex(chars: &mut std::str::Chars<'_>, count: usize) -> u32 {
     (0..count).fold(0, |value, _| {
-        value * 16 + chars.next().and_then(hex).unwrap_or(0) as u32
+        value * crate::units::HEXADECIMAL_RADIX + chars.next().and_then(hex).unwrap_or(0) as u32
     })
 }
 

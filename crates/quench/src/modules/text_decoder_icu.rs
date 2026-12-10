@@ -9,6 +9,8 @@ const UCNV_UTF8: i32 = 4;
 const UCNV_UTF16_BIG_ENDIAN: i32 = 5;
 const UCNV_UTF16_LITTLE_ENDIAN: i32 = 6;
 const MAX_UTF16_UNITS_PER_SCALAR: usize = 2;
+/// The UTF-16 byte-order mark that Node drops from the start of a stream.
+const BYTE_ORDER_MARK: u16 = 0xfeff;
 extern "C" {
     #[link_name = concat!("ucnv_open_", env!("QUENCH_ICU_MAJOR"))]
     fn open(name: *const c_char, status: *mut i32) -> *mut c_void;
@@ -170,7 +172,7 @@ impl Converter {
     fn strip_bom(&mut self, output: &mut Vec<u16>) {
         if !output.is_empty() && self.unicode && !self.ignore_bom && !self.bom_seen {
             self.bom_seen = true;
-            if output[0] == 0xfeff {
+            if output[0] == BYTE_ORDER_MARK {
                 output.remove(0);
             }
         }
@@ -248,6 +250,8 @@ const FORMAT: i8 = 16;
 const AMBIGUOUS: i32 = 1;
 const FULLWIDTH: i32 = 3;
 const WIDE: i32 = 5;
+/// Columns that a wide or fullwidth code point occupies.
+const WIDE_CHARACTER_COLUMNS: u32 = 2;
 extern "C" {
     #[link_name = concat!("u_getIntPropertyValue_", env!("QUENCH_ICU_MAJOR"))]
     fn property(codepoint: i32, property: i32) -> i32;
@@ -281,9 +285,9 @@ fn codepoint_props(codepoint: u32) -> CodepointProps {
 /// Columns that one code point occupies.
 fn column_width(props: &CodepointProps, codepoint: u32, ambiguous: bool) -> u32 {
     match props.east_asian {
-        FULLWIDTH | WIDE => 2,
-        AMBIGUOUS if ambiguous => 2,
-        0 | AMBIGUOUS if props.emoji => 2,
+        FULLWIDTH | WIDE => WIDE_CHARACTER_COLUMNS,
+        AMBIGUOUS if ambiguous => WIDE_CHARACTER_COLUMNS,
+        0 | AMBIGUOUS if props.emoji => WIDE_CHARACTER_COLUMNS,
         _ if codepoint != SOFT_HYPHEN
             && (matches!(
                 props.category,

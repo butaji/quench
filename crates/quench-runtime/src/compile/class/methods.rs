@@ -1,6 +1,20 @@
 use super::*;
 
+/// The source capacity an auto accessor's generated class is allocated with, per source byte.
+const AUTO_ACCESSOR_ARENA_BYTES_PER_SOURCE_BYTE: usize = 6;
+/// An auto accessor lowers to exactly a getter and a setter.
+const AUTO_ACCESSOR_METHOD_COUNT: usize = 2;
+
 impl Compiler<'_> {
+    /// The source of the generated class that holds an auto accessor's backing field, placed
+    /// past the module text so its offsets never overlap it.
+    fn auto_accessor_source(&self) -> String {
+        let prefix = " ".repeat(self.text.len().saturating_add(1));
+        format!(
+            "{prefix}class __AutoAccessor {{ #backing; get __get() {{ return this.#backing; }} set __set(value) {{ this.#backing = value; }} }}"
+        )
+    }
+
     /// The getter and setter of an auto accessor, compiled from a generated class that holds
     /// its backing private field, or `None` after a rejection.
     pub(super) fn compile_auto_accessor_methods(
@@ -12,11 +26,12 @@ impl Compiler<'_> {
         with_depth: u16,
     ) -> Option<(u32, u32)> {
         let backing_id = self.private_name_ids[&(accessor.span.start, accessor.span.end)];
-        let prefix = " ".repeat(self.text.len().saturating_add(1));
-        let source = format!(
-            "{prefix}class __AutoAccessor {{ #backing; get __get() {{ return this.#backing; }} set __set(value) {{ this.#backing = value; }} }}"
+        let source = self.auto_accessor_source();
+        let allocator = Allocator::with_capacity(
+            source
+                .len()
+                .saturating_mul(AUTO_ACCESSOR_ARENA_BYTES_PER_SOURCE_BYTE),
         );
-        let allocator = Allocator::with_capacity(source.len().saturating_mul(6));
         let parsed = self.parse_accessor_source(accessor, &allocator, &source)?;
         let semantic = oxc_semantic::SemanticBuilder::new()
             .with_check_syntax_error(true)
@@ -27,7 +42,7 @@ impl Compiler<'_> {
             return None;
         };
         let methods = get_and_set_methods(class);
-        if methods.len() != 2 || !semantic.diagnostics.is_empty() {
+        if methods.len() != AUTO_ACCESSOR_METHOD_COUNT || !semantic.diagnostics.is_empty() {
             self.reject(accessor.span, "auto-accessor method lowering is invalid");
             return None;
         }

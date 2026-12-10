@@ -1,6 +1,8 @@
 //! The `https` members: dispatch from `Https` to the server, session and request bodies.
 use super::*;
 
+const CONNECTION_OPTIONS_ARGUMENT: usize = 2;
+
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let member = current::<Https>(c)?;
     match member {
@@ -48,7 +50,9 @@ fn server_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Htt
             Ok(this)
         }
         Https::Agent => construct_agent(c, this, at(0)),
-        Https::CreateConnection => create_connection(c, this, at(0), at(1), at(2)),
+        Https::CreateConnection => {
+            create_connection(c, this, at(0), at(1), at(CONNECTION_OPTIONS_ARGUMENT))
+        }
         Https::GetName => {
             let name = name_of(c, this, at(0))?;
             Ok(c.string_rooted(&name))

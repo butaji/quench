@@ -25,6 +25,10 @@ use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
+/// Bytes read per pass when draining the wake pipe.
+#[cfg(not(target_os = "linux"))]
+const DRAIN_CHUNK_BYTES: usize = 256;
+
 type Execute = unsafe extern "C" fn(*mut Env, *mut c_void);
 type Complete = unsafe extern "C" fn(*mut Env, Status, *mut c_void);
 pub(super) type CallJs = unsafe extern "C" fn(*mut Env, NapiValue, *mut c_void, *mut c_void);
@@ -157,7 +161,7 @@ impl WakeSignal {
     #[cfg(not(target_os = "linux"))]
     fn drain_pipe(&self) {
         let mut reader = self.reader.lock().unwrap_or_else(|e| e.into_inner());
-        let mut bytes = [0; 256];
+        let mut bytes = [0; DRAIN_CHUNK_BYTES];
         loop {
             match reader.read(&mut bytes) {
                 Ok(0) => break,

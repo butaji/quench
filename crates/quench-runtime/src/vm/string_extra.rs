@@ -25,6 +25,8 @@ const UTF8_MAX_WIDTH: usize = 4;
 const URI_RESERVED: &[u8] = b";/?:@&=+$,#";
 const URI_UNESCAPED: &[u8] = b"-_.!~*'()";
 const ESCAPE_UNESCAPED: &[u8] = b"@*_+-./";
+/// The code units of a surrogate pair, which decode to one code point.
+const CODE_POINT_PAIR_UNITS: usize = 2;
 
 fn hex_digit(unit: u16) -> Option<u8> {
     let digit = char::from_u32(u32::from(unit))?.to_digit(HEXADECIMAL_RADIX)?;
@@ -125,7 +127,7 @@ fn code_point_at(units: &[u16], index: usize) -> Result<(u32, usize), &'static s
         let code_point = SURROGATE_CODE_POINT_OFFSET
             + ((u32::from(unit) - LEADING_SURROGATE_BASE) << SURROGATE_OFFSET_BITS)
             + (u32::from(trailing) - TRAILING_SURROGATE_BASE);
-        return Ok((code_point, 2));
+        return Ok((code_point, CODE_POINT_PAIR_UNITS));
     }
     if TRAILING_SURROGATES.contains(&unit) {
         return Err(MALFORMED_URI_MESSAGE);
@@ -134,7 +136,7 @@ fn code_point_at(units: &[u16], index: usize) -> Result<(u32, usize), &'static s
 }
 
 fn push_encoded_character(output: &mut String, character: char, component: bool) {
-    let mut utf8 = [0; 4];
+    let mut utf8 = [0; UTF8_MAX_WIDTH];
     for byte in character.encode_utf8(&mut utf8).as_bytes() {
         let unescaped = byte.is_ascii_alphanumeric()
             || URI_UNESCAPED.contains(byte)
@@ -143,7 +145,7 @@ fn push_encoded_character(output: &mut String, character: char, component: bool)
             output.push(*byte as char);
         } else {
             output.push('%');
-            output.push(HEX_DIGITS[(byte >> 4) as usize] as char);
+            output.push(HEX_DIGITS[(byte >> HEX_DIGIT_BITS) as usize] as char);
             output.push(HEX_DIGITS[(byte & HEX_NIBBLE_MASK) as usize] as char);
         }
     }

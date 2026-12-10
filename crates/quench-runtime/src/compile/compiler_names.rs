@@ -87,10 +87,10 @@ impl<'a> Compiler<'a> {
         &mut self,
         scope: &capture_scope::CaptureScope,
     ) -> Vec<crate::bytecode::EvalBinding> {
-        let mut visible = FxHashSet::default();
+        let mut visible = crate::bitset::BitSet::default();
         let mut bindings = self.lexical_capture_bindings(scope, &mut visible);
         for (atom, slot) in scope.iter() {
-            if self.atoms[atom as usize].contains('\0') || !visible.insert(atom) {
+            if self.atoms[atom as usize].contains('\0') || !visible.insert_growing(atom as usize) {
                 continue;
             }
             bindings.push(crate::bytecode::EvalBinding {
@@ -109,7 +109,7 @@ impl<'a> Compiler<'a> {
     fn lexical_capture_bindings(
         &mut self,
         scope: &capture_scope::CaptureScope,
-        visible: &mut FxHashSet<crate::bytecode::Atom>,
+        visible: &mut crate::bitset::BitSet,
     ) -> Vec<crate::bytecode::EvalBinding> {
         let mut bindings = Vec::new();
         for (marker, slot) in scope.iter() {
@@ -122,7 +122,7 @@ impl<'a> Compiler<'a> {
                 continue;
             };
             let atom = self.atom(&name);
-            if !visible.insert(atom) {
+            if !visible.insert_growing(atom as usize) {
                 continue;
             }
             let catch_marker = format!("{CATCH_CAPTURE_PREFIX}{name}");

@@ -16,6 +16,11 @@ pub(crate) fn memory_order() -> std::sync::MutexGuard<'static, ()> {
 
 const MAX_ADDRESS_WAITERS: usize = u32::MAX as usize;
 
+/// The bits of a `u64` that a `width`-byte access fills, from the least significant byte.
+fn low_bytes_mask(width: usize) -> u64 {
+    u64::MAX >> ((size_of::<u64>() - width) * u8::BITS as usize)
+}
+
 /// A waiter's fate; a timeout is not stored, the waiter reads its own clock.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 enum WaitState {
@@ -318,7 +323,7 @@ impl SharedBacking {
         let _order = memory_order();
         let mut s = self.state.lock().map_err(|_| AccessError::Poisoned)?;
         let old = self.load_locked(&s, offset, width)?;
-        let mask = u64::MAX >> ((8 - width) * 8);
+        let mask = low_bytes_mask(width);
         let next = match op {
             Rmw::Add => old.wrapping_add(value),
             Rmw::Sub => old.wrapping_sub(value),
@@ -407,7 +412,7 @@ impl SharedBacking {
         expected: u64,
     ) -> Result<bool, AccessError> {
         let old = self.load_locked(s, offset, width)?;
-        let mask = u64::MAX >> ((8 - width) * 8);
+        let mask = low_bytes_mask(width);
         Ok(old == (expected & mask))
     }
 

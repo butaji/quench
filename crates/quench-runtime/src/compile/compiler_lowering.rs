@@ -419,7 +419,9 @@ impl<'a> Compiler<'a> {
             .iter()
             .filter(|instruction| instruction.op().traits().has(Traits::BINARY_RESULT))
             .count();
-        if live >= 32 && binaries * 3 >= live {
+        if live >= NUMERIC_DISPATCH_MIN_LIVE
+            && binaries * NUMERIC_DISPATCH_SHARE_DENOMINATOR >= live
+        {
             DispatchClass::Numeric
         } else {
             DispatchClass::General
@@ -452,6 +454,11 @@ impl<'a> Compiler<'a> {
 }
 
 /// Whether a definition has no name yet, so the load may infer one for it.
+/// The fewest live instructions a function needs before a numeric dispatch class pays off.
+const NUMERIC_DISPATCH_MIN_LIVE: usize = 32;
+/// Binary-result instructions must be at least one `NUMERIC_DISPATCH_SHARE_DENOMINATOR`th of the live ones.
+const NUMERIC_DISPATCH_SHARE_DENOMINATOR: usize = 3;
+
 fn unnamed_definition(
     name: Option<Atom>,
     inferred_name: Option<Atom>,

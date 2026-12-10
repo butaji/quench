@@ -61,6 +61,10 @@ const JAPANESE_HEISEI_YEAR_OFFSET: i32 = 1_988;
 const JAPANESE_SHOWA_YEAR_OFFSET: i32 = 1_925;
 const JAPANESE_TAISHO_YEAR_OFFSET: i32 = 1_911;
 const JAPANESE_MEIJI_YEAR_OFFSET: i32 = 1_867;
+/// The first ISO year of the Reiwa era, which began on 2019-05-01.
+const JAPANESE_REIWA_START_ISO_YEAR: i32 = 2_019;
+/// The digits in a month code's number, as in `M05`.
+const MONTH_CODE_NUMBER_DIGITS: usize = 2;
 
 /// Calendar identifier to the ICU calendar kind that computes it.
 const CALENDAR_KINDS: &[(&str, AnyCalendarKind)] = &[
@@ -268,7 +272,8 @@ fn parse_month_code(code: &str) -> Option<(u8, bool)> {
     let (digits, leap) = digits
         .strip_suffix('L')
         .map_or((digits, false), |digits| (digits, true));
-    if digits.len() != 2 || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+    if digits.len() != MONTH_CODE_NUMBER_DIGITS || !digits.bytes().all(|byte| byte.is_ascii_digit())
+    {
         return None;
     }
     Some((digits.parse::<u8>().ok()?, leap))

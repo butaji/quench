@@ -236,7 +236,7 @@ impl Exports<'_> {
         ) = (
             call_argument(call, 0),
             call_argument(call, 1),
-            call_argument(call, 2),
+            call_argument(call, DESCRIPTOR_ARGUMENT),
         ) {
             if exported_object(target) && exporting_descriptor(descriptor) {
                 self.names.insert(name.value.to_string());
@@ -357,6 +357,9 @@ impl Exports<'_> {
 
 /// The `index`th argument of `call`, when it is an expression.
 #[cfg(feature = "source")]
+/// The argument position of a `defineProperty` call's descriptor.
+const DESCRIPTOR_ARGUMENT: usize = 2;
+
 fn call_argument<'c, 'a>(call: &'c CallExpression<'a>, index: usize) -> Option<&'c Expression<'a>> {
     call.arguments.get(index).and_then(Argument::as_expression)
 }

@@ -78,9 +78,10 @@ fn neutralize_html_closes(normalized: &mut [u8]) -> bool {
             && lexical.in_code()
             && let Some(comment) = html_close_at(normalized, cursor)
         {
-            normalized[comment..comment + 3].copy_from_slice(b"// ");
+            let end = comment + HTML_CLOSE_MARKER.len();
+            normalized[comment..end].copy_from_slice(HTML_CLOSE_REPLACEMENT);
             changed = true;
-            cursor = comment + 3;
+            cursor = end;
             line_start = false;
             continue;
         }
@@ -92,12 +93,17 @@ fn neutralize_html_closes(normalized: &mut [u8]) -> bool {
 }
 
 /// The index of a `-->` that `cursor` reaches past its leading blanks, if one is there.
+/// The `-->` that opens an HTML close comment, and the `// ` that replaces it in code.
+const HTML_CLOSE_MARKER: &[u8] = b"-->";
+const HTML_CLOSE_REPLACEMENT: &[u8] = b"// ";
+
 fn html_close_at(bytes: &[u8], cursor: usize) -> Option<usize> {
     let mut comment = cursor;
     while matches!(bytes.get(comment), Some(b' ' | b'\t')) {
         comment += 1;
     }
-    (bytes.get(comment..comment.saturating_add(3)) == Some(b"-->" as &[u8])).then_some(comment)
+    (bytes.get(comment..comment.saturating_add(HTML_CLOSE_MARKER.len())) == Some(HTML_CLOSE_MARKER))
+        .then_some(comment)
 }
 
 /// Whether any `-->` follows only spaces and tabs on its line: the one place an HTML-like

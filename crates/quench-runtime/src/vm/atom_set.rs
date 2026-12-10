@@ -77,7 +77,8 @@ impl crate::snapshot::Snap for AtomSet {
 #[derive(Clone, Default)]
 pub struct IndexAtoms {
     dense: Vec<Atom>,
-    sparse: rustc_hash::FxHashMap<u32, Atom>,
+    /// Atoms of indices past `DENSE`, sorted by index.
+    sparse: Vec<(u32, Atom)>,
 }
 
 impl IndexAtoms {
@@ -96,7 +97,11 @@ impl IndexAtoms {
                 .copied()
                 .filter(|&atom| atom != Self::NONE);
         }
-        self.sparse.get(&index).copied()
+        let slot = self
+            .sparse
+            .binary_search_by_key(&index, |&(at, _)| at)
+            .ok()?;
+        Some(self.sparse[slot].1)
     }
 
     /// Records `atom` for `index` unless one is recorded already (the first atom with a text is
@@ -111,7 +116,9 @@ impl IndexAtoms {
                 self.dense[slot] = atom;
             }
         } else {
-            self.sparse.entry(index).or_insert(atom);
+            if let Err(slot) = self.sparse.binary_search_by_key(&index, |&(at, _)| at) {
+                self.sparse.insert(slot, (index, atom));
+            }
         }
     }
 

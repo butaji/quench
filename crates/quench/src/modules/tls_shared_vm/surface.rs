@@ -3,7 +3,10 @@
 //! and the module functions.
 
 use crate::modules::host_members::{accessors, constructor, current, function, members};
-use crate::modules::js::{Context, Outcome, call_method, get, is_nullish, node_state, set};
+use crate::modules::js::{
+    Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, call_method, get, is_nullish, node_state,
+    set,
+};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "surface/alpn.rs"]
@@ -211,7 +214,18 @@ fn context_member(c: &mut Context<'_>, this: RootId, args: &[RootId], surface: S
             let class = get_api(c, "SecureContext")?;
             let existing = c.is_object_rooted(this)? && c.instance_of_rooted(this, class)?;
             let existing = c.boolean(existing);
-            super::facade::initialize(c, undefined, &[this, existing, at(0), at(1), at(2), at(3)])
+            super::facade::initialize(
+                c,
+                undefined,
+                &[
+                    this,
+                    existing,
+                    at(0),
+                    at(1),
+                    at(THIRD_ARGUMENT),
+                    at(FOURTH_ARGUMENT),
+                ],
+            )
         }
         Surface::CreateSecureContext => super::facade::create(c, undefined, &[at(0)]),
         Surface::CreateServer => super::server::create(c, undefined, &[at(0), at(1)]),

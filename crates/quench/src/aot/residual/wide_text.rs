@@ -2,6 +2,8 @@
 //! of units, the byte where a unit starts (`Cursor`), and, for a matcher, its units decoded in one pass that copies
 //! the ASCII runs between its other characters a word at a time.
 
+use super::utf8::{CONTINUATION_MASK, CONTINUATION_TAG};
+
 /// The bytes one ASCII test reads at once, and the high bit of each, which no ASCII byte sets.
 const ASCII_RUN: usize = core::mem::size_of::<u64>();
 const NON_ASCII_BITS: u64 = u64::from_ne_bytes([0x80; ASCII_RUN]);
@@ -19,10 +21,6 @@ pub(super) fn unit_count(text: &str) -> usize {
 
 /// The first UTF-8 lead byte of a four-byte character, a character of two UTF-16 units.
 const FOUR_BYTE_LEAD: u8 = 0xF0;
-
-/// The top two bits of a UTF-8 byte, and their value in a byte that continues a character (`10xxxxxx`).
-const CONTINUATION_MASK: u8 = 0xC0;
-const CONTINUATION_TAG: u8 = 0x80;
 
 /// Whether `byte` continues a UTF-8 character.
 fn is_continuation(byte: u8) -> bool {

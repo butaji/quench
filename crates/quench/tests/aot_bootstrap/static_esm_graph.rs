@@ -11,7 +11,7 @@ fn compile_command_preserves_pooled_source_reflection() {
     let sources = directory.join("sources");
     fs::create_dir_all(&sources).unwrap();
     let entry = write_pooled_source_fixture(&sources);
-    let oracle = pooled_source_oracle(&entry);
+    let oracle = run_node_oracle(&entry);
     let sdk = directory.join("support.jsonl");
     fs::write(&sdk, pinned_support_report()).unwrap();
     let binary = directory.join("program");
@@ -43,20 +43,6 @@ fn write_pooled_source_fixture(sources: &std::path::Path) -> std::path::PathBuf 
     fs::write(sources.join("dep.cjs"), "#!/usr/bin/env node\r\nmodule.exports = function λ(value) { /* 🦀 */\r\n  return value + 'λ';\r\n};\r\n").unwrap();
     fs::write(sources.join("data.json"), "\u{feff}{\"λ\":\"🦀\"}\r\n").unwrap();
     entry
-}
-
-fn pooled_source_oracle(entry: &std::path::Path) -> std::process::Output {
-    use std::process::Command;
-    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-        .arg(entry)
-        .output()
-        .unwrap();
-    assert!(
-        oracle.status.success(),
-        "{}",
-        String::from_utf8_lossy(&oracle.stderr)
-    );
-    oracle
 }
 
 fn compile_pooled_source_entry(

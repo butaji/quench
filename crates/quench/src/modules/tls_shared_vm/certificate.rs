@@ -227,11 +227,15 @@ fn registered_id(object: *mut openssl_sys::ASN1_OBJECT) -> Option<String> {
     (written > 0).then(|| String::from_utf8_lossy(&buffer[..written as usize]).into_owned())
 }
 
+/// ASN.1 universal tags of the string types that OtherName values carry.
+const ASN1_UTF8STRING_TAG: std::ffi::c_int = 12;
+const ASN1_IA5STRING_TAG: std::ffi::c_int = 22;
+
 /// The label and ASN.1 type tag of an OtherName whose OID this module renders.
 fn other_name_kind(oid: &str) -> Option<(&'static str, std::ffi::c_int)> {
     match oid {
-        "1.3.6.1.5.5.7.8.5" => Some(("XmppAddr", 12)),
-        "1.3.6.1.5.5.7.8.7" => Some(("SRVName", 22)),
+        "1.3.6.1.5.5.7.8.5" => Some(("XmppAddr", ASN1_UTF8STRING_TAG)),
+        "1.3.6.1.5.5.7.8.7" => Some(("SRVName", ASN1_IA5STRING_TAG)),
         _ => None,
     }
 }
@@ -274,7 +278,7 @@ fn other_name_value(name: *mut openssl_sys::GENERAL_NAME) -> Option<(String, Str
         return None;
     }
     let text = asn1_text(value.value)?;
-    if expected_type == 22 && !text.is_ascii() {
+    if expected_type == ASN1_IA5STRING_TAG && !text.is_ascii() {
         return None;
     }
     Some((label.to_owned(), text))

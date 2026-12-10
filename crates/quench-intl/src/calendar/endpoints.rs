@@ -127,8 +127,9 @@ pub(super) fn temporal_endpoint_fields(
     TEMPORAL_ENDPOINTS
         .iter()
         .find_map(|(name, iy, im, id, year, month, day, month_code)| {
-            let lower_boundary_projection = (iso_year, iso_month, iso_day) == (-271_821, 4, 20)
-                && (*iy, *im, *id) == (-271_821, 4, 19);
+            let lower_boundary_projection = (iso_year, iso_month, iso_day)
+                == TEMPORAL_MIN_INSTANT_ISO_DATE
+                && (*iy, *im, *id) == TEMPORAL_MIN_ISO_DATE;
             (*name == calendar
                 && ((*iy, *im, *id) == (iso_year, iso_month, iso_day) || lower_boundary_projection))
                 .then(|| {
@@ -179,7 +180,8 @@ pub(super) fn endpoint_era(
 fn era_at_endpoint(calendar: &str, year: i32, iso_year: i32) -> Option<(&'static str, i32)> {
     before_origin_era(calendar, year).or_else(|| {
         if calendar == "japanese" {
-            return (iso_year >= 2019).then_some(("reiwa", year - JAPANESE_REIWA_YEAR_OFFSET));
+            return (iso_year >= JAPANESE_REIWA_START_ISO_YEAR)
+                .then_some(("reiwa", year - JAPANESE_REIWA_YEAR_OFFSET));
         }
         origin_era(calendar).map(|era| (era, year))
     })

@@ -200,13 +200,17 @@ pub(crate) fn temporary_path(name: &str) -> PathBuf {
     Path::new("/tmp").join(format!("quench-{}-{}-{name}", std::process::id(), now_ns()))
 }
 
+/// Newlines that separate the base, the fixture and the runner in one materialized script.
+const JOINING_NEWLINES: usize = 2;
+
 pub(crate) fn materialize_with_runner(file: &Path, runner: &[u8]) -> PathBuf {
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     let path = temporary_path(&format!("v8-v7-{name}"));
     let base = fs::read(Path::new(SUITE_DIR).join("base.js"))
         .unwrap_or_else(|error| fail(&error.to_string()));
     let fixture = fs::read(file).unwrap_or_else(|error| fail(&error.to_string()));
-    let mut source = Vec::with_capacity(base.len() + fixture.len() + runner.len() + 2);
+    let mut source =
+        Vec::with_capacity(base.len() + fixture.len() + runner.len() + JOINING_NEWLINES);
     source.extend_from_slice(&base);
     source.push(b'\n');
     source.extend_from_slice(&fixture);

@@ -1,6 +1,8 @@
 //! The text a message or a string is built in (`quench_text_*`): a static first block every text reuses, then arena
 //! blocks as it grows.
 
+use super::super::utf8::{CONTINUATION_MASK, CONTINUATION_SHIFT, CONTINUATION_TAG, SUPPLEMENTARY};
+
 /// The text a message or a string is built in (`quench_text_*`): its bytes, their length and capacity. It starts in
 /// `TEXT_FIRST`, so building a short text allocates nothing, and moves to a larger arena block as it fills. The
 /// collector reads its block's word as a root.
@@ -209,16 +211,17 @@ pub unsafe extern "C" fn quench_strings_order(left: *const u8, right: *const u8)
     }
 }
 
-/// A UTF-8 continuation byte's tag under its mask, and a lead byte's payload masks by the sequence's length.
-const CONTINUATION_MASK: u8 = 0xC0;
-const CONTINUATION_TAG: u8 = 0x80;
+/// A continuation byte's payload bits.
 const CONTINUATION_PAYLOAD: u32 = 0x3F;
-const CONTINUATION_SHIFT: u32 = 6;
 const TWO_BYTE_LEAD: u8 = 0xE0;
 const THREE_BYTE_LEAD: u8 = 0xF0;
 const TWO_BYTE_PAYLOAD: u32 = 0x1F;
 const THREE_BYTE_PAYLOAD: u32 = 0x0F;
 const FOUR_BYTE_PAYLOAD: u32 = 0x07;
+/// Continuation bytes after the lead byte of a three-byte sequence.
+const THREE_BYTE_CONTINUATIONS: usize = 2;
+/// Continuation bytes after the lead byte of a four-byte sequence.
+const FOUR_BYTE_CONTINUATIONS: usize = 3;
 
 /// The code point whose UTF-8 sequence starts at `bytes`.
 ///
@@ -231,8 +234,8 @@ unsafe fn code_point(bytes: *const u8) -> u32 {
         let (continuations, payload) = match lead {
             _ if lead < CONTINUATION_TAG => return u32::from(lead),
             _ if lead < TWO_BYTE_LEAD => (1, TWO_BYTE_PAYLOAD),
-            _ if lead < THREE_BYTE_LEAD => (2, THREE_BYTE_PAYLOAD),
-            _ => (3, FOUR_BYTE_PAYLOAD),
+            _ if lead < THREE_BYTE_LEAD => (THREE_BYTE_CONTINUATIONS, THREE_BYTE_PAYLOAD),
+            _ => (FOUR_BYTE_CONTINUATIONS, FOUR_BYTE_PAYLOAD),
         };
         let mut point = u32::from(lead) & payload;
         for at in 1..=continuations {
@@ -245,7 +248,6 @@ unsafe fn code_point(bytes: *const u8) -> u32 {
 /// The first unit's surrogates, the Basic Multilingual Plane's end, and how far a key moves the BMP's units past the
 /// surrogates above every supplementary code point's key.
 const SURROGATES: u32 = 0xD800;
-const SUPPLEMENTARY: u32 = 0x1_0000;
 const PAST_SURROGATES: u32 = 0x10_0000;
 
 /// A key that orders code points as their UTF-16 units do: below the surrogates a unit is the code point; a

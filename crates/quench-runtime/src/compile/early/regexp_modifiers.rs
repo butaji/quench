@@ -1,5 +1,9 @@
 use super::*;
 
+/// The bytes an escape spans (`\` and the escaped character) and the `(?` that opens a group.
+const ESCAPE_LENGTH: usize = 2;
+const GROUP_OPENER_LENGTH: usize = 2;
+
 pub(in crate::compile) fn block_early_error(program: &Program<'_>, strict: bool) -> Option<String> {
     validate_nested(&program.body, strict)
 }
@@ -80,7 +84,7 @@ pub(super) fn validate_modifier_groups(pattern: &str, nested_classes: bool) -> R
     let mut class_depth = 0usize;
     while index + 1 < bytes.len() {
         if bytes[index] == b'\\' {
-            index += 2;
+            index += ESCAPE_LENGTH;
             continue;
         }
         if class_depth > 0 || bytes[index] == b'[' {
@@ -92,7 +96,7 @@ pub(super) fn validate_modifier_groups(pattern: &str, nested_classes: bool) -> R
             index += 1;
             continue;
         }
-        index = match group_resume(pattern, index + 2)? {
+        index = match group_resume(pattern, index + GROUP_OPENER_LENGTH)? {
             Some(next) => next,
             None => return Ok(()),
         };

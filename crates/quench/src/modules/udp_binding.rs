@@ -131,23 +131,39 @@ pub(crate) fn bind4(c: &mut Context<'_>, r: RootId, a: &[RootId]) -> Result<Root
 pub(crate) fn bind6(c: &mut Context<'_>, r: RootId, a: &[RootId]) -> Result<RootId, RootedError> {
     bind(c, r, a, true)
 }
+/// Argument count of a send with a destination, and the slots of its port, address and flag.
+const SEND_ARGUMENT_COUNT: usize = 6;
+const SEND_PORT_ARGUMENT: usize = 3;
+const SEND_ADDRESS_ARGUMENT: usize = 4;
+const SEND_CALLBACK_ARGUMENT: usize = 5;
+/// The callback flag of a send without a destination sits where the port would.
+const SEND_WITHOUT_DESTINATION_FLAG_ARGUMENT: usize = 3;
+
 /// Destination and callback flag of a send request; `None` when the address is invalid.
 fn send_target(
     c: &mut Context<'_>,
     args: &[RootId],
     ipv6: bool,
 ) -> Result<Option<(Option<SocketAddr>, bool)>, RootedError> {
-    if args.len() != 6 {
+    if args.len() != SEND_ARGUMENT_COUNT {
         let callback = args
-            .get(3)
+            .get(SEND_WITHOUT_DESTINATION_FLAG_ARGUMENT)
             .copied()
             .is_some_and(|r| c.rooted_value(r).and_then(|v| v.as_bool()) == Some(true));
         return Ok(Some((None, callback)));
     }
-    let Some(address) = address(c, &[args[4], args[3]], ipv6)? else {
+    let Some(address) = address(
+        c,
+        &[args[SEND_ADDRESS_ARGUMENT], args[SEND_PORT_ARGUMENT]],
+        ipv6,
+    )?
+    else {
         return Ok(None);
     };
-    Ok(Some((Some(address), c.truthy_rooted(args[5])?)))
+    Ok(Some((
+        Some(address),
+        c.truthy_rooted(args[SEND_CALLBACK_ARGUMENT])?,
+    )))
 }
 
 fn release_send_token(c: &mut Context<'_>, token: SendToken) {

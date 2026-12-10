@@ -53,11 +53,14 @@ pub(crate) fn derive(
 }
 
 /// The Argon2 variant a Node algorithm number names.
+/// Argon2's type numbers: the variant the provider's `type` parameter names.
+const ARGON2ID_TYPE: u32 = 2;
+
 fn algorithm_name(algorithm: u32) -> Result<&'static CStr, ErrorStack> {
     match algorithm {
         0 => Ok(c"ARGON2D"),
         1 => Ok(c"ARGON2I"),
-        2 => Ok(c"ARGON2ID"),
+        ARGON2ID_TYPE => Ok(c"ARGON2ID"),
         _ => Err(ErrorStack::get()),
     }
 }

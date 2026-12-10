@@ -278,8 +278,8 @@ fn leading_separator_run(first: &[char]) -> (usize, bool) {
         slash_count += 1;
         if first.len() > 1 && shared::is_path_separator(first[1]) {
             slash_count += 1;
-            if first.len() > 2 {
-                if shared::is_path_separator(first[2]) {
+            if first.len() > win32::UNC_PREFIX_LEN {
+                if shared::is_path_separator(first[win32::UNC_PREFIX_LEN]) {
                     slash_count += 1;
                 } else {
                     needs_replace = false;
@@ -297,7 +297,7 @@ fn collapse_leading_separators(joined: &str, mut slash_count: usize) -> String {
     while slash_count < jchars.len() && shared::is_path_separator(jchars[slash_count]) {
         slash_count += 1;
     }
-    if slash_count >= 2 {
+    if slash_count >= win32::UNC_PREFIX_LEN {
         format!("\\{}", jchars[slash_count..].iter().collect::<String>())
     } else {
         joined.to_owned()

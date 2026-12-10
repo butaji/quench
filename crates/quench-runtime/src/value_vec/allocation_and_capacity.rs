@@ -287,12 +287,14 @@ impl ValueArena {
             values
                 .into_iter()
                 .enumerate()
-                .map(|(slot, value)| (slot as u32, value))
-                .collect(),
+                .map(|(slot, value)| (slot as u32, value)),
         )
     }
 
-    pub(super) fn insert_dictionary(&mut self, slots: FxHashMap<u32, Value>) -> u32 {
+    pub(super) fn insert_dictionary(
+        &mut self,
+        slots: impl IntoIterator<Item = (u32, Value)>,
+    ) -> u32 {
         let id = self.free_dictionaries.pop().unwrap_or_else(|| {
             let id = self.next_dictionary;
             self.next_dictionary = id
@@ -301,7 +303,7 @@ impl ValueArena {
             assert!(id <= START_MASK, "property dictionary table exhausted");
             id
         });
-        self.dictionaries.insert(id, slots);
+        self.dictionaries.insert(id, slots.into_iter().collect());
         id
     }
 

@@ -2,10 +2,12 @@ use super::{Profile, dispatch_opcodes};
 use crate::bytecode::{DispatchClass, Op, ResidualProgram};
 
 const PAIRS: usize = Op::COUNT * Op::COUNT;
+/// The dispatch classes a profile splits its matrix by: general and numeric code.
+const DISPATCH_CLASS_COUNT: usize = 2;
 
 struct Matrix {
-    pairs: [[u64; PAIRS]; 2],
-    boundaries: [[u64; Op::COUNT]; 2],
+    pairs: [[u64; PAIRS]; DISPATCH_CLASS_COUNT],
+    boundaries: [[u64; Op::COUNT]; DISPATCH_CLASS_COUNT],
 }
 
 fn derive(profile: &Profile, program_id: u32, program: &ResidualProgram) -> Matrix {
@@ -21,9 +23,12 @@ fn adjacent_pairs(
     profile: &Profile,
     program_id: u32,
     program: &ResidualProgram,
-) -> ([[u64; PAIRS]; 2], [[u64; Op::COUNT]; 2]) {
-    let mut pairs = [[0; PAIRS]; 2];
-    let mut outgoing = [[0; Op::COUNT]; 2];
+) -> (
+    [[u64; PAIRS]; DISPATCH_CLASS_COUNT],
+    [[u64; Op::COUNT]; DISPATCH_CLASS_COUNT],
+) {
+    let mut pairs = [[0; PAIRS]; DISPATCH_CLASS_COUNT];
+    let mut outgoing = [[0; Op::COUNT]; DISPATCH_CLASS_COUNT];
     for (&(site_program, function_id, pc), &count) in &profile.pair_sites {
         if site_program != program_id {
             continue;
@@ -40,7 +45,11 @@ fn adjacent_pairs(
     (pairs, outgoing)
 }
 
-fn assert_program_pairs(profile: &Profile, program_id: u32, pairs: &[[u64; PAIRS]; 2]) {
+fn assert_program_pairs(
+    profile: &Profile,
+    program_id: u32,
+    pairs: &[[u64; PAIRS]; DISPATCH_CLASS_COUNT],
+) {
     let program_pairs = profile
         .pairs
         .get(program_id as usize)
@@ -57,12 +66,12 @@ fn assert_program_pairs(profile: &Profile, program_id: u32, pairs: &[[u64; PAIRS
 
 /// Non-sequential boundary executions: targets that no pair leads into.
 fn boundaries(
-    targets: &[[u64; Op::COUNT]; 2],
-    pairs: &[[u64; PAIRS]; 2],
-    outgoing: &[[u64; Op::COUNT]; 2],
-) -> [[u64; Op::COUNT]; 2] {
-    let mut boundaries = [[0; Op::COUNT]; 2];
-    for class in 0..2 {
+    targets: &[[u64; Op::COUNT]; DISPATCH_CLASS_COUNT],
+    pairs: &[[u64; PAIRS]; DISPATCH_CLASS_COUNT],
+    outgoing: &[[u64; Op::COUNT]; DISPATCH_CLASS_COUNT],
+) -> [[u64; Op::COUNT]; DISPATCH_CLASS_COUNT] {
+    let mut boundaries = [[0; Op::COUNT]; DISPATCH_CLASS_COUNT];
+    for class in 0..DISPATCH_CLASS_COUNT {
         for opcode in 0..Op::COUNT {
             boundaries[class][opcode] = targets[class][opcode]
                 .checked_sub(outgoing[class][opcode])

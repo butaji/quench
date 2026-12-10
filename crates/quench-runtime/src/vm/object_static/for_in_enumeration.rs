@@ -1,6 +1,7 @@
 //! Object static builtins: for in enumeration.
 
 use super::*;
+use crate::bitset::BitSet;
 
 impl Vm {
     /// The for-in key snapshot of `object` (`Vm::for_in_start`): every enumerable string key
@@ -19,9 +20,7 @@ impl Vm {
             return Ok(keys);
         }
         let mut visited_objects = FxHashMap::default();
-        // `JsString` caches its flattened units in a `OnceCell`; `Hash` and `Eq` read only the units.
-        #[allow(clippy::mutable_key_type)]
-        let mut visited_names = FxHashSet::default();
+        let mut visited_names = BitSet::default();
         let mut keys = Vec::new();
         let mut own_keys = Vec::new();
         let outcome = (|| {
@@ -62,7 +61,7 @@ impl Vm {
         p: &ResidualProgram,
         object: Value,
         visited_objects: &mut FxHashMap<Value, crate::heap::RootId>,
-        visited_names: &mut FxHashSet<Atom>,
+        visited_names: &mut BitSet,
         keys: &mut Vec<crate::heap::RootId>,
         own_keys: &mut Vec<crate::heap::RootId>,
     ) -> Result<(), JsError> {
@@ -90,14 +89,14 @@ impl Vm {
     fn collect_ordinary_for_in_names(
         &mut self,
         object: Value,
-        visited_names: &mut FxHashSet<Atom>,
+        visited_names: &mut BitSet,
         keys: &mut Vec<RootId>,
     ) {
         // No guest code runs for an ordinary object, so its names are held unrooted
         // until each is rooted as a key.
         for (atom, enumerable) in self.for_in_ordinary_names(object) {
             let name = self.atom_string(atom);
-            if !self.heap.is_string(name) || !visited_names.insert(atom) {
+            if !self.heap.is_string(name) || !visited_names.insert_growing(atom as usize) {
                 continue;
             }
             if enumerable {
@@ -113,7 +112,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         current_root: RootId,
-        visited_names: &mut FxHashSet<Atom>,
+        visited_names: &mut BitSet,
         keys: &mut Vec<RootId>,
         own_keys: &mut Vec<RootId>,
     ) -> Result<(), JsError> {
@@ -127,7 +126,7 @@ impl Vm {
             let Some(name) = self.string_key_atom(self.heap.root_value(*key).unwrap()) else {
                 continue;
             };
-            if visited_names.contains(&name) {
+            if visited_names.contains(name as usize) {
                 continue;
             }
             let Some(enumerable) =
@@ -135,7 +134,7 @@ impl Vm {
             else {
                 continue;
             };
-            visited_names.insert(name);
+            visited_names.insert_growing(name as usize);
             if enumerable {
                 keys.push(self.heap.root(self.heap.root_value(*key).unwrap()));
             }

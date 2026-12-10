@@ -5,6 +5,12 @@ use super::super::{
 };
 use super::*;
 
+/// The slot of each time field in `TimeComposer::components`, which is also how many fields precede it.
+const HOUR_SLOT: usize = 0;
+const MINUTE_SLOT: usize = 1;
+const SECOND_SLOT: usize = 2;
+const MILLISECOND_SLOT: usize = 3;
+
 #[derive(Default)]
 pub(super) struct DayComposer {
     components: Vec<i64>,
@@ -26,7 +32,11 @@ impl DayComposer {
         }
         self.components
             .resize(DAY_COMPONENT_COUNT, DEFAULT_DAY_COMPONENT);
-        let [first, second, third] = [self.components[0], self.components[1], self.components[2]];
+        let [first, second, third] = [
+            self.components[0],
+            self.components[1],
+            self.components[DAY_COMPONENT_COUNT - 1],
+        ];
         let (year, month, day) = match self.named_month {
             None if !is_day(first) => (first, second, third),
             None => (third, first, second),
@@ -69,9 +79,9 @@ impl TimeComposer {
 
     pub(super) fn is_expecting(&self, value: i64) -> bool {
         match self.components.len() {
-            1 => is_minute(value),
-            2 => (0..=MAX_SECOND).contains(&value),
-            3 => (0..=MAX_MILLISECOND).contains(&value),
+            MINUTE_SLOT => is_minute(value),
+            SECOND_SLOT => (0..=MAX_SECOND).contains(&value),
+            MILLISECOND_SLOT => (0..=MAX_MILLISECOND).contains(&value),
             _ => false,
         }
     }
@@ -95,10 +105,10 @@ impl TimeComposer {
     pub(super) fn write(mut self, output: &mut [f64; DATE_COMPONENT_COUNT]) -> bool {
         self.components.resize(TIME_COMPONENT_COUNT, 0);
         let [mut hour, minute, second, millisecond] = [
-            self.components[0],
-            self.components[1],
-            self.components[2],
-            self.components[3],
+            self.components[HOUR_SLOT],
+            self.components[MINUTE_SLOT],
+            self.components[SECOND_SLOT],
+            self.components[MILLISECOND_SLOT],
         ];
         if let Some(offset) = self.hour_offset {
             if !(0..=MAX_HOUR_12).contains(&hour) {

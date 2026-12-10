@@ -25,6 +25,8 @@ use options::{clone_options, validate_encoding};
 use registration::register;
 
 const FIRST_WATCH_ID: u64 = 1;
+/// The position of `watch`'s listener argument.
+pub(crate) const LISTENER_ARGUMENT: usize = 2;
 const MAX_WATCH_ID: u64 = (1_u64 << f64::MANTISSA_DIGITS) - 1;
 
 #[derive(Clone, Copy)]
@@ -258,7 +260,10 @@ fn watch_listener(
     if context.is_callable_rooted(raw_options)? {
         return Ok(raw_options);
     }
-    Ok(args.get(2).copied().unwrap_or_else(|| context.undefined()))
+    Ok(args
+        .get(LISTENER_ARGUMENT)
+        .copied()
+        .unwrap_or_else(|| context.undefined()))
 }
 
 /// Fills in the watch defaults and returns whether the watcher keeps the loop alive.

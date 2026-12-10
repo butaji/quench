@@ -1,3 +1,4 @@
+use crate::bitset::BitSet;
 use crate::bytecode::{Function, Traits};
 
 /// The instruction counts a census reports, summed over every function.
@@ -13,7 +14,7 @@ struct Traffic {
 pub(super) fn report(functions: &[Function]) {
     let mut captured = functions
         .iter()
-        .map(|function| vec![false; function.locals as usize])
+        .map(|function| BitSet::new(function.locals as usize))
         .collect::<Vec<_>>();
     let mut defining_closures = vec![0usize; functions.len()];
     let Traffic {
@@ -29,7 +30,10 @@ pub(super) fn report(functions: &[Function]) {
         .filter(|(_, closures)| **closures != 0)
         .map(|(id, _)| functions[id].locals as usize)
         .sum::<usize>();
-    let captured_slots = captured.iter().flatten().filter(|slot| **slot).count();
+    let captured_slots = captured
+        .iter()
+        .map(|slots| slots.iter().count())
+        .sum::<usize>();
     let closures_without_direct_free_variables = closures_without_direct_free_variables(functions);
     eprintln!(
         "{{\"kind\":\"quench-capture-census\",\"functions\":{},\"closure_sites\":{},\"defining_functions\":{},\"promoted_slots\":{promoted_slots},\"captured_slots\":{captured_slots},\"avoidable_slots\":{},\"promoted_bytes\":{},\"captured_bytes\":{},\"environment_loads\":{environment_loads},\"environment_stores\":{environment_stores},\"capture_loads\":{capture_loads},\"capture_stores\":{capture_stores},\"max_capture_depth\":{max_depth},\"closures_without_direct_free_variables\":{closures_without_direct_free_variables}}}",
@@ -48,7 +52,7 @@ pub(super) fn report(functions: &[Function]) {
 /// Counts each function's instructions by kind, marking the slots of the owners its captures address.
 fn scan_traffic(
     functions: &[Function],
-    captured: &mut [Vec<bool>],
+    captured: &mut [BitSet],
     defining_closures: &mut [usize],
 ) -> Traffic {
     let mut traffic = Traffic::default();
@@ -69,7 +73,7 @@ fn scan_traffic(
                 if let Some(owner) = ancestor(functions, id, depth + 1) {
                     let slot = usize::from(instruction.capture_slot());
                     if slot < captured[owner].len() {
-                        captured[owner][slot] = true;
+                        captured[owner].insert(slot);
                     }
                 }
             }

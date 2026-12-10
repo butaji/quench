@@ -10,6 +10,8 @@ use std::ffi::{c_char, c_int, c_void};
 const HKDF_COUNTER_VALUES: usize = u8::MAX as usize;
 // OpenSSL kdf.h's EVP_KDF_HKDF_MODE_EXPAND_ONLY, not the EVP_PKEY mode ABI.
 const HKDF_EXPAND_ONLY: c_int = 2;
+/// The parameters an HKDF call passes: mode, digest, key, info and the end marker.
+const HKDF_PARAM_SLOTS: usize = 5;
 unsafe extern "C" {
     fn HMAC(
         md: *const EVP_MD,
@@ -107,7 +109,7 @@ fn expand_params(
     pseudorandom_length: usize,
     info: &[u8],
 ) -> Vec<OSSL_PARAM> {
-    let mut params = Vec::with_capacity(5);
+    let mut params = Vec::with_capacity(HKDF_PARAM_SLOTS);
     unsafe {
         params.push(OSSL_PARAM_construct_int(c"mode".as_ptr(), mode));
         params.push(OSSL_PARAM_construct_utf8_string(

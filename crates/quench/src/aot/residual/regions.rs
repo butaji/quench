@@ -3,6 +3,7 @@
 //! (`replay_support::arena`), or keeps an object it builds once in its frame (`Emitter::allocate`).
 use super::heap::{Facts, written_object};
 use super::kinds::{FunctionKinds, Val};
+use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{ImmediateRole, Traits, WideInstruction};
 
 /// Marks each function that owns the objects it and its callees allocate: one that constructs,
@@ -32,9 +33,9 @@ pub(super) fn mark_regions(
     // the push edge allocates the values of an array that outlives the function, a format edge its text, and a record outlives it in its closures (an
     // arena release at its return would free them).
     let pushes = pushing(bodies, functions, facts);
-    for (kinds, pushes) in functions.iter_mut().zip(pushes) {
+    for (index, kinds) in functions.iter_mut().enumerate() {
         if let Some(kinds) = kinds {
-            kinds.regions.function &= !pushes;
+            kinds.regions.function &= !pushes.contains(index);
             kinds.regions.dies_at_return = kinds.regions.function;
         }
     }
@@ -115,13 +116,13 @@ fn pushing(
     bodies: &super::bodies::Bodies,
     functions: &[Option<FunctionKinds>],
     facts: &Facts,
-) -> Vec<bool> {
+) -> BitSet {
     let calls: Vec<(bool, Vec<u32>, bool)> = functions
         .iter()
         .enumerate()
         .map(|(index, kinds)| function_calls(bodies, index as u32, kinds.as_ref(), facts))
         .collect();
-    let pushes = calls.iter().map(|(push, ..)| *push).collect();
+    let pushes = BitSet::from_fn(calls.len(), |index| calls[index].0);
     settle_pushes(&calls, pushes)
 }
 
@@ -209,20 +210,17 @@ fn union_method_targets(
 
 /// Settles which functions push: a function that calls a pushing one, or any function where a union's method may
 /// reach one, pushes too, until no function changes.
-fn settle_pushes(calls: &[(bool, Vec<u32>, bool)], mut pushes: Vec<bool>) -> Vec<bool> {
+fn settle_pushes(calls: &[(bool, Vec<u32>, bool)], mut pushes: BitSet) -> BitSet {
     loop {
-        let anyone = pushes.iter().any(|push| *push);
-        let next: Vec<bool> = calls
-            .iter()
-            .zip(&pushes)
-            .map(|((_, callees, any), push)| {
-                *push
-                    || (*any && anyone)
-                    || callees
-                        .iter()
-                        .any(|callee| pushes.get(*callee as usize) == Some(&true))
-            })
-            .collect();
+        let anyone = !pushes.is_empty();
+        let next = BitSet::from_fn(calls.len(), |index| {
+            let (_, callees, any) = &calls[index];
+            pushes.contains(index)
+                || (*any && anyone)
+                || callees
+                    .iter()
+                    .any(|callee| pushes.contains(*callee as usize))
+        });
         if next == pushes {
             return pushes;
         }

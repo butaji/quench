@@ -40,14 +40,22 @@ fn only_trivia(source: &str) -> bool {
 }
 
 /// Skips a `//` comment body from `index` to its line terminator; `None` on invalid UTF-8 boundaries.
+/// The bytes of a comment delimiter: `//`, `/*` or `*/`.
+const COMMENT_DELIMITER_LENGTH: usize = 2;
+/// The UTF-8 bytes that begin U+2028 and U+2029, which end a line comment as a line break does.
+const LINE_SEPARATOR_PREFIX: [u8; 2] = [0xe2, 0x80];
+
 fn trivia_line_comment_end(source: &str, mut index: usize) -> Option<usize> {
     let bytes = source.as_bytes();
     while index < bytes.len() {
         if matches!(bytes[index], b'\n' | b'\r') {
             break;
         }
-        if bytes[index..].starts_with(&[0xe2, 0x80])
-            && matches!(bytes.get(index + 2), Some(0xa8 | 0xa9))
+        if bytes[index..].starts_with(&LINE_SEPARATOR_PREFIX)
+            && matches!(
+                bytes.get(index + LINE_SEPARATOR_PREFIX.len()),
+                Some(0xa8 | 0xa9)
+            )
         {
             break;
         }
@@ -59,10 +67,10 @@ fn trivia_line_comment_end(source: &str, mut index: usize) -> Option<usize> {
 
 /// Skips a `/* */` comment starting at `index`; `None` when it is unterminated.
 fn trivia_block_comment_end(bytes: &[u8], index: usize) -> Option<usize> {
-    let end = bytes[index + 2..]
-        .windows(2)
+    let end = bytes[index + COMMENT_DELIMITER_LENGTH..]
+        .windows(COMMENT_DELIMITER_LENGTH)
         .position(|window| window == b"*/")?;
-    Some(index + end + 4)
+    Some(index + end + COMMENT_DELIMITER_LENGTH + COMMENT_DELIMITER_LENGTH)
 }
 
 // ECMAScript WhiteSpace includes Unicode Space_Separator characters; Rust additionally

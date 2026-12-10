@@ -1,5 +1,6 @@
 //! TLS session queries behind `getTLS*`-style accessors, materialized as guest values.
 use super::*;
+use crate::modules::js::THIRD_ARGUMENT;
 
 unsafe extern "C" {
     fn SSL_SESSION_get0_ticket(
@@ -34,7 +35,7 @@ pub(crate) fn info(
     let name = context.to_string(args[1])?;
     let shared = node_state(context);
     let detailed = args
-        .get(2)
+        .get(THIRD_ARGUMENT)
         .and_then(|root| context.rooted_value(*root))
         .and_then(|value| value.as_bool())
         .unwrap_or(false);

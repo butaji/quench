@@ -1,5 +1,6 @@
 //! The TLS socket constructor: the net.Socket base, the TLS session, and wrapped transports.
 use super::*;
+use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT};
 
 pub(crate) fn construct(
     context: &mut NativeContext<'_>,
@@ -7,8 +8,8 @@ pub(crate) fn construct(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let receiver = args[0];
-    let wrapped = args[2];
-    let options = args[3];
+    let wrapped = args[THIRD_ARGUMENT];
+    let options = args[FOURTH_ARGUMENT];
     let is_server = get(context, options, "isServer")?;
     if context.truthy_rooted(is_server)? {
         check_sni_callback(context, options)?;

@@ -57,6 +57,9 @@ fn canonicalize_zh_grandfathered(mut parts: Vec<String>) -> Vec<String> {
     parts
 }
 
+/// The two variant subtags `hepburn heploc`, which canonicalize to one `alalc97`.
+const HEPBURN_HEPLOC_PAIR: usize = 2;
+
 pub(super) fn canonicalize_variant_aliases(parts: &[String]) -> Vec<String> {
     let mut result = Vec::new();
     let mut index = 0;
@@ -72,7 +75,7 @@ pub(super) fn canonicalize_variant_aliases(parts: &[String]) -> Vec<String> {
                 .is_some_and(|part| part.eq_ignore_ascii_case("heploc"))
         {
             result.push("alalc97".to_string());
-            index += 2;
+            index += HEPBURN_HEPLOC_PAIR;
         } else {
             result.push(parts[index].to_ascii_lowercase());
             index += 1;

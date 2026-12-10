@@ -21,19 +21,22 @@ pub(crate) fn summary(rounds: &[RoundRecord], engine: &str) -> EngineSummary {
     }
 }
 
+/// The element at `len / UPPER_MEDIAN_DIVISOR` of a sorted sample is its upper median.
+const UPPER_MEDIAN_DIVISOR: usize = 2;
+
 pub(crate) fn median_f64(mut values: Vec<f64>) -> Option<f64> {
     values.sort_by(f64::total_cmp);
-    values.get(values.len() / 2).copied()
+    values.get(values.len() / UPPER_MEDIAN_DIVISOR).copied()
 }
 
 pub(crate) fn median_u64(mut values: Vec<u64>) -> Option<u64> {
     values.sort_unstable();
-    values.get(values.len() / 2).copied()
+    values.get(values.len() / UPPER_MEDIAN_DIVISOR).copied()
 }
 
 pub(crate) fn median_u128(mut values: Vec<u128>) -> Option<u128> {
     values.sort_unstable();
-    values.get(values.len() / 2).copied()
+    values.get(values.len() / UPPER_MEDIAN_DIVISOR).copied()
 }
 
 pub(crate) fn now_ns() -> u128 {
