@@ -154,7 +154,6 @@ impl Vm {
         let Some(native) = self.regexp_protocol_native(method) else {
             return self.call_value(p, method, receiver, args);
         };
-        self.profile.call_target(0, args.len());
         self.push_host_frame(
             method,
             Value::UNDEFINED,

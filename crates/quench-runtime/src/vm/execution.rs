@@ -173,15 +173,15 @@ impl Vm {
         self.finish_main_module(program, &result)?;
         if drain_jobs {
             let jobs = self.drain_jobs(program);
-            self.report_execution(program);
+            self.report_execution();
             jobs?;
         }
         result
     }
 
     #[inline]
-    pub(crate) fn finish_deferred_execution(&mut self, program: &ResidualProgram) {
-        self.report_execution(program);
+    pub(crate) fn finish_deferred_execution(&mut self) {
+        self.report_execution();
     }
 
     /// The host as its own type (the VM holds it erased).

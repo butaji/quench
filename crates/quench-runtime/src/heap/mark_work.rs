@@ -137,16 +137,7 @@ impl Heap {
                 self.trace_environment_edges(ctx.environments, ctx.work);
                 continue;
             };
-            #[cfg(feature = "profile-aggregate")]
-            {
-                self.gc_profile.work_items += 1;
-            }
             self.mark_value(value, ctx);
-            #[cfg(feature = "profile-aggregate")]
-            {
-                self.gc_profile.max_worklist =
-                    self.gc_profile.max_worklist.max(ctx.work.len() as u64);
-            }
         }
     }
 }

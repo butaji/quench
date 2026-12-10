@@ -168,16 +168,13 @@ fn finish_emission(
 }
 
 /// The literal of a data script that its parse admits as an empty one (`data_literal`): none
-/// for a text that is not a data script. Replay verification compares the tree with one parsed
-/// from the text, so it keeps the text.
+/// for a text that is not a data script.
 fn located_literal(
     request: &SourceRequest<'_>,
     normalized: &str,
     data_literals: DataLiterals,
 ) -> Option<data_literal::DataLiteral> {
-    (data_literals == DataLiterals::Admitted
-        && !request.source_type.is_typescript()
-        && !cfg!(feature = "verify-replay"))
+    (data_literals == DataLiterals::Admitted && !request.source_type.is_typescript())
     .then(|| data_literal::locate(normalized))
     .flatten()
 }

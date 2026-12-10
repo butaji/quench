@@ -58,7 +58,7 @@ impl Heap {
         slots: usize,
     ) -> Value {
         let shape = header.shape();
-        if values.len() <= INLINE_PROPERTY_COUNT || cfg!(feature = "profile-aggregate") {
+        if values.len() <= INLINE_PROPERTY_COUNT {
             return self.alloc_object_with_properties(proto, shape, values);
         }
         self.properties.assert_shape_length(shape, values.len());
@@ -85,8 +85,6 @@ impl Heap {
             array.replace_property_storage(properties, inline_properties, &mut self.properties);
         self.properties.release(previous);
         let value = self.alloc_array(array);
-        #[cfg(feature = "profile-memory")]
-        self.note_object_slots(value, values.len());
         value
     }
 
@@ -111,8 +109,6 @@ impl Heap {
             object.replace_property_storage(properties, inline_properties, arena)
         };
         self.properties.release(previous);
-        #[cfg(feature = "profile-memory")]
-        self.note_object_slots(owner, values.len());
     }
 
     #[quench_macros::test_visible]

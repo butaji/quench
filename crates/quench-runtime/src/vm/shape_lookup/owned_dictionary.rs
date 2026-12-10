@@ -207,7 +207,6 @@ impl Vm {
                 ShapeTransition::Dictionary { trigger },
                 next_storage_len,
             );
-            self.profile.dictionary_transition(trigger);
         }
         if let Some(key) = key.filter(|_| !is_owned(&self.shapes[next as usize])) {
             self.shape

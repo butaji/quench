@@ -36,8 +36,6 @@ pub mod specialize;
 pub mod specializer;
 #[cfg(unix)]
 pub use engine_types::NativeFaultHandler;
-#[cfg(feature = "profile-native-ops")]
-pub mod native_op_profile;
 pub use jit_backend::{IsaBaseline, NativeTarget};
 pub mod shape_stability;
 pub mod shape_transitions;
@@ -66,8 +64,6 @@ use crate::bytecode::{
     Atom, AtomTable, Constant, DispatchClass, FieldBase, Instr, LEXICAL_THIS_BINDING,
     NEW_TARGET_BINDING, Op, Operand, Register, ResidualProgram, WideInstruction,
 };
-#[cfg(feature = "profile-memory")]
-use crate::heap::CellKind;
 use crate::heap::{
     CallSiteLocation, CallSiteName, CallSiteRecord, Cell, CollectionStorage, FunctionKind,
     FunctionRecord, GcTraceKind, Heap, IteratorConsumer, IteratorHelper, IteratorKind,
@@ -75,7 +71,6 @@ use crate::heap::{
     WeakHandle,
 };
 use crate::host::{CapabilityId, Host, HostContext};
-use crate::profile::{CallSource, Profile, TerminalCall};
 use crate::staged::add_plan::{
     AddSite, Transition, concrete_add_property, concrete_add_property_held,
     concrete_set_function_name,
@@ -414,7 +409,6 @@ pub struct Vm {
     /// the field cache table's moves (`CacheEpochs::field_entries`), which a run that kept a
     /// pointer into the table across code that may install a program compares.
     pub cache_epochs: cache_epochs::CacheEpochs,
-    profile: Profile,
     shapes: Vec<Shape>,
     /// Facts derived from shapes, which shape compaction and field-cache invalidation reset.
     shape: ShapeLayouts,
@@ -669,8 +663,6 @@ pub struct MethodSites {
     /// The inline method-cache sites that may hold an entry for each atom: a superset, pushed
     /// when a site first records the atom, so invalidating an atom visits only its sites.
     cache_sites: FxHashMap<Atom, Vec<u32>>,
-    #[cfg(feature = "profile-aggregate")]
-    invalidated: FxHashMap<MethodCacheKey, InvalidatedMethod>,
 }
 
 /// Job queue state: the running queue's programs and flags, async waiters and kept-alive targets.

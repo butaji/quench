@@ -1,23 +1,6 @@
 use super::*;
 
 impl Heap {
-    #[cfg(feature = "profile-memory")]
-    pub(crate) fn slot_slab_census(&self) -> (usize, usize, usize) {
-        let complete_slabs = self.slots.len() / SLOTS_PER_SLAB;
-        let fully_free_slabs = self
-            .free_by_slab
-            .iter()
-            .take(complete_slabs)
-            .filter(|free| free.len() == SLOTS_PER_SLAB)
-            .count();
-        let partial_slabs = self
-            .free_by_slab
-            .iter()
-            .take(complete_slabs)
-            .filter(|free| !free.is_empty() && free.len() < SLOTS_PER_SLAB)
-            .count();
-        (complete_slabs, fully_free_slabs, partial_slabs)
-    }
     #[cfg(debug_assertions)]
     pub(super) fn debug_verify_full(
         &mut self,
@@ -28,8 +11,6 @@ impl Heap {
     ) {
         let parallel_marks = Self::snapshot_marks(&self.marks);
         let parallel_record_marks = self.snapshot_record_marks();
-        #[cfg(feature = "profile-aggregate")]
-        let profile = self.gc_profile;
         self.clear_all_marks();
         self.mark_sequentially(roots, object_roots, closure_reads, environment_reads);
         let sequential_marks = Self::snapshot_marks(&self.marks);
@@ -46,10 +27,6 @@ impl Heap {
         Self::restore_marks(&self.marks, &parallel_marks);
         self.restore_record_marks(&parallel_record_marks);
         self.collection_state = CollectionState::FullMarking;
-        #[cfg(feature = "profile-aggregate")]
-        {
-            self.gc_profile = profile;
-        }
     }
     #[cfg(debug_assertions)]
     pub(super) fn debug_verify_minor(
@@ -61,8 +38,6 @@ impl Heap {
         let minor_marks = Self::snapshot_marks(&self.marks);
         let minor_record_marks = self.snapshot_record_marks();
         let young: Vec<usize> = self.young.indices().collect();
-        #[cfg(feature = "profile-aggregate")]
-        let profile = self.gc_profile;
         self.clear_all_marks();
         let pinned_records: rustc_hash::FxHashSet<Value> = old_records.iter().copied().collect();
         let mut work = self.minor_verification_roots(roots, old_records, &young, &minor_marks);
@@ -86,10 +61,6 @@ impl Heap {
         self.assert_minor_young_live(&young, &minor_marks);
         Self::restore_marks(&self.marks, &minor_marks);
         self.collection_state = CollectionState::MinorMarking;
-        #[cfg(feature = "profile-aggregate")]
-        {
-            self.gc_profile = profile;
-        }
     }
     /// Clears every mark word of the heap and of its record families.
     #[cfg(debug_assertions)]

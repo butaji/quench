@@ -121,25 +121,6 @@ pub(crate) enum HeapReference {
     WasmGcRecord(u32),
 }
 
-#[cfg(feature = "profile-aggregate")]
-#[derive(Clone, Copy)]
-#[repr(usize)]
-pub(crate) enum ProfileKind {
-    Undefined,
-    Null,
-    Boolean,
-    Integer,
-    Double,
-    Heap,
-}
-
-#[cfg(feature = "profile-aggregate")]
-impl ProfileKind {
-    pub(crate) const COUNT: usize = Self::Heap as usize + 1;
-    pub(crate) const NAMES: [&'static str; Self::COUNT] =
-        ["undefined", "null", "boolean", "integer", "double", "heap"];
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(transparent)]
 pub struct Value(u64);
@@ -382,22 +363,6 @@ impl Value {
             <= ((LAST_TAG - FIRST_TAG) >> TAG_SHIFT) as u32
     }
 
-    #[cfg(feature = "profile-aggregate")]
-    pub(crate) fn profile_kind(self) -> ProfileKind {
-        if self.is_undefined() {
-            ProfileKind::Undefined
-        } else if self.is_null() {
-            ProfileKind::Null
-        } else if self.as_bool().is_some() {
-            ProfileKind::Boolean
-        } else if self.as_int().is_some() {
-            ProfileKind::Integer
-        } else if self.as_number().is_some() {
-            ProfileKind::Double
-        } else {
-            ProfileKind::Heap
-        }
-    }
 }
 
 impl fmt::Debug for Value {

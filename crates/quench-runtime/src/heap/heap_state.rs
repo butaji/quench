@@ -27,9 +27,6 @@ pub struct Heap {
     pub(super) symbol_records: SymbolRecordSpace,
     /// Wasm GC objects (`alloc_wasm_gc`): records whose head holds the payload's address and length.
     pub(super) wasm_gc_records: WasmGcRecordSpace,
-    /// Allocations per cell variant (`Cell::profile_variant_name`), finer than `CellKind`.
-    #[cfg(feature = "profile-aggregate")]
-    pub(super) allocated_variants: std::collections::BTreeMap<&'static str, u64>,
     pub(super) marks: Vec<AtomicU64>,
     /// The young cells that survived one minor collection (`PromotionAge::Second`), a bit per
     /// slot as in `marks`: unmarked, in `young`, freed or promoted by the next minor one. Empty
@@ -150,10 +147,6 @@ pub struct Heap {
     pub(super) sparse_arrays: Option<Box<FxHashMap<Value, SparseElements>>>,
     /// The typed arrays' view records by slot (`Heap::typed_view_directory`); declared after `slots`, whose cells' records drop first.
     pub(super) typed_views: TypedViewTable,
-    #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-    pub(super) gc_profile: GcProfile,
-    #[cfg(feature = "profile-memory")]
-    pub(super) memory_profile: memory_profile::MemoryProfile,
     /// Whether plain objects' property runs take the narrow form (`value_vec::NARROW_FORM`) at
     /// promotion and compaction: only the interpreter reads one in place, so only a run without
     /// native tiers (`Heap::set_narrow_runs`) makes them.

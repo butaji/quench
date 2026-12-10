@@ -49,9 +49,6 @@ pub(super) fn mark_leaf_string_if_new(
     record_id: RecordId,
     work: &mut Vec<Value>,
 ) -> bool {
-    if cfg!(feature = "profile-aggregate") {
-        return false;
-    }
     if let Some(local) = super::small_strings::small_string_local(record_id) {
         return super::small_strings::mark_leaf_small_if_new(small, records, local, work);
     }
@@ -68,7 +65,7 @@ pub(super) fn mark_leaf_string_if_new(
 /// so each visit is counted.
 #[inline(always)]
 fn mark_leaf_part(mark_flat: impl FnOnce(RecordId) -> bool, part: u32) -> bool {
-    !cfg!(feature = "profile-aggregate") && mark_flat(part)
+    mark_flat(part)
 }
 
 /// Marks the string `record_id` of an array element if it holds no parts, which a leaf visit

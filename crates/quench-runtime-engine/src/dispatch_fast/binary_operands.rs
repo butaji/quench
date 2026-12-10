@@ -50,7 +50,7 @@ pub(super) unsafe fn binary_values_classified(
     right: Value,
     pair: quench_runtime::value::NumericPair,
 ) -> Option<Value> {
-    match unsafe { vm(cx) }.number_binary_classified(operator, left, right, pair) {
+    match unsafe { vm(cx) }.number_binary_classified(operator, pair) {
         Some(value) => Some(value),
         None => unsafe { binary_values_declined(cx, operator, left, right) },
     }

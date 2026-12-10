@@ -124,9 +124,6 @@ pub(crate) mod lane_method;
 pub(crate) mod lane_sites;
 #[path = "compiled/lane_unit.rs"]
 pub(crate) mod lane_unit;
-#[cfg(all(test, feature = "aot"))]
-#[path = "compiled/lane_unit_polymorphic_tests.rs"]
-pub(crate) mod lane_unit_polymorphic_tests;
 #[path = "compiled/site_posterior.rs"]
 pub(crate) mod site_posterior;
 pub use ahead_images::AheadImages;

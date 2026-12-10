@@ -1,12 +1,9 @@
 use super::*;
 mod atoms;
-mod diagnostics;
 mod retain;
 mod table;
 #[allow(unused_imports)]
 pub use atoms::{AtomBits, MethodCacheAtoms};
-#[cfg(feature = "profile-aggregate")]
-use retain::method_cache_shadowed_by;
 use retain::{retain_entries, retain_other_atom, retain_unshadowed_entries};
 #[quench_macros::test_visible]
 pub(super) use table::MethodCacheTable;
@@ -24,8 +21,6 @@ impl Vm {
     }
 
     pub(super) fn clear_method_caches(&mut self, _reason: usize) {
-        #[cfg(feature = "profile-aggregate")]
-        self.snapshot_method_caches(_reason);
         self.method.caches.clear_all();
         self.method.megamorphic.clear();
         self.method.cache_atoms.clear();
@@ -40,8 +35,6 @@ impl Vm {
 
     #[quench_macros::test_visible]
     pub(super) fn invalidate_method_caches_for_atom(&mut self, atom: Atom) {
-        #[cfg(feature = "profile-aggregate")]
-        self.snapshot_method_caches_for_atom(atom, 1);
         // Only the sites that recorded the atom can hold it: no scan of every site.
         if let Some(sites) = self.method.cache_sites.remove(&atom) {
             for site in sites {
@@ -80,8 +73,6 @@ impl Vm {
     }
 
     pub(super) fn invalidate_method_caches_for_prototype_add(&mut self, object: Value, atom: Atom) {
-        #[cfg(feature = "profile-aggregate")]
-        self.snapshot_shadowed_method_caches(object, atom);
         let heap = &self.heap;
         for entries in self.method.caches.recorded_mut() {
             let len = entries.len();
@@ -114,8 +105,6 @@ impl Vm {
     #[cold]
     #[quench_macros::test_visible]
     pub(super) fn retain_live_method_caches(&mut self) {
-        #[cfg(feature = "profile-aggregate")]
-        let before = self.method_cache_entry_count();
         let heap = &self.heap;
         // Rebuilt with the entries, so dropped entries leave no stale sites behind.
         self.method.cache_sites.clear();
@@ -140,11 +129,6 @@ impl Vm {
             set.len = retain_entries(heap, &mut set.entries, usize::from(set.len)) as u8;
         }
         self.retain_megamorphic_sets();
-        #[cfg(feature = "profile-aggregate")]
-        {
-            let after = self.method_cache_entry_count();
-            self.profile.method_cache_clear(0, before - after);
-        }
     }
 
     /// Runs on a cache miss only: a hit reads the recorded ways without recording.
@@ -285,15 +269,10 @@ impl Vm {
         let arguments = CallArguments::from_values(
             registers.iter().map(|register| self.read(frame, *register)),
         );
-        self.profile.method_args(registers.len());
 
         let key = self.method_receiver_key(this);
         let specialized = self.specialized && p.specialized;
         let cached_call = self.cached_method(cache_site, metadata.atom, key, this, specialized);
-        self.profile.method_cache(cached_call.is_some());
-        #[cfg(feature = "profile-aggregate")]
-        self.profile
-            .method_cache_tier(cached_call.map(|(_, _, tier)| tier));
         if let Some((callee, target, _)) = cached_call {
             return self.call_value_with_target_from_frame(
                 p,
@@ -323,8 +302,6 @@ impl Vm {
             && let Ok(target) = self.call_target(callee)
         {
             let cache_proto = if guard.depth == 0 { this } else { proto };
-            #[cfg(feature = "profile-aggregate")]
-            self.profile_method_refill(cache_site, shape, cache_proto, target);
             self.record_method_cache(
                 cache_site,
                 MethodCache {

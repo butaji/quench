@@ -31,16 +31,8 @@ impl<'scope> ParallelRound<'scope> {
     /// it grows past `PARALLEL_MARK_SPLIT_THRESHOLD`, and hands its batch to the collector.
     fn visit(self, scope: &Scope<'scope>, mut work: Vec<Value>) {
         let mut batch = ParallelMarkBatch::default();
-        #[cfg(feature = "profile-aggregate")]
-        {
-            batch.max_worklist = work.len();
-        }
         let mut last_proto = PushedProtos::default();
         while let Some(value) = work.pop() {
-            #[cfg(feature = "profile-aggregate")]
-            {
-                batch.work_items += 1;
-            }
             let mut visit = Visit {
                 work: &mut work,
                 batch: &mut batch,
@@ -49,10 +41,6 @@ impl<'scope> ParallelRound<'scope> {
                 last_proto: &mut last_proto,
             };
             self.view.mark_value(value, &mut visit);
-            #[cfg(feature = "profile-aggregate")]
-            {
-                batch.max_worklist = batch.max_worklist.max(work.len());
-            }
             self.split_off_work(scope, &mut work);
         }
         self.batches

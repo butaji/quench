@@ -100,7 +100,6 @@ impl Vm {
             programs: ProgramStore::default(),
             module: ModuleState::default(),
             cache_epochs: Default::default(),
-            profile: Default::default(),
             shapes: Shape::table(),
             shape: ShapeLayouts::new(),
             well_known_symbols: WellKnownSymbols::default(),

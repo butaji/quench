@@ -137,7 +137,6 @@ mod diagnostics;
 pub(crate) mod growth;
 pub mod layouts;
 mod maintenance;
-mod profile;
 mod reset;
 mod sparse;
 mod sweep;
@@ -189,8 +188,6 @@ mod slot_words;
 use inline_storage::widen_inline_storage;
 mod memory_stats;
 pub use memory_stats::HeapMemoryComposition;
-#[cfg(feature = "profile-memory")]
-mod memory_profile;
 mod pacing;
 mod parallel_mark;
 mod planned;
@@ -249,8 +246,6 @@ mod alloc_cells;
 mod alloc_objects;
 mod cell_kinds;
 mod edge_walks;
-#[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-mod gc_profile;
 mod heap_limits;
 mod heap_state;
 mod mark_records;
@@ -267,8 +262,6 @@ mod sweep_outputs;
 mod triggers;
 mod word_runs;
 pub use cell_kinds::CellKind;
-#[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-pub(crate) use gc_profile::GcProfile;
 pub use heap_state::Heap;
 pub use mark_state::GcTraceKind;
 use mark_state::{CollectionState, ENVIRONMENT_TRIM_GROWTH, MarkCtx, mark_word_if_new};
@@ -309,59 +302,6 @@ use property_stores::{
 struct SparseElements {
     values: FxHashMap<usize, Value>,
     length: usize,
-}
-
-#[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-impl Default for GcProfile {
-    fn default() -> Self {
-        Self {
-            #[cfg(feature = "profile-aggregate")]
-            allocated_kinds: [0; CellKind::COUNT],
-            #[cfg(feature = "profile-aggregate")]
-            allocated_payload_bytes: [0; CellKind::COUNT],
-            #[cfg(feature = "profile-aggregate")]
-            allocated_size_buckets: [[0; crate::profile::SIZE_BUCKETS]; CellKind::COUNT],
-            #[cfg(feature = "profile-aggregate")]
-            roots: 0,
-            #[cfg(feature = "profile-aggregate")]
-            work_items: 0,
-            #[cfg(feature = "profile-aggregate")]
-            max_worklist: 0,
-            #[cfg(feature = "profile-aggregate")]
-            marked: 0,
-            #[cfg(feature = "profile-aggregate")]
-            freed: 0,
-            #[cfg(feature = "profile-aggregate")]
-            sweep_slots: 0,
-            mark_nanos: 0,
-            full_mark_nanos: 0,
-            minor_mark_nanos: 0,
-            sweep_nanos: 0,
-            sweep_phase_nanos: [0; 3],
-            mark_clear_nanos: 0,
-            vm_phase_nanos: [0; 4],
-            full_collections: 0,
-            minor_collections: 0,
-            #[cfg(feature = "profile-aggregate")]
-            remembered_owner_scans: 0,
-            #[cfg(feature = "profile-aggregate")]
-            young_cells_swept: 0,
-            #[cfg(feature = "profile-aggregate")]
-            allocations_between_collections_total: 0,
-            #[cfg(feature = "profile-aggregate")]
-            allocations_between_collections_min: u64::MAX,
-            #[cfg(feature = "profile-aggregate")]
-            allocations_between_collections_max: 0,
-            #[cfg(feature = "profile-aggregate")]
-            survivors_total: 0,
-            #[cfg(feature = "profile-aggregate")]
-            survivors_min: u64::MAX,
-            #[cfg(feature = "profile-aggregate")]
-            survivors_max: 0,
-            #[cfg(feature = "profile-aggregate")]
-            marked_kinds: [0; CellKind::COUNT],
-        }
-    }
 }
 
 for_each_record_space!(record_space_ids,);

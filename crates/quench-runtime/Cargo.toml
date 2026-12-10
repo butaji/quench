@@ -28,20 +28,6 @@ wasm = []
 # What quench-runtime-engine's own tests reach of the core: `test_support` and the test-only
 # counters (the core's `cfg(test)` items, which a dependent crate's tests do not see).
 test-support = []
-# Compatibility alias: AOT code is always compiled, so this feature is a no-op.
-aot = []
-profile-aggregate = []
-# Successful field helper counts without changing lane admission or array proofs.
-profile-field-primitives = []
-profile-trace = ["profile-aggregate"]
-profile-memory = []
-profile-native-ops = ["native-execution"]
-profile-allocator = []
-profile-gc-time = []
-reference = []
-# Recompiles each replayable function after its program loads and logs any difference
-# (`QUENCH_TRACE=replay=<path>`); verification builds only.
-verify-replay = []
 # Every tier threshold at its floor, so short programs (Test262) run compiled code; the
 # results must equal the interpreter's. Verification builds only.
 tier-stress = []

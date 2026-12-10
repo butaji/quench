@@ -77,7 +77,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         std::mem::take(&mut self.remembered)
     }
 
-    #[cfg(any(test, feature = "profile-aggregate"))]
+    #[cfg(test)]
     pub(in crate::heap) fn remembered_count(&self) -> usize {
         self.remembered.len()
     }

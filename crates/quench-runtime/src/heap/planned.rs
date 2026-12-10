@@ -33,8 +33,6 @@ impl Heap {
         self.settle_widened();
         let object = if len <= INLINE_PROPERTY_COUNT {
             Object::from_inline_header(header, inline_slots(values, len))
-        } else if cfg!(feature = "profile-aggregate") {
-            None
         } else {
             self.properties
                 .young_run_padded(values, len, header.shape())
@@ -150,11 +148,7 @@ impl Heap {
         header: InlineObjectHeader,
         slots: usize,
     ) -> bool {
-        // As `alloc_planned_object`, an aggregate profile takes no young run for a new object.
-        let Some(record_id) = object
-            .direct_object_index()
-            .filter(|_| !cfg!(feature = "profile-aggregate"))
-        else {
+        let Some(record_id) = object.direct_object_index() else {
             return false;
         };
         self.rewrite_receiver_run(record_id, template, header, slots)
@@ -163,16 +157,13 @@ impl Heap {
     /// A constructor's receiver born over an empty young run reserved for `slots` values, of
     /// `header` (`InlineObjectHeader::of_run`) under a prototype already flagged as one: the
     /// record `reserve_receiver_run` rewrites, written once. `None`, allocating nothing, where
-    /// the nursery has no room (or an aggregate profile takes no young run).
+    /// the nursery has no room.
     #[inline(always)]
     pub(crate) fn alloc_reserved_receiver(
         &mut self,
         header: InlineObjectHeader,
         slots: usize,
     ) -> Option<Value> {
-        if cfg!(feature = "profile-aggregate") {
-            return None;
-        }
         let start = self.properties.young_reserved_run(slots)?;
         let object = Object::from_run_header(header, start);
         debug_assert!(self.prototype_flagged(object.proto()));
@@ -245,8 +236,6 @@ impl Heap {
         }
         data.append_reserved(properties, slot, value, shape);
         self.settle_widened();
-        #[cfg(feature = "profile-memory")]
-        self.note_object_slots(Value::direct_object(record_id), slot + 1);
         true
     }
 

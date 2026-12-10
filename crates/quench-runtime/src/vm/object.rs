@@ -1,6 +1,5 @@
 use super::dispatch_frame::this_is_fixed;
 pub use super::field_cache::FieldCacheProbe;
-use super::field_stubs::POLYMORPHIC_HIT_TIER;
 use super::property_key::PropertyKey;
 pub(super) use super::shape_lookup::derive_shape_lookup_index;
 use super::*;
@@ -138,8 +137,6 @@ fn field_site_bucket(len: usize) -> usize {
 
 struct FieldCacheHit {
     value: Value,
-    tier: u8,
-    depth: u16,
 }
 
 /// Which of a polymorphic site's entries answered a read (`Vm::hinted_polymorphic_field_hit`).
@@ -294,7 +291,7 @@ impl FieldCacheSet {
             self.overflow = Some(Box::new(entries));
         }
     }
-    #[cfg(any(feature = "profile-memory", test))]
+    #[cfg(test)]
     pub(in crate::vm) fn len(&self) -> usize {
         self.overflow
             .as_ref()
@@ -329,7 +326,6 @@ impl Vm {
                 offset,
             )
         }?;
-        self.profile.field_cache_hit(0, 0);
         Some(value)
     }
 
@@ -359,8 +355,6 @@ impl Vm {
             )
         }?;
         // One hit for each of the two reads.
-        self.profile.field_cache_hit(0, 0);
-        self.profile.field_cache_hit(0, 0);
         Some(value)
     }
 }

@@ -65,7 +65,6 @@ impl Vm {
             self.heap
                 .property_set_unchecked(object, slot as usize, value)
         };
-        self.profile.field_cache_hit(0, 0);
         true
     }
 

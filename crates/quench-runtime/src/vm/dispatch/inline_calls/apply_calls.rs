@@ -53,8 +53,6 @@ impl Vm {
         let (target, this, list) = self.apply_call_parts(f, i, callee, target, this, window)?;
         let arguments = list.as_slice();
         let resolved = self.in_loop_call_target(p, target)?;
-        self.profile.call_source(CallSource::Dynamic);
-        self.profile.call_target(1, arguments.len());
         self.push_in_loop_call(
             p,
             f,

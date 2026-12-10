@@ -3,7 +3,6 @@
 use super::*;
 
 #[test]
-#[cfg(not(feature = "profile-aggregate"))]
 fn direct_array_record_base_resolves_the_current_live_array_value() {
     let mut heap = Heap::new();
     assert!(heap.array_record_base().is_none());

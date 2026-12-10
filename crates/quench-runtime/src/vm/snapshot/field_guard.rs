@@ -173,7 +173,6 @@ macro_rules! vm_field_guard {
             },
             programs: _,
             cache_epochs: _,
-            profile: _,
             shapes: _,
             shape: ShapeLayouts {
                 constructors: _,
@@ -259,8 +258,6 @@ macro_rules! vm_field_guard {
                 megamorphic: _,
                 cache_atoms: _,
                 cache_sites: _,
-                #[cfg(feature = "profile-aggregate")]
-                invalidated: _,
             },
             descriptors: _,
             module: ModuleState {

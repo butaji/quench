@@ -55,15 +55,12 @@ impl Compiler<'_> {
         // Lowering adds no table entries, so a record waits for it until its first read
         // (`ResidualProgram::function`), which most of a bundle's functions never have; the
         // header's dispatch class is settled here. The root, which runs as soon as the program
-        // does, lowers here, and every record does under `verify-replay`, as each replay it
-        // compares with is lowered.
+        // does, lowers here.
         let undefined_constant = self.constant(Constant::Undefined);
         let lower_at_load = lowers_at_load();
         self.lower_program_functions(&mut functions, undefined_constant, &|id: usize| {
             lowered_here(lower_at_load, id)
         });
-        #[cfg(feature = "profile-memory")]
-        self.report_lowered_functions(&functions, &released, lower_at_load, undefined_constant);
         // Built by pushes, so each may hold doubling slack the program would keep for good.
         module.requests.shrink_to_fit();
         module.imports.shrink_to_fit();
@@ -131,7 +128,7 @@ impl Compiler<'_> {
             source: Some(self.program_source()),
             functions: self.function_slots(&mut lowered, &room),
             template_sites: self.sites.template_sites,
-            replay: self.program_replay(&atoms, lowered.replays, &lowered.released),
+            replay: self.program_replay(&atoms, lowered.replays),
             rewrite_ranges: self.rewrite_ranges(&room),
             first_call_scopes: AppendVec::with_headroom(nested, room.nested_stubs()),
             module_requests: lowered.module.requests,
@@ -154,7 +151,6 @@ impl Compiler<'_> {
             load_encoding: crate::bytecode::LoadRecords::new(self.replays.load_encoding.take()),
             atoms,
         };
-        Self::check_footprint(&program);
         program
     }
 
@@ -352,8 +348,6 @@ impl Compiler<'_> {
         &mut self,
         atoms: &crate::bytecode::AtomTable,
         replays: DenseMap<replay::FunctionReplay>,
-        #[cfg_attr(not(feature = "verify-replay"), allow(unused_variables))]
-        released: &ReleasedFunctions,
     ) -> Option<std::rc::Rc<replay::ProgramReplay>> {
         self.first_call.keep_replay(replays.is_empty()).then(|| {
             std::rc::Rc::new(replay::ProgramReplay {
@@ -376,11 +370,6 @@ impl Compiler<'_> {
                 ),
                 name_shared_sites: self.replay_name_shared_sites(),
                 functions: replays,
-                #[cfg(feature = "verify-replay")]
-                released: released
-                    .iter()
-                    .map(|(id, function)| (id, function.record.clone()))
-                    .collect(),
                 views: replay::ReplayViews::default(),
             })
         })
@@ -436,13 +425,4 @@ impl Compiler<'_> {
                 layout: Default::default(),
             })
     }
-
-    /// Checks the assembled program's instruction word domains under the aggregate profile.
-    #[cfg(feature = "profile-aggregate")]
-    fn check_footprint(program: &ResidualProgram) {
-        debug_assert!(crate::profile::instruction_word_domains_fit(program));
-    }
-
-    #[cfg(not(feature = "profile-aggregate"))]
-    fn check_footprint(_program: &ResidualProgram) {}
 }

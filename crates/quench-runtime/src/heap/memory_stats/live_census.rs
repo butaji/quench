@@ -309,12 +309,6 @@ fn record_payload_bytes(heap: &Heap, identity: Value, flags: &DirectFlags) -> Op
     Some(bytes)
 }
 
-#[cfg(feature = "profile-memory")]
-fn profile_instrumentation_bytes(heap: &Heap) -> usize {
-    heap.memory_profile.memory_bytes()
-}
-
-#[cfg(not(feature = "profile-memory"))]
 fn profile_instrumentation_bytes(_heap: &Heap) -> usize {
     0
 }

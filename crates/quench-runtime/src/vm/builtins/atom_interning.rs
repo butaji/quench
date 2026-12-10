@@ -47,7 +47,6 @@ impl Vm {
         self.atom.sequence.append(name);
         self.atom.classes.push(Default::default());
         self.index_atom_hash(hash, atom);
-        self.profile.dynamic_atom();
         atom
     }
 

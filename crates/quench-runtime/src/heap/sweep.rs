@@ -7,8 +7,6 @@ struct CellRelease<'heap> {
     external_bytes: &'heap mut usize,
     payload_bytes: &'heap mut usize,
     abandoned_contexts: &'heap mut AbandonedHostContexts,
-    #[cfg(feature = "profile-memory")]
-    memory_profile: &'heap mut memory_profile::MemoryProfile,
 }
 
 /// The free-slot lists a serial sweep lists its released slots in.
@@ -40,7 +38,6 @@ impl<'slots> ParallelSweepSlab<'slots> {
         // joined Rayon task returns. No other code accesses its cells during
         // the stop-the-world sweep.
         let slots = unsafe { std::slice::from_raw_parts_mut(self.slots, self.len) };
-        result.swept_slots = slots.len();
         for (offset, slot) in slots.iter_mut().enumerate() {
             let Some(cell) = slot.cell.as_ref() else {
                 continue;
@@ -106,7 +103,6 @@ impl SweepSettlement<'_> {
             external_bytes,
             live_payload_bytes,
             abandoned_contexts,
-            swept_slots,
         } = result;
         self.abandoned_contexts.append(abandoned_contexts);
         let freed_cells = free_slots.len();
@@ -126,7 +122,6 @@ impl SweepSettlement<'_> {
         output.live_payload_bytes += live_payload_bytes;
         output.property_owners.extend(property_owners);
         output.freed_cells += freed_cells;
-        output.swept_slots += swept_slots;
     }
 
     /// Lists a slab's released slots as free and settles the properties and external bytes its
@@ -155,7 +150,6 @@ impl SweepSettlement<'_> {
 impl Heap {
     pub(super) fn sweep_full_parallel(&mut self, pool: &ThreadPool, compacts: bool) -> SweepOutput {
         self.collection_state = CollectionState::Sweeping;
-        let slot_len = self.slots.len();
         let mut slabs = self
             .slots
             .slabs_mut()
@@ -186,7 +180,6 @@ impl Heap {
                 settlement.settle(result, &mut output);
             }
         }
-        debug_assert_eq!(output.swept_slots, slot_len);
         output
     }
     /// Sweeps the slots: every slot for a `full` collection, else the young ones, aging and
@@ -249,8 +242,6 @@ impl<'heap> SerialSweep<'heap> {
                 external_bytes: &mut heap.external_bytes,
                 payload_bytes: &mut heap.payload_bytes,
                 abandoned_contexts: &mut heap.abandoned_contexts,
-                #[cfg(feature = "profile-memory")]
-                memory_profile: &mut heap.memory_profile,
             },
             free: FreeSlotLists {
                 free_by_slab: &mut heap.free_by_slab,
@@ -267,11 +258,10 @@ impl<'heap> SerialSweep<'heap> {
         for (base, slab) in self.slots.slabs_mut() {
             for (offset, slot) in slab.iter_mut().enumerate() {
                 let index = base + offset;
-                output.swept_slots += 1;
                 if Heap::marked(self.marks, index) {
                     let properties = &*self.release.properties;
                     tally_live_serial_slot(slot, index, compacts, properties, output);
-                } else if self.release.release_cell(index, slot) {
+                } else if self.release.release_cell(slot) {
                     let word = index / u64::BITS as usize;
                     self.free
                         .free_word(word, 1_u64 << (index % u64::BITS as usize));
@@ -301,11 +291,10 @@ impl<'heap> SerialSweep<'heap> {
             |index| {
                 slots
                     .get_mut(index)
-                    .is_some_and(|slot| release.release_cell(index, slot))
+                    .is_some_and(|slot| release.release_cell(slot))
             },
             |word, bits| free.free_word(word, bits),
         );
-        output.swept_slots += young.swept;
         clear_remembered(self.remembered, self.remembered_marks);
         *self.old_live = self.old_live.saturating_add(young.promoted);
         output.live = *self.old_live + young.stays_young;
@@ -315,19 +304,12 @@ impl<'heap> SerialSweep<'heap> {
 
 impl CellRelease<'_> {
     /// Releases `slot`'s cell, if it has one, and settles what it held; says whether it had one.
-    fn release_cell(&mut self, index: usize, slot: &mut Slot) -> bool {
-        let _ = index; // the memory profile's alone (`profile-memory`)
+    fn release_cell(&mut self, slot: &mut Slot) -> bool {
         match &slot.cell {
             None => return false,
             Some(Cell::BigInt(_)) => {
                 // A BigInt owns nothing beyond its slot but spilled digits, which its own drop
                 // releases: no payload or external bytes, no properties, no cell move.
-                #[cfg(feature = "profile-memory")]
-                self.memory_profile.freed(
-                    Value::heap(index as u32),
-                    slot.cell.as_ref().unwrap(),
-                    None,
-                );
                 if let Some(Cell::BigInt(value)) = &mut slot.cell {
                     // SAFETY: dropped once; the slot then holds no cell.
                     unsafe { std::ptr::drop_in_place(value) };
@@ -337,14 +319,6 @@ impl CellRelease<'_> {
             }
             Some(_) => {
                 let cell = slot.cell.take().unwrap();
-                #[cfg(feature = "profile-memory")]
-                {
-                    let object_slots = cell
-                        .object()
-                        .map(|object| self.properties.len(object.properties()));
-                    self.memory_profile
-                        .freed(Value::heap(index as u32), &cell, object_slots);
-                }
                 self.settle_freed_cell(&cell);
             }
         }

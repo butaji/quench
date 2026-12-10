@@ -3,8 +3,6 @@ use super::{
     ArrayObject, AwaitState, CollectionRecord, FunctionRecord, IteratorRecord, Object, PromiseCell,
 };
 
-#[cfg(feature = "profile-memory")]
-mod memory_profile;
 mod prefetch;
 mod reservation;
 pub(super) mod sweep_support;
@@ -15,8 +13,6 @@ use crate::value::Value;
 use crate::vm::wtf16::JsString;
 use reservation::Reservation;
 use std::mem::MaybeUninit;
-#[cfg(feature = "profile-memory")]
-use std::mem::size_of;
 use std::ptr::NonNull;
 
 pub(super) type RecordId = u32;
@@ -89,10 +85,6 @@ pub(super) trait RecordFamily {
     fn occupied_bytes(&self) -> usize;
     /// Visits every live record's id.
     fn for_each_live_id(&self, visit: &mut dyn FnMut(RecordId));
-    #[cfg(feature = "profile-aggregate")]
-    fn high_water(&self) -> usize;
-    #[cfg(feature = "profile-aggregate")]
-    fn remembered_count(&self) -> usize;
     #[cfg(debug_assertions)]
     fn snapshot_marks(&self) -> Vec<u64>;
     #[cfg(debug_assertions)]
@@ -132,14 +124,6 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordFamily for RecordSpace<T
     }
     fn for_each_live_id(&self, visit: &mut dyn FnMut(RecordId)) {
         self.for_each_live(|id, _| visit(id));
-    }
-    #[cfg(feature = "profile-aggregate")]
-    fn high_water(&self) -> usize {
-        RecordSpace::high_water(self)
-    }
-    #[cfg(feature = "profile-aggregate")]
-    fn remembered_count(&self) -> usize {
-        RecordSpace::remembered_count(self)
     }
     #[cfg(debug_assertions)]
     fn snapshot_marks(&self) -> Vec<u64> {

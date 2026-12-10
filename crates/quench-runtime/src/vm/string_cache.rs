@@ -6,9 +6,6 @@ mod narrow_concat;
 /// The parts a `StringConcat` converts without a heap list: a template of up to four
 /// substitutions and their text.
 const STRING_CONCAT_INLINE_PARTS: usize = 9;
-/// A text whose profile shape is a shared rope that is not yet flattened (`JsString::profile_shape`).
-#[cfg(feature = "profile-aggregate")]
-const ROPE_PROFILE_SHAPE: usize = 2;
 /// A Number between two strings is a template over exactly two texts.
 const TEMPLATE_TEXTS: usize = 2;
 /// The most text a string of parts may hold in its known parts (regexp -3% at 256, flat at 64):
@@ -163,19 +160,7 @@ impl Vm {
         let (Some(left), Some(right)) = (self.heap.string(left), self.heap.string(right)) else {
             return None;
         };
-        #[cfg(feature = "profile-aggregate")]
-        let operand_shapes = (left.profile_shape(), right.profile_shape());
         let text = left.concat(right);
-        #[cfg(feature = "profile-aggregate")]
-        {
-            self.profile.string_concat_shapes(
-                operand_shapes.0,
-                operand_shapes.1,
-                text.profile_shape() != ROPE_PROFILE_SHAPE,
-            );
-            self.profile.string_concat_size(text.len());
-            self.profile.concat_cache(false);
-        }
         Some(self.heap.alloc_string(text))
     }
 

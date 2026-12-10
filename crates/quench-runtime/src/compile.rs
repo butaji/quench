@@ -98,8 +98,6 @@ mod literal_singletons;
 mod semantic_stats;
 pub(crate) use lazy_bodies::{expire_warm_arena, release_warm_arena};
 pub(crate) mod first_call;
-#[cfg(feature = "verify-replay")]
-mod free_names;
 pub mod liveness;
 mod locals;
 mod promotion;
@@ -1068,14 +1066,13 @@ impl<'a> From<&'a Constant> for ConstantKey<'a> {
 }
 
 /// Whether a load lowers every record it keeps instead of leaving it to the record's first
-/// read: under `verify-replay`, and in tests that compare the two (`LOWER_AT_LOAD`).
-
+/// read: in tests that compare the two (`LOWER_AT_LOAD`).
 fn lowers_at_load() -> bool {
     #[cfg(test)]
     if LOWER_AT_LOAD.with(std::cell::Cell::get) {
         return true;
     }
-    cfg!(feature = "verify-replay")
+    false
 }
 
 #[cfg(test)]

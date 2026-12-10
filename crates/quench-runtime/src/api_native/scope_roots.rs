@@ -192,7 +192,6 @@ impl<'a> NativeContext<'a> {
         self.vm.embedding_call_stack_source_names()
     }
 
-    /// Emit a memory census snapshot when this build enables `profile-memory`.
     /// Record the realm's intrinsics as they are now, before any script code runs.
     pub fn seal_startup_intrinsics(&mut self) {
         self.vm.seal_startup_intrinsics();

@@ -16,8 +16,6 @@ impl Vm {
         debug_assert!(self.specialized_operations_enabled(p));
         let receiver = self.heap.object_record_by_id(object.direct_object_index()?);
         let hit = self.ordinary_holder_entry_value(self.field_cache_entry(site), receiver)?;
-        self.profile
-            .field_cache_hit(usize::from(hit.tier), hit.depth);
         Some(hit.value)
     }
 
@@ -37,7 +35,6 @@ impl Vm {
             return None;
         }
         let value = self.record_field_entry_hit(cache, object)?;
-        self.profile.field_cache_hit(0, 1);
         Some(value)
     }
 
@@ -60,7 +57,6 @@ impl Vm {
         }
         // SAFETY: as for `cached_field_hit`; the exact match rules out a dictionary.
         let value = unsafe { self.heap.property_get_flat(receiver, cache.slot as usize) };
-        self.profile.field_cache_hit(0, 0);
         Some(value)
     }
 
@@ -88,8 +84,6 @@ impl Vm {
         debug_assert!(self.specialized_operations_enabled(p));
         let receiver = self.heap.object(object)?;
         let hit = self.ordinary_holder_entry_value(self.field_cache_entry(site), receiver)?;
-        self.profile
-            .field_cache_hit(usize::from(hit.tier), hit.depth);
         Some(hit.value)
     }
 
@@ -138,8 +132,6 @@ impl Vm {
         if let Some(proof) = proof {
             self.prove_inherited_chain(proof);
         }
-        self.profile
-            .field_cache_hit(usize::from(hit.tier), hit.depth);
         Some((hit.value, index))
     }
 
@@ -234,7 +226,6 @@ impl Vm {
         }
         // SAFETY: as above.
         let cache = unsafe { self.heap.dependencies().inherited_unchecked(index) };
-        let depth = u16::from(cache.depth);
         let value = match cache.answer {
             InheritedFieldAnswer::Absent => Value::UNDEFINED,
             InheritedFieldAnswer::Slot(_)
@@ -249,7 +240,6 @@ impl Vm {
                 self.hold_inherited_constant(index, (cache.proved_holder, slot))?
             }
         };
-        self.profile.field_cache_hit(0, depth);
         Some(value)
     }
 

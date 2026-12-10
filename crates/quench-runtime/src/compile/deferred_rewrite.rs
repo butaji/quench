@@ -22,11 +22,10 @@ impl<'a> Compiler<'a> {
     }
 
     /// Starts the rewrites of function `id`, which the load finished early. A load that
-    /// encodes it writes it unlowered (`LOAD_RECORDS_UNLOWERED`), so its rewrites wait for its
-    /// first read as a kept record's do (`defers_kept_rewrites`); only one that runs pays them.
+    /// encodes it writes it unlowered, so its rewrites wait for its first read as a kept
+    /// record's do (`defers_kept_rewrites`); only one that runs pays them.
     pub(super) fn start_early_rewrite(&mut self, id: u32, function: &mut BcFunction) -> replay::Rewrite {
-        if !cfg!(feature = "verify-replay")
-            && self.replays.load_encoding.is_some()
+        if self.replays.load_encoding.is_some()
             && self.defers_kept_rewrites(id as usize, function)
         {
             return replay::Rewrite::Deferred;
@@ -67,7 +66,6 @@ impl<'a> Compiler<'a> {
         crate::DYNAMIC_EXECUTION_ENABLED
             && self.mode == SpecializationMode::Enabled
             && !lowers_at_load()
-            && !cfg!(feature = "profile-aggregate")
     }
 
     /// Whether some record of the program awaits its rewrites, which its first read runs: a
@@ -126,23 +124,10 @@ impl<'a> Compiler<'a> {
 
     /// Settles `function`, whose rewrites started as `rewrite`. The record is released after
     /// and only its header stays, so a load that drops it settles just the dispatch class the
-    /// header keeps, and one that encodes it writes it unlowered for its first read to lower
-    /// (`LOAD_RECORDS_UNLOWERED`). `verify-replay` lowers it here, against tables whose entries
-    /// for it are final (`lower_settled`), and keeps the whole record to compare each replay with.
+    /// header keeps, and one that encodes it writes it unlowered for its first read to lower.
     pub(super) fn settle_early(&mut self, rewrite: &Rewrite, function: &mut BcFunction) {
-        if matches!(rewrite, Rewrite::Deferred) && self.replays.load_encoding.is_none() {
-            // Its replay settles it after its rewrites.
-        } else if cfg!(feature = "verify-replay") {
-            let undefined_constant = self.constant(Constant::Undefined);
-            let solved = self.lower_function(function, undefined_constant);
-            function.register_roots = liveness::register_roots_from(
-                function,
-                self.method_arguments(),
-                self.sites.field_sites.as_slice(),
-                self.sites.superinstructions.as_slice(),
-                solved,
-            );
-        } else {
+        // A deferred rewrite's replay settles the function after its rewrites.
+        if !matches!(rewrite, Rewrite::Deferred) || self.replays.load_encoding.is_some() {
             self.settle_dispatch_only(function);
         }
     }

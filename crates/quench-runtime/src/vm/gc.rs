@@ -3,13 +3,6 @@ use super::*;
 use super::{module::ModuleRecord, promise::PromiseState};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// The VM-side collection phases the heap's profile keeps (`GcProfile::vm_phase_nanos`), past
-/// the owner edges and the root gathering.
-#[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-const VM_PHASE_SHAPE_TRACE_SETUP: usize = 2;
-#[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-const VM_PHASE_AFTER_COLLECTION: usize = 3;
-
 mod collection_policy;
 mod dead_state_pruning;
 mod job_queue;
@@ -172,27 +165,10 @@ fn collect_traced_heap(
 impl Vm {
     /// A stop-the-world collection, full or minor.
     fn collect_inner(&mut self, _program: &ResidualProgram, full: bool) {
-        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        let mut phase_started = std::time::Instant::now();
         self.begin_collection(full);
         let (owned_roots, external_roots) = self.gather_owned_roots(full);
-        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        self.heap.record_vm_gc_phase(0, phase_started);
-        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        {
-            phase_started = std::time::Instant::now();
-        }
         let mut roots = self.heap.take_mark_stack();
         self.gather_roots(&mut roots, full, external_roots);
-        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        self.heap.record_vm_gc_phase(1, phase_started);
-        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        {
-            phase_started = std::time::Instant::now();
-        }
-        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        self.heap
-            .record_vm_gc_phase(VM_PHASE_SHAPE_TRACE_SETUP, phase_started);
         let (finalization_jobs, live_shapes) = self.trace_marked_objects(full, &owned_roots, roots);
         self.finish_collection(full, live_shapes, finalization_jobs);
         self.collection_boundary(full);
@@ -238,8 +214,6 @@ impl Vm {
         self.cache_epochs.bump_gc();
         self.atom.concat_memo.clear();
         self.refresh_startup_roots_old();
-        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        let after_collection_started = std::time::Instant::now();
         // The startup snapshot reads its holders' sealed shapes, which no object may hold now.
         live_shapes.extend(self.startup_intrinsics.sealed_shapes());
         self.sweep_dead_tables(full);
@@ -248,9 +222,6 @@ impl Vm {
         self.retire_lane_caches();
         self.queue_finalization_jobs(finalization_jobs);
         self.release_collection_garbage();
-        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        self.heap
-            .record_vm_gc_phase(VM_PHASE_AFTER_COLLECTION, after_collection_started);
     }
 
     /// Whether every startup root is old now, so the next minor collection may leave them out
@@ -321,21 +292,6 @@ impl Vm {
         if full {
             self.trim_frame_pool();
         }
-        #[cfg(feature = "profile-aggregate")]
-        self.profile_collected_frames();
-    }
-
-    /// Records each frame a collection starts under in the aggregate profile, innermost last.
-    #[cfg(feature = "profile-aggregate")]
-    fn profile_collected_frames(&mut self) {
-        for (index, frame) in self.frames.iter().enumerate() {
-            self.profile.gc_frame(
-                frame.program.raw(),
-                frame.function,
-                frame.pc as u32,
-                index + 1 == self.frames.len(),
-            );
-        }
     }
 
     fn sweep_dead_tables(&mut self, full: bool) {
@@ -384,8 +340,6 @@ impl Vm {
         // cache handles must be pruned before any runtime cleanup can allocate
         // a new heap cell into a freed slot.
         if full && self.should_compact_live_shapes(&live_shapes) {
-            #[cfg(feature = "profile-aggregate")]
-            self.snapshot_method_caches(0);
             self.compact_live_shapes(live_shapes);
         } else {
             self.retain_live_method_caches();

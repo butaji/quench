@@ -42,19 +42,12 @@ impl Heap {
     pub(super) fn alloc_admitted_array(&mut self, object: ArrayObject, prototype: Value) -> Value {
         self.mark_prototype(prototype);
         self.charge_array_payload(array_payload_bytes(&object));
-        #[cfg(feature = "profile-aggregate")]
-        let bytes =
-            object.allocated_extra_bytes() + object.elements().capacity() * size_of::<Value>();
         let Some(record_id) = self.array_records.bump_id(&mut self.allocated) else {
             panic!("array records exhausted: the array space holds 2^30 records");
         };
         // SAFETY: the id is claimed uninitialized and written whole here, before any safepoint.
         unsafe { self.array_records.record_ptr(record_id).write(object) };
         let value = Value::direct_array(record_id);
-        #[cfg(feature = "profile-aggregate")]
-        self.profile_record_allocation(CellKind::Array, "array", bytes);
-        #[cfg(feature = "profile-memory")]
-        self.profile_allocation(value);
         value
     }
 
@@ -144,26 +137,12 @@ impl Heap {
             self.admit_object_contents(object);
             self.mark_prototype(object.proto());
         }
-        #[cfg(feature = "profile-aggregate")]
-        {
-            let kind = Self::cell_kind(&cell) as usize;
-            let bytes = Self::cell_payload_bytes(&cell);
-            self.gc_profile.allocated_kinds[kind] += 1;
-            *self
-                .allocated_variants
-                .entry(cell.profile_variant_name())
-                .or_default() += 1;
-            self.gc_profile.allocated_payload_bytes[kind] += bytes as u64;
-            self.gc_profile.allocated_size_buckets[kind][crate::profile::size_bucket(bytes)] += 1;
-        }
         self.charge_allocation(cell.payload_bytes(), cell.external_bytes());
         let track_young = self.tracks_young_cells();
         let cell = match cell {
             Cell::Promise(promise) => match self.promise_records.try_insert(*promise) {
                 Ok(record_id) => {
                     let value = Value::direct_promise(record_id);
-                    #[cfg(feature = "profile-memory")]
-                    self.profile_allocation(value);
                     return value;
                 }
                 Err(promise) => Cell::Promise(Box::new(promise)),
@@ -217,9 +196,6 @@ impl Heap {
     /// prototype, payload or external bytes, so its weight is one allocation.
     #[inline(always)]
     pub(crate) fn alloc_bigint(&mut self, value: crate::bigint::JsBigInt) -> Value {
-        if cfg!(feature = "profile-aggregate") {
-            return self.alloc(Cell::BigInt(value));
-        }
         self.allocated += 1;
         // A BigInt holds no weak entries.
         self.alloc_in_slot_with(self.tracks_young_cells(), false, || Cell::BigInt(value))

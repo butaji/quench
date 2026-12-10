@@ -79,11 +79,6 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         self.live
     }
 
-    #[cfg(any(feature = "profile-aggregate", feature = "profile-memory"))]
-    pub(in crate::heap) fn high_water(&self) -> usize {
-        self.next_id as usize
-    }
-
     /// The first id of each word young records can occupy: the free words loaded since the
     /// last sweep and the words of the fresh ids from `young_floor` up. A word may be listed
     /// twice (the free scan can reach the fresh ids' first word).

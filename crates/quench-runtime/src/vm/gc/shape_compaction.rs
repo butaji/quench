@@ -42,8 +42,6 @@ impl Vm {
         self.shape.constructors.clear();
         self.shape.transitions = transitions;
         self.forget_shape_keyed_caches();
-        #[cfg(feature = "profile-aggregate")]
-        self.remap_invalidated_method_shapes(&mapping);
     }
 
     /// Clears the caches keyed by shape ids, which compaction renumbered.
@@ -66,22 +64,6 @@ impl Vm {
         self.method.cache_sites.clear();
     }
 
-    #[cfg(feature = "profile-aggregate")]
-    pub(super) fn remap_invalidated_method_shapes(&mut self, mapping: &[u32]) {
-        let mut remapped = FxHashMap::default();
-        for (mut key, method) in self.method.invalidated.drain() {
-            let Some(shape) = mapping
-                .get(key.shape as usize)
-                .copied()
-                .filter(|shape| *shape != u32::MAX)
-            else {
-                continue;
-            };
-            key.shape = shape;
-            remapped.insert(key, method);
-        }
-        self.method.invalidated = remapped;
-    }
 }
 
 /// The live shapes of `old_shapes` rebuilt into a fresh table, each once: the old-to-new shape

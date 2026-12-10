@@ -88,12 +88,6 @@ impl ShapeLookupIndex {
             })
             .map(|&position| self.entries[position as usize].1)
     }
-    #[cfg(feature = "profile-memory")]
-    pub(in crate::vm) fn payload_capacity_bytes(&self) -> usize {
-        self.entries.capacity() * size_of::<(property_key::PropertyKey, u32)>()
-            + self.positions.capacity() * (size_of::<u32>() + 1)
-            + self.attributes.capacity() * size_of::<Option<ShapeAttributes>>()
-    }
 }
 
 /// Facts a shape inherits from its chain: once a transition introduces one, every descendant

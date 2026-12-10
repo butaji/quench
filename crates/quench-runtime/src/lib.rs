@@ -110,8 +110,6 @@ mod number_shortest;
 #[doc(hidden)]
 pub mod number_to_string;
 #[doc(hidden)]
-pub mod profile;
-#[doc(hidden)]
 pub mod snapshot;
 #[doc(hidden)]
 pub mod staged;

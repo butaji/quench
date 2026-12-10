@@ -11,9 +11,6 @@ use super::*;
 const NARROW_PASS_GROWTH_SHARE: usize = 8;
 /// Full collections after which a narrow pass runs whatever the growth (`narrow_pass`).
 const NARROW_PASS_FULL_INTERVAL: u32 = 8;
-/// The `sweep_phase_nanos` slot of the compaction phase, after the slot and record phases.
-#[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-const SWEEP_PHASE_COMPACTION: usize = 2;
 
 impl Heap {
     /// The phases after a collection's sweep, in order.
@@ -23,16 +20,8 @@ impl Heap {
         mut swept: Swept,
         has_closure_reads: bool,
     ) {
-        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        let compaction_started = std::time::Instant::now();
         self.settle_swept_arrays(cycle.full, &mut swept);
         self.settle_property_storage(cycle.full, &mut swept);
-        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        {
-            self.gc_profile.sweep_phase_nanos[SWEEP_PHASE_COMPACTION] +=
-                compaction_started.elapsed().as_nanos() as u64;
-            self.gc_profile.sweep_nanos += swept.sweep_started.elapsed().as_nanos() as u64;
-        }
         self.pace_collection(cycle, &swept, has_closure_reads);
         self.close_collection(cycle, &swept);
     }
@@ -144,8 +133,6 @@ impl Heap {
         self.live_weight_after_previous = live_weight;
         self.set_young_budget(next.threshold);
         self.full_due = next.full;
-        #[cfg(feature = "profile-aggregate")]
-        self.record_survivor_profile(live, cycle.allocations_between_collections);
     }
 
     /// What a full collection starts over: its weights and resident figures, the nursery, the
@@ -212,30 +199,6 @@ impl Heap {
         next
     }
 
-    /// The allocation and survivor extremes of the collections so far (`GcProfile`).
-    #[cfg(feature = "profile-aggregate")]
-    fn record_survivor_profile(&mut self, live: usize, allocations_between_collections: u64) {
-        self.gc_profile.allocations_between_collections_total += allocations_between_collections;
-        self.gc_profile.survivors_total += live as u64;
-        if self.collections == 1 {
-            self.gc_profile.allocations_between_collections_min = allocations_between_collections;
-            self.gc_profile.allocations_between_collections_max = allocations_between_collections;
-            self.gc_profile.survivors_min = live as u64;
-            self.gc_profile.survivors_max = live as u64;
-        } else {
-            self.gc_profile.allocations_between_collections_min = self
-                .gc_profile
-                .allocations_between_collections_min
-                .min(allocations_between_collections);
-            self.gc_profile.allocations_between_collections_max = self
-                .gc_profile
-                .allocations_between_collections_max
-                .max(allocations_between_collections);
-            self.gc_profile.survivors_min = self.gc_profile.survivors_min.min(live as u64);
-            self.gc_profile.survivors_max = self.gc_profile.survivors_max.max(live as u64);
-        }
-    }
-
     /// The end of a collection: its survivors' peak, its dead prototypes, the memory it frees, and
     /// its state.
     fn close_collection(&mut self, cycle: &Cycle, swept: &Swept) {
@@ -245,7 +208,5 @@ impl Heap {
             self.return_freed_memory(swept.payload_before_sweep);
         }
         self.collection_state = CollectionState::Idle;
-        #[cfg(feature = "profile-memory")]
-        self.memory_profile.collection_finished();
     }
 }

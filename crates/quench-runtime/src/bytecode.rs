@@ -157,7 +157,6 @@ pub(crate) const NO_REALM_BINDING: u16 = u16::MAX;
 pub(crate) const INLINE_OBJECT_SITE_ATOMS: usize = 2;
 pub use crate::units::MAX_ARRAY_LENGTH;
 
-
 mod denotation;
 mod op_catalog;
 mod op_roles;
@@ -183,7 +182,6 @@ macro_rules! opcodes {
         pub mod index {
             $(pub const $name: u16 = super::Op::$name as u16;)+
         }
-
 
         #[allow(dead_code)]
         impl Op {

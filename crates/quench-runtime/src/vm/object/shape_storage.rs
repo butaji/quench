@@ -141,7 +141,6 @@ impl Vm {
         let dictionary_shape =
             self.append_shape(shape, ShapeTransition::Dictionary { trigger }, storage_len);
         self.heap.set_object_shape(object, dictionary_shape);
-        self.profile.dictionary_transition(trigger);
     }
     #[inline(always)]
     pub fn property_attributes(

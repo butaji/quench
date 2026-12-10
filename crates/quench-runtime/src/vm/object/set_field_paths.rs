@@ -132,7 +132,6 @@ impl Vm {
         if shape != u32::MAX && self.try_cached_field_store(object, atom, shape, value, site) {
             return Ok(());
         }
-        self.profile.field_cache(false);
         self.set_property(object, atom, value)?;
         let added = existing.is_none();
         self.fill_field_store_cache(
@@ -247,7 +246,6 @@ impl Vm {
         if self.method_caches_may_name(atom) {
             self.invalidate_method_caches_for_prototype_add(object, atom);
         }
-        self.profile.field_cache_hit(0, 0);
         true
     }
 
@@ -311,6 +309,5 @@ impl Vm {
         if self.method_caches_may_name(atom) {
             self.invalidate_method_caches_for_prototype_add(object, atom);
         }
-        self.profile.field_cache_hit(0, 0);
     }
 }

@@ -70,7 +70,6 @@ impl Vm {
         if !stored {
             return false;
         }
-        self.profile.field_cache_hit(0, 0);
         true
     }
 
@@ -187,7 +186,6 @@ impl Vm {
         if !self.hinted_store::<TRACKED>(record_id, hint, value) {
             return false;
         }
-        self.profile.field_cache_hit(0, 0);
         true
     }
 
@@ -265,7 +263,6 @@ impl Vm {
                     .cell_property_set_exact(object, shape, slot, value, layout)
             }
             && {
-                self.profile.field_cache_hit(0, 0);
                 true
             }
     }
@@ -302,7 +299,6 @@ impl Vm {
         } {
             return None;
         }
-        self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
         Some(FieldCache::own(shape, slot))
     }
 
@@ -331,7 +327,6 @@ impl Vm {
         ) {
             return false;
         }
-        self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
         true
     }
 }

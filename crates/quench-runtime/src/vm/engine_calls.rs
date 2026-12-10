@@ -371,8 +371,6 @@ pub unsafe extern "C" fn native_js_operation_entry<const OPCODE: usize>(
     arguments: *const u64,
     result: *mut u64,
 ) -> i64 {
-    #[cfg(feature = "profile-native-ops")]
-    crate::vm::native_op_profile::record(OPCODE);
     // The opcode resolves its operation statically; the boundary around the step is one body
     // for every opcode, in the engine (`js_semantic_callout_with`).
     let operation = const { static_operation::<OPCODE>() };

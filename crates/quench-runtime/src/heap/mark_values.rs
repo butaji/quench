@@ -38,11 +38,6 @@ impl Heap {
         if !self.object_records.mark(record_id) {
             return;
         }
-        #[cfg(feature = "profile-aggregate")]
-        {
-            self.gc_profile.marked += 1;
-            self.gc_profile.marked_kinds[CellKind::Object as usize] += 1;
-        }
         // SAFETY: the direct handle is live and its mark bit was newly set.
         let object = unsafe { self.object_records.get_live(record_id) };
         Self::object_children(
@@ -66,11 +61,6 @@ impl Heap {
     {
         if !self.array_records.mark(record_id) {
             return;
-        }
-        #[cfg(feature = "profile-aggregate")]
-        {
-            self.gc_profile.marked += 1;
-            self.gc_profile.marked_kinds[CellKind::Array as usize] += 1;
         }
         // SAFETY: a direct Array Value names an initialized record.
         let array = unsafe { self.array_records.get_live(record_id) };
@@ -107,11 +97,6 @@ impl Heap {
         if !self.function_records.mark(record_id) {
             return;
         }
-        #[cfg(feature = "profile-aggregate")]
-        {
-            self.gc_profile.marked += 1;
-            self.gc_profile.marked_kinds[CellKind::Function as usize] += 1;
-        }
         // SAFETY: a direct function Value names an initialized record.
         let function = unsafe { self.function_records.get_live(record_id) };
         Self::function_children(
@@ -138,11 +123,6 @@ impl Heap {
         }
         if self.string_records.mark(record_id) {
             string_parts::trace_parts(&mut self.string_records, record_id, work);
-            #[cfg(feature = "profile-aggregate")]
-            {
-                self.gc_profile.marked += 1;
-                self.gc_profile.marked_kinds[CellKind::String as usize] += 1;
-            }
         }
     }
 
@@ -187,11 +167,6 @@ impl Heap {
         if !self.iterator_records.mark(record_id) {
             return;
         }
-        #[cfg(feature = "profile-aggregate")]
-        {
-            self.gc_profile.marked += 1;
-            self.gc_profile.marked_kinds[CellKind::Iterator as usize] += 1;
-        }
         // SAFETY: a direct iterator Value names an initialized record.
         let iterator = unsafe { self.iterator_records.get_live(record_id) };
         Self::object_children(
@@ -219,15 +194,6 @@ impl Heap {
         if !self.collection_records.mark(record_id) {
             return;
         }
-        #[cfg(feature = "profile-aggregate")]
-        {
-            self.gc_profile.marked += 1;
-            let kind = match unsafe { self.collection_records.get_live(record_id) }.entries {
-                CollectionStorage::Map(_) => CellKind::Map,
-                CollectionStorage::Set(_) => CellKind::Set,
-            };
-            self.gc_profile.marked_kinds[kind as usize] += 1;
-        }
         // SAFETY: a direct collection Value names an initialized record.
         let collection = unsafe { self.collection_records.get_live(record_id) };
         Self::object_children(
@@ -247,11 +213,6 @@ impl Heap {
     pub(super) fn mark_vector(&mut self, record_id: RecordId) {
         // A vector holds no heap edges: marking it is the whole visit.
         if self.v128_records.mark(record_id) {
-            #[cfg(feature = "profile-aggregate")]
-            {
-                self.gc_profile.marked += 1;
-                self.gc_profile.marked_kinds[CellKind::WasmV128 as usize] += 1;
-            }
         }
     }
 }

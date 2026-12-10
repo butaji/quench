@@ -60,7 +60,7 @@ pub(crate) fn recompile_source(
     // function's tree fits its first chunk instead of adding chunks past the 6 bytes per byte here.
     let allocator = super::super::lazy_bodies::arena(&snippet.wrapped);
     let (parsed, lazy_bodies) = parse_recompiled(&allocator, &snippet, replay, start, end)?;
-    let (mut function, entries) = compile_recompiled(
+    let mut function = compile_recompiled(
         program,
         replay,
         text,
@@ -72,7 +72,7 @@ pub(crate) fn recompile_source(
     )?;
     // The function making this one named it after compiling it.
     function.inferred_name = header.inferred_name;
-    Ok(Recompiled { function, entries })
+    Ok(Recompiled { function })
 }
 
 /// The replay of function `id` of `program`, with the program's text, which the replay needs
@@ -127,13 +127,7 @@ fn compile_recompiled<'a>(
     parsed: &oxc_ast::ast::Program<'_>,
     (delta, start, end): (u32, u32, u32),
     lazy_bodies: rustc_hash::FxHashSet<u32>,
-) -> Result<
-    (
-        crate::bytecode::Function,
-        Vec<(&'static str, usize, String, String)>,
-    ),
-    String,
-> {
+) -> Result<crate::bytecode::Function, String> {
     let atoms = ReplayAtoms {
         table: &program.atoms,
         index: &replay.atoms,
@@ -146,9 +140,7 @@ fn compile_recompiled<'a>(
     compiler.lazy.lazy_bodies = lazy_bodies;
     compiler.seek(function_replay.entry);
     compile_replayed_call(&mut compiler, &function_replay.call, parsed, id)?;
-    let function = finish_replayed(&mut compiler, program, id, function_replay)?;
-    let entries = replay_entries(&compiler, program);
-    Ok((function, entries))
+    finish_replayed(&mut compiler, program, id, function_replay)
 }
 /// The script's own lexicals, which the load compiled every function knowing
 /// (`Compiler::root_lexical_atoms`): a function compiled again reads them by declaration index

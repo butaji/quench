@@ -169,13 +169,6 @@ impl Heap {
     /// `COLLECTION_RECORD_CAPACITY` (2^28) records, so a full space is a panic.
     fn alloc_collection(&mut self, record: CollectionRecord) -> Value {
         let payload = record.entries.payload_bytes();
-        #[cfg(feature = "profile-aggregate")]
-        let (kind, variant) = match record.entries {
-            CollectionStorage::Map(_) => (super::super::CellKind::Map, "map"),
-            CollectionStorage::Set(_) => (super::super::CellKind::Set, "set"),
-        };
-        #[cfg(feature = "profile-aggregate")]
-        let bytes = record.object.allocated_extra_bytes() + payload;
         self.admit_object_contents(&record.object);
         self.mark_prototype(record.object.proto());
         self.allocated += 1;
@@ -183,15 +176,7 @@ impl Heap {
             panic!("collection records exhausted: the collection space holds 2^28 records");
         };
         let value = Value::direct_collection(record_id);
-        #[cfg(feature = "profile-aggregate")]
-        {
-            self.profile_record_allocation(kind, variant, bytes);
-            self.charge_allocation(payload, 0);
-        }
-        #[cfg(not(feature = "profile-aggregate"))]
         self.charge_payload_growth(payload);
-        #[cfg(feature = "profile-memory")]
-        self.profile_allocation(value);
         value
     }
 
@@ -205,8 +190,6 @@ impl Heap {
             panic!("Wasm GC records exhausted: the space holds 2^28 records");
         };
         let value = Value::direct_wasm_gc(record_id);
-        #[cfg(feature = "profile-memory")]
-        self.profile_allocation(value);
         value
     }
 
@@ -223,8 +206,6 @@ impl Heap {
             panic!("symbol records exhausted: the symbol space holds 2^27 records");
         };
         let value = Value::direct_symbol(record_id);
-        #[cfg(feature = "profile-memory")]
-        self.profile_allocation(value);
         value
     }
 }
