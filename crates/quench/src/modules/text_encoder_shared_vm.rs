@@ -106,11 +106,7 @@ pub(crate) fn construct(
     this: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    if c.new_target_rooted().is_none() {
-        let error =
-            c.type_error_rooted("Class constructor TextEncoder cannot be invoked without 'new'")?;
-        return Err(c.throw(error));
-    }
+    crate::modules::js::require_new(c, "TextEncoder")?;
     let brand = c.host_function_data()?;
     let yes = c.boolean(true);
     c.define_data_property_rooted(this, brand, yes, false, false, false)?;

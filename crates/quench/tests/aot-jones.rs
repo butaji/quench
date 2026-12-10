@@ -138,6 +138,13 @@ fn absent_fields_print_what_node_prints() {
     residual_prints("absent_fields", "222 2\n");
 }
 
+/// A field read through a union whose one class lacks the field, of a field holding a union or `null`: the read may be
+/// `undefined`, so `=== void 0` holds for the class without it.
+#[test]
+fn union_absent_identity_prints_what_node_prints() {
+    residual_prints("union_absent_identity", "10\n");
+}
+
 /// Prototypes made by `new Base()` and then given their own `initialize`: a construction reads the copy's own method,
 /// not the one `Base.prototype` holds.
 #[test]

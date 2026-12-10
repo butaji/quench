@@ -21,25 +21,11 @@ fn core_constructor_native(native: Native) -> bool {
 
 /// The array buffer and typed array natives that are constructors.
 fn buffer_constructor_native(native: Native) -> bool {
-    matches!(
-        native,
-        Native::TypedArray
-            | Native::ArrayBuffer
-            | Native::SharedArrayBuffer
-            | Native::Uint8Array
-            | Native::Uint8ClampedArray
-            | Native::Uint16Array
-            | Native::Uint32Array
-            | Native::Int8Array
-            | Native::Int16Array
-            | Native::Int32Array
-            | Native::BigInt64Array
-            | Native::BigUint64Array
-            | Native::Float16Array
-            | Native::Float32Array
-            | Native::Float64Array
-            | Native::DataView
-    )
+    native.is_typed_array_constructor()
+        || matches!(
+            native,
+            Native::ArrayBuffer | Native::SharedArrayBuffer | Native::DataView
+        )
 }
 
 /// The keyed collection, weak and disposable natives that are constructors.

@@ -46,14 +46,7 @@ fn not_in_sea(c: &mut Context<'_>) -> Result<RootedError, RootedError> {
     Ok(c.throw(error))
 }
 
-fn validate_string(c: &mut Context<'_>, value: RootId, name: &str) -> Result<(), RootedError> {
-    if c.string_text(value)?.is_none() {
-        return Err(super::util_shared_vm::argument_type_error(
-            c, value, name, "string",
-        )?);
-    }
-    Ok(())
-}
+use crate::modules::util_shared_vm::require_string as validate_string;
 
 pub(crate) fn is_sea(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     Ok(c.boolean(false))

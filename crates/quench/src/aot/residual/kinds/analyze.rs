@@ -350,7 +350,7 @@ pub(in crate::aot::residual) fn analyze_bodies(
         if !changed {
             refused(&functions)?;
             crate::aot::residual::stdin_lines::confined(program, &bodies, &functions, &facts)?;
-            crate::aot::residual::regions::mark_regions(&bodies, &mut functions, &facts);
+            crate::aot::residual::regions::mark_regions(program, &bodies, &mut functions, &facts);
             let tagged = crate::aot::residual::union::tagged(&functions, &facts);
             let closure_tags = closure_tags(&functions, &facts)?;
             return Ok(Analysis {

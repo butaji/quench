@@ -19,8 +19,8 @@ pub(in crate::aot::residual) struct FunctionKinds {
     pub(in crate::aot::residual) states: crate::aot::residual::states::States,
     /// The relations between int registers that hold at each pc, beside its `states` (`trails::LeTable`).
     pub(in crate::aot::residual) relations: Vec<LeTable>,
-    /// Whether the objects it allocates die when it returns (`heap::owns_region`).
-    pub(in crate::aot::residual) region: bool,
+    /// Which arena regions own the objects it allocates (`regions::mark_regions`).
+    pub(in crate::aot::residual) regions: Regions,
     /// Each loop's element-access summary, by head pc (`loop_access`).
     pub(in crate::aot::residual) loops: crate::aot::residual::loop_access::Table,
     /// Why an instruction it reaches has no residual, each naming its pc: nothing runs past a refused instruction, and
@@ -77,7 +77,7 @@ impl FunctionKinds {
             throws: Val::Unset,
             states: crate::aot::residual::states::States::default(),
             relations: Vec::new(),
-            region: false,
+            regions: Regions::default(),
             loops: Vec::new(),
             refusals: Vec::new(),
             state_unions: Vec::new(),
@@ -303,4 +303,17 @@ pub(super) fn tag_order(
     }
     let far = members.iter().filter(|f| near.binary_search(f).is_err());
     Ok(near.iter().chain(far).copied().collect())
+}
+
+/// The arena regions that own a function's objects (`regions::mark_regions`, `iteration_regions`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(in crate::aot::residual) struct Regions {
+    /// Whether nothing it allocates outlives its return: an object it builds once may live in its frame.
+    pub(in crate::aot::residual) dies_at_return: bool,
+    /// Whether its objects bump a region it opens at entry and releases at each return: those that die at its return,
+    /// unless a loop of it keeps allocating where no iteration frees (`iteration_regions`).
+    pub(in crate::aot::residual) function: bool,
+    /// The innermost loops, as `(head, latch)`, whose iterations own the objects they allocate: each back edge rewinds
+    /// the region to the top it had on entering.
+    pub(in crate::aot::residual) iterations: Vec<(usize, usize)>,
 }

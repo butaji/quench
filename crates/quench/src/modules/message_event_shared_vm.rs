@@ -221,12 +221,7 @@ pub(crate) fn create(c: &mut Context<'_>, event: Event, kind: &str, init: RootId
     c.construct_rooted(class, class, &[kind, init])
 }
 
-fn type_error(c: &mut Context<'_>, message: &str) -> RootedError {
-    match c.type_error_rooted(message) {
-        Ok(error) => c.throw(error),
-        Err(error) => error,
-    }
-}
+use crate::modules::js::type_error;
 
 /// An init member converted to its Web IDL type.
 fn convert(

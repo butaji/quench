@@ -7,16 +7,7 @@ use crate::modules::js::{arg, call_method, captures, closure, get, put, Context,
 use crate::modules::stream_shared_vm::{emit, once};
 use quench_runtime::{RootId, RootedError};
 
-pub(super) fn needs_new(c: &mut Context<'_>, this: RootId) -> Result<Option<RootId>, RootedError> {
-    if c.new_target_rooted().is_some() {
-        return Ok(None);
-    }
-    let [class] = captures(c)?;
-    if c.is_object_rooted(this)? && c.instance_of_rooted(this, class)? {
-        return Ok(None);
-    }
-    Ok(Some(class))
-}
+pub(super) use crate::modules::js::needs_new;
 
 pub(super) fn stream_class(c: &mut Context<'_>, name: &str) -> Outcome {
     let stream = crate::modules::stream_shared_vm::module(c)?;

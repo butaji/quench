@@ -169,7 +169,7 @@ impl Vm {
                 .ok_or_else(|| vm.type_error(p, "RegExp matchAll symbol is unavailable".into()))?;
             if vm.is_object_like(pattern) {
                 if vm.regexp_is_regexp(p, pattern)? {
-                    let atom = vm.intern_atom("flags");
+                    let atom = vm.atom.runtime.regexp_flags;
                     let flags = vm.get_property(p, pattern, atom)?;
                     vm.require_object_coercible(p, flags)?;
                     let flags = vm.coerce_js_string(p, flags)?;
@@ -317,7 +317,7 @@ impl Vm {
         p: &ResidualProgram,
         regexp: Value,
     ) -> Result<(), JsError> {
-        let atom = self.intern_atom("flags");
+        let atom = self.atom.runtime.regexp_flags;
         let flags = self.get_property(p, regexp, atom)?;
         self.require_object_coercible(p, flags)?;
         let flags = self.coerce_js_string(p, flags)?;

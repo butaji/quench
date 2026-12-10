@@ -30,57 +30,10 @@ impl Vm {
             super::native_rows::Holder::SymbolPrototype,
             global,
         )?;
-        self.install_realm_symbol_to_primitive(prototype, global)?;
+        self.install_to_primitive(prototype, Native::SymbolToPrimitive, Some(global))?;
         let description = self.native_with_realm(Native::SymbolDescriptionGetter, global, global);
         self.install_symbol_description(prototype, description)?;
-        self.install_realm_symbol_to_string_tag(prototype)
-    }
-
-    /// `Symbol.prototype[@@toPrimitive]` of a realm, when the well-known symbol exists.
-    fn install_realm_symbol_to_primitive(
-        &mut self,
-        prototype: Value,
-        global: Value,
-    ) -> Result<(), JsError> {
-        if let Some(to_primitive) = self.well_known_symbols.get(WellKnownSymbol::ToPrimitive) {
-            let method = self.native_with_realm(Native::SymbolToPrimitive, global, global);
-            self.set_builtin_function_name(method, "[Symbol.toPrimitive]")?;
-            self.set_symbol_property(prototype, to_primitive, method)?;
-            self.set_property_attributes(
-                prototype,
-                PropertyKey::symbol(to_primitive),
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            );
-        }
-        Ok(())
-    }
-
-    /// `Symbol.prototype[@@toStringTag]` of a realm, the text `"Symbol"`, when the symbol exists.
-    fn install_realm_symbol_to_string_tag(&mut self, prototype: Value) -> Result<(), JsError> {
-        if let Some(to_string_tag) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
-            let tag = self.heap.alloc_string(JsString::from_text("Symbol"));
-            self.set_symbol_property(prototype, to_string_tag, tag)?;
-            self.set_property_attributes(
-                prototype,
-                PropertyKey::symbol(to_string_tag),
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            );
-        }
-        Ok(())
+        self.install_to_string_tag_if_present(prototype, "Symbol")
     }
 
     /// `Symbol.prototype.description`, an accessor whose getter is `getter`.

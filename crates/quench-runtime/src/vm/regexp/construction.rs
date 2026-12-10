@@ -49,7 +49,7 @@ impl Vm {
             let pattern_is_regexp = vm.regexp_is_regexp(p, pattern_value)?;
             let flags_omitted = flags_value.is_undefined();
             if new_target.is_none() && flags_omitted && pattern_is_regexp {
-                let constructor_atom = vm.intern_atom("constructor");
+                let constructor_atom = vm.atom.runtime.constructor;
                 let constructor = vm.get_property(p, pattern_value, constructor_atom)?;
                 let intrinsic = vm.regexp_intrinsic_constructor();
                 if vm.same_value(constructor, intrinsic) {
@@ -90,7 +90,7 @@ impl Vm {
         };
         self.active.call_roots.push(source);
         let flags = if flags_omitted && pattern_is_regexp {
-            let flags_atom = self.intern_atom("flags");
+            let flags_atom = self.atom.runtime.regexp_flags;
             self.get_property(p, pattern_value, flags_atom)?
         } else {
             flags_value
@@ -265,7 +265,7 @@ impl Vm {
         let empty = Self::empty_object(prototype);
         let source = empty.shape();
         let object = self.heap.alloc_regexp(empty, meta);
-        let last_index_atom = self.intern_atom("lastIndex");
+        let last_index_atom = self.atom.runtime.last_index;
         let attributes = PropertyAttributes {
             writable: true,
             enumerable: false,
@@ -379,7 +379,7 @@ impl Vm {
         meta.source = source;
         meta.flags = RegExpFlags::validated(&flags);
         meta.matcher = crate::heap::RegExpMatcher::compiled(matcher);
-        let last_index = self.intern_atom("lastIndex");
+        let last_index = self.atom.runtime.last_index;
         self.set_property_with_program_mode(p, receiver, last_index, Value::number(0.0), true)?;
         Ok(receiver)
     }

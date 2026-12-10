@@ -292,7 +292,7 @@ impl Vm {
         {
             return Ok(JsString::from_text(&meta.flags.text()));
         }
-        let atom = self.intern_atom("flags");
+        let atom = self.atom.runtime.regexp_flags;
         let value = self.get_property(p, receiver, atom)?;
         self.coerce_js_string(p, value)
     }

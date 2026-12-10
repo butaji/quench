@@ -11,7 +11,10 @@ use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{typeof_test, ImmediateRole, WideInstruction};
 use quench_runtime::staged::machine::{Binary, Lane, MachineScalar, Relation};
 use quench_runtime::staged::sealed;
+use quench_runtime::staged::number_machine::number_relation;
+use quench_runtime::staged::numeric::Domain;
 use quench_runtime::staged::residual_word as word;
+use quench_runtime::vm::operations::NumberRelation;
 
 impl Emitter<'_, '_> {
     /// The test that answers a comparison by `operator` of `operands` (`ops::tested_by_value`), and the answer that
@@ -30,6 +33,15 @@ impl Emitter<'_, '_> {
                     self.edge_call(Edge::StringsEqual, &[left, right])[0],
                     affirms,
                 )
+            } else if ops::string_order(operator, left_kind, right_kind) {
+                let left = super::print::string(self, left, left_kind)?;
+                let right = super::print::string(self, right, right_kind)?;
+                let order = self.edge_call(Edge::StringsOrder, &[left, right])[0];
+                let zero = code::constant(self.b, ir::types::I32, 0);
+                let relation = NumberRelation::from_operator(operator)
+                    .ok_or("a string relation of no relational operator")?;
+                let machine = code::scalar_machine(self.b);
+                (number_relation(machine, relation, order, zero, Domain::Int32), true)
             } else if ops::absence_test(operator, left_kind, right_kind) {
                 let ((Held::Number(word, RANK_OPTIONAL), _)
                 | (_, Held::Number(word, RANK_OPTIONAL))) = (left, right)

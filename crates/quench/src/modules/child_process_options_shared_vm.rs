@@ -188,11 +188,7 @@ fn validate_string(
     value: RootId,
     property: &str,
 ) -> Result<(), RootedError> {
-    if context.string_text(value)?.is_none() {
-        return Err(super::util_shared_vm::argument_type_error(
-            context, value, property, "string",
-        )?);
-    }
+    super::util_shared_vm::require_string(context, value, property)?;
     null_check(context, value, property)
 }
 

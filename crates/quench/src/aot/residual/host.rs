@@ -63,9 +63,9 @@ pub(super) fn cell_bytes(class: usize) -> usize {
     collector::class_bytes(class)
 }
 
-/// The bump record a site of static size takes its cell from in line (`collector::Bump`): its symbol, and where it
-/// keeps each class (`staged::bump::CellRun`).
+/// The bump record sites bump in line (`collector::Bump`): its symbol, region top's word and class runs (`cell_run`).
 pub(super) const BUMP_SYMBOL: &str = collector::BUMP_SYMBOL;
+pub(super) const REGION_TOP_WORD: usize = collector::BUMP_REGION_TOP / size_of::<usize>();
 
 pub(super) fn cell_run(class: usize) -> quench_runtime::staged::bump::CellRun {
     let word = |first: usize| (first + class * std::mem::size_of::<usize>()) as i32;
@@ -186,6 +186,7 @@ fn input_edges(name: &str) -> Option<usize> {
             ("quench_withhold", super::fallback::quench_withhold as *const () as usize),
             ("quench_restart", super::fallback::quench_restart as *const () as usize),
             ("quench_strings_equal", edges::quench_strings_equal as *const () as usize),
+            ("quench_strings_order", edges::quench_strings_order as *const () as usize),
         ],
     )
 }

@@ -139,12 +139,7 @@ pub(crate) fn construct_params(
     this: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    if c.new_target_rooted().is_none() {
-        let error = c.type_error_rooted(
-            "Class constructor URLSearchParams cannot be invoked without 'new'",
-        )?;
-        return Err(c.throw(error));
-    }
+    crate::modules::js::require_new(c, "URLSearchParams")?;
     let init = arg(c, args, 0);
     let pairs = match type_of(c, init) {
         ValueType::Undefined | ValueType::Null => Pairs::new(),

@@ -51,15 +51,48 @@ impl Vm {
         let date = self.native_value(Native::Date);
         let prototype_atom = self.prototype_atom();
         let prototype = self.get_property(program, date, prototype_atom)?;
-        let method = self.native_value(Native::DateToPrimitive);
-        self.set_builtin_function_name(method, "[Symbol.toPrimitive]")?;
-        let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToPrimitive) else {
+        self.install_to_primitive(prototype, Native::DateToPrimitive, None)
+    }
+
+    /// `prototype[@@toPrimitive]`: the built-in `native`, of the realm of `global` when given.
+    /// Nothing while the realm lacks the symbol.
+    pub(in crate::vm) fn install_to_primitive(
+        &mut self,
+        prototype: Value,
+        native: Native,
+        global: Option<Value>,
+    ) -> Result<(), JsError> {
+        if self
+            .well_known_symbols
+            .get(WellKnownSymbol::ToPrimitive)
+            .is_none()
+        {
             return Ok(());
+        }
+        let method = match global {
+            Some(global) => self.native_with_realm(native, global, global),
+            None => self.native_value(native),
         };
-        self.set_symbol_property(prototype, symbol, method)?;
+        self.set_builtin_function_name(method, "[Symbol.toPrimitive]")?;
+        self.define_builtin_symbol_value(prototype, WellKnownSymbol::ToPrimitive, method)?;
+        Ok(())
+    }
+
+    /// `object[@@symbol] = value` as built-ins define their symbol-keyed values: read-only,
+    /// not enumerable, configurable. `false`, defining nothing, while the realm lacks `symbol`.
+    pub(in crate::vm) fn define_builtin_symbol_value(
+        &mut self,
+        object: Value,
+        symbol: WellKnownSymbol,
+        value: Value,
+    ) -> Result<bool, JsError> {
+        let Some(key) = self.well_known_symbols.get(symbol) else {
+            return Ok(false);
+        };
+        self.set_symbol_property(object, key, value)?;
         self.set_property_attributes(
-            prototype,
-            PropertyKey::symbol(symbol),
+            object,
+            PropertyKey::symbol(key),
             PropertyAttributes {
                 writable: false,
                 enumerable: false,
@@ -69,6 +102,23 @@ impl Vm {
                 setter: None,
             },
         );
+        Ok(true)
+    }
+
+    /// `object[@@toStringTag] = tag`, where the realm has the symbol.
+    pub(in crate::vm) fn install_to_string_tag_if_present(
+        &mut self,
+        object: Value,
+        tag: &str,
+    ) -> Result<(), JsError> {
+        if self
+            .well_known_symbols
+            .get(WellKnownSymbol::ToStringTag)
+            .is_some()
+        {
+            let value = self.heap.alloc_string(JsString::from_text(tag));
+            self.define_builtin_symbol_value(object, WellKnownSymbol::ToStringTag, value)?;
+        }
         Ok(())
     }
 
@@ -155,24 +205,15 @@ impl Vm {
         object: Value,
         tag: &str,
     ) -> Result<(), JsError> {
-        let symbol = self
+        if self
             .well_known_symbols
             .get(WellKnownSymbol::ToStringTag)
-            .ok_or_else(|| JsError("Symbol.toStringTag is not initialized".into()))?;
+            .is_none()
+        {
+            return Err(JsError("Symbol.toStringTag is not initialized".into()));
+        }
         let value = self.heap.alloc_string(tag.into());
-        self.set_symbol_property(object, symbol, value)?;
-        self.set_property_attributes(
-            object,
-            PropertyKey::symbol(symbol),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
+        self.define_builtin_symbol_value(object, WellKnownSymbol::ToStringTag, value)?;
         Ok(())
     }
 

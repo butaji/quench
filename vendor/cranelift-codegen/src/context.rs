@@ -395,6 +395,9 @@ impl Context {
             self.func.display()
         );
         let fisa = fisa.into();
+        // QUENCH: a frame slot only loaded and stored at constant offsets is SSA values, which
+        // the egraph and register allocation see (`slot_promote`); it adds parameters, no edge.
+        crate::slot_promote::run(&mut self.func, &self.cfg, &self.domtree);
         self.compute_loop_analysis();
         // QUENCH: invariant header loads leave their loops before the egraph, so its LICM hoists
         // their pure users and its alias analysis sees one load per entry (`loop_loads`).

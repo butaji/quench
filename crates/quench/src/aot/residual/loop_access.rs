@@ -213,7 +213,7 @@ fn calls((head, latch): (usize, usize), code: &[WideInstruction]) -> bool {
 
 /// Whether the span `head..=latch` is entered only at its head: no instruction outside it jumps into it past the head,
 /// no instruction in it jumps before the head, and no handler resumes in it or at the head.
-fn enters_at_head(
+pub(super) fn enters_at_head(
     function: &Function,
     code: &[WideInstruction],
     (head, latch): (usize, usize),

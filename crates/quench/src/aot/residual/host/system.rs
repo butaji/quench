@@ -1,19 +1,7 @@
 //! The calls the edge rows make of the system (`replay_support/bare.rs` in an image).
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 /// The shortest digits of a Number: the VM's own (Ryu), which match the strict image's exact ones.
 pub(super) use quench_runtime::number_to_string::shortest_digits;
-
-/// The arena's reservation: address space only, which the kernel backs as it is touched.
-/// Where the system refuses that much (strict overcommit, or under valgrind), half of it is
-/// asked for, down to `LEAST_RESERVED_BYTES`.
-const RESERVED_BYTES: usize = 1 << 36;
-const LEAST_RESERVED_BYTES: usize = 1 << 24;
-/// Each refused reservation asks for `1 / REFUSED_DIVISOR` of the last: half.
-const REFUSED_DIVISOR: usize = 2;
-static BASE: AtomicUsize = AtomicUsize::new(0);
-static RESERVED: AtomicUsize = AtomicUsize::new(0);
 
 /// Reads up to `length` bytes from `fd` into `bytes` with one `read(2)`: the count, 0 at end of input.
 ///
@@ -54,41 +42,9 @@ pub(super) fn time_value() -> f64 {
         .map_or(0.0, |since| since.as_millis() as f64)
 }
 
-/// The arena grows within one reservation, so memory past a mark stays next to it.
-pub(super) const CONTIGUOUS: bool = true;
-
 pub(super) fn exit(status: i32) -> ! {
     super::super::fallback::release();
     std::process::exit(status)
-}
-
-/// Moves the arena's end to `end` inside its reservation, `0` asking where it starts: the
-/// end then, which falls short of `end` past the reservation.
-pub(super) fn grow(end: usize) -> usize {
-    let base = match BASE.load(Ordering::Relaxed) {
-        0 => reserve_arena(),
-        base => base,
-    };
-    match (base, end) {
-        (0, _) => 0,
-        (_, 0) => base,
-        _ => end.min(base + RESERVED.load(Ordering::Relaxed)),
-    }
-}
-
-/// Reserves the arena's region: its base, `0` where the system gives none.
-fn reserve_arena() -> usize {
-    let mut size = RESERVED_BYTES;
-    while size >= LEAST_RESERVED_BYTES {
-        let base = reserve(size) as usize;
-        if base != 0 {
-            RESERVED.store(size, Ordering::Relaxed);
-            BASE.store(base, Ordering::Relaxed);
-            return base;
-        }
-        size /= REFUSED_DIVISOR;
-    }
-    0
 }
 
 /// Reserves `bytes` of private memory the kernel backs as it is touched: its address, null where

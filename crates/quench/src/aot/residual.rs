@@ -38,6 +38,7 @@ mod inline;
 mod instance;
 /// The ranges of `Val::Integer`: integral binary64s, both infinities among them.
 mod integral;
+mod iteration_regions;
 #[path = "residual/kinds.rs"]
 mod kinds;
 #[path = "residual/loop_access.rs"]

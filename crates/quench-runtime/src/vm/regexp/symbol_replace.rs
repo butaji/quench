@@ -114,7 +114,7 @@ impl Vm {
         let flags = self.regexp_flags_text(p, receiver)?;
         let global = flags.host_string().contains('g');
         let unicode = flags.host_string().contains('u') || flags.host_string().contains('v');
-        let last_index_atom = self.intern_atom("lastIndex");
+        let last_index_atom = self.atom.runtime.last_index;
         if global {
             self.set_property_with_program_mode(
                 p,

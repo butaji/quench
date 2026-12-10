@@ -132,11 +132,7 @@ pub(crate) fn decoder_constructor(
     this: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    if context.new_target_rooted().is_none() {
-        let error = context
-            .type_error_rooted("Class constructor TextDecoder cannot be invoked without 'new'")?;
-        return Err(context.throw(error));
-    }
+    crate::modules::js::require_new(context, "TextDecoder")?;
     let label = constructor_label(context, args)?;
     let missing = context.undefined();
     let encoding = canonical_encoding(context, missing, &[label])?;

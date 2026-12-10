@@ -3,6 +3,7 @@
 
 use super::teardown::close_session;
 use super::*;
+use crate::modules::http2_shared_vm::cached_socket_proxy;
 
 /// The socket a session is bound to, else `ERR_HTTP2_SOCKET_UNBOUND`.
 fn bound_socket(c: &mut Context<'_>, session: RootId) -> Outcome {
@@ -15,14 +16,7 @@ fn bound_socket(c: &mut Context<'_>, session: RootId) -> Outcome {
 
 /// `session.socket`: the proxy over the session, cached once made.
 pub(super) fn socket_proxy(c: &mut Context<'_>, session: RootId) -> Outcome {
-    let cached = get_slot(c, session, Slot::ProxySocket)?;
-    if c.is_object_rooted(cached)? {
-        return Ok(cached);
-    }
-    let handler = class(c, Class::SessionSocketHandler)?;
-    let proxy = proxy(c, session, handler)?;
-    put_slot(c, session, Slot::ProxySocket, proxy)?;
-    Ok(proxy)
+    cached_socket_proxy(c, session, Class::SessionSocketHandler)
 }
 
 /// The `get` trap of `session.socket`: the session's own members, refused socket members, or

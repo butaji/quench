@@ -85,7 +85,7 @@ impl Vm {
         caller: Value,
     ) -> Result<Value, JsError> {
         let target_root = self.heap.root(target);
-        let name_atom = self.intern_atom("name");
+        let name_atom = self.atom.runtime.name;
         let (target_realm, name, length) = match self.shadow_callable_metadata(p, target, name_atom)
         {
             Ok(metadata) => metadata,

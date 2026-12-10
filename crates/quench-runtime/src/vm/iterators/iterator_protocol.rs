@@ -107,7 +107,7 @@ impl Vm {
             }) => *source,
             _ => return Err(self.type_error(p, "iterator wrapper receiver is invalid".into())),
         };
-        let atom = self.intern_atom("return");
+        let atom = self.atom.runtime.iterator_return;
         let method = self.get_property(p, source, atom)?;
         if method.is_null() || method.is_undefined() {
             return self.iterator_result(Value::UNDEFINED, true);

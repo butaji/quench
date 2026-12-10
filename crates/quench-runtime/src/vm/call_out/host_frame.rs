@@ -17,6 +17,25 @@ pub trait HostRegisters {
     }
 }
 
+/// A register file behind a reference, as the host frame takes it (`Vm::host_row`).
+impl<T: HostRegisters + ?Sized> HostRegisters for &mut T {
+    fn read(&mut self, vm: &mut Vm, owner: VarOwner, register: Register) -> Value {
+        (**self).read(vm, owner, register)
+    }
+
+    fn write(&mut self, vm: &mut Vm, owner: VarOwner, register: Register, value: Value) {
+        (**self).write(vm, owner, register, value);
+    }
+
+    fn operand(&mut self, vm: &mut Vm, owner: VarOwner, operand: Operand) -> Value {
+        (**self).operand(vm, owner, operand)
+    }
+
+    fn call_owner(&mut self, vm: &mut Vm, owner: VarOwner, names_activation: bool) -> VarOwner {
+        (**self).call_owner(vm, owner, names_activation)
+    }
+}
+
 /// The registers of the site's owner, a VM frame or window, as the interpreter runs it.
 pub(in crate::vm) struct OwnerRegisters;
 

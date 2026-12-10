@@ -80,14 +80,7 @@ pub(crate) fn on_warning(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     )
 }
 
-fn validate_string(c: &mut Context<'_>, value: RootId, name: &str) -> Result<(), RootedError> {
-    if c.string_text(value)?.is_none() {
-        return Err(super::util_shared_vm::argument_type_error(
-            c, value, name, "string",
-        )?);
-    }
-    Ok(())
-}
+use crate::modules::util_shared_vm::require_string as validate_string;
 
 /// The arguments of `emitWarning` once its positional and options forms are read.
 struct WarningArgs {

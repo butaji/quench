@@ -42,9 +42,7 @@ fn invalid_timestamp(c: &mut Context<'_>, value: RootId) -> RootedError {
 
 fn invalid_name(c: &mut Context<'_>, name: &str) -> RootedError {
     let value = c.string_rooted(name);
-    match crate::modules::util_shared_vm::argument_value_error(c, value, "name", "is invalid") {
-        Ok(error) | Err(error) => error,
-    }
+    crate::modules::util_shared_vm::invalid_value(c, value, "name", "is invalid")
 }
 
 /// `detail != null ? structuredClone(detail) : null`.

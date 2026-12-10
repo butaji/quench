@@ -102,18 +102,7 @@ fn validate_material(
     )
 }
 
-fn validate_string(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-    name: &str,
-) -> Result<(), RootedError> {
-    if context.string_text(value)?.is_some() {
-        return Ok(());
-    }
-    Err(super::super::util_shared_vm::argument_type_error(
-        context, value, name, "string",
-    )?)
-}
+use crate::modules::util_shared_vm::require_string as validate_string;
 
 fn list(context: &mut NativeContext<'_>, value: RootId) -> Result<Vec<RootId>, RootedError> {
     if context.is_array_rooted(value)? {

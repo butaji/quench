@@ -400,11 +400,18 @@ pub(super) fn string_equality(operator: u32, left: &Val, right: &Val) -> bool {
         && !matches!((left, right), (Val::Text(_), Val::Text(_)))
 }
 
+/// Whether `operator` is a relation (`<`, `<=`, `>`, `>=`) of two strings: the order of their units
+/// (`lower::Edge::StringsOrder`) against 0 answers it.
+pub(super) fn string_order(operator: u32, left: &Val, right: &Val) -> bool {
+    relational(operator) && left.string() && right.string()
+}
+
 /// Whether a comparison jump by `operator` is answered by a test of its operands' values rather than a row: an
-/// equality of strings, an absence test, an identity of dynamic words (`dynamic::identity`), or an `instanceof`
+/// equality of strings, a relation of strings, an absence test, an identity of dynamic words (`dynamic::identity`), or an `instanceof`
 /// a word's tag answers (`tag_test`).
 pub(super) fn tested_by_value(facts: &Facts, operator: u32, left: &Val, right: &Val) -> bool {
     string_equality(operator, left, right)
+        || string_order(operator, left, right)
         || absence_test(operator, left, right)
         || boolean_equality(operator, left, right).is_some()
         || super::dynamic::identity(operator, left, right).is_some()
@@ -2271,10 +2278,12 @@ pub(super) fn call(
             )),
             (receiver, _) => Err(format!("charCodeAt of {receiver:?}")),
         },
-        // `String.fromCharCode(unit)` of one number or int32-or-absent value, where the run has an exact fallback: the
-        // one-unit string of an ASCII unit, which the call checks it is (`Emitter::unit_string`).
+        // `String.fromCharCode(unit)` of one int32 its range proves ASCII, or of one number or int32-or-absent value
+        // where the run has an exact fallback: the one-unit string of an ASCII unit, which the call checks it is unless
+        // the range proved it (`Emitter::unit_string`).
         Val::FromCharCode => match arguments.as_slice() {
             [Val::Unset] => Ok(Val::Unset),
+            [unit] if super::text_units::ascii_unit_kind(unit) => Ok(Val::Str),
             [unit]
                 if (narrows_to_int32(unit) || matches!(unit, Val::Optional(..)))
                     && super::heap::assume() =>
@@ -2347,14 +2356,18 @@ pub(super) fn call(
                 IntRange::bounds(1, IntRange::FULL.max).unwrap_or(IntRange::FULL),
             ))
         }
-        // A pop removes a growing array's last value, a pointer, and answers it, or `undefined` where none is left.
+        // A pop removes a growing array's last value, a pointer or an int32-or-absent word, and answers it, or
+        // `undefined` where none is left.
         Val::Pop(site) => {
             if !out.facts.popped.contains(&site) {
                 out.facts.popped.push(site);
             }
             match cx.facts.grown(site) {
                 None => Ok(Val::Unset),
-                Some(values) if values.is_pointer() && !values.string() => {
+                Some(values)
+                    if (values.is_pointer() && !values.string())
+                        || matches!(values.held_rank(), Some(RANK_INT32 | super::kinds::RANK_OPTIONAL)) =>
+                {
                     Ok(values.join(&Val::Undefined))
                 }
                 Some(values) => Err(format!("a pop of values of {values:?}")),

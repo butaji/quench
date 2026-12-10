@@ -60,23 +60,7 @@ impl Vm {
         &mut self,
         prototype: Value,
     ) -> Result<(), JsError> {
-        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
-            let tag = self.heap.alloc_string(JsString::from_text("Generator"));
-            self.set_symbol_property(prototype, symbol, tag)?;
-            self.set_property_attributes(
-                prototype,
-                PropertyKey::symbol(symbol),
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            );
-        }
-        Ok(())
+        self.install_to_string_tag_if_present(prototype, "Generator")
     }
 
     pub(in crate::vm) fn install_async_iterator_prototype(
