@@ -359,31 +359,6 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         super::super::call_out::stash_raise(&mut self.raised, result)
     }
 
-    /// An array literal's element definition: the VM's definition into the fresh hole (`define_array_literal_element`).
-    #[inline(always)]
-    fn define_element(
-        &mut self,
-        _stage: &mut Concrete,
-        array: u64,
-        index: u32,
-        value: u64,
-    ) -> Option<()> {
-        let program = self.program;
-        let vm = self.vm();
-        match vm.define_array_literal_element(
-            program,
-            Value::from_bits(array),
-            index as usize,
-            Value::from_bits(value),
-        ) {
-            Ok(()) => Some(()),
-            Err(error) => {
-                self.raised = Some(error);
-                None
-            }
-        }
-    }
-
     /// `IteratorCleanupPush`: the running frame's cleanup stack takes `iterator` with its `done` register.
     #[inline(always)]
     fn iterator_push(
@@ -415,6 +390,9 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         None
     }
 
+}
+
+impl crate::staged::AllocationFrame<Concrete> for InterpreterFrame<'_> {
     /// The heap value `allocation` makes, defined into `destination`: the VM's own allocation of each literal,
     /// closure, regexp, template and concatenation (the Allocate row). A raise is stashed for the runner.
     #[inline(always)]
@@ -435,6 +413,31 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
                 self.write(stage, destination, value.to_bits(), InterpreterFact::Value);
                 Some(value.to_bits())
             }
+            Err(error) => {
+                self.raised = Some(error);
+                None
+            }
+        }
+    }
+
+    /// An array literal's element definition: the VM's definition into the fresh hole (`define_array_literal_element`).
+    #[inline(always)]
+    fn define_element(
+        &mut self,
+        _stage: &mut Concrete,
+        array: u64,
+        index: u32,
+        value: u64,
+    ) -> Option<()> {
+        let program = self.program;
+        let vm = self.vm();
+        match vm.define_array_literal_element(
+            program,
+            Value::from_bits(array),
+            index as usize,
+            Value::from_bits(value),
+        ) {
+            Ok(()) => Some(()),
             Err(error) => {
                 self.raised = Some(error);
                 None

@@ -102,6 +102,8 @@ impl PropertyFrame<Concrete> for Probe {
     }
 }
 
+impl crate::staged::AllocationFrame<Concrete> for Probe {}
+
 impl NumericFrame<Concrete> for Probe {
     fn general_decision(&mut self, _stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, ())> {
         self.calls.push(binary);

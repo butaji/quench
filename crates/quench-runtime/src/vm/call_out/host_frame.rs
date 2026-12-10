@@ -326,6 +326,8 @@ impl<R: HostRegisters> crate::staged::ElementFrame<Concrete> for HostFrame<'_, R
 
 /// The host frame proves no Number: its registers hold tagged words it does not decode, so a Number
 /// row takes the VM's general operator in place, whose result is a tagged value (`Fact` is `()`).
+impl<R: HostRegisters> crate::staged::AllocationFrame<Concrete> for HostFrame<'_, R> {}
+
 impl<R: HostRegisters> NumericFrame<Concrete> for HostFrame<'_, R> {
     fn int_operand(
         &mut self,

@@ -8,7 +8,6 @@ use super::*;
 pub(super) struct LaneHost {
     pub(super) cx: *mut (),
     pub(super) allocate: AllocationMaker,
-    pub(super) define: ElementDefiner,
     pub(super) delete: PropertyDeleter,
     pub(super) read_name: NameReader,
     /// The `typeof` kind of a heap value, as the VM names it (`typeof_kind`), for a staged `typeof` row.

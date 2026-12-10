@@ -87,6 +87,8 @@ impl ElementFrame<Concrete> for Typed {
 
 impl crate::staged::CallFrame<Concrete> for Typed {}
 
+impl crate::staged::AllocationFrame<Concrete> for Typed {}
+
 impl NumericFrame<Concrete> for Typed {
     fn int_operand(
         &mut self,

@@ -257,6 +257,8 @@ impl PropertyFrame<Concrete> for Probe {
 
 impl crate::staged::CallFrame<Concrete> for Probe {}
 
+impl crate::staged::AllocationFrame<Concrete> for Probe {}
+
 impl NumericFrame<Concrete> for Probe {
     fn general_binary(&mut self, _stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, ())> {
         if !self.answers() {

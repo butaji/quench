@@ -19,10 +19,6 @@ use quench_runtime::typed_ir::Type;
 /// guest code; `None` leaves the instruction to the general path.
 type AllocationMaker = unsafe fn(*mut (), Registers, Allocation) -> Option<Value>;
 
-/// The definer of a frame's array literal element (`define_element_in_lane`): the VM's definition of
-/// `value` at `index` into the literal array `array`; false leaves the definition to the general path.
-type ElementDefiner = unsafe fn(*mut (), u64, u32, u64) -> bool;
-
 /// The deleter of a frame's own `delete base[key]` hit: the `true` of a deletion that runs no
 /// guest code; `None` leaves the instruction to the general path.
 type PropertyDeleter = unsafe fn(*mut (), Value, Value) -> Option<Value>;
@@ -99,6 +95,9 @@ pub(crate) use fields::*;
 #[path = "lane_frame/row_frames.rs"]
 mod row_frames;
 use row_frames::*;
+#[path = "lane_frame/literal_frame.rs"]
+mod literal_frame;
+pub(crate) use literal_frame::{literal_row, literal_step};
 #[path = "lane_frame/row_families.rs"]
 mod row_families;
 use row_families::*;

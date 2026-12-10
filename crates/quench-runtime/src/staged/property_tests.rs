@@ -205,6 +205,8 @@ impl<'p> PropertyFrame<Concrete> for Host<'p> {
 
 impl ElementFrame<Concrete> for Host<'_> {}
 
+impl crate::staged::AllocationFrame<Concrete> for Host<'_> {}
+
 impl NumericFrame<Concrete> for Host<'_> {
     fn int_operand(
         &mut self,

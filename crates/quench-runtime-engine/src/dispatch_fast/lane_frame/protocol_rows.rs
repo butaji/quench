@@ -167,12 +167,16 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
         let Some(operation) = row_decode!(OP, FLAG_UNREAD, fields) else {
             sibling!(const { protocol_miss(MISS) }, r, ip, view)
         };
-        let mut stage = Concrete::new(std::ptr::null());
-        let mut frame = row_frame::<OP, ACC, FLAG_UNREAD>(cx, r, ip, i, view);
-        if let Some(leaf) = const { return_form(MISS) } {
-            frame.returns = Some((cx, leaf));
-        }
-        match row_step!(LaneFields::<OP>::OPCODE, &mut stage, &mut frame, operation) {
+        let step = if const { literal_row(LaneFields::<OP>::OPCODE) } {
+            literal_step::<OP, ACC, FLAG_UNREAD>(cx, r, ip, view, operation)
+        } else {
+            let mut frame = row_frame::<OP, ACC, FLAG_UNREAD>(cx, r, ip, i, view);
+            if let Some(leaf) = const { return_form(MISS) } {
+                frame.returns = Some((cx, leaf));
+            }
+            row_step!(LaneFields::<OP>::OPCODE, &mut Concrete::new(std::ptr::null()), &mut frame, operation)
+        };
+        match step {
             Step::Value(value) => {
                 if const { !quench_runtime::staged::row_writes_result(LaneFields::<OP>::OPCODE) } {
                     r.set(i.a, Value::from_bits(value));

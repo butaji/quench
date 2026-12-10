@@ -149,28 +149,19 @@ pub(super) fn generic_frame<const OP: u16, const ACC: u8>(
     })
 }
 
-/// A literal's allocation or element definition makes its value in the lane context (`LaneHost::allocate`,
-/// `LaneHost::define`), and a window's closure is made over the window's scope (`allocate_value`).
+/// A superinstruction pair runs the whole of `step` (its `Binary` parts beside its allocations), whose
+/// allocations are made in the lane context (`LaneHost::allocate`). Every other literal row steps over its own
+/// frame (`literal_step`).
 #[inline]
-pub(super) fn literal_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
+pub(super) fn super_pair_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
-    ip: crate::dispatch_fast::Ip,
-    i: &LaneInstruction,
     view: Carried,
 ) -> Option<LaneFrame<ACC>> {
-    if !(const {
-        matches!(
-            LaneFields::<OP>::OPCODE.staged(),
-            Some(quench_runtime::bytecode::Decoder::Literal)
-        )
-    }) {
+    if !(const { quench_runtime::staged::super_const_array_family(LaneFields::<OP>::OPCODE) }) {
         return None;
     }
-    Some(LaneFrame::<ACC> {
-        scope: scope_reads::<FLAG>(cx, ip, i),
-        ..LaneFrame::<ACC>::hosted(r, view, cx)
-    })
+    Some(LaneFrame::<ACC>::hosted(r, view, cx))
 }
 
 /// A direct access addresses the memory its view resolved, as the hand handler did, and a generic access names

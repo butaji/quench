@@ -24,7 +24,7 @@ pub(crate) use crate::typed_ir::Type;
 pub(crate) use object::Form;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) use register_frame::{
-    Constant, EnvironmentFrame, Frame, HostStepFrame, Step, jump_if, load_this, logical_not,
+    AllocationFrame, Constant, EnvironmentFrame, Frame, HostStepFrame, Step, jump_if, load_this, logical_not,
     read_arguments_binding, read_initialized_local, read_local, write_initialized_local,
     write_local,
 };

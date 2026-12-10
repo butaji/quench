@@ -437,6 +437,8 @@ impl crate::staged::PropertyFrame<Concrete> for Places {
     }
 }
 
+impl crate::staged::AllocationFrame<Concrete> for Places {}
+
 impl NumericFrame<Concrete> for Places {
     /// ToInt32 of the operand: an int place as it is, a double truncated (`bitwise_place`).
     #[inline(always)]

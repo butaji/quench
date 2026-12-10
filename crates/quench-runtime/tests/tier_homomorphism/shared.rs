@@ -300,6 +300,8 @@ impl PropertyFrame<Concrete> for NumberFrame {
 }
 impl ElementFrame<Concrete> for NumberFrame {}
 
+impl quench_runtime::staged::AllocationFrame<Concrete> for NumberFrame {}
+
 impl NumericFrame<Concrete> for NumberFrame {
     fn int_operand(
         &mut self,

@@ -267,7 +267,8 @@ mod generic;
 #[allow(unused_imports)]
 pub use steps::{
     RowStep, row_step, step, step_arith, step_back_edge_of, step_flow, step_generic, step_keyed,
-    step_local, step_names, step_number, step_of, step_out_of_line, step_property, step_value,
+    step_literal, step_local, step_names, step_number, step_of, step_out_of_line, step_property,
+    step_value,
     step_wasm_access, step_wasm_float, step_wasm_int, step_wasm_jump, step_wasm_state,
     step_wasm_vector,
 };
@@ -328,7 +329,7 @@ pub use stage::{
 mod register_frame;
 #[allow(unused_imports)]
 pub use register_frame::{
-    Constant, EnvironmentFrame, Frame, HostStepFrame, Step, WasmFrame, WasmRep, jump_if, load_this,
+    AllocationFrame, Constant, EnvironmentFrame, Frame, HostStepFrame, Step, WasmFrame, WasmRep, jump_if, load_this,
     logical_not, read_arguments_binding, read_initialized_local, read_local,
     write_initialized_local, write_local,
 };

@@ -224,6 +224,8 @@ impl<'a, const N: usize> Frame<Concrete> for PlannedPlaces<'a, N> {
     }
 }
 
+impl<'a, const N: usize> crate::staged::AllocationFrame<Concrete> for PlannedPlaces<'a, N> {}
+
 impl<'a, const N: usize> NumericFrame<Concrete> for PlannedPlaces<'a, N> {
     #[inline(always)]
     fn int_operand(

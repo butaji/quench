@@ -158,6 +158,8 @@ impl<'a> Frame<Concrete> for PlacesView<'a> {
     }
 }
 
+impl<'a> crate::staged::AllocationFrame<Concrete> for PlacesView<'a> {}
+
 impl<'a> NumericFrame<Concrete> for PlacesView<'a> {
     #[inline(always)]
     fn int32_operand(

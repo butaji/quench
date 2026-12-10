@@ -96,6 +96,8 @@ impl ElementFrame<Concrete> for Probe {
 
 impl crate::staged::CallFrame<Concrete> for Probe {}
 
+impl crate::staged::AllocationFrame<Concrete> for Probe {}
+
 impl NumericFrame<Concrete> for Probe {
     fn int_operand(
         &mut self,

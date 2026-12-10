@@ -194,6 +194,8 @@ mod tests {
         }
     }
 
+    impl crate::staged::AllocationFrame<Concrete> for CaptureFrame {}
+
     impl crate::staged::NumericFrame<Concrete> for CaptureFrame {
         fn int_operand(
             &mut self,

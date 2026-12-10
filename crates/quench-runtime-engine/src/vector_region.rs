@@ -219,6 +219,8 @@ impl staged::ElementFrame<staged::Concrete> for RegionFrame<'_> {}
 
 /// The numeric operands of a run: its rows read none, since a run's numeric work is its Wasm
 /// rows and its moves, which read the register file through `Frame`.
+impl staged::AllocationFrame<staged::Concrete> for RegionFrame<'_> {}
+
 impl staged::NumericFrame<staged::Concrete> for RegionFrame<'_> {
     fn int_operand(
         &mut self,

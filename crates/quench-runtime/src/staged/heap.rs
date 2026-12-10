@@ -96,7 +96,7 @@ fn index_routed_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// An allocation row over a frame's heap.
 #[inline(always)]
-fn allocation_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn allocation_step_of<const KIND: u16, S: Stage, F: AllocationFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -129,7 +129,7 @@ fn allocation_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// `allocation_step_of` for any operation.
 #[inline(always)]
-fn allocation_step<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn allocation_step<S: Stage, F: AllocationFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -137,9 +137,9 @@ fn allocation_step<S: NumericStage, F: NumericFrame<S>>(
     allocation_step_of::<{ op_kind::ANY }, S, F>(stage, frame, operation)
 }
 
-/// An array literal's element definition over a frame's definer (`Frame::define_element`).
+/// An array literal's element definition over a frame's definer (`AllocationFrame::define_element`).
 #[inline(always)]
-fn element_define_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn element_define_step_of<const KIND: u16, S: Stage, F: AllocationFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -159,7 +159,7 @@ fn element_define_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// `element_define_step_of` for any operation.
 #[inline(always)]
-fn element_define_step<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn element_define_step<S: Stage, F: AllocationFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

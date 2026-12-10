@@ -27,7 +27,7 @@ pub(super) fn row_frame_of<const OP: u16, const ACC: u8, const FLAG: u8>(
         .or_else(|| hosted_frame::<OP, ACC>(cx, r, view))
         .or_else(|| value_frame::<OP, ACC>(cx, r, view))
         .or_else(|| generic_frame::<OP, ACC>(cx, r, view))
-        .or_else(|| literal_frame::<OP, ACC, FLAG>(cx, r, ip, i, view))
+        .or_else(|| super_pair_frame::<OP, ACC>(cx, r, view))
         .or_else(|| wasm_int_frame::<OP, ACC>(cx, r, view))
         .or_else(|| wasm_memory_frame::<OP, ACC>(cx, r, view))
         .or_else(|| wasm_state_frame::<OP, ACC>(cx, r, view))

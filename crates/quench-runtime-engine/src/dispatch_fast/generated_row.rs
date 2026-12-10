@@ -377,7 +377,8 @@ view_handler! {
         // tests nothing after the step; any other arithmetic row notes the pair its step completed.
         let arithmetic = operation.is_float_arithmetic();
         if notes { frame.feedback = Some((cx, ip)); }
-        let step = row_step!(LaneFields::<OP, FLAG>::OPCODE, &mut stage, &mut frame, operation);
+        let step = if const { literal_row(LaneFields::<OP, FLAG>::OPCODE) } { literal_step::<OP, ACC, FLAG>(cx, r, ip, view, operation) }
+            else { row_step!(LaneFields::<OP, FLAG>::OPCODE, &mut stage, &mut frame, operation) };
         if notes && !arithmetic && let Step::Value(value) = step {
             // SAFETY: the record is this arithmetic record of the running view.
             unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, operands, Value::from_bits(value)) };

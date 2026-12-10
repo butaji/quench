@@ -67,6 +67,8 @@ impl crate::staged::HostStepFrame<Concrete> for ScopeFrame {}
 
 impl crate::staged::CallFrame<Concrete> for ScopeFrame {}
 
+impl crate::staged::AllocationFrame<Concrete> for ScopeFrame {}
+
 impl NumericFrame<Concrete> for ScopeFrame {
     fn int_operand(
         &mut self,

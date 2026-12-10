@@ -97,6 +97,8 @@ pub enum RowStep {
     Keyed,
     /// Comparisons, binaries, `void` and property keys (`generic::step`).
     Generic,
+    /// A literal's allocation or array element definition (`Decoder::Literal`, `step_literal`).
+    Literal,
     /// The Wasm i32 and i64 integer operators (`Decoder::WasmInt`, `wasm_int::step`).
     WasmInt,
     /// Wasm float, float conversion and select operations (`wasm_float`).
@@ -136,7 +138,7 @@ pub const fn row_step(op: Op) -> RowStep {
 }
 
 #[cfg(not(stencil_build))]
-/// `row_step` of the decoders past its first arms: the Wasm rows, and the generic, lane and value rows.
+/// `row_step` of the decoders past its first arms: the Wasm rows, then the script rows (`script_row_step`).
 const fn decoder_row_step(op: Op, decoder: Decoder) -> RowStep {
     match decoder {
         Decoder::WasmInt => RowStep::WasmInt,
@@ -145,10 +147,46 @@ const fn decoder_row_step(op: Op, decoder: Decoder) -> RowStep {
         Decoder::WasmState => RowStep::WasmState,
         Decoder::WasmMemory => RowStep::WasmMemory,
         Decoder::WasmVector => RowStep::WasmVector,
+        _ => script_row_step(op, decoder),
+    }
+}
+
+#[cfg(not(stencil_build))]
+/// `row_step` of the script decoders past the first arms: the generic, lane, value and literal rows.
+const fn script_row_step(op: Op, decoder: Decoder) -> RowStep {
+    match decoder {
         Decoder::Generic => generic_row_step(op),
         Decoder::Lane => lane_row_step(op),
         Decoder::Value => value_row_step(op),
+        Decoder::Literal => literal_row_step(op),
         _ => RowStep::Full,
+    }
+}
+
+#[cfg(not(stencil_build))]
+/// `row_step` of a literal-decoded opcode: a superinstruction's pair also runs its `Binary` parts, the
+/// whole of `step`'s.
+const fn literal_row_step(op: Op) -> RowStep {
+    if super::super_const_array_family(op) {
+        RowStep::Full
+    } else {
+        RowStep::Literal
+    }
+}
+
+#[cfg(not(stencil_build))]
+/// `step` of a literal row (`RowStep::Literal`): an allocation or an array element definition over the
+/// frame's allocation capability; any other operation is unresolved.
+#[inline(always)]
+pub fn step_literal<S: Stage, F: AllocationFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: Operation<S::Word, S::Proof>,
+) -> Step<S::Word, F::Control> {
+    match operation {
+        allocate @ Operation::Allocate { .. } => super::heap::allocation_step(stage, frame, allocate),
+        define @ Operation::DefineElement { .. } => super::heap::element_define_step(stage, frame, define),
+        _ => Step::Unresolved,
     }
 }
 

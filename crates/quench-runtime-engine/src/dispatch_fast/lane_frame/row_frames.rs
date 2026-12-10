@@ -48,23 +48,27 @@ pub(super) fn row_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     i: &LaneInstruction,
     view: Carried,
 ) -> LaneFrame<ACC> {
-    let mut frame = row_frame_of::<OP, ACC, FLAG>(cx, r, ip, i, view);
-    if ACC == ACC_B {
-        // Field B's register as the row decodes it: an operand or a field base names its
-        // register within its encoding.
-        use quench_runtime::bytecode::FieldLayout as L;
-        frame.accumulated = match LaneFields::<OP>::OPCODE
-            .field_layout(quench_runtime::bytecode::InstructionField::B)
-        {
-            L::Operand | L::NumericIndexOperand => {
-                quench_runtime::bytecode::Operand(i.b).register_index()
-            }
-            L::FieldBase => quench_runtime::bytecode::FieldBase(i.b).register_index(),
-            _ => Some(i.b),
-        }
-        .unwrap_or(NO_ACCUMULATOR);
+    LaneFrame {
+        accumulated: accumulated_register::<OP, ACC>(i),
+        ..row_frame_of::<OP, ACC, FLAG>(cx, r, ip, i, view)
     }
-    frame
+}
+
+/// The register the carried accumulator stands for in opcode `OP`'s record `i` (`LaneFrame::accumulated`):
+/// field B's register as the row decodes it where `ACC` is `ACC_B` (an operand or a field base names its
+/// register within its encoding), `NO_ACCUMULATOR` elsewhere.
+#[inline(always)]
+pub(super) fn accumulated_register<const OP: u16, const ACC: u8>(i: &LaneInstruction) -> u16 {
+    use quench_runtime::bytecode::FieldLayout as L;
+    if ACC != ACC_B {
+        return NO_ACCUMULATOR;
+    }
+    match LaneFields::<OP>::OPCODE.field_layout(quench_runtime::bytecode::InstructionField::B) {
+        L::Operand | L::NumericIndexOperand => quench_runtime::bytecode::Operand(i.b).register_index(),
+        L::FieldBase => quench_runtime::bytecode::FieldBase(i.b).register_index(),
+        _ => Some(i.b),
+    }
+    .unwrap_or(NO_ACCUMULATOR)
 }
 
 /// A generic row's pure binary (`binary_values`), out of line: inlined, it grew the frame of a fused loop test's hot path.

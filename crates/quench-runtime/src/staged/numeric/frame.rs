@@ -1,7 +1,7 @@
 //! The frame a Number row runs over: the operand facts and the results' representations it proves and defines.
 
 use super::super::{
-    CallFrame, ElementFrame, EnvironmentFrame, GeneralBinary, HostStepFrame, GlobalFrame, IntOf, KeyedStore, NamedStore, NumberOf, NumericUpdate, PropertyFrame,
+    AllocationFrame, CallFrame, ElementFrame, EnvironmentFrame, GeneralBinary, HostStepFrame, GlobalFrame, IntOf, KeyedStore, NamedStore, NumberOf, NumericUpdate, PropertyFrame,
 };
 use super::*;
 
@@ -12,6 +12,7 @@ use super::*;
 /// it defines with that representation's fact.
 pub trait NumericFrame<S: Stage>:
     Frame<S>
+    + AllocationFrame<S>
     + GlobalFrame<S>
     + PropertyFrame<S>
     + ElementFrame<S>

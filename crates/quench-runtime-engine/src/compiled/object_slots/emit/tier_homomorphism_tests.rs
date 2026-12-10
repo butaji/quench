@@ -122,6 +122,8 @@ impl staged::PropertyFrame<Emit<'_, '_>> for EmitNumberFrame {
 }
 impl staged::ElementFrame<Emit<'_, '_>> for EmitNumberFrame {}
 
+impl staged::AllocationFrame<Emit<'_, '_>> for EmitNumberFrame {}
+
 impl staged::NumericFrame<Emit<'_, '_>> for EmitNumberFrame {
     fn int_operand(
         &mut self,
