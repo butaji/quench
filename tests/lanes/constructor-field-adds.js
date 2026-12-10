@@ -102,6 +102,26 @@ for (let k = 0; k < 400; k++) {
 }
 console.log('partial', refused);
 
+// A constructor's own `prototype` replaced under steady constructions: receivers take the new
+// one, of wide and of inline storage alike.
+function Bag(n) { this.n = n; this.a = n + 1; this.b = n + 2; this.c = n + 3; }
+function Pair(n) { this.n = n; }
+let bagTotal = 0;
+for (let k = 0; k < 3000; k++) {
+  if (k === 1500) {
+    Bag.prototype = { kind: 'second', size() { return -this.n; } };
+    Pair.prototype = Bag.prototype;
+  }
+  if (k === 2500) {
+    Object.defineProperty(Bag, 'prototype', { value: { kind: 'third', size() { return 0; } } });
+  }
+  const b = new Bag(k);
+  const p = new Pair(k);
+  bagTotal += (b.kind === undefined ? 1 : b.kind.length) + (b.size ? b.size() : b.n);
+  bagTotal += (p instanceof Bag ? 2 : 0) + (p.kind === undefined ? 3 : p.kind.length);
+}
+console.log('bag', bagTotal, Object.getPrototypeOf(new Bag(1)).kind, new Pair(2).kind, Object.keys(new Bag(3)).join());
+
 // Collections move reserved runs: everything kept still reads its fields in order.
 const many = [];
 for (let k = 0; k < 30000; k++) {

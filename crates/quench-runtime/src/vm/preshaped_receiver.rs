@@ -69,6 +69,8 @@ use super::*;
 use crate::heap::InlineObjectHeader;
 use crate::value_vec::INLINE_PROPERTY_COUNT;
 
+#[path = "preshaped_receiver/allocation_edge.rs"]
+mod allocation_edge;
 #[path = "preshaped_receiver/layout.rs"]
 mod layout;
 
@@ -135,7 +137,8 @@ const LEARNED_SLOTS_MAX: usize = 32;
 /// `template` (inline storage, no properties, no extras) with `header`, its prototype and shape
 /// over arena storage, which a reserved receiver takes. Kept across collections, which only
 /// forget `last` and restart the sampling (`forget_learned_receiver_samples`): `new_target` and
-/// the layouts only key a hint, and any count is sound.
+/// the layouts only key a hint, and any count is sound. Its allocation edge (`allocation_edge`)
+/// is `template` and `header`, under the watch `CallState::receiver_edges` holds at its index.
 #[derive(Clone, Copy)]
 pub(super) struct LearnedReceiver {
     new_target: Value,
@@ -195,7 +198,7 @@ impl Vm {
                 self.derive_preshaped_receiver(constructor, start);
         }
         let len = usize::from(self.call.preshaped_receivers[index].len);
-        let reserved = self.reserve_learned_receiver(this, new_target, len);
+        let reserved = self.reserve_learned_receiver(this, (constructor, new_target), len);
         if len == 0 {
             return;
         }
@@ -262,13 +265,15 @@ impl Vm {
     /// has seen, a young run reserved for the values `new_target`'s receivers reach, where they
     /// reach more than its inline slots hold and than the `preshaped` values its layout gives
     /// it (`Heap::reserve_receiver_run`; the module's slack tracking); while the cycle samples,
-    /// first learns from the previous receiver. Its shape and properties stay as they are (still
-    /// none: the layout is given after); whether the run was reserved.
+    /// first learns from the previous receiver, and a construction by `constructor` of itself
+    /// learns the entry's allocation edge (`allocation_edge`) where it has none this cycle. Its
+    /// shape and properties stay as they are (still none: the layout is given after); whether
+    /// the run was reserved.
     #[inline]
     fn reserve_learned_receiver(
         &mut self,
         this: Value,
-        new_target: Value,
+        (constructor, new_target): (Value, Value),
         preshaped: usize,
     ) -> bool {
         let index = LearnedReceiver::index(new_target);
@@ -277,6 +282,10 @@ impl Vm {
             || entry.samples < super::tier_policy::LEARNED_RECEIVER_SAMPLES
         {
             entry = self.sample_learned_receiver(index, this, new_target);
+        }
+        if preshaped == 0 && constructor == new_target && self.call.receiver_edges[index].is_none()
+        {
+            entry = self.learn_receiver_edge(index, new_target, this);
         }
         let slots = usize::from(entry.slots);
         if slots <= INLINE_PROPERTY_COUNT.max(preshaped) {
@@ -297,24 +306,19 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn reserve_learned_template(&mut self, index: usize, this: Value, slots: usize) -> bool {
-        let Some(data) = self.object_data(this) else {
+        let held = self.call.learned_receivers[index].template;
+        // A nursery without the room, or no template.
+        let Some((layout, header)) = self
+            .template_headers(this)
+            .filter(|&(layout, _)| layout != held)
+        else {
             return false;
         };
-        let (layout, prototype, shape) = (data.layout_id(), data.proto(), data.shape());
-        if layout == self.call.learned_receivers[index].template
-            || data.inline_properties().is_none()
-            || data.has_extras()
-            || data.has_exotic_access()
-            || self.shape_is_dictionary(shape)
-            || self.shapes[shape as usize].storage_len() != 0
-        {
-            // A nursery without the room, or no template.
-            return false;
-        }
-        let header = InlineObjectHeader::of_run(prototype, shape);
         let entry = &mut self.call.learned_receivers[index];
         entry.template = layout;
         entry.header = header;
+        // An edge holds the template it learned (`allocation_edge`); this one learns again.
+        self.call.receiver_edges[index] = None;
         self.heap.reserve_receiver_run(this, layout, header, slots)
     }
 
@@ -336,6 +340,7 @@ impl Vm {
                 new_target,
                 ..LearnedReceiver::EMPTY
             };
+            self.call.receiver_edges[index] = None;
         }
         let last = std::mem::replace(&mut entry.last, this);
         // A receiver that holds no values tells nothing of what the constructor builds: one a
@@ -380,11 +385,13 @@ impl Vm {
     pub(super) fn forget_learned_receivers(&mut self) {
         self.call.learned_receivers.clear();
         self.call.preshaped_receivers.clear();
+        self.forget_receiver_edges();
     }
 
     /// Restarts every learned receiver's sampling for the next young cycle: the receivers
     /// `last` names may be gone. Counts and templates stay as hints until resampled.
     pub(super) fn forget_learned_receiver_samples(&mut self) {
+        self.forget_receiver_edges();
         if let Some(entries) = self.call.learned_receivers.filled_mut() {
             for entry in entries {
                 entry.last = Value::UNDEFINED;

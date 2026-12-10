@@ -50,6 +50,8 @@ macro_rules! vm_field_guard {
                 preshaped_receivers: _,
                 // Names constructors and layouts of the running heap; a restored heap learns its own.
                 learned_receivers: _,
+                // Watches on constructors of the running heap; a restored heap learns its own.
+                receiver_edges: _,
                 function_values: _,
                 construct_target: _,
             },

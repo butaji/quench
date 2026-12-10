@@ -149,6 +149,9 @@ impl Vm {
     /// A construct plan's own allocations take the empty template (`inline_construct_template`):
     /// a plan records the stores its body adds from it.
     pub fn inline_construct_receiver(&mut self, callee: Value) -> Option<Value> {
+        if let Some(this) = self.edge_receiver(callee) {
+            return Some(this);
+        }
         let object = self.inline_construct_template(callee)?;
         Some(self.alloc_construct_receiver(object, callee))
     }

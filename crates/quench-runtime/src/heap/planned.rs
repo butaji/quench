@@ -160,6 +160,25 @@ impl Heap {
         self.rewrite_receiver_run(record_id, template, header, slots)
     }
 
+    /// A constructor's receiver born over an empty young run reserved for `slots` values, of
+    /// `header` (`InlineObjectHeader::of_run`) under a prototype already flagged as one: the
+    /// record `reserve_receiver_run` rewrites, written once. `None`, allocating nothing, where
+    /// the nursery has no room (or an aggregate profile takes no young run).
+    #[inline(always)]
+    pub(crate) fn alloc_reserved_receiver(
+        &mut self,
+        header: InlineObjectHeader,
+        slots: usize,
+    ) -> Option<Value> {
+        if cfg!(feature = "profile-aggregate") {
+            return None;
+        }
+        let start = self.properties.young_reserved_run(slots)?;
+        let object = Object::from_run_header(header, start);
+        debug_assert!(self.prototype_flagged(object.proto()));
+        Some(self.insert_object_record(object))
+    }
+
     /// Rewrites direct object record `record_id` over a young run of `slots` values, if it has
     /// the `template` layout and the nursery has the room (`reserve_receiver_run`).
     fn rewrite_receiver_run(
