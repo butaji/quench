@@ -1,5 +1,7 @@
 #![deny(warnings)]
 #![allow(private_interfaces, private_bounds, unused_features)]
+// A static image's support leaves out the front end (`source`): the compiler is then unreachable.
+#![cfg_attr(not(feature = "source"), allow(dead_code))]
 #![feature(rust_preserve_none_cc)]
 // Lane handlers dispatch their successor with `become`, so every dispatch is a sibling jump
 // whatever the handler body keeps on its stack (`vm::dispatch_fast`).

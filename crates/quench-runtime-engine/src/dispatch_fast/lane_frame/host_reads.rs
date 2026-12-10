@@ -25,7 +25,7 @@ impl EntryReads {
 /// read and the store an element row's host path makes at its site `ip` (`row_index_read`,
 /// `row_index_write`). Neither runs guest code; a refusal leaves to the row's miss.
 #[derive(Clone, Copy)]
-pub(super) struct ElementSteps {
+pub(in crate::dispatch_fast) struct ElementSteps {
     pub(super) context: *mut (),
     pub(super) site: Ip,
     pub(super) read: fn(*mut (), Ip, Value, Value) -> Option<Value>,
@@ -35,13 +35,20 @@ pub(super) struct ElementSteps {
 impl ElementSteps {
     /// The element steps of the running lane's `cx` at the row's site `ip`.
     #[inline(always)]
-    pub(super) fn of(cx: *mut LaneContext, ip: Ip) -> Self {
+    pub(in crate::dispatch_fast) fn of(cx: *mut LaneContext, ip: Ip) -> Self {
         Self {
             context: cx.cast(),
             site: ip,
             read: row_index_read,
             write: row_index_write,
         }
+    }
+
+    /// The element row's host read of `base[key]` at the steps' site (`PropertyFrame::index_get_host`):
+    /// a read row runs it in its miss sibling (`get_index_miss_in_lane`), so its fast path makes no call.
+    #[inline(always)]
+    pub(in crate::dispatch_fast) fn index_get_host(self, base: Value, key: Value) -> Option<Value> {
+        (self.read)(self.context, self.site, base, key)
     }
 }
 

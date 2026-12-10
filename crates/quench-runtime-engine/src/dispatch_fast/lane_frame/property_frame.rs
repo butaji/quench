@@ -99,15 +99,10 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         key: u64,
         _miss: (),
     ) -> Option<u64> {
-        let steps = self.elements?;
-        // SAFETY: the steps were made for the lane context this frame runs in.
-        (steps.read)(
-            steps.context,
-            steps.site,
-            Value::from_bits(base),
-            Value::from_bits(key),
-        )
-        .map(Value::to_bits)
+        // The steps were made for the lane context this frame runs in.
+        self.elements?
+            .index_get_host(Value::from_bits(base), Value::from_bits(key))
+            .map(Value::to_bits)
     }
 
     /// The intrinsic geometry getter of `atom` on the receiver `object` (`geometry_read_in_lane`).
