@@ -595,7 +595,7 @@ dependencies = [
  "cranelift-control",
  "cranelift-module",
  "log",
- "object 0.40.0",
+ "object",
  "target-lexicon",
 ]
 
@@ -1597,15 +1597,6 @@ dependencies = [
 
 [[package]]
 name = "object"
-version = "0.39.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b"
-dependencies = [
- "memchr",
-]
-
-[[package]]
-name = "object"
 version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dd229a0361b9d0d4396176e02d65897f487eebeab7caa6d443855ee152ca0b9c"
@@ -2118,7 +2109,7 @@ dependencies = [
  "libm",
  "libz-rs-sys",
  "memchr",
- "object 0.39.1",
+ "object",
  "openssl",
  "openssl-sys",
  "oxc_allocator",
@@ -2172,7 +2163,7 @@ name = "quench-bjit"
 version = "0.1.0"
 dependencies = [
  "iced-x86",
- "object 0.39.1",
+ "object",
  "quench-stencils",
 ]
 
@@ -2279,7 +2270,7 @@ dependencies = [
  "memchr",
  "num-bigint 0.4.8",
  "num-traits",
- "object 0.39.1",
+ "object",
  "oxc_allocator",
  "oxc_ast",
  "oxc_ast_visit",
@@ -2321,7 +2312,7 @@ dependencies = [
  "cranelift-object",
  "iced-x86",
  "libc",
- "object 0.39.1",
+ "object",
  "oxc_ast",
  "quench-bjit",
  "quench-macros",
@@ -2359,7 +2350,7 @@ name = "quench-stencils"
 version = "0.1.0"
 dependencies = [
  "iced-x86",
- "object 0.39.1",
+ "object",
  "quench-bjit",
 ]
 
