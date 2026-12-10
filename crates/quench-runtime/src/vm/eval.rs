@@ -28,7 +28,7 @@ fn only_trivia(source: &str) -> bool {
             _ => source[index..]
                 .chars()
                 .next()
-                .filter(|&character| is_ecmascript_whitespace(character))
+                .filter(|&character| super::primitives::is_ecma_whitespace_character(character))
                 .map(|character| index + character.len_utf8()),
         };
         let Some(next) = next else {
@@ -71,12 +71,6 @@ fn trivia_block_comment_end(bytes: &[u8], index: usize) -> Option<usize> {
         .windows(COMMENT_DELIMITER_LENGTH)
         .position(|window| window == b"*/")?;
     Some(index + end + COMMENT_DELIMITER_LENGTH + COMMENT_DELIMITER_LENGTH)
-}
-
-// ECMAScript WhiteSpace includes Unicode Space_Separator characters; Rust additionally
-// treats NEL as whitespace.
-fn is_ecmascript_whitespace(character: char) -> bool {
-    character != '\u{0085}' && (character == '\u{feff}' || character.is_whitespace())
 }
 
 /// Node accepts a small set of V8 optimization directives in eval strings
