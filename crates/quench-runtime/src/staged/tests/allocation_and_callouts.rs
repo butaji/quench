@@ -43,6 +43,7 @@ fn allocation_rows_arrays_and_regexps(window: RegisterWindow) -> Vec<(Allocation
             Allocation::Array {
                 length: 3,
                 numbers: false,
+                one_based: false,
             },
             0,
         ),
@@ -84,6 +85,7 @@ fn allocation_rows_constant_and_pairs(window: RegisterWindow) -> Vec<(Allocation
         (
             Allocation::ArrayOf {
                 elements: RegisterList::collect(2, |index| 2 - index as u16).expect("two fit"),
+                one_based: false,
             },
             2,
         ),
@@ -150,6 +152,7 @@ fn allocation_rows_declare_their_effects() {
     assert!(literal.may_alloc && !literal.may_call_js && !literal.writes.contains(Region::Frame));
     let elements = row(Allocation::ArrayOf {
         elements: crate::bytecode::RegisterList::collect(1, |_| 0).expect("one fits"),
+        one_based: false,
     });
     assert!(
         elements.may_alloc && !elements.may_call_js && !elements.writes.contains(Region::Frame),

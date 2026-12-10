@@ -305,28 +305,37 @@ fn read_chunk_room(
 }
 
 /// Assembles a decoded program from its header, its tables and its function records.
-#[rustfmt::skip]
 fn assemble_program(
     head: Header,
     tables: SiteTables,
     records: ProgramRecords,
 ) -> crate::bytecode::ResidualProgram {
     crate::bytecode::ResidualProgram {
-        specialized: head.specialized, kind: head.kind, module_requests: head.module_requests,
-        module_imports: head.module_imports, module_link_plan: head.module_link_plan,
-        declared_types: head.declared_types, source_name: head.source_name, source: head.source,
-        atoms: head.atoms, constants: head.constants.into(), functions: records.functions.into(),
-        cache_sites: tables.cache_sites.into(), method_sites: tables.method_sites.into(),
-        method_arguments: tables.method_arguments.into(), field_sites: tables.field_sites.into(),
-        object_sites: tables.object_sites.into(), regexp_literal_sites: tables.regexp_literal_sites.into(),
-        literal_templates: tables.literal_templates.into(), superinstructions: tables.superinstructions.into(),
+        specialized: head.specialized,
+        kind: head.kind,
+        key_rule: head.key_rule,
+        module_requests: head.module_requests,
+        module_imports: head.module_imports,
+        module_link_plan: head.module_link_plan,
+        declared_types: head.declared_types,
+        source_name: head.source_name,
+        source: head.source,
+        atoms: head.atoms,
+        constants: head.constants.into(),
+        functions: records.functions.into(),
+        cache_sites: tables.cache_sites.into(),
+        method_sites: tables.method_sites.into(),
+        method_arguments: tables.method_arguments.into(),
+        field_sites: tables.field_sites.into(),
+        object_sites: tables.object_sites.into(),
+        regexp_literal_sites: tables.regexp_literal_sites.into(),
+        literal_templates: tables.literal_templates.into(),
+        superinstructions: tables.superinstructions.into(),
         rewrite_ranges: records.rewrite_ranges,
-        replay: None,
-        // A decoded program is a script or module: only a freshly compiled eval reads this.
-        template_sites: 0,
-        first_call_scopes: tables.first_call_scopes, encoded_records: records.encoded_records,
-        validated: Default::default(), undefined_constant: Default::default(),
-        load_encoding: Default::default(), closure_reads: tables.closure_reads, wasm_lazy: None,
+        first_call_scopes: tables.first_call_scopes,
+        encoded_records: records.encoded_records,
+        closure_reads: tables.closure_reads,
+        ..crate::bytecode::ResidualProgram::default()
     }
 }
 

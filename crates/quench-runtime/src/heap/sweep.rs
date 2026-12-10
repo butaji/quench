@@ -319,22 +319,7 @@ impl CellRelease<'_> {
         let _ = index; // the memory profile's alone (`profile-memory`)
         match &slot.cell {
             None => return false,
-            Some(Cell::BigInt(_)) => {
-                // A BigInt owns nothing beyond its slot but spilled digits, which its own drop
-                // releases: no payload or external bytes, no properties, no cell move.
-                #[cfg(feature = "profile-memory")]
-                self.memory_profile.freed(
-                    Value::heap(index as u32),
-                    slot.cell.as_ref().unwrap(),
-                    None,
-                );
-                if let Some(Cell::BigInt(value)) = &mut slot.cell {
-                    // SAFETY: dropped once; the slot then holds no cell.
-                    unsafe { std::ptr::drop_in_place(value) };
-                }
-                // SAFETY: the cell's only owned memory was released above.
-                unsafe { std::ptr::write(&mut slot.cell, None) };
-            }
+            Some(Cell::BigInt(_) | Cell::ExactInt64(_)) => self.release_scalar_cell(index, slot),
             Some(_) => {
                 let cell = slot.cell.take().unwrap();
                 #[cfg(feature = "profile-memory")]
@@ -349,6 +334,19 @@ impl CellRelease<'_> {
             }
         }
         true
+    }
+
+    fn release_scalar_cell(&mut self, index: usize, slot: &mut Slot) {
+        let _ = index;
+        #[cfg(feature = "profile-memory")]
+        self.memory_profile
+            .freed(Value::heap(index as u32), slot.cell.as_ref().unwrap(), None);
+        if let Some(Cell::BigInt(value)) = &mut slot.cell {
+            // SAFETY: dropped once; the slot then holds no cell.
+            unsafe { std::ptr::drop_in_place(value) };
+        }
+        // SAFETY: `ExactInt64` and dropped `BigInt` own no remaining memory or properties.
+        unsafe { std::ptr::write(&mut slot.cell, None) };
     }
 
     /// Settles the accounts a freed cell held: its external and payload bytes, its abandoned

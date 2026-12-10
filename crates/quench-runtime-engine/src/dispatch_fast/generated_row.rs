@@ -143,6 +143,7 @@ view_handler! {
         }
         if store {
             let script: *mut LaneContext = view.memory.bytes.cast();
+            if unsafe { typed_key_store_misses(script, r, i) } { sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view)) }
             // The live record table: a direct object receiver proves it reserved, and any other
             // receiver leaves at the row's family test before it is addressed.
             let records = unsafe { vm(script) }.heap_reads().live_object_records() as u64;
@@ -465,7 +466,6 @@ view_handler! {
                 if const { !quench_runtime::staged::row_writes_result(LaneFields::<OP, FLAG>::OPCODE) } {
                     r.set(i.a, Value::from_bits(value));
                 }
-// merge: the store-then-move pair (`element_move_site`) has no site constant in this design; its branch is dropped.
                 if const { row_produces(LaneFields::<OP, FLAG>::OPCODE) } {
                     next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view })
                 }

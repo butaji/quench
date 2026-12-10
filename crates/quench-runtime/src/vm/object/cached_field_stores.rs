@@ -16,10 +16,13 @@ impl Vm {
         // A method cache naming `atom` declines the own-store probes before running them, so
         // only then is the store half still owed to the polymorphic path.
         let store_owed = self.method_caches_may_name(atom);
-        if !store_owed && self.cached_own_store_hit(p, object, value, site) {
+        let bypass_fast = (p.key_rule == crate::bytecode::KeyRule::TypedValue
+            && value.is_undefined())
+            || self.is_meta_index_atom(atom);
+        if !bypass_fast && !store_owed && self.cached_own_store_hit(p, object, value, site) {
             return Ok(());
         }
-        self.set_field_polymorphic(p, object, atom, value, site, strict, store_owed)
+        self.set_field_polymorphic(p, object, atom, value, site, strict, store_owed && !bypass_fast)
     }
 
     /// Stores `value` when it is an own-data store hit that no method cache can observe,
@@ -34,7 +37,10 @@ impl Vm {
         value: Value,
         site: u16,
     ) -> bool {
-        !self.method_caches_may_name(atom) && self.cached_own_store_hit(p, object, value, site)
+        !(p.key_rule == crate::bytecode::KeyRule::TypedValue && value.is_undefined())
+            && !self.is_meta_index_atom(atom)
+            && !self.method_caches_may_name(atom)
+            && self.cached_own_store_hit(p, object, value, site)
     }
 
     /// The own-store probes of `cached_field_store_hit` past its method-cache guard: the
@@ -215,13 +221,17 @@ impl Vm {
         value: Value,
         site: u16,
     ) -> bool {
-        if !(self.specialized && p.specialized) || !self.field_add_atom_eligible(atom) {
+        if !(self.specialized && p.specialized)
+            || !self.field_add_atom_eligible(atom)
+            || (p.key_rule == crate::bytecode::KeyRule::TypedValue && value.is_undefined())
+            || self.is_meta_index_atom(atom)
+        {
             return false;
         }
         let Some(data) = self.heap.ordinary_object(object) else {
             return false;
         };
-        if !data.admits_cached_add() {
+        if !data.admits_cached_add() || data.has_meta_descriptor() {
             return false;
         }
         let (shape, link) = (data.shape(), data.proto_link());

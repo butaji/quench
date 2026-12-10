@@ -271,13 +271,13 @@ impl Vm {
 }
 
 impl Vm {
-    pub(super) fn call_method_site_safe(
+    pub(super) fn resolve_method_site(
         &mut self,
         p: &ResidualProgram,
         frame: usize,
         site: usize,
         this: Value,
-    ) -> Result<Value, JsError> {
+    ) -> Result<(Value, CallArguments, Option<CallTarget>), JsError> {
         let metadata = p.method_sites[site];
         let cache_site = self.method_cache_index(site);
         let start = metadata.argument_start as usize;
@@ -295,19 +295,24 @@ impl Vm {
         self.profile
             .method_cache_tier(cached_call.map(|(_, _, tier)| tier));
         if let Some((callee, target, _)) = cached_call {
-            return self.call_value_with_target_from_frame(
-                p,
-                callee,
-                this,
-                arguments.as_slice(),
-                Some(target),
-            );
+            return Ok((callee, arguments, Some(target)));
         }
 
         let (callee, guard) =
             self.method_refill_read(p, this, metadata.atom, metadata.cache, specialized)?;
         self.record_method_refill(cache_site, key, (this, metadata.atom), (callee, guard));
-        self.call_value_with_target_from_frame(p, callee, this, arguments.as_slice(), None)
+        Ok((callee, arguments, None))
+    }
+
+    pub(super) fn call_method_site_safe(
+        &mut self,
+        p: &ResidualProgram,
+        frame: usize,
+        site: usize,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let (callee, arguments, target) = self.resolve_method_site(p, frame, site, this)?;
+        self.call_value_with_target_from_frame(p, callee, this, arguments.as_slice(), target)
     }
 
     /// Records the method a refill read found, when its guard names a callable target.

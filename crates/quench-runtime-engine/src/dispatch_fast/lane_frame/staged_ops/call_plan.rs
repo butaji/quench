@@ -23,7 +23,7 @@ pub(super) fn direct_plan(
         // A plain call's receiver is `undefined` by its record, whose `this` is its target's.
         (None, lexical())
     } else {
-        match target.this_binding {
+        match target.this_binding() {
             ThisBinding::Lexical => (None, lexical()),
             // SAFETY: the realm's global object, read only for a sloppy callee.
             ThisBinding::Sloppy => (Some(unsafe { *call.globals }.to_bits()), None),

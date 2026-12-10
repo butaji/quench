@@ -211,9 +211,10 @@ impl Vm {
         }
         let target = match target {
             Some(target) => target,
-            None => self
-                .call_target(callee)
-                .map_err(|error| self.type_error(p, error.to_string()))?,
+            None => match self.resolve_call_target_or_meta_hook(p, callee, args)? {
+                Ok(target) => target,
+                Err(result) => return Ok(result),
+            },
         };
         match target {
             CallTarget::Native(native) => {
@@ -225,6 +226,25 @@ impl Vm {
             }
             CallTarget::User(program_id, id, env) => {
                 self.run_function_body(p, callee, this, args, (program_id, id, env))
+            }
+        }
+    }
+
+    fn resolve_call_target_or_meta_hook(
+        &mut self,
+        p: &ResidualProgram,
+        callee: Value,
+        args: &[Value],
+    ) -> Result<Result<CallTarget, Value>, JsError> {
+        match self.call_target(callee) {
+            Ok(target) => Ok(Ok(target)),
+            Err(error) => {
+                if self.atom.meta_hooks.atoms.is_some()
+                    && let Some(result) = self.try_call_meta_hook(p, callee, args)
+                {
+                    return result.map(Err);
+                }
+                Err(self.type_error(p, error.to_string()))
             }
         }
     }

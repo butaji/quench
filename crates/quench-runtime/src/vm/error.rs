@@ -117,6 +117,7 @@ enum ErrorDescription {
     /// A thrown primitive, whose message is made only when read (`thrown_primitive`).
     ThrownPrimitive,
     ExecutionTerminated,
+    CoroutineYield,
     DataClone(String),
     WasmTrap(crate::WasmTrap),
     WasmException,
@@ -153,6 +154,7 @@ impl fmt::Display for JsError {
             ErrorDescription::WasmTrap(trap) => fmt::Display::fmt(trap, f),
             ErrorDescription::WasmException => f.write_str("uncaught Wasm exception"),
             ErrorDescription::ExecutionTerminated => f.write_str("execution terminated"),
+            ErrorDescription::CoroutineYield => f.write_str("coroutine yield"),
         }
     }
 }
@@ -201,6 +203,17 @@ impl JsError {
         matches!(
             self.0.payload.description,
             ErrorDescription::ExecutionTerminated
+        )
+    }
+
+    pub(in crate::vm) fn coroutine_yield() -> Self {
+        Self::described(ErrorDescription::CoroutineYield, None)
+    }
+
+    pub(in crate::vm) fn is_coroutine_yield(&self) -> bool {
+        matches!(
+            self.0.payload.description,
+            ErrorDescription::CoroutineYield
         )
     }
 
@@ -326,6 +339,7 @@ impl JsError {
             ErrorDescription::WasmTrap(trap) => trap.to_string(),
             ErrorDescription::WasmException => "uncaught Wasm exception".into(),
             ErrorDescription::ExecutionTerminated => "execution terminated".into(),
+            ErrorDescription::CoroutineYield => "coroutine yield".into(),
         }
     }
 }

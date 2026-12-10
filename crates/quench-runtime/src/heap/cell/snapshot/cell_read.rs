@@ -30,7 +30,8 @@ impl Cell {
             | tag::ERROR
             | tag::PROMISE
             | tag::PROMISE_RESOLVING_STATE
-            | tag::ACCESSOR_PAIR) => read_value_cell(t, reader),
+            | tag::ACCESSOR_PAIR
+            | tag::EXACT_INT64) => read_value_cell(t, reader),
             _ => Err(SnapshotError("invalid snapshot cell".into())),
         }
     }
@@ -154,6 +155,7 @@ fn read_value_cell(t: u8, reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
     Ok(match t {
         tag::JS_TAG => crate::vm::js_tag_cell(read_boxed_object(reader)?),
         tag::BIGINT => Cell::bigint(num_bigint::BigInt::from_signed_bytes_le(reader.bytes()?)),
+        tag::EXACT_INT64 => Cell::ExactInt64(reader.u64()? as i64),
         tag::DATE => Cell::Date {
             milliseconds: reader.f64()?,
             object: read_boxed_object(reader)?,

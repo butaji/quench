@@ -176,8 +176,9 @@ impl FieldSite {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ProgramKind {
+    #[default]
     Script,
     Module,
     Eval,

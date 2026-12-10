@@ -103,6 +103,9 @@ pub enum RealmScope {
     /// installs only these; executing JavaScript initializes a complete
     /// realm afresh (`Vm::execute`).
     Core,
+    /// Empty global shell and host bootstrap only: no guest-language prototypes,
+    /// builtins, or error intrinsics are installed by the runtime.
+    Bare,
 }
 
 #[cfg(test)]
@@ -114,6 +117,11 @@ impl Vm {
         program: &ResidualProgram,
         scope: RealmScope,
     ) -> Result<(), JsError> {
+        if scope == RealmScope::Bare {
+            self.native.table.reset(self.realm.globals);
+            self.proof.realm_native.forget();
+            return Ok(());
+        }
         self.install_prototypes();
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("runtime_prototypes");

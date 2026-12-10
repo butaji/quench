@@ -136,6 +136,20 @@ impl Vm {
         prototype.is_null()
     }
 
+    #[inline]
+    fn field_cache_program_eligible(
+        &self,
+        p: &ResidualProgram,
+        atom: Atom,
+        value: Value,
+    ) -> bool {
+        self.specialized
+            && p.specialized
+            && !self.is_private_name(atom)
+            && !(p.key_rule == crate::bytecode::KeyRule::TypedValue && value.is_undefined())
+            && !self.is_meta_index_atom(atom)
+    }
+
     #[inline(always)]
     /// Store through the field cache when it covers the write: a plain data
     /// object whose shape hits the site. Strictness only shapes failures, so
@@ -150,19 +164,22 @@ impl Vm {
         site: u16,
         store_owed: bool,
     ) -> bool {
-        if !(self.specialized && p.specialized) || self.is_private_name(atom) {
+        if !self.field_cache_program_eligible(p, atom, value) {
             return false;
         }
-        let Some(data) = self.heap.object(object) else {
+        let Some(data) = self.heap.object(object).filter(|data| !data.has_exotic_access()) else {
             return false;
         };
-        if data.has_exotic_access() {
-            return false;
-        }
+        let (has_meta, shape, link, extensible) = (
+            data.has_meta_descriptor(),
+            data.shape(),
+            data.proto_link(),
+            data.is_extensible(),
+        );
         let site = self.field_cache_index(site);
-        let (shape, link, extensible) = (data.shape(), data.proto_link(), data.is_extensible());
         (store_owed && self.try_cached_field_store(object, atom, shape, value, site))
-            || (extensible
+            || (!has_meta
+                && extensible
                 && self.field_cache_atom_eligible(atom)
                 && self.try_cached_field_add(object, atom, shape, link, value, site))
     }

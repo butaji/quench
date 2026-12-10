@@ -15,7 +15,8 @@ mod store;
 mod trips;
 
 use ops::{Column, operate};
-pub(crate) use ops::{apply, arith, exact_int32};
+pub(crate) use ops::{apply, arith};
+pub(crate) use quench_runtime::staged::value::safe_int32;
 pub(crate) use state::State;
 pub use state::StateOps1;
 
@@ -144,12 +145,12 @@ impl LoopKernel {
         let mut numbers = true;
         for (id, node) in self.shape.nodes.iter().enumerate() {
             match node.op {
-                NodeOp::Load { base, index } => {
+                NodeOp::Load((base, index)) => {
                     numbers &=
                         self.load(state, &mut scratch[id * CHUNK..][..len], base, index, done);
                 }
-                NodeOp::Iota { .. } if node.dead || self.recurrence.unread_column(id) => {}
-                NodeOp::Iota { index } => scratch[id * CHUNK..][..len]
+                NodeOp::Iota(_) if node.dead || self.recurrence.unread_column(id) => {}
+                NodeOp::Iota(index) => scratch[id * CHUNK..][..len]
                     .iter_mut()
                     .enumerate()
                     .for_each(|(k, o)| *o = self.index(state, index, done + k as u64) as f64),

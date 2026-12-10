@@ -10,8 +10,6 @@ const TWO_ARG_FIELD_BACK: usize = 3;
 const TWO_ARG_FIRST_BACK: usize = 2;
 /// The argument count of a two-argument Math call.
 const TWO_ARGUMENTS: u16 = 2;
-/// The handlers of one site come in pairs, `this` first, then a register's (`own_bound_handlers`).
-const OWN_HANDLER_PAIR: usize = 2;
 
 /// The Math functions whose call a site makes under its own handler, one instantiation of
 /// `math_native_miss` per row: the native is a constant, so the site tests the callee's
@@ -201,11 +199,7 @@ fn one_argument_field_shape(
     let copies = copy.handler
         == generated_row!(quench_runtime::staged::MOVE_ROW, ACC_NONE, FLAG_UNREAD) as Handler
             as *const ();
-    let reads_callee = field.a == call.b
-        && own_bound_handlers()[1..]
-            .iter()
-            .step_by(OWN_HANDLER_PAIR)
-            .any(|&handler| handler == field.handler);
+    let reads_callee = field.a == call.b && is_register_own_handler(field.handler);
     one_argument && copies && reads_callee && copy.a != field.a
 }
 
@@ -215,10 +209,7 @@ fn reads_callee_field(call: &LaneInstruction, field: &LaneInstruction, window: u
     field.a == call.b
         && field.a != window
         && field.a != window + 1
-        && own_bound_handlers()[1..]
-            .iter()
-            .step_by(OWN_HANDLER_PAIR)
-            .any(|&handler| handler == field.handler)
+        && is_register_own_handler(field.handler)
 }
 
 /// `install_math_field_call` of a two-argument call: a field record, a `Move` of the first

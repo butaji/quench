@@ -2,14 +2,36 @@
 
 use super::*;
 
-/// The adjacent opcode pairs a tier runs as one generated record (`dispatch_fast::fused_rows`):
-/// row `.0` then row `.1`, with no dispatch between them. Each is a pair of generated rows the
-/// lane meets back to back in loops: a local store or a move then the loop's back jump, a local
-/// read then the test on it. No flagged row (`LaneFields::FLAG_ROLE`) is a member.
-///
-/// Each entry is `(A, B, MODE)`. `MODE` is one of the `FUSED_*` constants below: a table mode that
-/// `fuse_rows` realizes as the record's settings bits (`MODE_DEAD_FIRST`, `raw_bit(0)`), not as an instance.
-pub const FUSED_ROWS: [(u16, u16, u8); 90] = [
+macro_rules! define_fused_rows {
+    ($((Op::$a:ident as u16, Op::$b:ident as u16, $mode:ident $(,)?)),* $(,)?) => {
+        /// The adjacent opcode pairs a tier runs as one generated record (`dispatch_fast::fused_rows`):
+        /// row `.0` then row `.1`, with no dispatch between them. Each is a pair of generated rows the
+        /// lane meets back to back in loops: a local store or a move then the loop's back jump, a local
+        /// read then the test on it. No flagged row (`LaneFields::FLAG_ROLE`) is a member.
+        ///
+        /// Each entry is `(A, B, MODE)`. `MODE` is one of the `FUSED_*` constants below: a table mode that
+        /// `fuse_rows` realizes as the record's settings bits (`MODE_DEAD_FIRST`, `raw_bit(0)`), not as an instance.
+        pub const FUSED_ROWS: [(u16, u16, u8); 0usize $(+ { let _ = Op::$a; 1usize })*] = [
+            $((Op::$a as u16, Op::$b as u16, $mode)),*
+        ];
+
+        /// Expands `$callback!` with every `(a, b, mode)` tuple in `FUSED_ROWS`.
+        #[macro_export]
+        macro_rules! with_fused_rows {
+            ($callback:ident) => {
+                $callback!(
+                    $((
+                        $crate::bytecode::Op::$a as u16,
+                        $crate::bytecode::Op::$b as u16,
+                        $crate::staged::$mode
+                    )),*
+                )
+            };
+        }
+    };
+}
+
+define_fused_rows![
     // An i32 add of a constant then the direct load at its sum (the load reads the register).
     (
         Op::WasmI32AddImmediate as u16,

@@ -70,6 +70,7 @@ fn owned_payload_bytes(cell: &Cell) -> usize {
         Cell::BigInt(value) => value.spilled_bytes(),
         Cell::Error(value) => value.capacity(),
         Cell::Promise(promise) => size_of::<PromiseCell>() + promise.record.reaction_heap_bytes(),
+        Cell::Coroutine(state) => state.payload_bytes(),
         Cell::RegExp { meta, .. } => meta.source.capacity(),
         _ => 0,
     }

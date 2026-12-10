@@ -198,14 +198,17 @@ impl ArrayStorageProofs {
         // (`ElementFrame::index_offset`): a negative key lands at or above 2^31, past
         // every bound, so the bounds test is also the sign test. No dense backing is that long.
         // A narrow backing proves no index (`ArrayElements::is_narrow`): reads take the long way.
-        let length = if array.elements().is_encoded() {
+        let length = if array.is_inline_elements()
+            || array.is_one_based()
+            || array.elements().is_encoded()
+        {
             0
         } else {
             array.elements().len().min(i32::MAX as usize)
         };
-        let (values, writable) = match array.unique_values().filter(|_| replaces) {
+        let (values, writable) = match array.unique_values().filter(|_| replaces && length != 0) {
             Some(values) => (values, length),
-            None => match array.elements().wide_values() {
+            None => match array.elements_if_backed().and_then(|e| e.wide_values()) {
                 // SAFETY: a slice's pointer is never null.
                 Some(wide) => (
                     unsafe { NonNull::new_unchecked(wide.as_ptr().cast_mut()) },
@@ -246,7 +249,7 @@ impl Heap {
         // SAFETY: direct-array Values name live records; `&mut self` is exclusive; widening
         // writes no reference into the record, so no barrier applies.
         let array = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
-        if array.elements().is_encoded() {
+        if !array.is_inline_elements() && array.elements().is_encoded() {
             retire_array_storage_proofs();
             array.widen_elements();
         }
@@ -264,6 +267,9 @@ impl Heap {
         // SAFETY: direct-array Values name live records; `&mut self` is exclusive; proving
         // writes nothing into the record, so no barrier applies.
         let array = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
+        if array.is_inline_elements() || array.is_one_based() {
+            return false;
+        }
         // A proof's reads read `Value` words, which a double backing's are not: such an array keeps
         // its kind, settled as declined (`ArrayStorageProofs::declines`), and takes the element rows'
         // own check, which decodes it. Widening it would lose the kind for good (`KEEP_WIDE`). Any
@@ -291,6 +297,9 @@ impl Heap {
         let record_id = base.direct_array_index()?;
         // SAFETY: as in `prove_array_storage`.
         let array = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
+        if array.is_inline_elements() || array.is_one_based() {
+            return None;
+        }
         let length = array.elements().len().min(i32::MAX as usize);
         let values = array.elements().double_values()?;
         let replaces = !array.has_indexed_descriptors()
@@ -314,7 +323,7 @@ impl Heap {
         let array = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
         // The span is read and written as wide values: a double backing is no span (its words
         // are Numbers), and taking one would widen it for good.
-        if array.elements().is_double() {
+        if array.is_inline_elements() || array.is_one_based() || array.elements().is_double() {
             return None;
         }
         array.widen_elements();

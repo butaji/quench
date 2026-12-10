@@ -25,10 +25,11 @@ impl Vm {
         // An array with extras (named properties) has its elements' length too, unless it
         // ever held sparse elements, whose length the side table keeps.
         if let Some(object) = self.heap.record_array(target)
+            && !object.is_one_based()
             && (!object.has_extras()
                 || (!object.has_sparse_elements() && !object.is_arguments_object()))
         {
-            return Some(object.elements().len());
+            return Some(object.element_len());
         }
         self.own_array_length_general(target)
     }
@@ -40,12 +41,12 @@ impl Vm {
             Some(object) => object,
             None => self.heap.array(target)?,
         };
-        let elements = object.elements();
-        (!object.is_arguments_object()).then(|| {
+        let dense_len = object.element_len();
+        (!object.is_arguments_object() && !object.is_one_based()).then(|| {
             self.heap
                 .sparse_length(target)
                 .unwrap_or(0)
-                .max(elements.len())
+                .max(dense_len)
         })
     }
 
@@ -60,8 +61,12 @@ impl Vm {
                 data.is_extensible()
                     && !data.is_arguments_object()
                     && !data.has_indexed_descriptors()
-                    && data.elements().len() == length
-                    && self.holes_unobserved(object, &data.elements().values_cow())
+                    && data
+                        .elements_if_backed()
+                        .is_some_and(|elements| {
+                            elements.len() == length
+                                && self.holes_unobserved(object, &elements.values_cow())
+                        })
             });
         let writable_length = self
             .property_attributes(

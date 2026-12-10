@@ -53,7 +53,13 @@ impl Vm {
         object: Value,
         key: Value,
     ) -> Result<Value, JsError> {
-        if let Some(index) = self.array_index_key(key)
+        if p.key_rule == crate::bytecode::KeyRule::TypedValue {
+            if let Some(value) = self.dense_array_element(object, key) {
+                return Ok(value);
+            }
+            return self.get_index_slow(p, object, key);
+        }
+        if let Some(index) = self.array_index_key_for(key, p.key_rule)
             && let Some(read) = self.indexed_element_get(p, object, key, index as usize)
         {
             return read;

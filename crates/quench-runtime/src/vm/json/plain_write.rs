@@ -272,12 +272,16 @@ impl Vm {
     /// Element `index` of `array` where reading it runs no guest code: a present element of
     /// its dense backing, which holds as proved while no guest code has run (`proved`).
     fn json_element(&self, array: Value, index: usize, proved: bool) -> Option<Value> {
-        let elements = if proved {
-            self.heap.array(array).map(|array| array.elements())
-        } else {
-            self.array_search_elements(array)
-        };
-        elements?.get(index).filter(|element| !element.is_deleted())
+        if proved {
+            return self
+                .heap
+                .array(array)
+                .and_then(|array| array.element_at(index))
+                .filter(|element| !element.is_deleted());
+        }
+        self.array_search_elements(array)?
+            .get(index)
+            .filter(|element| !element.is_deleted())
     }
 
     /// SerializeJSONObject of `object`: the members of its plan, or else the keys the

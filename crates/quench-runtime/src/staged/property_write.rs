@@ -88,7 +88,8 @@ fn store_register<S: Stage, F: PropertyFrame<S>>(
 
 /// The store of `value` to its place of the sealed record `base` (or `this`) names: the value's word in
 /// the place's representation (a binary64 place takes the Number word, `PropertyFrame::stored_number`).
-#[inline(always)]
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
 fn sealed_store<S: Stage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -211,18 +212,34 @@ fn store_planned<S: Stage, F: PropertyFrame<S>>(
         StorePlan::Polymorphic { id, slot } => {
             polymorphic_store_answer(stage, frame, ctx, (id, slot))
         }
-        StorePlan::Add => arms_store(stage, frame, ctx, (&[][..], StoreJoin::Add), stored),
-        StorePlan::Host => arms_store(stage, frame, ctx, (&[][..], StoreJoin::Host), stored),
-        StorePlan::Bound => arms_store(stage, frame, ctx, (&[][..], StoreJoin::Bound), stored),
+        StorePlan::Add => join_store(stage, frame, ctx, StoreJoin::Add, stored),
+        StorePlan::Host => join_store(stage, frame, ctx, StoreJoin::Host, stored),
+        StorePlan::Bound => join_store(stage, frame, ctx, StoreJoin::Bound, stored),
         // A sealed store names its register (`set_field`); a word no register names has no sealed place here.
         StorePlan::Sealed(_) => None,
         StorePlan::Folded => Some(stage.constant(0)),
     }
 }
 
+/// A direct VM completion store (`Add`, `Host`, `Bound`) with no in-place arms.
+#[inline(always)]
+fn join_store<S: Stage, F: PropertyFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    (base, (atom, site), source, miss): Operands<S::Word, S::Miss>,
+    join: StoreJoin,
+    (_, fact, _): Stored<S::Word>,
+) -> Option<S::Word> {
+    let at = receiver_at(stage, frame, base, miss)?;
+    let value = source.tagged(stage, frame);
+    vm_store(stage, frame, join, at, (atom, site), (value, fact), miss)?;
+    Some(source.answer())
+}
+
 /// The store through the slot a loop's entry projected (`StorePlan::Entry`): a raw-double slot takes
 /// the binary64 word, any other the tagged word the VM's completion reads.
-#[inline(always)]
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
 fn entry_store<S: Stage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -309,7 +326,8 @@ fn polymorphic_store_answer<S: Stage, F: PropertyFrame<S>>(
 
 /// The store through the arms of a plan (`join` where none holds): the in-place arms of the
 /// receiver's shape, else the VM's completion.
-#[inline(always)]
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
 fn arms_store<S: Stage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,

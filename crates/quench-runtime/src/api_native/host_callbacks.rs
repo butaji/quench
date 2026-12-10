@@ -143,4 +143,45 @@ impl<'a> NativeContext<'a> {
             .and_then(|value| self.vm.create_host_constructor_with_data(id, value));
         self.completion(result)
     }
+
+    /// Global object of the active realm as a scoped root.
+    pub fn global_object(&mut self) -> RootId {
+        self.scoped_value(self.vm.realm.globals)
+    }
+
+    /// Create a stateless builtin function backed by a runtime `Native` intrinsic.
+    pub fn builtin_native(&mut self, native: crate::heap::Native) -> RootId {
+        let value = self
+            .vm
+            .native_with_realm(native, Value::NULL, self.vm.realm.globals);
+        self.scoped_value(value)
+    }
+
+    /// Creates an exact signed 64-bit integer value (inline `i32` when representable).
+    pub fn exact_int64(&mut self, value: i64) -> RootId {
+        let value = self.vm.exact_int64(value);
+        self.scoped_value(value)
+    }
+
+    /// Reads an exact signed 64-bit integer if `id` holds an integer subtype.
+    pub fn from_exact_int64(&self, id: RootId) -> Option<i64> {
+        self.vm
+            .embedding_value(id)
+            .ok()
+            .and_then(|value| self.vm.as_exact_int64(value))
+    }
+
+    /// Returns whether `id` holds an exact integer value (`i32` or `ExactInt64`).
+    pub fn is_exact_integer(&self, id: RootId) -> bool {
+        self.vm
+            .embedding_value(id)
+            .ok()
+            .is_some_and(|value| self.vm.is_exact_integer(value))
+    }
+
+    /// Creates a floating-point `Value` without canonicalizing integral values to integers.
+    pub fn float64(&mut self, value: f64) -> RootId {
+        let value = Value::from_float_bits64(value.to_bits());
+        self.scoped_value(value)
+    }
 }

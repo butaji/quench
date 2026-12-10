@@ -87,7 +87,7 @@ impl Code {
                 op,
                 reversed: !left,
             },
-            (NodeOp::Load { .. } | NodeOp::Iota { .. } | NodeOp::Cmp(_), _) => {
+            (NodeOp::Load(_) | NodeOp::Iota(_) | NodeOp::Cmp(_), _) => {
                 unreachable!("a recurrence's nodes are arithmetic or bitwise")
             }
         }
@@ -383,7 +383,7 @@ fn run_chain(
 /// The affine slot and node of a fold's operand `n` when it is an induction no other node but the
 /// fold reads (`Fold::words`): the fold then runs on the induction's words.
 fn induction_words(shape: &Shape, side: &[u16], first: u16, n: u16) -> Option<(u8, u16)> {
-    let NodeOp::Iota { index } = shape.nodes[usize::from(n)].op else {
+    let NodeOp::Iota(index) = shape.nodes[usize::from(n)].op else {
         return None;
     };
     let read_elsewhere = read_later(shape, side, n)
@@ -449,5 +449,5 @@ fn is_int32_truncation(shape: &Shape, first: u16, last: u16) -> bool {
 /// ToInt32 of a Number: the Number itself for an int32 (one conversion and compare).
 #[inline(always)]
 fn int32_word(x: f64) -> i32 {
-    super::run::exact_int32(x).unwrap_or_else(|| quench_runtime::units::to_int32(x))
+    super::run::safe_int32(x).unwrap_or_else(|| quench_runtime::units::to_int32(x))
 }

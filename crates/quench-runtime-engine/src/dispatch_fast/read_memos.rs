@@ -28,18 +28,33 @@ pub(super) unsafe fn call_read_in_lane(
     // kinds reach one leaf read, which the call handler then holds once.
     let (target, arguments, this) = if target.entry == CallEntry::ForwardsRead {
         // SAFETY: `target` is a forwarding target of the running program.
-        unsafe { forwarded_read_target(vm, code, target, arguments, this) }?
+        match unsafe { forwarded_read_target(vm, code, target, arguments, this) } {
+            Some(forwarded) => forwarded,
+            None => return clear_leaf_on_miss(vm, target),
+        }
     } else {
-        (target, arguments, this)
+        (*target, arguments, this)
     };
     match target.entry {
         // The receiver the call binds (`direct_call_this_in_lane`), which is what it returns.
         CallEntry::ReadsThis => Some(this),
         // SAFETY: a capture-read target of the running program.
-        CallEntry::ReadsCapture => unsafe { read_capture_in_lane(vm, target) },
+        CallEntry::ReadsCapture => unsafe { read_capture_in_lane(vm, &target) },
         // SAFETY: as for `LeafRead::of`.
-        _ => unsafe { LeafRead::of(target) }?.run(vm, code, arguments, this), // AUDIT(TOD-2538 #55) open work order (do it, then delete this comment; never delete it unfixed): read the leaf class stored in ScriptCallTarget at link time instead of calling LeafRead::of, which scans 18 handler pointers per call.
+        _ => {
+            let answer = unsafe { LeafRead::of(vm, &target) }?.run(vm, code, arguments, this);
+            answer.or_else(|| clear_leaf_on_miss(vm, &target))
+        }
     }
+}
+
+#[cold]
+#[inline(never)]
+fn clear_leaf_on_miss(vm: &mut Vm, target: &ScriptCallTarget) -> Option<Value> {
+    if target.leaf_class() != LeafReadClass::None {
+        clear_leaf_class(vm, target.callee);
+    }
+    None
 }
 
 /// The leaf read a forwarding read (`CallEntry::ForwardsRead`) answers with: the method it
@@ -49,22 +64,22 @@ pub(super) unsafe fn call_read_in_lane(
 /// # Safety
 /// As `ForwardRead::of`: `target` is a `CallEntry::ForwardsRead` target of the running program.
 #[inline]
-unsafe fn forwarded_read_target<'a>(
+unsafe fn forwarded_read_target(
     vm: &mut Vm,
     code: &ResidualProgram,
-    target: &'a ScriptCallTarget,
+    target: &ScriptCallTarget,
     arguments: ReadArguments,
     this: Value,
-) -> Option<(&'a ScriptCallTarget, ReadArguments, Value)> {
+) -> Option<(ScriptCallTarget, ReadArguments, Value)> {
     // SAFETY: as for `ForwardRead::of`.
     let (callee, receiver) =
-        unsafe { ForwardRead::of(target) }?.method(vm, code, arguments, this)?;
-    // SAFETY: as `Vm::script_call_entry`; a read resolves no target and collects nothing.
-    let inner = unsafe { &*vm.script_call_entry(callee)? };
+        unsafe { ForwardRead::of(vm, target) }?.method(vm, code, arguments, this)?;
+    // SAFETY: as `Vm::script_call_entry`; copy before any leaf class refresh touches `script_targets`.
+    let inner = unsafe { *vm.script_call_entry(callee)? };
     if !inner.entry.reads() {
         return None;
     }
-    let inner_this = direct_call_this_in_lane(vm, inner, receiver)?;
+    let inner_this = direct_call_this_in_lane(vm, &inner, receiver)?;
     // The call passes the parameters in order, so its argument `k` is parameter `k`.
     Some((inner, arguments.within(target.params), inner_this))
 }
@@ -138,19 +153,6 @@ pub(super) unsafe fn read_answer_in_lane(
         return unsafe { capture_append::run(cx, target, arguments) };
     }
     unsafe { call_read_in_lane(cx, target, arguments, this) }
-}
-
-/// Every bound own-field read (`own_formed_handler`), of `this` and of a register.  // AUDIT(TOD-2538 #55) open work order (do it, then delete this comment; never delete it unfixed): classify each bound handler once at link time into the class stored in ScriptCallTarget; delete this per-call scan.
-pub(super) fn own_bound_handlers() -> [*const (); OWN_FORMS.len() + OWN_FORMS.len()] {
-    if cfg!(not(feature = "jit")) {
-        return [std::ptr::null(); OWN_FORMS.len() + OWN_FORMS.len()];
-    }
-    macro_rules! row {
-        ($site:expr) => {
-            generated_row!(FIELD_LEAF_READ, ACC_NONE, $site) as *const ()
-        };
-    }
-    own_sites!(row)
 }
 
 /// A memo leaf's first step (`MemoLeaf::run`): `field` of the object `base` names, read

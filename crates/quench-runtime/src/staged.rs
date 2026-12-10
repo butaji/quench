@@ -335,6 +335,7 @@ pub use register_frame::{
     logical_not, read_arguments_binding, read_initialized_local, read_local,
     write_initialized_local, write_local,
 };
+pub use value::TruthRule;
 
 #[path = "staged/miss_routes.rs"]
 mod miss_routes;

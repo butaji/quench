@@ -85,19 +85,34 @@ impl<W, P> Operation<W, P> {
                 negated,
             };
         }
-        Self::decode_unary_operator(destination, source, operator)
+        Self::decode_unary_operator(
+            destination,
+            source,
+            operator,
+            TruthRule::from_flag(u16::from(
+                instruction
+                    .boolean_field(crate::bytecode::InstructionField::C)
+                    .unwrap_or(false),
+            )),
+        )
     }
 
     /// The unary `operator` of a `Unary` record that is no `typeof` test, over the registers `destination` and
     /// `source`, as the operation it denotes.
     #[inline(always)]
-    fn decode_unary_operator(destination: Register, source: Register, operator: u32) -> Self {
+    fn decode_unary_operator(
+        destination: Register,
+        source: Register,
+        operator: u32,
+        truth: TruthRule,
+    ) -> Self {
         match operator {
             #[cfg(not(stencil_build))]
             _ if operator == crate::vm::operations::unary_operator::LogicalNot => {
                 Self::LogicalNot {
                     destination,
                     source,
+                    truth,
                 }
             }
             #[cfg(not(stencil_build))]

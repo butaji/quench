@@ -5,8 +5,8 @@ use super::*;
 #[path = "field_sites/own_forms.rs"]
 mod own_forms;
 pub(crate) use own_forms::{
-    own_form_index, own_formed_handler, own_site_decode, own_site_decodes, own_site_form,
-    own_site_this,
+    is_own_bound_handler, is_register_own_handler, own_form_index, own_formed_handler,
+    own_site_decode, own_site_decodes, own_site_form, own_site_this,
 };
 
 /// Own-field site numbers per storage form: the `this` and register sites of one form (`own_site`).

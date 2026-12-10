@@ -298,11 +298,12 @@ impl Vm {
             RowRun::Stop(stop) => return stop,
             RowRun::Declined => {}
         }
-        let Some((register, taken)) = crate::staged::meaning_facts::jump_if_parts(Some(&operation))
+        let Some((register, taken, truth)) =
+            crate::staged::meaning_facts::jump_if_parts(Some(&operation))
         else {
             unreachable!("validated bytecode bounds the registers and slots of a register row");
         };
-        if self.truthy(self.read(f, register)) == taken {
+        if self.truthy_under(self.read(f, register), truth) == taken {
             *pc = i.jump_target() as usize;
         }
         Ok(StepResult::Continue)

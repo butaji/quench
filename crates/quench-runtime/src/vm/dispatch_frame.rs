@@ -228,6 +228,39 @@ impl Vm {
             }
         }
     }
+
+    pub(super) fn run_coroutine_general_loop(
+        &mut self,
+        entry_program: &ResidualProgram,
+        frame: usize,
+        pending_calls: &mut Vec<PendingGeneralCall>,
+        initial_return: Option<Value>,
+    ) -> Result<FrameOutcome, JsError> {
+        let executing = ExecutingProgram {
+            id: self.frames[frame].program,
+            retained: None,
+        };
+        let (_stack, _) = self.enter_general_loop_stack(entry_program.kind, None)?;
+        let mut state = self.general_loop_state::<false>(
+            entry_program,
+            frame,
+            None,
+            true,
+            pending_calls,
+            executing,
+        );
+        self.begin_general_loop(&mut state, None, None)?;
+        if let Some(value) = initial_return
+            && let Flow::Done(outcome) = self.return_through_pending_calls(&mut state, value, None)?
+        {
+            return Ok(outcome);
+        }
+        loop {
+            if let Flow::Done(outcome) = self.general_iteration::<false>(&mut state)? {
+                return Ok(outcome);
+            }
+        }
+    }
 }
 
 /// The slots of the environment a promotion makes of `locals`: those the `selective` capture list

@@ -48,6 +48,7 @@ pub enum Cell {
     },
     ArrayFromAsyncState(Box<ArrayFromAsyncState>),
     AwaitState(Box<AwaitState>),
+    Coroutine(Box<crate::vm::coroutine::CoroutineState>),
     Proxy {
         object: Box<Object>,
         kind: ProxyKind,
@@ -173,6 +174,8 @@ pub enum Cell {
         object: Box<Object>,
         epoch_nanoseconds: Box<i128>,
     },
+    /// Exact signed 64-bit integer outside unboxed int32 range.
+    ExactInt64(i64),
 }
 
 impl Cell {
@@ -294,6 +297,7 @@ impl Cell {
         Some(match self {
             Self::ArrayFromAsyncState(_) => "array_from_async_state",
             Self::AwaitState(_) => "await_state",
+            Self::Coroutine(_) => "coroutine",
             Self::AccessorPair { .. } => "accessor_pair",
             Self::PromiseResolvingState { .. } => "promise_resolving_state",
             _ => return None,
@@ -320,6 +324,7 @@ impl Cell {
     pub(crate) fn program_references(&self, mut visit: impl FnMut(ProgramId)) {
         match self {
             Self::AwaitState(state) => state.program_references(&mut visit),
+            Self::Coroutine(state) => state.program_references(&mut visit),
             _ => {}
         }
     }

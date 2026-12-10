@@ -29,8 +29,8 @@ impl Vm {
                 self.call_window_form(p, f, form, i, pc, allow_inline_calls)
             }
             CallForm::Known => self.call_known_form(p, f, i, pc, allow_inline_calls),
-            CallForm::Method => self.call_method_form(p, f, i, pc),
-            CallForm::ThisMethod => self.call_this_method_form(p, f, i, pc),
+            CallForm::Method => self.call_method_form(p, f, i, pc, allow_inline_calls),
+            CallForm::ThisMethod => self.call_this_method_form(p, f, i, pc, allow_inline_calls),
             CallForm::Construct => self.construct_form(p, f, i, pc, allow_inline_calls),
             CallForm::FirstChunk => self
                 .call_first_chunk(p, f, i, pc)
@@ -62,13 +62,20 @@ impl Vm {
         f: usize,
         i: WideInstruction,
         pc: usize,
+        allow_inline_calls: bool,
     ) -> Result<StepResult, JsError> {
         self.profile.call_source(CallSource::Method);
         let this = self.read(f, i.register_b());
-        self.frames[f].pc = pc;
-        self.frames[f].pc_is_resume = true;
-        let value = self.call_method_site_safe(p, f, i.method_site_index(), this)?;
-        Ok(self.call_completion(f, i, value, TerminalCall::Method))
+        self.finish_method_site_call(
+            p,
+            f,
+            i,
+            pc,
+            i.method_site_index(),
+            this,
+            TerminalCall::Method,
+            allow_inline_calls,
+        )
     }
 
     /// A method call on the activation's `this` (`CallThisMethod`), its receiver read through the site's path.
@@ -78,6 +85,7 @@ impl Vm {
         f: usize,
         i: WideInstruction,
         pc: usize,
+        allow_inline_calls: bool,
     ) -> Result<StepResult, JsError> {
         self.profile.call_source(CallSource::ThisMethod);
         let method_site = i.method_site_index();
@@ -87,10 +95,56 @@ impl Vm {
         } else {
             self.frames[f].this
         };
+        self.finish_method_site_call(
+            p,
+            f,
+            i,
+            pc,
+            method_site,
+            this,
+            TerminalCall::ThisMethod,
+            allow_inline_calls,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finish_method_site_call(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+        pc: usize,
+        site: usize,
+        this: Value,
+        terminal: TerminalCall,
+        allow_inline_calls: bool,
+    ) -> Result<StepResult, JsError> {
         self.frames[f].pc = pc;
         self.frames[f].pc_is_resume = true;
-        let value = self.call_method_site_safe(p, f, method_site, this)?;
-        Ok(self.call_completion(f, i, value, TerminalCall::ThisMethod))
+        if allow_inline_calls && !self.call.coroutines.active.is_empty() {
+            let (callee, arguments, target) = self.resolve_method_site(p, f, site, this)?;
+            if let Some(step) = self.try_coroutine_in_loop_window_call(
+                p,
+                f,
+                i,
+                pc,
+                callee,
+                this,
+                arguments.as_slice(),
+            ) {
+                return step;
+            }
+            let value = self.call_value_with_target_from_frame(
+                p,
+                callee,
+                this,
+                arguments.as_slice(),
+                target,
+            )?;
+            return Ok(self.call_completion(f, i, value, terminal));
+        }
+        let value = self.call_method_site_safe(p, f, site, this)?;
+        Ok(self.call_completion(f, i, value, terminal))
     }
 
     /// A construction: a plain one with its arguments in registers or an array, which a plain user function

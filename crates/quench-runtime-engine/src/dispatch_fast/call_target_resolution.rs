@@ -333,7 +333,7 @@ impl Vm {
         facts: ActivationFacts,
         lexical_this: Option<Option<Value>>,
     ) -> Option<ScriptCallTarget> {
-        let capture = self.target_capture(code, site.program, site.env);
+        let entry = target_entry(body, plan, &shape, (facts.settles, facts.environment, site.cross));
         Some(ScriptCallTarget {
             callee: site.callee,
             admission: self.lane_stack.target_admission(site.program),
@@ -343,19 +343,12 @@ impl Vm {
             registers: body.registers,
             room: window_room(body, facts.environment)?,
             params: body.params,
-            this_binding: this_binding(lexical_this, body.strict),
+            binding: build_target_binding(lexical_this, body, entry, view),
             lexical_this: self.lexical_value(lexical_this, body.strict),
             forms: call_forms(code, body, plan, site, shape, facts, lexical_this),
             fill: u8::try_from(code.entry_fill(body)).unwrap_or(u8::MAX),
-            // A read target answers its call through the callee's own field sites, which
-            // only its program's caches index.
-            entry: target_entry(
-                body,
-                plan,
-                &shape,
-                (facts.settles, facts.environment, site.cross),
-            ),
-            capture,
+            entry,
+            capture: self.target_capture(code, site.program, site.env),
             forwarded_method: self.forwarded_method(code, body, plan, shape),
         })
     }
@@ -451,4 +444,13 @@ impl Vm {
         }
         capture
     }
+}
+
+fn build_target_binding(
+    lexical_this: Option<Option<Value>>,
+    body: &quench_runtime::bytecode::Function,
+    entry: CallEntry,
+    view: *const LaneView,
+) -> TargetBinding {
+    TargetBinding::new(this_binding(lexical_this, body.strict), classify_target_leaf(entry, view))
 }

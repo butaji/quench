@@ -226,7 +226,7 @@ fn binds_directly_in_lane(target: &ScriptCallTarget, receiver: Value) -> bool {
     quench_runtime::staged::call_leaf::guard_receiver_binds(
         &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
         receiver.to_bits(),
-        target.this_binding == ThisBinding::Sloppy,
+        target.this_binding() == ThisBinding::Sloppy,
         (),
     )
     .is_some()

@@ -29,8 +29,6 @@ pub(crate) struct JitRoutes {
     pub(crate) wasm: crate::compiled::WasmCompile,
     /// The compiler of hot regexp programs (`regexp_native::enable`).
     pub(crate) regexp: fn(bool, (u32, u32)),
-    /// The lane's fusion passes, which name every fused and chain row.
-    pub(crate) fuse: LaneFusion,
 }
 
 pub(crate) type LaneFusion = fn(
@@ -42,7 +40,14 @@ pub(crate) type LaneFusion = fn(
     bool,
 ) -> Vec<(usize, usize)>;
 
+static LANE_FUSION: std::sync::OnceLock<LaneFusion> = std::sync::OnceLock::new();
 static JIT: std::sync::OnceLock<JitRoutes> = std::sync::OnceLock::new();
+
+/// The lane's fusion pass, or `None` when built or initialized without lane rows.
+#[inline]
+pub(crate) fn lane_fusion() -> Option<LaneFusion> {
+    LANE_FUSION.get().copied()
+}
 
 /// The installed routes, or `None` in a binary that never makes a runtime with `Vm::new`.
 #[inline]
@@ -52,28 +57,26 @@ pub(crate) fn jit() -> Option<&'static JitRoutes> {
 
 #[unsafe(no_mangle)]
 fn quench_layer_enable_jit() {
-    // An execution-only build (no `jit`) runs image bodies alone: it installs neither the
-    // JIT's routes nor any lane row, so no opcode's handlers are reachable.
-    #[cfg(feature = "jit")]
+    #[cfg(feature = "lane")]
     {
-        // A runtime made with `Vm::new` may run any opcode in the lane.
         install_all_lane_rows();
-        JIT.get_or_init(|| JitRoutes {
-        lane: crate::dispatch_fast::jit_lane_body,
-        body: <quench_runtime::vm::Vm as crate::compiled::lane_compile::CompiledLaneCompileVm>::compile_body_work,
-        region: crate::compiled::compile_osr_region,
-        wasm: <quench_runtime::vm::Vm as crate::compiled::WasmCompileVm>::compile_wasm_program,
-        regexp: crate::regexp_native::enable_compiler,
-        // Chains, the target back edges, then pairs (`derive_lane_view`); an image, whose bodies leave to the
-        // lane only at misses, links no fused row.
-        fuse: |records, decoded, constants, live, loop_tier, raw_results| {
+        let _ = LANE_FUSION.set(|records, decoded, constants, live, loop_tier, raw_results| {
             use crate::dispatch_fast::{fuse_target_backedges, lane_frame::{fuse_chains, fuse_rows}};
             let mut fused = fuse_chains(records, decoded, live, raw_results);
             fuse_target_backedges(records, loop_tier);
             fused.extend(fuse_rows(records, decoded, constants, live, loop_tier, raw_results));
             fused
-        },
-    });
+        });
+    }
+    #[cfg(feature = "jit")]
+    {
+        JIT.get_or_init(|| JitRoutes {
+            lane: crate::dispatch_fast::jit_lane_body,
+            body: <quench_runtime::vm::Vm as crate::compiled::lane_compile::CompiledLaneCompileVm>::compile_body_work,
+            region: crate::compiled::compile_osr_region,
+            wasm: <quench_runtime::vm::Vm as crate::compiled::WasmCompileVm>::compile_wasm_program,
+            regexp: crate::regexp_native::enable_compiler,
+        });
     }
 }
 const _: quench_runtime::vm::layer_hooks::signatures::enable_jit = quench_layer_enable_jit;
@@ -103,10 +106,10 @@ impl LaneRow {
 
 /// The lane's rows by opcode, in groups of `TABLE_ROW`; `None` for an opcode without lane
 /// handlers.
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 type LaneRows = [[Option<&'static LaneRow>; TABLE_ROW as usize]; TABLE_ROWS];
 
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 macro_rules! lane_rows {
     ($($group:ident = $index:literal),*) => {
         /// Each opcode's row (`LaneRow`): opcode `LANE_ROW_GROUP * g + r` is `g{g}::R{r}`.
@@ -124,7 +127,7 @@ macro_rules! lane_rows {
     };
     (@all $group:ident $($row:ident)*) => { [$(Some(&lane_rows::$group::$row)),*] };
 }
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 lane_rows!(
     g0 = 0,
     g1 = 1,
@@ -147,7 +150,7 @@ lane_rows!(
     g18 = 18
 );
 /// An execution-only support names no opcode's handlers (`quench_layer_enable_jit`).
-#[cfg(not(feature = "jit"))]
+#[cfg(not(feature = "lane"))]
 pub mod lane_rows {}
 
 /// Opcodes per `lane_rows` group.
@@ -159,7 +162,7 @@ static LANE_ROWS: std::sync::OnceLock<
 
 /// Installs every opcode's lane handlers; the first installation holds.
 pub fn install_all_lane_rows() {
-    #[cfg(feature = "jit")]
+    #[cfg(feature = "lane")]
     let _ = LANE_ROWS.set(&ALL_LANE_ROWS);
 }
 

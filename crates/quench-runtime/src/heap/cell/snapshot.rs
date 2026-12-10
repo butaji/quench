@@ -59,6 +59,7 @@ mod tag {
     pub(super) const PROMISE: u8 = 23;
     pub(super) const PROMISE_RESOLVING_STATE: u8 = 24;
     pub(super) const ACCESSOR_PAIR: u8 = 25;
+    pub(super) const EXACT_INT64: u8 = 26;
 }
 
 impl Native {

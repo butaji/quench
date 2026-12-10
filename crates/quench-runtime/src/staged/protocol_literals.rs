@@ -15,7 +15,7 @@ pub enum LiteralStep {
     /// A fresh empty object (`MakeObject`).
     Object,
     /// A fresh array of `length` holes (`MakeArray`).
-    Array { length: usize },
+    Array { length: usize, one_based: bool },
     /// A fresh array of the `count` constants from `constant` (`MakeConstArray`).
     ConstArray { constant: usize, count: u16 },
     /// The two-field object at `site` of the operand registers (`MakeObject2`, not returning from its frame).
@@ -75,6 +75,9 @@ fn allocation_step(instruction: WideInstruction) -> Option<Row> {
         Op::MakeArray => (
             LiteralStep::Array {
                 length: instruction.array_length(),
+                one_based: instruction
+                    .boolean_field(crate::bytecode::InstructionField::C)
+                    .unwrap_or(false),
             },
             result(),
             [None, None],

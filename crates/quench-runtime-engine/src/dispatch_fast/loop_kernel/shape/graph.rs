@@ -75,7 +75,7 @@ impl<'a> Graph<'a> {
     fn node(&mut self, op: SymOp, a: Sym, b: Sym) -> Option<Sym> {
         // An operator of the same operands computed before is the same column (loads, which
         // stores order, are kept apart).
-        if !matches!(op, SymOp::Load { .. }) {
+        if !matches!(op, SymOp::Load(_)) {
             if let Some(id) = self.nodes.iter().position(|&node| node == (op, a, b)) {
                 return Some(Sym::Node(id as u16));
             }
@@ -107,13 +107,7 @@ impl<'a> Graph<'a> {
             Sym::Affine(register, offset)
                 if self.induction.contains(usize::from(register)) || offset != 0 =>
             {
-                self.node(
-                    SymOp::Iota {
-                        index: (register, offset),
-                    },
-                    sym,
-                    sym,
-                )
+                self.node(SymOp::Iota((register, offset)), sym, sym)
             }
             other => Some(other),
         }
@@ -176,12 +170,9 @@ impl<'a> Graph<'a> {
     }
 
     fn binary(&mut self, instruction: WideInstruction, file: &[Sym]) -> Option<Sym> {
-        let kind =
-            match quench_runtime::staged::BinaryClass::of_operator(instruction.binary_operator()) {
-                quench_runtime::staged::BinaryClass::Arithmetic(arith) => SymOp::Arith(arith),
-                quench_runtime::staged::BinaryClass::Bitwise(bits) => SymOp::Bits(bits),
-                _ => return None,
-            };
+        let kind = SymOp::of_binary_class(quench_runtime::staged::BinaryClass::of_operator(
+            instruction.binary_operator(),
+        ))?;
         let a = self.operand(file, instruction.operand_b())?;
         let b = self.operand(file, instruction.operand_c())?;
         // An induction stepped by a constant (`i += 4`) stays affine, as `inc_dec` steps it.
@@ -221,7 +212,7 @@ impl<'a> Graph<'a> {
         let index = Self::index(self.operand(file, key)?)?;
         // A second read of an element no store came between reads the first's column.
         let same = |&&(id, order): &&(u16, u16)| {
-            matches!(self.nodes[usize::from(id)].0, SymOp::Load { base: b, index: i } if b == base && i == index)
+            matches!(self.nodes[usize::from(id)].0, SymOp::Load((b, i)) if b == base && i == index)
                 && self.stores.iter().all(|store| store.3 < order)
         };
         if let Some(&(id, _)) = self.loads.iter().find(same) {
@@ -229,7 +220,7 @@ impl<'a> Graph<'a> {
         }
         let order = self.access();
         let node = self.node(
-            SymOp::Load { base, index },
+            SymOp::Load((base, index)),
             Sym::Const(0.0),
             Sym::Const(0.0),
         )?;

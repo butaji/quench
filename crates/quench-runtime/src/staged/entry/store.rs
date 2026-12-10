@@ -119,7 +119,7 @@ pub(crate) fn entry_backing<S: Stage>(
     // The entry proved a wide backing; one the VM's store has since turned double in place
     // (`ArrayElements::replace_in_place`) flags its length word (`ENCODED_LEN`), and its words
     // are no `Value`s: the view then reads as empty, so every access leaves at its bounds test.
-    let encoded = stage.ugt_imm(length, u64::from(!crate::heap::ENCODED_LEN));
+    let encoded = stage.ugt_imm(length, u64::from(!crate::heap::LEN_FLAGS_MASK));
     let empty = stage.constant(0);
     (values, stage.select(encoded, empty, length))
 }

@@ -374,7 +374,12 @@ impl Vm {
         {
             return None;
         }
-        let Some(element) = array.elements().get(position) else {
+        let element = if position < array.element_len() {
+            array.element_at(position)
+        } else {
+            None
+        };
+        let Some(element) = element else {
             return Some(None);
         };
         (!element.is_deleted()).then_some(Some(element))

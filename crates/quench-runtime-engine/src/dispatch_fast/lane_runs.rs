@@ -15,19 +15,8 @@ impl Vm {
         }
         // A Wasm function that may loop, or one of a program with an AOT image, gets its view at entry; any
         // other derives it once a loop turns hot (`Vm::note_back_edge`).
-        let wasm = code.kind == quench_runtime::bytecode::ProgramKind::Wasm;
         let image = self.programs.ahead_images(program, code).is_some();
-        self.programs
-            .entry_lane_view(
-                program,
-                function,
-                |code| image || wasm && may_loop(code),
-                |code, constants, kind, live, sites| {
-                    crate::ahead_runner::view_in_lane(
-                        self, function, code, constants, kind, live, sites, image,
-                    )
-                },
-            )
+        self.programs.entry_lane_view(program, function, |code| image || may_loop(code), |code, constants, kind, live, sites| crate::ahead_runner::view_in_lane(self, function, code, constants, kind, live, sites, image))
             .unwrap_or(std::ptr::null())
     }
 
@@ -62,7 +51,7 @@ impl Vm {
     }
 
     /// Run lane instructions from `pc` in `frame` up to the first one that needs the general path.
-    #[cfg(feature = "jit")]
+    #[cfg(feature = "lane")]
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn run_fast_lane(

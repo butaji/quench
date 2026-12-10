@@ -114,7 +114,7 @@ impl LoopKernel {
         let shape = &self.shape;
         let mut limit = state.trip;
         for node in &shape.nodes {
-            if let NodeOp::Load { base, index } = node.op {
+            if let NodeOp::Load((base, index)) = node.op {
                 let step = state.steps[usize::from(index)];
                 limit = limit.min(fits(
                     state.firsts[usize::from(index)],
@@ -165,7 +165,7 @@ impl LoopKernel {
         let step = state.steps[usize::from(store.index)];
         let mut chunk = CHUNK;
         for &(node, order) in &shape.loads {
-            let NodeOp::Load { base, index } = shape.nodes[usize::from(node)].op else {
+            let NodeOp::Load((base, index)) = shape.nodes[usize::from(node)].op else {
                 continue;
             };
             if state.spans[usize::from(base)].base != stored {

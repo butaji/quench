@@ -49,11 +49,17 @@ pub fn number_bitwise_operator<W, P>(
     }
 }
 
-/// The branch register and the truthiness its `JumpIf` takes, where `operation` is a `JumpIf`.
+/// The branch register, the truthiness its `JumpIf` takes, and its truthiness rule.
 #[inline(always)]
-pub fn jump_if_parts<W, P>(operation: Option<&Operation<W, P>>) -> Option<(Register, bool)> {
+pub fn jump_if_parts<W, P>(
+    operation: Option<&Operation<W, P>>,
+) -> Option<(Register, bool, crate::staged::TruthRule)> {
     match operation {
-        Some(Operation::JumpIf { register, taken }) => Some((*register, *taken)),
+        Some(Operation::JumpIf {
+            register,
+            taken,
+            truth,
+        }) => Some((*register, *taken, *truth)),
         _ => None,
     }
 }
@@ -157,15 +163,16 @@ pub fn load_const_parts<W, P>(
     }
 }
 
-/// The destination and source of a decoded `LogicalNot`, where `operation` is one.
+/// The destination, source and truthiness rule of a decoded `LogicalNot`, where `operation` is one.
 pub fn logical_not_parts<W, P>(
     operation: Option<&Operation<W, P>>,
-) -> Option<(Register, Register)> {
+) -> Option<(Register, Register, crate::staged::TruthRule)> {
     match operation {
         Some(Operation::LogicalNot {
             destination,
             source,
-        }) => Some((*destination, *source)),
+            truth,
+        }) => Some((*destination, *source, *truth)),
         _ => None,
     }
 }

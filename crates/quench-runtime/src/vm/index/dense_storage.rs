@@ -37,26 +37,36 @@ impl Vm {
         let Some(index) = key.as_int().and_then(|index| usize::try_from(index).ok()) else {
             return false;
         };
-        let Some(array) = self.heap.array_store_mut(object, value) else {
+        let Some(array) = self.heap.array(object) else {
             return false;
         };
-        if array.has_indexed_descriptors() || array.is_frozen() || array.arguments_map().is_some() {
+        let one_based = array.is_one_based();
+        let Some(slot) = index.checked_sub(usize::from(one_based)) else {
             return false;
-        }
-        if !array
-            .elements()
-            .get(index)
-            .is_some_and(|value| !value.is_deleted())
+        };
+        let stored = if one_based && value.is_undefined() { Value::DELETED } else { value };
+        self.write_present_dense_slot(object, slot, stored)
+    }
+
+    fn write_present_dense_slot(&mut self, object: Value, slot: usize, stored: Value) -> bool {
+        let Some(array) = self.heap.array_store_mut(object, stored) else {
+            return false;
+        };
+        if array.has_indexed_descriptors()
+            || array.is_frozen()
+            || array.arguments_map().is_some()
+            || !array.element_at(slot).is_some_and(|v| !v.is_deleted())
         {
             return false;
         }
         #[cfg(feature = "profile-aggregate")]
-        self.profile
-            .array_write_ownership(array.elements().owner_count() != 1);
+        if let Some(elements) = array.elements_if_backed() {
+            self.profile.array_write_ownership(elements.owner_count() != 1);
+        }
         // A backing the array owns alone is written in place, which changes no backing (so
         // no array storage proof retires); a shared one is copied first.
-        if !array.replace_in_place(index, value) {
-            mutable_array_elements(array.elements_mut()).set(index, value);
+        if !array.replace_in_place(slot, stored) {
+            mutable_array_elements(array.elements_mut()).set(slot, stored);
         }
         #[cfg(feature = "profile-aggregate")]
         self.profile.index_set(0);
@@ -94,7 +104,9 @@ impl Vm {
         let Some(array) = self.heap.record_array(object) else {
             return false;
         };
-        if !array.holds_ordinary_elements()
+        if array.is_inline_elements()
+            || array.is_one_based()
+            || !array.holds_ordinary_elements()
             || !array
                 .elements()
                 .get(index)
@@ -148,23 +160,28 @@ impl Vm {
         let Some(index) = key.as_int().and_then(|index| usize::try_from(index).ok()) else {
             return false;
         };
-        let adds = self.heap.record_array(object).is_some_and(|array| {
-            let elements = array.elements();
-            !array.has_indexed_descriptors()
+        self.record_element_addable(object, index)
+            && self.store_validated_array_element(object, index, value)
+    }
+
+    fn record_element_addable(&self, object: Value, index: usize) -> bool {
+        self.heap.record_array(object).is_some_and(|array| {
+            let Some(elements) = array.elements_if_backed() else {
+                return false;
+            };
+            !elements.is_one_based()
+                && !array.has_indexed_descriptors()
                 && array.arguments_map().is_none()
                 && elements.owner_count() == 1
                 && (index == elements.len()
-                    || elements
-                        .get(index)
-                        .is_some_and(|element| element.is_deleted()))
+                    || elements.get(index).is_some_and(|element| element.is_deleted()))
         }) && self
             .object_data(object)
             .is_some_and(|data| data.is_extensible() && !data.is_frozen())
             && self
                 .property_attributes(object, PropertyKey::string(self.atom.length))
                 .is_none_or(|attributes| attributes.writable)
-            && self.inherited_index_unclaimed(object, index);
-        adds && self.store_validated_array_element(object, index, value)
+            && self.inherited_index_unclaimed(object, index)
     }
 
     /// Overwrites a present dense array element after every guard has passed.

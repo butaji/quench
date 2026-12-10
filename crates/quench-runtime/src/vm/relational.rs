@@ -12,29 +12,70 @@ impl Vm {
         if let (Some(left), Some(right)) = (left.as_number(), right.as_number()) {
             return Ok(!left.is_nan() && !right.is_nan() && compare_numbers(left, right, operator));
         }
+        if let Some(res) = self.compare_exact_or_meta_relational(p, operator, left, right) {
+            return res;
+        }
         self.with_coerced_operands(
             p,
             super::operations::OperandCoercion::PrimitiveNumber,
             left,
             right,
-            |vm, left, right| {
-                if let (Some(left), Some(right)) = (vm.heap.string(left), vm.heap.string(right)) {
-                    return Ok(operator.matches(left.order(&right)));
-                }
-                if let Some(ordering) = compare_bigint_string(&vm.heap, left, right) {
-                    return Ok(ordering.is_some_and(|ordering| operator.matches(ordering)));
-                }
-                let left = vm.to_numeric(p, left)?;
-                let right = vm.to_numeric(p, right)?;
-                if let Some(ordering) = compare_bigint_values(&vm.heap, left, right) {
-                    return Ok(ordering.is_some_and(|ordering| operator.matches(ordering)));
-                }
-                let (Some(left), Some(right)) = (left.as_number(), right.as_number()) else {
-                    return Ok(false);
-                };
-                Ok(compare_numbers(left, right, operator))
-            },
+            |vm, left, right| vm.compare_coerced_relational(p, operator, left, right),
         )
+    }
+
+    fn compare_exact_or_meta_relational(
+        &mut self,
+        p: &ResidualProgram,
+        operator: super::operations::RelationalOperator,
+        left: Value,
+        right: Value,
+    ) -> Option<Result<bool, JsError>> {
+        if (matches!(self.heap.get(left), Some(Cell::ExactInt64(_)))
+            || matches!(self.heap.get(right), Some(Cell::ExactInt64(_))))
+            && self.exact_number_as_f64(left).is_some()
+            && self.exact_number_as_f64(right).is_some()
+        {
+            return Some(Ok(self
+                .value_compare_exact(left, right)
+                .is_some_and(|ordering| operator.matches(ordering))));
+        }
+        if p.key_rule == crate::bytecode::KeyRule::TypedValue || self.atom.meta_hooks.atoms.is_some() {
+            if let (Some(l), Some(r)) = (self.heap.string(left), self.heap.string(right)) {
+                return Some(Ok(operator.matches(l.order(&r))));
+            }
+            if let Some(result) = self.try_relational_meta_hook(p, operator, left, right) {
+                return Some(result);
+            }
+            if p.key_rule == crate::bytecode::KeyRule::TypedValue {
+                return Some(Err(self.type_error(p, "attempt to compare values".into())));
+            }
+        }
+        None
+    }
+
+    fn compare_coerced_relational(
+        &mut self,
+        p: &ResidualProgram,
+        operator: super::operations::RelationalOperator,
+        left: Value,
+        right: Value,
+    ) -> Result<bool, JsError> {
+        if let (Some(left), Some(right)) = (self.heap.string(left), self.heap.string(right)) {
+            return Ok(operator.matches(left.order(&right)));
+        }
+        if let Some(ordering) = compare_bigint_string(&self.heap, left, right) {
+            return Ok(ordering.is_some_and(|ordering| operator.matches(ordering)));
+        }
+        let left = self.to_numeric(p, left)?;
+        let right = self.to_numeric(p, right)?;
+        if let Some(ordering) = compare_bigint_values(&self.heap, left, right) {
+            return Ok(ordering.is_some_and(|ordering| operator.matches(ordering)));
+        }
+        let (Some(left), Some(right)) = (left.as_number(), right.as_number()) else {
+            return Ok(false);
+        };
+        Ok(compare_numbers(left, right, operator))
     }
 
     pub fn has_property(

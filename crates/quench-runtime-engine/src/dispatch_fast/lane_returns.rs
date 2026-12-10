@@ -72,6 +72,8 @@ return_handler! {
     /// after it does (`return_other_in_lane`): a constructor's implicit `return;` substitutes its
     /// receiver in the lane, where the general step materialized every activation to run it.
     pub(super) fn return_constant_miss<LEAF: u8>(cx, r, ip, i, view) {
+        // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
+        unsafe { (*(*cx).vm).reset_extra_returns_if_set() };
         let value = i.constant();
         // The common return is the `Return` row's own staged step (`step_activation_return_of`).
         if let Some(returned) = quench_runtime::staged::call_return::step_activation_return_of(
@@ -99,6 +101,8 @@ lane_handler! {
     /// line, so the lane's return row keeps its registers.
     #[inline(never)]
     pub(super) fn return_general_in_lane<>(cx, r, ip, i, view) {
+        // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
+        unsafe { (*(*cx).vm).reset_extra_returns_if_set() };
         let value = r.get(i.a);
         if let Some(resumed) = complete_native_step_in_lane(cx, value) {
             resume!(cx, resumed)

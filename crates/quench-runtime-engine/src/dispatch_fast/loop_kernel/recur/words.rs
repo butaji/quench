@@ -6,15 +6,6 @@ use quench_runtime::bitset::BitSet;
 /// The most nodes a fold's word DAG computes (`Words`).
 const MAX_WORDS: usize = 16;
 
-/// What a word node computes.
-#[derive(Clone, Copy, PartialEq)] // AUDIT(TOD-2539 #49) open work order (do it, then delete this comment; never delete it unfixed): Replace WordOp with the one number-op type derived from staged BinaryClass; delete this enum and its converter.
-enum WordOp {
-    Iota(u8),
-    Bits(NumberBitwise),
-    Cmp(NumberRelation),
-    Arith(NumberArithmetic),
-}
-
 use quench_runtime::vm::engine_types::WordSource as Source;
 use quench_runtime::vm::engine_types::WordSource;
 #[path = "words/columns.rs"]
@@ -33,7 +24,7 @@ fn within_int32((lo, hi): Range) -> bool {
 #[derive(Clone, Copy)]
 struct WordNode {
     pub id: u16,
-    pub op: WordOp,
+    pub op: NodeOp,
     pub a: WordSource,
     pub b: WordSource,
     pub args: (Arg, Arg),
@@ -63,7 +54,7 @@ fn member_set(shape: &Shape, side: &[u16], root: u16) -> Option<BitSet> {
             continue;
         }
         match shape.nodes[usize::from(m)].op {
-            NodeOp::Iota { .. } => {}
+            NodeOp::Iota(_) => {}
             NodeOp::Bits(_)
             | NodeOp::Cmp(_)
             | NodeOp::Arith(
@@ -145,12 +136,11 @@ fn word_nodes(shape: &Shape, set: &BitSet) -> Vec<WordNode> {
             Arg::Scalar(slot) => Source::Scalar(slot),
             Arg::Phi(_) | Arg::Affine(_) => unreachable!("a word node reads columns and scalars"),
         };
-        let (op, a, b) = match node.op {
-            NodeOp::Iota { index } => (WordOp::Iota(index), Source::Scalar(0), Source::Scalar(0)),
-            NodeOp::Bits(op) => (WordOp::Bits(op), source(node.a), source(node.b)),
-            NodeOp::Cmp(relation) => (WordOp::Cmp(relation), source(node.a), source(node.b)),
-            NodeOp::Arith(op) => (WordOp::Arith(op), source(node.a), source(node.b)),
-            NodeOp::Load { .. } => unreachable!("not a word node"),
+        let op = node.op;
+        let (a, b) = match op {
+            NodeOp::Iota(_) => (Source::Scalar(0), Source::Scalar(0)),
+            NodeOp::Bits(_) | NodeOp::Cmp(_) | NodeOp::Arith(_) => (source(node.a), source(node.b)),
+            NodeOp::Load(_) => unreachable!("not a word node"),
         };
         nodes.push(WordNode {
             id: id as u16,
@@ -185,7 +175,7 @@ impl Words {
     /// The root's affine slot, where the root is an iota.
     fn root_iota(&self) -> Option<u8> {
         match self.nodes.last()?.op {
-            WordOp::Iota(slot) => Some(slot),
+            NodeOp::Iota(slot) => Some(slot),
             _ => None,
         }
     }
@@ -194,7 +184,7 @@ impl Words {
     fn root_unsigned(&self) -> bool {
         self.nodes
             .last()
-            .is_some_and(|word| word.op == WordOp::Bits(NumberBitwise::ShiftRightUnsigned))
+            .is_some_and(|word| word.op == NodeOp::Bits(NumberBitwise::ShiftRightUnsigned))
     }
 
     /// The words of every node over the chunk into `store`; `false` where the chunk's ranges do not
@@ -253,12 +243,12 @@ impl Words {
         for (at, word) in self.nodes.iter().enumerate() {
             let (earlier, rest) = store.split_at_mut(at * CHUNK);
             let target = &mut rest[..len];
-            if let WordOp::Iota(slot) = word.op {
+            if let NodeOp::Iota(slot) = word.op {
                 ranges[at] = iota_column(iotas, slot, len, target);
                 continue;
             }
             // A relational or arithmetic node reads exact int32s; a bitwise node their ToInt32.
-            let exact = !matches!(word.op, WordOp::Bits(_));
+            let exact = !matches!(word.op, NodeOp::Bits(_));
             let (left, right) = converted.split_at_mut(CHUNK);
             let earlier: &[i32] = earlier;
             let a = lane(word.a, exact, scalars, scratch, earlier, &ranges, len, left);
@@ -282,21 +272,17 @@ impl Words {
     fn materialize(&self, scalars: &[f64], scratch: &mut [f64], len: usize, iotas: Iotas) {
         for word in &self.nodes {
             let n = usize::from(word.id);
-            let op = match word.op {
-                WordOp::Iota(slot) => {
-                    let (first, step) = (
-                        iotas.firsts[usize::from(slot)],
-                        iotas.steps[usize::from(slot)],
-                    );
-                    for (k, out) in scratch[n * CHUNK..][..len].iter_mut().enumerate() {
-                        *out = (first + step * (iotas.done + k as u64) as i64) as f64;
-                    }
-                    continue;
+            if let NodeOp::Iota(slot) = word.op {
+                let (first, step) = (
+                    iotas.firsts[usize::from(slot)],
+                    iotas.steps[usize::from(slot)],
+                );
+                for (k, out) in scratch[n * CHUNK..][..len].iter_mut().enumerate() {
+                    *out = (first + step * (iotas.done + k as u64) as i64) as f64;
                 }
-                WordOp::Bits(op) => NodeOp::Bits(op),
-                WordOp::Cmp(relation) => NodeOp::Cmp(relation),
-                WordOp::Arith(op) => NodeOp::Arith(op),
-            };
+                continue;
+            }
+            let op = word.op;
             for k in 0..len {
                 let value = |arg: Arg| match arg {
                     Arg::Col(m) => scratch[usize::from(m) * CHUNK + k],
@@ -315,12 +301,12 @@ impl Words {
 /// The range of a word node's value from its operands' ranges; `None` where a relational or
 /// arithmetic word might not be the exact Number (an operand or result past int32, or a product
 /// that might be -0).
-fn word_range(op: WordOp, a: Range, b: Range) -> Option<Range> {
+fn word_range(op: NodeOp, a: Range, b: Range) -> Option<Range> {
     Some(match op {
-        WordOp::Iota(_) => unreachable!("an iota has no operands"),
-        WordOp::Cmp(_) => (0, 1),
-        WordOp::Bits(op) => bitwise_range(op, a, b),
-        WordOp::Arith(op) => arith_range(op, a, b)?,
+        NodeOp::Load(_) | NodeOp::Iota(_) => unreachable!("not a word operator"),
+        NodeOp::Cmp(_) => (0, 1),
+        NodeOp::Bits(op) => bitwise_range(op, a, b),
+        NodeOp::Arith(op) => arith_range(op, a, b)?,
     })
 }
 

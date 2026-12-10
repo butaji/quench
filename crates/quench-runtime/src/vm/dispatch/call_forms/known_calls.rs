@@ -24,7 +24,7 @@ impl Vm {
             self.write(f, i.result_register(), value);
             return Ok(StepResult::Continue);
         }
-        self.known_user_call(p, f, i, pc)
+        self.known_user_call(p, f, i, pc, allow_inline_calls)
     }
 
     /// The user call of a known function over the caller's window: a proper tail call, else the call whose
@@ -35,6 +35,7 @@ impl Vm {
         f: usize,
         i: WideInstruction,
         pc: usize,
+        allow_inline_calls: bool,
     ) -> Result<StepResult, JsError> {
         let window = i.call_window();
         let register_arguments: *const [Value] = self.register_window(f, window);
@@ -57,14 +58,28 @@ impl Vm {
         if proper_tail {
             return self.known_proper_tail(p, f, i, parent, args);
         }
-        let value = self.call_user_maybe_async(
-            p,
-            u32::from(i.known_function_index()),
-            parent,
-            Value::UNDEFINED,
-            args,
-            CallContext::Internal,
-        )?;
+        self.run_non_tail_known_user_call(p, f, i, pc, parent, args, allow_inline_calls)
+    }
+
+    fn run_non_tail_known_user_call(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+        pc: usize,
+        parent: Value,
+        args: &[Value],
+        allow_inline_calls: bool,
+    ) -> Result<StepResult, JsError> {
+        let function = u32::from(i.known_function_index());
+        if allow_inline_calls
+            && let Some(step) =
+                self.try_coroutine_in_loop_known_call(p, f, i, pc, function, parent, args)
+        {
+            return step;
+        }
+        let value =
+            self.call_user_maybe_async(p, function, parent, Value::UNDEFINED, args, CallContext::Internal)?;
         Ok(self.call_completion(f, i, value, TerminalCall::Function))
     }
 
@@ -98,6 +113,9 @@ impl Vm {
         f: usize,
         i: WideInstruction,
     ) -> Option<Value> {
+        if !self.call.coroutines.active.is_empty() {
+            return None;
+        }
         let window = i.call_window();
         let argument_start = usize::from(window.base);
         let argument_end = argument_start + usize::from(window.count);

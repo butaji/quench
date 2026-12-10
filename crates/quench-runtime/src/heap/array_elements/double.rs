@@ -61,12 +61,23 @@ impl ArrayElements {
     /// A TypeScript `number[]` binding's empty literal starts with it (`Vm::make_array`).
     #[inline]
     pub(crate) fn double_with_room() -> Self {
+        Self::double_with_room_origin(false)
+    }
+
+    pub(crate) fn double_with_room_origin(one_based: bool) -> Self {
         if !double_elements() {
-            return Self::new();
+            return if one_based {
+                Self::new_one_based()
+            } else {
+                Self::new()
+            };
         }
         let elements = Self::allocate(MIN_GROWN_CAPACITY, 0);
         // SAFETY: a fresh allocation of one owner, empty.
-        unsafe { (*elements.header.as_ptr()).head.len = DOUBLE_LEN };
+        unsafe {
+            (*elements.header.as_ptr()).head.len =
+                DOUBLE_LEN | if one_based { ORIGIN_ONE_LEN } else { 0 }
+        };
         elements
     }
 
@@ -75,24 +86,12 @@ impl ArrayElements {
     /// `false` changes nothing: the caller appends as to any backing, which makes a double
     /// one generic first. Answers the capacity it grew by through `grown`.
     pub(crate) fn push_double(&mut self, value: Value, grown: &mut usize) -> bool {
-        if !self.is_double() {
-            if value.is_tagged() || !double_elements() {
-                return false;
-            }
-            if self.capacity() == 0 {
-                *self = Self::double_with_room();
-                *grown = MIN_GROWN_CAPACITY;
-            } else if self.is_unique() && self.header().others == 0 && self.takes_double() {
-                self.enter_double();
-            } else {
-                return false;
-            }
-        } else if self.header().owners != 1 {
-            return false;
-        }
         let Some(number) = value.as_number() else {
             return false;
         };
+        if !self.prepare_double_append(value, grown) {
+            return false;
+        }
         let len = self.len();
         if len == self.capacity() {
             let before = self.capacity();
@@ -107,6 +106,33 @@ impl ArrayElements {
             (*self.header.as_ptr()).head.len += 1;
         }
         true
+    }
+
+    fn prepare_double_append(&mut self, value: Value, grown: &mut usize) -> bool {
+        let one_based = self.is_one_based();
+        if one_based && !value.is_double() {
+            return false;
+        }
+        if self.is_double() {
+            return self.header().owners == 1;
+        }
+        if value.is_tagged() || !double_elements() {
+            return false;
+        }
+        if self.capacity() == 0 {
+            *self = Self::double_with_room_origin(one_based);
+            *grown = MIN_GROWN_CAPACITY;
+            true
+        } else if self.can_enter_double(one_based) {
+            self.enter_double();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn can_enter_double(&self, one_based: bool) -> bool {
+        !one_based && self.is_unique() && self.header().others == 0 && self.takes_double()
     }
 
     /// Room for `additional` more words in a double backing this array alone owns, grown as
@@ -135,7 +161,7 @@ impl ArrayElements {
     pub(super) fn copy_double(&mut self) {
         debug_assert!(self.is_double() && self.header().owners != 1);
         super::super::array_proofs::retire_array_storage_proofs();
-        let (len, capacity) = (self.len(), self.capacity());
+        let (len, capacity, origin) = (self.len(), self.capacity(), self.header().len & ORIGIN_ONE_LEN);
         let copy = Self::allocate(capacity, len);
         let words = self.double_words();
         for index in 0..len {
@@ -146,7 +172,7 @@ impl ArrayElements {
         // SAFETY: a fresh allocation of one owner, its `len` words doubles.
         unsafe {
             let header = copy.header.as_ptr();
-            (*header).head.len |= DOUBLE_LEN;
+            (*header).head.len |= DOUBLE_LEN | origin;
             (*header).head.others = self.header().others;
         }
         *self = copy;

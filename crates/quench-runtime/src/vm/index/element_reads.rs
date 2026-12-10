@@ -11,7 +11,11 @@ impl Vm {
             _ if self.heap.is_symbol(value) => Native::Symbol,
             Some(Cell::BigInt(_)) => Native::BigInt,
             _ if value.as_bool().is_some() => Native::Boolean,
-            _ if value.as_number().is_some() => Native::Number,
+            _ if value.as_number().is_some()
+                || matches!(self.heap.get(value), Some(Cell::ExactInt64(_))) =>
+            {
+                Native::Number
+            }
             _ => return None,
         };
         self.realm
@@ -19,6 +23,10 @@ impl Vm {
             .builtin_prototypes
             .get(&(self.realm.globals, native))
             .copied()
+            .or_else(|| {
+                (native == Native::Number && !self.proto.number.is_null())
+                    .then_some(self.proto.number)
+            })
     }
 
     pub(in crate::vm) fn require_object_coercible(
@@ -95,6 +103,9 @@ impl Vm {
             };
             return Err(self.nullish_property_error(p, object, property.as_deref()));
         }
+        if p.key_rule == crate::bytecode::KeyRule::TypedValue {
+            return self.typed_index_read(p, object, key);
+        }
         let key = if self.heap.is_string(key) || self.heap.is_symbol(key) {
             key
         } else {
@@ -146,6 +157,12 @@ impl Vm {
             || data.boxed_primitive().is_some()
             || data.is_module_namespace()
             || data.deferred_module().is_some()
+            || data.has_value_keys()
+            || data.has_meta_descriptor()
+            || self
+                .heap
+                .array(current)
+                .is_some_and(|array| index < array.origin())
             || self
                 .heap
                 .sparse_get(current, index)
@@ -161,9 +178,9 @@ impl Vm {
         }
         match self.heap.array(current) {
             Some(array)
-                if array
-                    .elements()
-                    .get(index)
+                if index
+                    .checked_sub(array.origin())
+                    .and_then(|slot| array.element_at(slot))
                     .is_some_and(|value| !value.is_deleted()) =>
             {
                 None
@@ -181,9 +198,9 @@ impl Vm {
     pub fn dense_array_element(&self, base: Value, key: Value) -> Option<Value> {
         let index = usize::try_from(key.as_int()?).ok()?;
         let object = self.heap.array(base)?;
+        let slot = index.checked_sub(object.origin())?;
         object
-            .elements()
-            .get(index)
+            .element_at(slot)
             .filter(|value| !value.is_deleted())
     }
 }

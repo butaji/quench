@@ -45,9 +45,13 @@ pub enum Operation<W, P> {
     InitializeLocal { slot: u16 },
     /// Continue at the jump target.
     Jump,
-    /// Continue at the jump target when register `register` is truthy, or when it is falsy
-    /// where `taken` is false; otherwise continue after this instruction.
-    JumpIf { register: Register, taken: bool },
+    /// Continue at the jump target when register `register` is truthy under `truth`, or when it
+    /// is falsy where `taken` is false; otherwise continue after this instruction.
+    JumpIf {
+        register: Register,
+        taken: bool,
+        truth: TruthRule,
+    },
     /// Define `destination` with the activation's `this`; where the activation does not hold it, leave at the miss edge.
     LoadThis { destination: Register },
     /// Define `destination` with the running activation's function (`Frame::callee`); where the frame holds none, leave at the miss edge.
@@ -60,10 +64,11 @@ pub enum Operation<W, P> {
     /// Continue where register `register` holds an object or array record, which `RequireIteratorResult` accepts
     /// as it is; any other value leaves at the frame's miss edge, where the VM raises or reads it.
     RequireIteratorResult { register: Register },
-    /// Define `destination` with the logical negation of register `source`'s truthiness.
+    /// Define `destination` with the logical negation of register `source`'s truthiness under `truth`.
     LogicalNot {
         destination: Register,
         source: Register,
+        truth: TruthRule,
     },
     /// Define `destination` with the `typeof` name index (int32) of register `source`'s value
     /// where its own word decides it; a heap value leaves at the frame's miss edge.
@@ -90,9 +95,8 @@ pub enum Operation<W, P> {
     /// A property add of `value` to the object at the record table `records`, through a site's transition `edge` (and the
     /// prototype `link` a chained site must hold), storing it in `form` (`add::site_add`). The tier names the object and
     /// site words, so one variant serves both add rows. Leaves at the miss edge where the add declines.
-    #[allow(dead_code)] // no opcode decodes to it: a stencil row builds it
     AddSite {
-        records: W, // AUDIT(TOD-2545 #58) open work order (do it, then delete this comment; never delete it unfixed): delete this allow and every other dead_code allow in this file, then cargo check quench-runtime and keep only the allows the compiler still flags.
+        records: W,
         object: W,
         edge: add::Edge<W>,
         link: Option<W>,
@@ -101,7 +105,6 @@ pub enum Operation<W, P> {
     },
     /// A function's inferred name `name` written to the empty name slot of function word `function`, through a site's
     /// naming edge (`naming::site_name`, the `(edge, empty)` pair). Leaves at the miss edge where the naming declines.
-    #[allow(dead_code)] // no opcode decodes to it: a stencil row builds it
     NamingSite {
         records: W,
         function: W,
@@ -111,30 +114,25 @@ pub enum Operation<W, P> {
     },
     /// `value instanceof constructor` into `destination`, decided by the frame's words of both operands (`Frame::instance_of`,
     /// the walk `object::instanceof_by_words`); the frame's default leaves it to the VM's `Binary` callout.
-    #[allow(dead_code)] // no opcode decodes to it: a stencil row builds it
     InstanceOf {
         destination: Register,
         value: Register,
         constructor: Register,
     },
     /// Continue where register `source` holds a direct array (`Frame::direct_array`); any other value leaves at the miss edge.
-    #[allow(dead_code)] // no opcode decodes to it: a stencil row builds it
     DirectArray { source: Register },
     /// Define `destination` with the `length` of the direct array in register `source` (`Frame::array_length`).
-    #[allow(dead_code)] // no opcode decodes to it: a stencil row builds it
     ArrayLength {
         destination: Register,
         source: Register,
     },
     /// Define `destination` with the `length` of the typed array in register `source` (`Frame::typed_length`).
-    #[allow(dead_code)] // no opcode decodes to it: a stencil row builds it
     TypedLength {
         destination: Register,
         source: Register,
     },
     /// Append the value in register `value` to the array in register `array`, where its backing has
     /// room and is writable (`Frame::array_append`); a value the frame does not append leaves at the miss edge.
-    #[allow(dead_code)] // no opcode decodes to it: a stencil row builds it
     ArrayAppend { array: Register, value: Register },
     /// The empty object, object or array literal, constant array, regexp literal, closure, literal template or string
     /// concatenation `allocation` makes, defined into `destination`; a due collection leaves at the miss edge (`AllocationFrame::allocate_value`).
@@ -157,20 +155,15 @@ pub enum Operation<W, P> {
     /// Continue unless an interrupt or a due collection is requested (`Frame::safepoint`).
     Safepoint { proof: P },
     /// Continue where the word `source` holds exactly `expected`, bit for bit (`guard::identity`).
-    #[allow(dead_code)] // no opcode decodes to it: a tier row builds it
     GuardIdentity { source: W, expected: u64 },
     /// Continue where the code's invalidation word is zero (`guard::live`, `Frame::invalidation`).
-    #[allow(dead_code)] // no opcode decodes to it: a tier row builds it
     GuardLive,
     /// Continue where the active realm's global object word is `expected` (`guard::realm`).
-    #[allow(dead_code)] // no opcode decodes to it: a tier row builds it
     GuardRealm { expected: u64 },
     /// Continue where the language bits the tag of `source` decides meet `mask` (`guard::declared`).
-    #[allow(dead_code)] // no opcode decodes to it: a tier row builds it
     GuardDeclared { source: W, mask: u64 },
     /// Continue where `source` is a direct object of exact `shape` whose prototype link is `link`, its record found in
     /// the object record table `records` (`guard::prototype`, `entry::shape_link_matches`).
-    #[allow(dead_code)] // no opcode decodes to it: a tier row builds it
     GuardPrototype {
         source: W,
         records: W,
@@ -180,7 +173,6 @@ pub enum Operation<W, P> {
     /// Continue where `source` is a direct object of exact `shape`, its record found in the object record table `records`,
     /// in the storage `form` the entry expects (`guard::shape`): a region's entry test of a loop-invariant receiver whose
     /// shape and form its accesses keep (`base_region::proofs`).
-    #[allow(dead_code)] // no opcode decodes to it: a tier row builds it
     GuardShape {
         source: W,
         records: W,
@@ -189,10 +181,8 @@ pub enum Operation<W, P> {
     },
     /// Continue where the run stores specialized, the dispatch word `specialized` (`guard::stores`): a region's entry test
     /// of the stores it admits without a test of their own (`base_region::proofs`).
-    #[allow(dead_code)] // no opcode decodes to it: a tier row builds it
     GuardStores { specialized: W },
     /// A taken backward edge: poll under `proof`, then count it (`guard::back_edge`).
-    #[allow(dead_code)] // no opcode decodes to it: a tier row builds it
     BackEdge { proof: P },
     /// The element store's host helper for `base[key] = value`, under `proof`; the frame's miss edge takes a failed store.
     IndexSetHelper { base: W, key: W, value: W, proof: P },

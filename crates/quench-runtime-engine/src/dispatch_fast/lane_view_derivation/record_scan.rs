@@ -2,14 +2,14 @@
 use super::*;
 use quench_runtime::bitset::BitSet;
 
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 #[path = "record_scan/selection.rs"]
 mod selection;
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 use selection::selected_handler;
 
 /// What the record scan leaves: one entry per instruction, in PC order.
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 pub(super) struct Scanned {
     pub(super) records: Vec<LaneInstruction>,
     /// Per instruction: the handler its record runs before any fusion.
@@ -27,7 +27,7 @@ pub(super) struct Scanned {
 }
 
 /// The function-wide facts every record of one derivation reads.
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 #[derive(Clone, Copy)]
 pub(super) struct Scan<'a, 'live> {
     pub(super) function: &'a Function,
@@ -44,7 +44,7 @@ pub(super) struct Scan<'a, 'live> {
         &'a std::cell::OnceCell<Option<quench_runtime::bytecode::KeptArguments>>,
 }
 
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 /// Per-instruction records of one derivation, in PC order (the record scan).
 pub(super) fn scan_records<'live>(scan: Scan<'_, 'live>) -> Scanned {
     let count = scan.function.code.len();
@@ -64,7 +64,7 @@ pub(super) fn scan_records<'live>(scan: Scan<'_, 'live>) -> Scanned {
 }
 
 /// One instruction's record: its handler, operand and carried accumulator (`scan_records`).
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 fn scan_record<'live>(
     scan: Scan<'_, 'live>,
     pc: usize,
@@ -105,7 +105,7 @@ fn scan_record<'live>(
 /// The accumulator the record at `pc` carries from its producer. Control reaches the record only from the
 /// previous one when nothing enters it (`entered_records`); the general loop never enters at a record that
 /// reads the accumulator.
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 fn carried_accumulator(
     producer: &mut Option<u16>,
     entries: &InstructionSet,
@@ -118,7 +118,7 @@ fn carried_accumulator(
 
 /// The lane record of an instruction: its handler and operand, and the `c` it carries, which a kept
 /// argument read takes from its function's register count (`ARGUMENT_GET_ROW`) (`scan_record`).
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 fn instruction_record(
     instruction: WideInstruction,
     op: quench_runtime::bytecode::Op,
@@ -144,7 +144,7 @@ fn instruction_record(
 }
 
 /// The operand a record reads: its binding, field and call facts (`scan_record`).
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 fn operand_of(
     scan: Scan<'_, '_>,
     pc: usize,
@@ -179,7 +179,7 @@ fn operand_of(
 }
 
 /// Whether the record's jump, or one of a table's entries, goes back (`scan_record`).
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 fn backward_jump_of(
     decoded: &[WideInstruction],
     pc: usize,

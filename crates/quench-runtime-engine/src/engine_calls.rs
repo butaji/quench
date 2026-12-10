@@ -112,13 +112,13 @@ fn quench_engine_vm_run_chained_lane_job(
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_run_chained_lane_job =
     quench_engine_vm_run_chained_lane_job;
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 #[unsafe(no_mangle)]
 fn quench_engine_vm_report_lane_plan(this: &mut Vm) -> () {
     <Vm as DispatchFastVm3>::report_lane_plan(this)
 }
 // An execution-only build derives no lane view: there is no plan to report.
-#[cfg(not(feature = "jit"))]
+#[cfg(not(feature = "lane"))]
 #[unsafe(no_mangle)]
 fn quench_engine_vm_report_lane_plan(_this: &mut Vm) -> () {}
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_report_lane_plan =

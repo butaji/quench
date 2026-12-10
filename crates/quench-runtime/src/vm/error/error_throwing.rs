@@ -184,8 +184,13 @@ impl Vm {
     #[quench_macros::test_visible]
     pub(in crate::vm) fn stack_exhaustion_error(&mut self) -> JsError {
         // Exhaustion must not invoke guest accessors or constructors.
-        let prototype =
-            self.realm.intrinsics.builtin_prototypes[&(self.realm.globals, Native::RangeError)];
+        let prototype = self
+            .realm
+            .intrinsics
+            .builtin_prototypes
+            .get(&(self.realm.globals, Native::RangeError))
+            .copied()
+            .unwrap_or(Value::NULL);
         let object = self.heap.alloc_object(Object::error(prototype));
         let message = self
             .heap

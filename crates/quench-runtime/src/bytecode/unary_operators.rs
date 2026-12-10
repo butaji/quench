@@ -51,6 +51,9 @@ pub(crate) const ARRAY_PATTERN_MAX_ELEMENTS: u32 = 16;
 /// no array made (`FunctionCompiler::literal_array_pattern`): the array the literal would make iterates
 /// intact and its close calls nothing (`Vm::fresh_array_pattern_fits`). Its operand is ignored.
 pub const UNARY_FRESH_ARRAY_PATTERN: u32 = UNARY_ARRAY_PATTERN + ARRAY_PATTERN_MAX_ELEMENTS;
+pub const UNARY_OP_SEQUENCE_LENGTH: u32 = UNARY_FRESH_ARRAY_PATTERN + 1;
+pub const UNARY_OP_INT64_NOT: u32 = UNARY_OP_SEQUENCE_LENGTH + 1;
+pub const UNARY_OP_EXACT_NEG: u32 = UNARY_OP_INT64_NOT + 1;
 
 /// The element count a `UNARY_ARRAY_PATTERN` operator tests.
 #[inline(always)]

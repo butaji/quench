@@ -280,18 +280,16 @@ impl Vm {
         // `--stack_size` cannot exhaust the native worker stack first.
         let _call_guard = crate::stack::GuestCallGuard::enter()
             .map_err(|crate::stack::StackExhausted| self.guest_exhaustion_error(p.kind))?;
-        let frame_index = self.activate_user_frame(p, id, parent, this, args, context)?;
-        let view = if capture_constructor_this {
-            std::ptr::null()
-        } else {
-            self.entered_lane_view(p, id)
-        };
-        let result = if Self::runs_call_in_lane(view) {
-            let cursor = self.entry_cursor(p, id, view);
-            self.run_frame_from_lane(p, frame_index, &cursor, 0)
-        } else {
-            self.run_frame_general(p, frame_index)
-        };
+        let result = self.with_coroutine_host_depth(|vm| {
+            let frame_index = vm.activate_user_frame(p, id, parent, this, args, context)?;
+            let view = if capture_constructor_this { std::ptr::null() } else { vm.entered_lane_view(p, id) };
+            if Self::runs_call_in_lane(view) {
+                let cursor = vm.entry_cursor(p, id, view);
+                vm.run_frame_from_lane(p, frame_index, &cursor, 0)
+            } else {
+                vm.run_frame_general(p, frame_index)
+            }
+        });
         self.complete_user_frame(result, capture_constructor_this)
     }
 

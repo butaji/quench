@@ -222,10 +222,12 @@ impl<W, P> Operation<W, P> {
             Op::JumpFalse => Self::JumpIf {
                 register: instruction.register_a(),
                 taken: false,
+                truth: TruthRule::from_flag(instruction.register_b()),
             },
             Op::JumpTrue => Self::JumpIf {
                 register: instruction.register_a(),
                 taken: true,
+                truth: TruthRule::from_flag(instruction.register_b()),
             },
             Op::Throw => Self::Throw {
                 source: instruction.register_a(),

@@ -342,7 +342,10 @@ pub(crate) fn branch_fold(
 ) -> Option<Decoded> {
     use quench_runtime::staged::meaning_facts::{is_compare_jump, jump_if_parts};
     let operation = crate::compiled::decoded(instruction);
-    let taken = if let Some((register, taken)) = jump_if_parts(operation.as_ref()) {
+    let taken = if let Some((register, taken, truth)) = jump_if_parts(operation.as_ref()) {
+        if truth != quench_runtime::staged::TruthRule::Coercive {
+            return None;
+        }
         constant_truth(guard_languages(function, register)?)? == taken
     } else if is_compare_jump(instruction) {
         !nullish_result(function, constants, instruction)?

@@ -10,11 +10,9 @@ impl Vm {
     /// a data property. `None` leaves the read to the general path.
     #[inline(always)]
     pub(in crate::vm) fn dense_element(&self, object: Value, index: usize) -> Option<Value> {
-        self.heap
-            .array(object)?
-            .elements()
-            .get(index)
-            .filter(|value| !value.is_deleted())
+        let array = self.heap.array(object)?;
+        let slot = index.checked_sub(array.origin())?;
+        array.element_at(slot).filter(|value| !value.is_deleted())
     }
 
     /// `object[key]` where the key is an integer and the element is a present dense element or a non-BigInt

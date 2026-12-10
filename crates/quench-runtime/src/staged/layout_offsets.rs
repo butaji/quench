@@ -56,7 +56,11 @@ pub const NATIVE_FIELD_CACHE_LAYOUT: NativeFieldCacheLayout = NativeFieldCacheLa
     own_holder: super::field_cache_layout::NO_HOLDER,
 };
 
-pub(crate) use super::encodings::{DOUBLE_LEN, ENCODED_LEN, NARROW_LEN, OTHERS_UNKNOWN};
+pub(crate) use super::encodings::{
+    DOUBLE_LEN, ENCODED_LEN, LEN_FLAGS_MASK, NARROW_LEN, ORIGIN_ONE_LEN, ORIGIN_ONE_SHIFT,
+    OTHERS_UNKNOWN,
+};
+pub(crate) use super::object_encoding::{DENSE_ORIGIN_ONE, DENSE_ORIGIN_ONE_SHIFT};
 /// The first id past the string records' own range: a small string's id is this base plus its bits.
 pub(crate) const STRING_RECORD_HOLE: u32 = 1 << 24;
 /// A string id whose bits under the mask are the base is small: it names no string record.

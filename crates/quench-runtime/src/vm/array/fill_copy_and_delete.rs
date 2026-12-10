@@ -95,7 +95,7 @@ impl Vm {
         let Some(object) = self.heap.array(array) else {
             return false;
         };
-        let dense = object.elements().len();
+        let dense = object.element_len();
         let plain = object.is_extensible()
             && !object.is_frozen()
             && !object.has_indexed_descriptors()
@@ -160,10 +160,9 @@ impl Vm {
         if self
             .dense_array_length(this)
             .is_none_or(|length| index >= length)
-            || !self
-                .heap
-                .array(this)
-                .is_some_and(|object| object.elements().get(index).is_some_and(Value::is_deleted))
+            || !self.heap.array(this).is_some_and(|object| {
+                !object.is_one_based() && object.element_at(index).is_some_and(Value::is_deleted)
+            })
             || !self.inherited_index_unclaimed(this, index)
         {
             return false;

@@ -4,7 +4,7 @@ use super::*;
 
 /// The handler a record runs, from its operand and carried accumulator, or none where the general path
 /// runs it (`scan_record`).
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 pub(super) fn selected_handler(
     scan: Scan<'_, '_>,
     pc: usize,
@@ -36,14 +36,14 @@ pub(super) fn selected_handler(
 
 /// The handler one selection group chose for a record: the opcode's installed row as it is,
 /// or a handler specialized to the record's facts.
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 #[derive(Clone, Copy)]
 enum Pick {
     Row(LaneHandler),
     Specialized(LaneHandler),
 }
 
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 impl Pick {
     fn lane(self) -> LaneHandler {
         match self {
@@ -53,7 +53,7 @@ impl Pick {
 }
 
 /// The record's selected handler, adjusted for its result register or property (`scan_record`).
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 fn adjusted_selection(
     instruction: WideInstruction,
     op: quench_runtime::bytecode::Op,
@@ -84,7 +84,7 @@ fn adjusted_selection(
 }
 
 /// Whether a record's `a` carries a numeric local target's flags, which no row can read (`adjusted_selection`).
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 fn numeric_local_target(instruction: WideInstruction, op: quench_runtime::bytecode::Op) -> bool {
     admits_row(op)
         && matches!(
@@ -95,7 +95,7 @@ fn numeric_local_target(instruction: WideInstruction, op: quench_runtime::byteco
 }
 
 /// Whether a record's `a` carries the flags of a property read or a returning row (`adjusted_selection`).
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 fn carries_property_flags(instruction: WideInstruction, op: quench_runtime::bytecode::Op) -> bool {
     (quench_runtime::staged::reads_named_field(op) || admits_row(op))
         && matches!(
@@ -108,7 +108,7 @@ fn carries_property_flags(instruction: WideInstruction, op: quench_runtime::byte
 }
 
 /// The inputs of one record's handler selection (`selected_group_1..6`).
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 #[derive(Clone, Copy)]
 struct Selection<'a, 'live> {
     scan: Scan<'a, 'live>,
@@ -121,7 +121,7 @@ struct Selection<'a, 'live> {
 }
 
 /// One group of the record's handler selection: its branches in order, then the next group.
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 fn selected_group_1(sel: Selection<'_, '_>) -> Option<Pick> {
     let Selection {
         binds_memory,
@@ -148,7 +148,7 @@ fn selected_group_1(sel: Selection<'_, '_>) -> Option<Pick> {
 }
 
 /// The row of a square root of a wasm `f64`, at the accumulator `acc` it reads (`selected_group_1`).
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 fn f64_sqrt_row(acc: u8) -> Handler {
     match acc {
         ACC_NONE => protocol_row!(
@@ -180,7 +180,7 @@ fn f64_sqrt_row(acc: u8) -> Handler {
 }
 
 /// One group of the record's handler selection: its branches in order, then the next group.
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 fn selected_group_2(sel: Selection<'_, '_>) -> Option<Pick> {
     let Scan {
         function,
@@ -222,7 +222,7 @@ fn selected_group_2(sel: Selection<'_, '_>) -> Option<Pick> {
 /// The row of a local read of a keeping activation's `arguments` binding, which it may leave
 /// unmaterialized: the object is made where no forwarding call follows the read and the activation
 /// keeps its values to its last read (`KeptArguments::Passes`); else the marker (`EnvironmentFrame::arguments_binding`).
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 fn kept_local_read_row(
     sel: Selection<'_, '_>,
     kept: quench_runtime::bytecode::KeptArguments,
@@ -248,7 +248,7 @@ fn kept_local_read_row(
 }
 
 /// One group of the record's handler selection: its branches in order, then the next group.
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 fn selected_group_3(sel: Selection<'_, '_>) -> Option<Pick> {
     let Scan { decoded, .. } = sel.scan;
     let Selection {
@@ -273,7 +273,7 @@ fn selected_group_3(sel: Selection<'_, '_>) -> Option<Pick> {
 }
 
 /// The protocol row of an iteration step at `pc`, by the shape of the step (`selected_group_3`).
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 fn iteration_step_row(decoded: &[WideInstruction], pc: usize) -> Handler {
     match for_of_step_in_lane(decoded, pc) {
         Some(ForOfTest::Emitted) => protocol_handler::<
@@ -300,7 +300,7 @@ fn iteration_step_row(decoded: &[WideInstruction], pc: usize) -> Handler {
 }
 
 /// One group of the record's handler selection: its branches in order, then the next group.
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 fn selected_group_4(sel: Selection<'_, '_>) -> Option<Pick> {
     let Scan {
         function,
@@ -327,7 +327,7 @@ fn selected_group_4(sel: Selection<'_, '_>) -> Option<Pick> {
 }
 
 /// One group of the record's handler selection: its branches in order, then the next group.
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 fn selected_group_5(sel: Selection<'_, '_>) -> Option<Pick> {
     let Scan { wasm, .. } = sel.scan;
     let Selection {
@@ -359,7 +359,7 @@ fn selected_group_5(sel: Selection<'_, '_>) -> Option<Pick> {
 }
 
 /// One group of the record's handler selection: its branches in order, then the next group.
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 fn selected_group_6(sel: Selection<'_, '_>) -> Option<Pick> {
     let Selection {
         op,

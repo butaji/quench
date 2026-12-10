@@ -88,25 +88,26 @@ impl Vm {
 
     /// Whether a prototype change of the ordinary `target` keeps its shape. A caller that does not
     /// keep it flushes the caches of the receiver shapes.
-    fn prototype_change_keeps_shape(&self, target: Value) -> bool {
+    pub(in crate::vm) fn prototype_change_keeps_shape(&self, target: Value) -> bool {
         // An ordinary object answers every property from its shape, and so does a typed array
         // for every key a field cache holds: its exotic own keys are integer indices, never
         // cached, and `length` is an inherited accessor. A function's shape answers all but
         // its restricted keys, which no cache records (`shape_property_lookup_function`).
-        // Other exotic receivers (an array's `length`, a String object's indices) share shapes
-        // with ordinary objects and rely on the dictionary transition below to keep their own
-        // cache entries apart. Node gives every new Buffer its prototype this way
-        // (`FastBuffer`), and its classes their parent constructors (`Readable` from `Stream`).
+        // One-based arrays expose `"length"` as an ordinary property as well.
         self.object_data(target)
             .is_some_and(|data| !data.was_used_as_prototype())
             && (self.heap.ordinary_object(target).is_some()
                 || self.heap.function(target).is_some()
+                || self
+                    .heap
+                    .array(target)
+                    .is_some_and(crate::heap::ArrayObject::is_one_based)
                 || matches!(self.heap.get(target), Some(Cell::TypedArray { .. })))
     }
 
     /// Whether the chain from `start` reaches `target`, which a new prototype of `target` may not do.
     /// The walk stops at a Proxy, which answers for its own chain.
-    fn prototype_chain_reaches(&self, start: Value, target: Value) -> bool {
+    pub(in crate::vm) fn prototype_chain_reaches(&self, start: Value, target: Value) -> bool {
         let mut cursor = start;
         while !cursor.is_null() {
             if self.same_value(cursor, target) {
@@ -165,7 +166,7 @@ impl Vm {
     /// Clears the caches that a prototype change of `target` may stale. A change that does not keep
     /// the receiver's shape, as the caches of shape-keyed tiers may not, leaves it dictionary-shaped
     /// and flushes the field and method caches.
-    fn invalidate_after_prototype_change(&mut self, target: Value, keeps_shape: bool) {
+    pub(in crate::vm) fn invalidate_after_prototype_change(&mut self, target: Value, keeps_shape: bool) {
         // Every cache tier keyed by a receiver shape re-reads the receiver's actual
         // prototype chain and checks each holder's shape (own, holder, inherited, add and
         // method caches), so a prototype change on an ordinary object that no other object

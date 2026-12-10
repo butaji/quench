@@ -207,9 +207,10 @@ impl Heap {
         self.array_records.for_each_live(|_, array| {
             census.arrays += 1;
             census_object(properties, array, &mut census);
-            let backing = array.elements();
-            census.elements.words += backing.capacity();
-            census.elements.take(backing.as_slice().iter().copied());
+            if let Some(backing) = array.elements_if_backed() {
+                census.elements.words += backing.capacity();
+                census.elements.take(backing.as_slice().iter().copied());
+            }
         });
         self.function_records.for_each_live(|_, function| {
             census.functions += 1;

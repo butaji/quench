@@ -118,7 +118,9 @@ impl Vm {
     ) -> Result<Value, JsError> {
         match step {
             LiteralStep::Object => Ok(self.object()),
-            LiteralStep::Array { length } => Ok(self.hole_array(length)),
+            LiteralStep::Array { length, one_based } => {
+                Ok(self.hole_array_with_origin(length, one_based))
+            }
             LiteralStep::ConstArray { constant, count } => {
                 let frame = self.own_frame();
                 let program = self.frames[frame].program;

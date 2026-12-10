@@ -81,6 +81,12 @@ impl Vm {
         self.eval.script_context = false;
         self.set_construct_target(None);
         self.realm.promise = Default::default();
+        self.atom.meta_hooks.index_mutated = false;
+        self.atom.meta_hooks.last_deleted_named = None;
+        self.call.coroutines.clear();
+        self.call.extra_returns.clear();
+        self.call.last_return_count = 1;
+        self.call.return_gen = 0;
     }
 
     /// Resets the shape table to its root and forgets the shape proofs and memos.
@@ -141,6 +147,7 @@ impl Vm {
         self.intern_typeof_names();
         self.atom.symbol_registry.clear();
         self.well_known_symbols.clear();
+        self.atom.meta_hooks.atoms = None;
         self.clear_call_targets();
         self.lane_stack.clear_script_targets();
         let atom_text = self.atom.text.clone();
@@ -302,9 +309,23 @@ impl Vm {
         }
     }
 
-    pub(super) fn materialize_constant(&mut self, constant: &Constant) -> Value {
-        match constant {
+    pub(in crate::vm) fn scalar_constant_value(&mut self, constant: &Constant) -> Option<Value> {
+        Some(match constant {
             Constant::Number(v) => Value::number(*v),
+            Constant::ExactInt64(v) => self.exact_int64(*v),
+            Constant::Float64(v) => Value::from_float_bits64(v.to_bits()),
+            Constant::Boolean(b) => Value::boolean(*b),
+            Constant::Null => Value::NULL,
+            Constant::Undefined => Value::UNDEFINED,
+            _ => return None,
+        })
+    }
+
+    pub(super) fn materialize_constant(&mut self, constant: &Constant) -> Value {
+        if let Some(value) = self.scalar_constant_value(constant) {
+            return value;
+        }
+        match constant {
             Constant::WasmBits64(bits) => self.encode_bits64(*bits),
             Constant::WasmV128(bits) => self.heap.alloc_v128(*bits),
             Constant::String(v) => self
@@ -312,10 +333,7 @@ impl Vm {
                 .unwrap_or_else(|| self.heap.alloc_string(JsString::from_shared_text(v))),
             Constant::StringUnits(v) => self.heap.alloc_string(JsString::from_units(v)),
             Constant::BigInt(v) => self.heap.alloc(Cell::bigint((**v).clone())),
-            Constant::Boolean(true) => Value::TRUE,
-            Constant::Boolean(false) => Value::FALSE,
-            Constant::Null => Value::NULL,
-            Constant::Undefined => Value::UNDEFINED,
+            _ => unreachable!("scalar constants handled above"),
         }
     }
 

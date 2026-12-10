@@ -148,7 +148,8 @@ mod store_gate;
 mod typed_view;
 pub use array_elements::{
     ArrayElements, DOUBLE_LEN, ENCODED_LEN, HEADER_VALUES as ARRAY_HEADER_VALUES,
-    LENGTH_FROM_VALUES, OTHERS_FROM_VALUES, OTHERS_UNKNOWN, UniqueElements,
+    LEN_FLAGS_MASK, LENGTH_FROM_VALUES, ORIGIN_ONE_LEN, ORIGIN_ONE_SHIFT, OTHERS_FROM_VALUES,
+    OTHERS_UNKNOWN, UniqueElements,
 };
 use typed_view::TypedViewTable;
 pub use typed_view::{NATIVE_TYPED_ARRAY_LAYOUT, NO_KIND, NativeView};
@@ -156,6 +157,7 @@ pub use typed_view::{NATIVE_TYPED_ARRAY_LAYOUT, NO_KIND, NativeView};
 // Widened as its source is: under the feature only.
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub(crate) use array_elements::NARROW_LEN;
+pub(crate) use crate::staged::object_encoding::DENSE_ORIGIN_ONE_SHIFT;
 mod array_proofs;
 #[allow(unused_imports)]
 pub use array_proofs::{
@@ -388,16 +390,16 @@ impl Heap {
     pub fn new() -> Self {
         Self {
             slots: SlotArena::with_small_capacity(),
-            marks: Vec::with_capacity(12),
-            remembered_marks: Vec::with_capacity(12),
-            remembered: Vec::with_capacity(384),
+            marks: Vec::new(),
+            remembered_marks: Vec::new(),
+            remembered: Vec::new(),
             carried_owners: Vec::new(),
             reclaimable_program_bytes_since_full: 0,
             reclaimable_program_bytes_after_full: 0,
             young: YoungSlots::default(),
             weak_cells: Vec::new(),
-            free_by_slab: Vec::with_capacity(12),
-            free_slabs: Vec::with_capacity(12),
+            free_by_slab: Vec::new(),
+            free_slabs: Vec::new(),
             bump_bits: 0,
             bump_base: 0,
             free_slots: 0,

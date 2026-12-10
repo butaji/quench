@@ -22,15 +22,7 @@ pub(super) enum Sym {
     Poison,
 }
 
-/// A symbolic pass's operation, before lowering.
-#[derive(Clone, Copy, Debug, PartialEq)] // AUDIT(TOD-2539 #49) open work order (do it, then delete this comment; never delete it unfixed): Replace SymOp with the one number-op type derived from staged BinaryClass; delete its converter to and from NodeOp.
-pub(super) enum SymOp {
-    Arith(NumberArithmetic),
-    Bits(NumberBitwise),
-    Load { base: u16, index: (u16, i32) },
-    Iota { index: (u16, i32) },
-    Cmp(NumberRelation),
-}
+/// Each symbolic pass operation is `SymOp = KernelOp<(u16, (u16, i32)), (u16, i32)>` in `super`.
 
 /// Every register as its own start value (`Affine(register, 0)`).
 pub(super) fn identity(registers: usize) -> Vec<Sym> {

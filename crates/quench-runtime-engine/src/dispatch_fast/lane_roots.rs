@@ -310,7 +310,7 @@ impl Vm {
         let (outer, outer_fuel, tls_guard) = enter_lane_tls(cx);
         let _proofs = quench_runtime::tier_surface::LaneProofScope::enter();
         let (first, left) = exited(start(cx));
-        let ip = if left || !cfg!(feature = "jit") {
+        let ip = if left || !cfg!(feature = "lane") {
             first
         } else {
             dispatch_in_lane(cx, first)

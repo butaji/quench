@@ -28,6 +28,9 @@ impl Vm {
             .get(&(self.realm.globals, native))
             .copied()
             .unwrap_or_else(|| {
+                if self.realm.intrinsics.builtin_prototypes.is_empty() {
+                    return self.proto.object;
+                }
                 let constructor = self.native_value(native);
                 let atom = self.prototype_atom();
                 self.own_property(constructor, atom)

@@ -152,10 +152,10 @@ impl Vm {
     /// writes (an arguments object's length is an ordinary property).
     pub(super) fn is_array_length_store(&self, object: Value, atom: Atom) -> bool {
         atom == self.atom.length
-            && self.heap.array(object).is_some()
-            && !self
-                .object_data(object)
-                .is_some_and(Object::is_arguments_object)
+            && self
+                .heap
+                .array(object)
+                .is_some_and(|array| !array.is_one_based() && !array.is_arguments_object())
     }
 
     /// The store of `set_field_uncached` to an array's length.

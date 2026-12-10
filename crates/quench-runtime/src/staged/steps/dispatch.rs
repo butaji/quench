@@ -89,9 +89,13 @@ pub fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
                 unreachable!()
             }
         }
-        Operation::JumpIf { register, taken } => {
+        Operation::JumpIf {
+            register,
+            taken,
+            truth,
+        } => {
             if const { super::op_kind::admits(KIND, &[super::op_kind::JUMP_IF]) } {
-                jump_if(stage, frame, register, taken)
+                jump_if(stage, frame, register, taken, truth)
             } else {
                 unreachable!()
             }

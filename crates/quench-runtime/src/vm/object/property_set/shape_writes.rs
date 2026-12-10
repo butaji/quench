@@ -54,6 +54,7 @@ impl Vm {
         let next_shape = self.transition_data_property_shape(shape, key, attributes);
         self.heap.property_add(object, value, next_shape);
         self.invalidate_method_caches_for_add(object, key);
+        self.note_meta_descriptor_write(object, key);
         Ok(())
     }
 

@@ -164,7 +164,7 @@ impl Vm {
         {
             return None;
         }
-        let elements = array.elements();
+        let elements = array.elements_if_backed()?;
         if position > elements.len()
             || (elements
                 .range(position..elements.len())

@@ -31,7 +31,7 @@ pub(super) fn leaf_window_argc(vm: &Vm, target: &ScriptCallTarget, argc: u16) ->
     let copied =
         if quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(argc)) {
             argc
-        } else if target.this_binding != ThisBinding::Sloppy {
+        } else if target.this_binding() != ThisBinding::Sloppy {
             target.params
         } else {
             return None;

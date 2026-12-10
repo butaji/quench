@@ -19,11 +19,18 @@ pub enum Allocation {
     /// stores of their own. `numbers`: the literal's binding is declared an array of Numbers, so
     /// an empty one starts with a double backing (`Vm::make_array`); a tier that makes it as any
     /// other array is as exact, the backing turning double at its first Number that is no int32.
-    Array { length: u32, numbers: bool },
+    Array {
+        length: u32,
+        numbers: bool,
+        one_based: bool,
+    },
     /// An array holding the values of `elements`, in order (`Vm::literal_array`): the literal
     /// whose `DefineArrayElement` records follow its `MakeArray` back to back, made at once as
     /// their definitions into its holes would leave it. A fresh array needs no write barrier.
-    ArrayOf { elements: RegisterList },
+    ArrayOf {
+        elements: RegisterList,
+        one_based: bool,
+    },
     /// A fresh object of regexp literal `site`'s compiled template: the matcher program is the
     /// site's, its state is fresh. A pattern that fails to compile raises at the instruction.
     /// `callee`: the register holding the callee of the `replace`/`match`/`search`/`split` call
@@ -86,7 +93,11 @@ impl Allocation {
     pub fn inline_empty(self) -> Option<InlineEmpty> {
         match self {
             Self::Empty => Some(InlineEmpty::Object),
-            Self::Array { length: 0, .. } => Some(InlineEmpty::Array),
+            Self::Array {
+                length: 0,
+                one_based: false,
+                ..
+            } => Some(InlineEmpty::Array),
             _ => None,
         }
     }
@@ -101,13 +112,7 @@ impl Allocation {
     ) -> Option<(Register, Self)> {
         let allocation = match instruction.op() {
             Op::MakeObject => Self::Empty,
-            Op::MakeArray => match literal_elements(instruction, following) {
-                Some(elements) => Self::ArrayOf { elements },
-                None => Self::Array {
-                    length: u32::try_from(instruction.array_length()).ok()?,
-                    numbers: instruction.boolean_field(crate::bytecode::InstructionField::B)?,
-                },
-            },
+            Op::MakeArray => Self::decode_array(instruction, following)?,
             Op::MakeObject2 => Self::ObjectPair {
                 site: u32::try_from(instruction.object_site_index()).ok()?,
                 first: instruction.register_b(),
@@ -126,6 +131,22 @@ impl Allocation {
             _ => Self::decode_site_backed(instruction)?,
         };
         Some((instruction.result_register(), allocation))
+    }
+
+    #[cfg(not(stencil_build))]
+    fn decode_array(
+        instruction: WideInstruction,
+        following: &[WideInstruction],
+    ) -> Option<Self> {
+        let one_based = instruction.boolean_field(crate::bytecode::InstructionField::C)?;
+        Some(match literal_elements(instruction, following) {
+            Some(elements) => Self::ArrayOf { elements, one_based },
+            None => Self::Array {
+                length: u32::try_from(instruction.array_length()).ok()?,
+                numbers: instruction.boolean_field(crate::bytecode::InstructionField::B)?,
+                one_based,
+            },
+        })
     }
 
     #[cfg(not(stencil_build))]
@@ -241,7 +262,8 @@ mod tests {
                 3,
                 Allocation::Array {
                     length: 4,
-                    numbers: false
+                    numbers: false,
+                    one_based: false,
                 }
             ))
         );
@@ -302,8 +324,13 @@ mod tests {
             define_element(2, 1),
             define_element(7, 2),
         ];
-        let Some((4, Allocation::ArrayOf { elements })) =
-            Allocation::decode(array_literal(3), &rows)
+        let Some((
+            4,
+            Allocation::ArrayOf {
+                elements,
+                one_based: false,
+            },
+        )) = Allocation::decode(array_literal(3), &rows)
         else {
             panic!("fused")
         };
@@ -314,7 +341,8 @@ mod tests {
                 4,
                 Allocation::Array {
                     length: 0,
-                    numbers: false
+                    numbers: false,
+                    one_based: false,
                 }
             ))
         );
@@ -327,6 +355,7 @@ mod tests {
             Allocation::Array {
                 length: 3,
                 numbers: false,
+                one_based: false,
             },
         ))
     }
@@ -389,7 +418,8 @@ mod tests {
                 4,
                 Allocation::Array {
                     length: long.len() as u32,
-                    numbers: false
+                    numbers: false,
+                    one_based: false,
                 }
             )),
             "past the window"

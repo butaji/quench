@@ -58,3 +58,37 @@ pub(super) fn immediate_truth<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word
     let unheaped_truthy = unheaped_truth(stage, bits, tagged, falsy);
     truth_state(stage, unheaped_truthy, FALSY)
 }
+
+/// Which truthiness rule a conditional branch or logical negation evaluates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum TruthRule {
+    /// ECMAScript `ToBoolean`: falsy on `false`, `null`, `undefined`, `0`, `-0`, `NaN`, `""`, `0n`.
+    #[default]
+    Coercive = 0,
+    /// Nullish/false-only truthiness: falsy strictly on `null`, `undefined`, deleted marker, or `false`.
+    NullishOrFalse = 1,
+}
+
+impl TruthRule {
+    /// Converts a bytecode `BooleanFlag` payload (`0` or `1`) to a `TruthRule`.
+    #[inline(always)]
+    pub const fn from_flag(flag: u16) -> Self {
+        if flag != 0 {
+            Self::NullishOrFalse
+        } else {
+            Self::Coercive
+        }
+    }
+}
+
+/// Truthiness under `TruthRule::NullishOrFalse`: true iff `bits` is none of `null`, `undefined`,
+/// deleted marker, or `false`. Never reads the heap and never declines.
+#[inline(always)]
+pub fn nullish_or_false_truthy<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
+    let (null, undefined, deleted, false_word) = immediate_absence(stage, bits);
+    let nullish = stage.any(null, undefined);
+    let absent = stage.any(deleted, false_word);
+    let falsy = stage.any(nullish, absent);
+    stage.not(falsy)
+}

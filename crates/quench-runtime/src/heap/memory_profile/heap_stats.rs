@@ -49,7 +49,9 @@ impl Heap {
                 // SAFETY: profile walks only live values.
                 let array = unsafe { self.array_records.get_live(array_id) };
                 bytes[CellKind::Array as usize] += array.allocated_extra_bytes()
-                    + array.elements().capacity() * size_of::<Value>();
+                    + array
+                        .elements_if_backed()
+                        .map_or(0, |elements| elements.capacity() * size_of::<Value>());
             } else if let Some(function) = self.function(identity) {
                 bytes[CellKind::Function as usize] += function.object.allocated_extra_bytes();
             } else if identity.direct_promise_index().is_some()
@@ -172,7 +174,9 @@ impl Heap {
                         // SAFETY: profile walks only live values.
                         let array = unsafe { self.array_records.get_live(array_id) };
                         array.allocated_extra_bytes()
-                            + array.elements().capacity() * size_of::<Value>()
+                            + array
+                                .elements_if_backed()
+                                .map_or(0, |elements| elements.capacity() * size_of::<Value>())
                     } else if let Some(function) = self.function(identity) {
                         function.object.allocated_extra_bytes()
                     } else if identity.direct_promise_index().is_some()
@@ -198,8 +202,10 @@ impl Heap {
     pub(crate) fn array_element_stats(&self) -> (usize, usize) {
         let mut total = (0, 0);
         self.array_records.for_each_live(|_, array| {
-            total.0 += array.elements().len();
-            total.1 += array.elements().capacity();
+            total.0 += array.element_len();
+            total.1 += array
+                .elements_if_backed()
+                .map_or(0, |elements| elements.capacity());
         });
         total
     }
@@ -207,9 +213,11 @@ impl Heap {
     pub(crate) fn dense_array_element_narrow_stats(&self) -> (usize, usize) {
         let mut stats = (0, 0);
         self.array_records.for_each_live(|_, array| {
-            for value in array.elements().as_slice().iter() {
-                stats.0 += 1;
-                stats.1 += usize::from(value.to_narrow().is_some());
+            if let Some(elements) = array.elements_if_backed() {
+                for value in elements.as_slice().iter() {
+                    stats.0 += 1;
+                    stats.1 += usize::from(value.to_narrow().is_some());
+                }
             }
         });
         stats

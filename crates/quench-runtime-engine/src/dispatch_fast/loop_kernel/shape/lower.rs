@@ -147,7 +147,7 @@ fn mark_dead(nodes: &mut [Node], phis: &[(u16, Arg)], temps: &[(u16, Arg)], stor
         node.dead = !live.contains(index)
             && matches!(
                 node.op,
-                NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_) | NodeOp::Iota { .. }
+                NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_) | NodeOp::Iota(_)
             );
     }
 }
@@ -235,9 +235,5 @@ const MAX_LAG: u8 = 4;
 
 /// Whether column `n` is computed before node `reader`'s column (`Runner::columns`).
 fn lag_ready(nodes: &[Node], n: u16, reader: usize) -> bool {
-    usize::from(n) < reader
-        || matches!(
-            nodes[usize::from(n)].op,
-            NodeOp::Load { .. } | NodeOp::Iota { .. }
-        )
+    usize::from(n) < reader || matches!(nodes[usize::from(n)].op, NodeOp::Load(_) | NodeOp::Iota(_))
 }

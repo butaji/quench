@@ -35,6 +35,17 @@ impl Heap {
         self.alloc_admitted_array(object, prototype)
     }
 
+    #[inline]
+    pub(crate) fn alloc_fresh_inline_array(
+        &mut self,
+        prototype: Value,
+        elements: [Value; crate::staged::object_encoding::INLINE_PROPERTY_COUNT],
+        one_based: bool,
+    ) -> Option<Value> {
+        let object = ArrayObject::fresh_inline(prototype, elements, one_based)?;
+        Some(self.alloc_admitted_array(object, prototype))
+    }
+
     /// Places `object` in the array space once its slots are in the slot-type ledger: a fresh
     /// array (`ArrayObject::fresh`) has none to note, and `alloc_array` admitted the named
     /// properties of any other (an arguments object's) first.
@@ -43,8 +54,10 @@ impl Heap {
         self.mark_prototype(prototype);
         self.charge_array_payload(array_payload_bytes(&object));
         #[cfg(feature = "profile-aggregate")]
-        let bytes =
-            object.allocated_extra_bytes() + object.elements().capacity() * size_of::<Value>();
+        let bytes = object.allocated_extra_bytes()
+            + object
+                .elements_if_backed()
+                .map_or(0, |elements| elements.capacity() * size_of::<Value>());
         let Some(record_id) = self.array_records.bump_id(&mut self.allocated) else {
             panic!("array records exhausted: the array space holds 2^30 records");
         };
@@ -241,5 +254,17 @@ impl Heap {
         self.allocated += 1;
         // A BigInt holds no weak entries.
         self.alloc_in_slot_with(self.tracks_young_cells(), false, || Cell::BigInt(value))
+    }
+
+    /// `alloc(Cell::ExactInt64(value))` without dispatch on cell kind.
+    #[inline]
+    pub(crate) fn alloc_exact_int64(&mut self, value: i64) -> Value {
+        if cfg!(feature = "profile-aggregate") {
+            return self.alloc(Cell::ExactInt64(value));
+        }
+        self.allocated += 1;
+        self.alloc_in_slot_with(self.tracks_young_cells(), false, || {
+            Cell::ExactInt64(value)
+        })
     }
 }

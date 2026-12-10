@@ -130,9 +130,12 @@ impl Heap {
         // SAFETY: direct-array Values name live records; `&mut self` is exclusive; a Number
         // writes no reference.
         let object = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
-        if !object.elements().is_double()
+        let Some(elements) = object.elements_if_backed() else {
+            return false;
+        };
+        if !elements.is_double()
             && (value.is_tagged()
-                || object.elements().capacity() != 0 && !object.elements().holds_only_int32())
+                || elements.capacity() != 0 && !elements.holds_only_int32())
         {
             return false;
         }

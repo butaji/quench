@@ -372,7 +372,7 @@ use exec::Exec;
 
 #[path = "vector_region/plan.rs"]
 mod plan;
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 pub(crate) use plan::vector_regions;
 
 #[cfg(test)]

@@ -67,11 +67,11 @@ pub(super) fn wide_or_double<S: Stage>(
     length: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
-    use crate::heap::{DOUBLE_LEN, ENCODED_LEN, NARROW_LEN};
-    let narrow = stage.and_imm(length, u64::from(NARROW_LEN));
-    let unnarrow = stage.eq_imm(narrow, 0u32);
+    use crate::heap::{DOUBLE_LEN, LEN_FLAGS_MASK, NARROW_LEN, ORIGIN_ONE_LEN};
+    let rejected = stage.and_imm(length, u64::from(NARROW_LEN | ORIGIN_ONE_LEN));
+    let unnarrow = stage.eq_imm(rejected, 0u32);
     stage.guard(unnarrow, miss)?;
-    let count = stage.and_imm(length, u64::from(!ENCODED_LEN));
+    let count = stage.and_imm(length, u64::from(!LEN_FLAGS_MASK));
     let double = stage.and_imm(length, u64::from(DOUBLE_LEN));
     Some((count, double))
 }

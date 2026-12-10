@@ -19,7 +19,7 @@ impl Vm {
     /// String concatenation for `+` once at least one operand is a string: the cached result
     /// when the dynamic-string cache knows the pair, otherwise both operands' string values
     /// joined.
-    pub(super) fn concatenate(
+    pub(in crate::vm) fn concatenate(
         &mut self,
         p: &ResidualProgram,
         left: Value,

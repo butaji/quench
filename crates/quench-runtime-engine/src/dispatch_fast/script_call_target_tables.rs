@@ -35,6 +35,16 @@ pub(super) const TARGET_CONSTRUCTS_IN_ENVIRONMENT: u8 = 64;
 
 #[quench_macros::ext(ScriptCallTargetOps1)]
 impl ScriptCallTarget {
+    #[inline]
+    pub(crate) fn this_binding(&self) -> ThisBinding {
+        self.binding.this_binding()
+    }
+
+    #[inline]
+    pub(crate) fn leaf_class(&self) -> LeafReadClass {
+        self.binding.leaf_class()
+    }
+
     /// The closure environment and captures pointer its activation's window holds
     /// (`CONTEXT_ENV`, `CONTEXT_CAPTURE`): a direct call row writes them (`CallRecord::env`, `capture`).
     #[inline(always)]
@@ -77,7 +87,7 @@ impl ScriptCallTarget {
     /// would not (`Vm::initialize_frame_invocation`); a sloppy function's keeps them.
     #[inline(always)]
     fn drops_extra_arguments(&self) -> bool {
-        !matches!(self.this_binding, ThisBinding::Sloppy)
+        !matches!(self.this_binding(), ThisBinding::Sloppy)
     }
 
     /// It keeps the values it was passed for a forwarded `arguments`.
@@ -228,6 +238,25 @@ impl ScriptTargets {
         if self.displaced > self.entries.len() && self.entries.len() < most {
             *self = Self::with_len(self.entries.len() * SCRIPT_CALL_TARGETS_GROWTH);
             self.remember(target, most);
+        }
+    }
+
+    /// Updates `callee`'s cached entry leaf class in place under `admission`, when still present.
+    pub(super) fn set_leaf_class(
+        &mut self,
+        callee: Value,
+        admission: Admission,
+        leaf: LeafReadClass,
+    ) {
+        let Some(set) = self.set(callee) else {
+            return;
+        };
+        for slot in [set, set | 1] {
+            let entry = &mut self.entries[slot];
+            if entry.callee == callee && entry.admission.admits(admission) {
+                entry.binding = entry.binding.with_leaf_class(leaf);
+                return;
+            }
         }
     }
 }

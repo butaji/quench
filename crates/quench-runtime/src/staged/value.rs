@@ -14,6 +14,7 @@ mod typeof_kind;
 use tag_ops::MachineTags;
 pub use tag_ops::TagOps;
 use truth_words::{immediate_truth, int32_truth, truth_state};
+pub use truth_words::{TruthRule, nullish_or_false_truthy};
 pub use typeof_kind::{TypeofKind, language_typeof_index};
 
 /// The family field is the word's top bits, so a family test is one shift and a compare with
@@ -464,6 +465,28 @@ pub fn number_bits_unless_whole<M: MachineScalar>(
 pub(crate) fn concrete_immediate_typeof_index(value: crate::Value) -> Option<usize> {
     let mut stage = crate::staged::Concrete::new(std::ptr::null());
     immediate_typeof_index(&mut stage, value.to_bits(), ()).map(|index| index as usize)
+}
+
+#[cfg(not(stencil_build))]
+/// The int32 a safe-integer Number wraps to (its ToInt32), or `None` (`-0` as `0`).
+#[inline(always)]
+pub fn safe_int32(value: f64) -> Option<i32> {
+    crate::vm::operations::safe_integer(value).map(|integer| integer as i32)
+}
+
+#[cfg(not(stencil_build))]
+/// Batch-converts safe int32 elements in `values` into `words` (`false` if any is not exact/in range).
+#[inline(always)]
+pub fn column_safe_int32_words(values: &[f64], words: &mut [i32]) -> bool {
+    const MAGIC: f64 = 6755399441055744.0;
+    const LIMIT: f64 = 2251799813685248.0;
+    let mut exact = true;
+    for (out, &value) in words.iter_mut().zip(values) {
+        let shifted = value + MAGIC;
+        *out = shifted.to_bits() as u32 as i32;
+        exact &= (shifted - MAGIC == value) & (value.abs() < LIMIT);
+    }
+    exact
 }
 
 #[cfg(test)]

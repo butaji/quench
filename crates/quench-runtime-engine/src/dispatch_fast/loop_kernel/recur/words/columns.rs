@@ -1,5 +1,5 @@
 //! The int32 lanes of word DAG nodes and the word loops that compute each node over them.
-use super::super::super::run::exact_int32;
+use super::super::super::run::safe_int32;
 use super::*;
 
 /// The int32 words of an operand over a chunk: a column, or one broadcast word.
@@ -45,7 +45,7 @@ pub(super) fn lane<'a>(
 /// int32 (`exact_int32` wraps any safe integer, so only one equal to its word qualifies).
 #[inline(always)]
 fn scalar_lane<'a>(x: f64, exact: bool) -> Option<(Range, Lane<'a>)> {
-    match exact_int32(x) {
+    match safe_int32(x) {
         Some(word) if f64::from(word) == x && !(x == 0.0 && x.is_sign_negative()) => {
             Some(((i64::from(word), i64::from(word)), Lane::Const(word)))
         }
@@ -64,7 +64,7 @@ fn column_lane<'a>(
 ) -> Option<(Range, Lane<'a>)> {
     let mut all = true;
     for (o, &x) in buffer.iter_mut().zip(column) {
-        let word = exact_int32(x).unwrap_or(0);
+        let word = safe_int32(x).unwrap_or(0);
         all &= (f64::from(word) == x) & !(x == 0.0 && x.is_sign_negative());
         *o = word;
     }
@@ -99,12 +99,12 @@ pub(super) fn iota_column(iotas: Iotas, slot: u8, len: usize, target: &mut [i32]
 
 /// A word node's words: its operation on two lanes, one loop per operation and operand form.
 #[inline(always)]
-pub(super) fn word_column(op: WordOp, out: &mut [i32], a: Lane, b: Lane) {
+pub(super) fn word_column(op: NodeOp, out: &mut [i32], a: Lane, b: Lane) {
     match op {
-        WordOp::Iota(_) => unreachable!("an iota has no operands"),
-        WordOp::Bits(op) => bits_column(op, out, a, b),
-        WordOp::Cmp(relation) => relation_column(relation, out, a, b),
-        WordOp::Arith(op) => arith_column(op, out, a, b),
+        NodeOp::Load(_) | NodeOp::Iota(_) => unreachable!("not a word operator"),
+        NodeOp::Bits(op) => bits_column(op, out, a, b),
+        NodeOp::Cmp(relation) => relation_column(relation, out, a, b),
+        NodeOp::Arith(op) => arith_column(op, out, a, b),
     }
 }
 

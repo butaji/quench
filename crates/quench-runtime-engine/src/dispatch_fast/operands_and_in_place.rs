@@ -99,18 +99,12 @@ pub(super) fn plain_local_operand(cx: *mut LaneContext, slot: u16) -> Option<Val
 }
 
 #[cfg(test)]
-/// The integer `IncDec` of `value`, the update `dispatch::number_increment` makes of an
+/// The integer `IncDec` of `value`, the update `staged::numeric::number_increment` makes of an
 /// integer that does not overflow; `None` for any other value.
 #[inline(always)]
 pub(crate) fn integer_increment<const DECREMENT: bool>(value: Value) -> Option<i32> {
-    // `Value::int_key_offset` is crate-private to quench-runtime; `as_int` is the public
-    // int32 view and gives the same result for every value.
-    let integer = value.as_int()?;
-    if DECREMENT {
-        integer.checked_sub(1)
-    } else {
-        integer.checked_add(1)
-    }
+    value.as_int()?;
+    quench_runtime::staged::numeric::number_increment(value, DECREMENT)?.as_int()
 }
 
 /// The environment clone of plan `plan` a `CloneEnv` row makes in the lane context `cx` over its

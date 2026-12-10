@@ -6,7 +6,7 @@ use crate::ext_traits::*;
 use graph::Graph;
 use quench_runtime::bitset::BitSet;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
-use symbolic::{Sym, SymOp, flipped, identity, recurrence_starts};
+use symbolic::{Sym, flipped, identity, recurrence_starts};
 
 /// Most operations a kernel keeps (columns of scratch).
 const MAX_NODES: usize = 96;
@@ -63,25 +63,34 @@ impl Stride {
     }
 }
 
-#[derive(Clone, Copy, Debug)] // AUDIT(TOD-2539 #49) open work order (do it, then delete this comment; never delete it unfixed): Replace NodeOp, SymOp and WordOp with one number-op type derived from staged BinaryClass; delete their converters.
-pub(crate) enum NodeOp {
+/// One loop-kernel operation, generic over `Load` (`L`) and `Iota` (`I`) payloads so symbolic
+/// graphs (`SymOp`), lowered shapes (`NodeOp`), and word DAG nodes share one enum without converters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum KernelOp<L = (u8, u8), I = u8> {
     Arith(NumberArithmetic),
     Bits(NumberBitwise),
-    /// `bases[base][affines[index]]`, decoded.
-    Load {
-        base: u8,
-        index: u8,
-    },
+    /// `bases[base][affines[index]]`, or raw symbolic `(base, index)` before lowering.
+    Load(L),
     /// An affine operand of arithmetic, as a column.
-    Iota {
-        index: u8,
-    },
+    Iota(I),
     /// A relation of two Numbers as 1 (holds) or 0: a branch's condition in the body, which
     /// the body's predicated writes read (`Graph::pass`).
     Cmp(NumberRelation),
 }
 
-impl NodeOp {
+pub(crate) type NodeOp = KernelOp;
+pub(super) type SymOp = KernelOp<(u16, (u16, i32)), (u16, i32)>;
+
+impl<L, I> KernelOp<L, I> {
+    /// Converts a staged `BinaryClass` when the loop kernel supports it (`Arithmetic` or `Bitwise`).
+    pub(crate) const fn of_binary_class(class: quench_runtime::staged::BinaryClass) -> Option<Self> {
+        match class {
+            quench_runtime::staged::BinaryClass::Arithmetic(op) => Some(Self::Arith(op)),
+            quench_runtime::staged::BinaryClass::Bitwise(op) => Some(Self::Bits(op)),
+            _ => None,
+        }
+    }
+
     /// Whether the node is an operator over its two operands (arithmetic, bitwise or a
     /// relation), as opposed to a load or an affine column.
     pub(crate) fn is_operator(self) -> bool {
@@ -388,28 +397,22 @@ impl<'a> Lowering<'a> {
 
     fn node(&mut self, (op, a, b): (SymOp, Sym, Sym)) -> Option<Node> {
         let op = match op {
-            SymOp::Arith(arith) => NodeOp::Arith(arith),
-            SymOp::Bits(bits) => NodeOp::Bits(bits),
-            SymOp::Load { base, index } => NodeOp::Load {
-                base: self.base(base)?,
-                index: self.affine(index)?,
-            },
-            SymOp::Iota { index } => NodeOp::Iota {
-                index: self.affine(index)?,
-            },
-            SymOp::Cmp(relation) => NodeOp::Cmp(relation),
+            KernelOp::Arith(op) => KernelOp::Arith(op),
+            KernelOp::Bits(op) => KernelOp::Bits(op),
+            KernelOp::Cmp(op) => KernelOp::Cmp(op),
+            KernelOp::Load((base, index)) => KernelOp::Load((self.base(base)?, self.affine(index)?)),
+            KernelOp::Iota(index) => KernelOp::Iota(self.affine(index)?),
         };
-        let (a, b) = match op {
-            NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_) => (self.arg(a)?, self.arg(b)?),
-            _ => (Arg::Scalar(0), Arg::Scalar(0)),
+        let (a, b) = if op.is_operator() {
+            (self.arg(a)?, self.arg(b)?)
+        } else {
+            (Arg::Scalar(0), Arg::Scalar(0))
         };
         // Arithmetic over scalars alone is the same every iteration: one scalar at entry.
         let hoisted = match (op, a, b) {
-            (
-                NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_),
-                Arg::Scalar(a),
-                Arg::Scalar(b),
-            ) => Some(self.computed_scalar(op, a, b)?),
+            (op, Arg::Scalar(a), Arg::Scalar(b)) if op.is_operator() => {
+                Some(self.computed_scalar(op, a, b)?)
+            }
             _ => None,
         };
         self.hoisted.push(hoisted);

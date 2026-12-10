@@ -131,8 +131,13 @@ impl Vm {
             id,
             realm,
             prototype,
-            function_object_prototype: self.realm.intrinsics.builtin_prototypes
-                [&(realm, intrinsic)],
+            function_object_prototype: self
+                .realm
+                .intrinsics
+                .builtin_prototypes
+                .get(&(realm, intrinsic))
+                .copied()
+                .unwrap_or(self.proto.function),
             length_value: Value::number(plan.length as f64),
             name_value,
             plan_name,
@@ -149,12 +154,17 @@ impl Vm {
         realm: Value,
     ) -> Value {
         let parent = if plan.is_generator {
-            let prototypes = &self.realm.intrinsics.iterator_prototypes[&realm];
-            if plan.is_async {
-                prototypes.async_generator
-            } else {
-                prototypes.generator
-            }
+            self.realm
+                .intrinsics
+                .iterator_prototypes
+                .get(&realm)
+                .map_or(Value::NULL, |prototypes| {
+                    if plan.is_async {
+                        prototypes.async_generator
+                    } else {
+                        prototypes.generator
+                    }
+                })
         } else {
             self.realm_object_prototype(realm)
         };

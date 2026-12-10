@@ -27,8 +27,7 @@ use super::dispatch_frame::{InterpreterFrame, RowRun};
 use super::*;
 
 mod call_forms;
-mod increment;
-pub(super) use increment::number_increment;
+pub(super) use crate::staged::numeric::number_increment;
 
 mod apply_argument_lists;
 pub(in crate::vm) use apply_argument_lists::ApplyValues;

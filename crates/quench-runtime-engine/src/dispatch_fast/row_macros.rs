@@ -198,7 +198,7 @@ macro_rules! arithmetic_match {
     };
 }
 
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 macro_rules! arithmetic_all {
     ($pick:ident; $($op:ident),*) => {
         [$($pick!($op)),*]
@@ -206,7 +206,7 @@ macro_rules! arithmetic_all {
 }
 
 /// The records a leaf's return forms, per leaf form, for `specialize_leaf_returns`.
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 macro_rules! forms {
     ($leaf:expr) => {{
         // A constant right operand's record keeps its operator in the operand (`specialize_returning_operator`),

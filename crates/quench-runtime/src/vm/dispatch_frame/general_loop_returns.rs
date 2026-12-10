@@ -82,7 +82,7 @@ impl Vm {
     /// return of their callee's completion, storing it in the first that does not; with no
     /// in-loop caller left, the loop completes with it.
     #[inline]
-    fn return_through_pending_calls(
+    pub(super) fn return_through_pending_calls(
         &mut self,
         s: &mut GeneralLoop<'_>,
         mut value: Value,
@@ -154,6 +154,7 @@ impl Vm {
         // share this return path and may enter defined function zero.
         debug_assert!(
             completed_frame.function != crate::vm::ROOT_FUNCTION_ID
+                || !self.call.coroutines.active.is_empty()
                 || self
                     .programs
                     .wasm_function_signature(completed_frame.program, completed_frame.function)
@@ -221,6 +222,14 @@ impl Vm {
             };
             s.adopt_executing();
             self.set_active_program(s.executing.id);
+        } else if self.frames[s.frame].program != s.executing.id {
+            let caller_program = self.frames[s.frame].program;
+            s.executing = ExecutingProgram {
+                id: caller_program,
+                retained: self.programs.get(caller_program),
+            };
+            s.adopt_executing();
+            self.set_active_program(caller_program);
         }
         self.active.registers = self.frames[s.frame].registers.as_mut_ptr();
     }

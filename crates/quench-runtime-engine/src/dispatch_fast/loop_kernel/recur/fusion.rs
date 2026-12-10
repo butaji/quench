@@ -159,7 +159,7 @@ pub(super) fn fuse(
         return true;
     }
     match node.op {
-        NodeOp::Iota { index } => {
+        NodeOp::Iota(index) => {
             iotas.push((n, index));
             true
         }

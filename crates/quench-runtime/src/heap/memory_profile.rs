@@ -140,7 +140,10 @@ impl MemoryProfile {
         self.allocated_record(
             identity,
             CellKind::Array as usize,
-            array.allocated_extra_bytes() + array.elements().capacity() * size_of::<Value>(),
+            array.allocated_extra_bytes()
+                + array
+                    .elements_if_backed()
+                    .map_or(0, |elements| elements.capacity() * size_of::<Value>()),
             "array",
             Some(object_slots),
         );

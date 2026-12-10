@@ -119,7 +119,7 @@ script_handler! {
             sibling!(form, r, ip, Carried::script_in(cx, view))
         };
         // SAFETY: as `Vm::script_call_entry`; a read resolves no target and collects nothing.
-        let target = unsafe { &*target };
+        let target = &unsafe { *target };
         if target.entry == CallEntry::Frame {
             let Some(row) = frame_call_form(cx, ip, i) else { return exit(ip) };
             sibling!(row, r, ip, Carried::script_in(cx, view))

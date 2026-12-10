@@ -241,8 +241,8 @@ impl<'a, 'live> Lane<'a, 'live> {
         // Wasm records fuse too (a bit-field extraction then its i32 operator).
         // Records that read the accumulator wait for the pass at the end, past the
         // accumulator hazard check, which recognizes only generated rows.
-        let fused = crate::jit_routes::jit().map_or_else(Vec::new, |routes| {
-            (routes.fuse)(
+        let fused = crate::jit_routes::lane_fusion().map_or_else(Vec::new, |fuse| {
+            fuse(
                 &mut self.scanned.records,
                 &self.facts.decoded,
                 self.facts.constants,

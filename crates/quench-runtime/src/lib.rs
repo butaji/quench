@@ -197,13 +197,13 @@ const _: fn() = || {
 pub mod api;
 pub use api::{
     ArrayPrimordial, BufferStorage, BuiltinBrand, BuiltinData, CollectionContext,
-    CollectionPreview, CompiledScript, DescriptorFields, DeserializerDelegate, Detach,
-    ErrorSourcePosition, ExecutionRequest, HostCallback, HostFunction, HostFunctionDescriptor,
-    HostFunctionId, HostWeakRoot, IntactBuiltin, ModuleAcceptArguments, ModuleAcceptCallback,
-    NativeArithmetic, NativeContext, PreparedScript, PromiseRejectionEvent, PromiseSnapshot,
-    RootScopeMark, RootedError, RootedIterator, Runtime, RuntimeError, SerializerDelegate,
-    SourceKind, SourceStackFrame, SynchronousModule, UNSETTLED_TOP_LEVEL_AWAIT_EXIT, ValueType,
-    wrapper_origin,
+    CollectionPreview, CompiledScript, CoroutineResume, CoroutineStatus, DescriptorFields,
+    DeserializerDelegate, Detach, ErrorSourcePosition, ExecutionRequest, HostCallback, HostFunction,
+    HostFunctionDescriptor, HostFunctionId, HostWeakRoot, IntactBuiltin, META_HOOK_COUNT, MetaHook,
+    ModuleAcceptArguments, ModuleAcceptCallback, NativeArithmetic, NativeContext, PreparedScript,
+    PromiseRejectionEvent, PromiseSnapshot, RootScopeMark, RootedError, RootedIterator, Runtime,
+    RuntimeError, SerializerDelegate, SourceKind, SourceStackFrame, SynchronousModule,
+    UNSETTLED_TOP_LEVEL_AWAIT_EXIT, ValueType, wrapper_origin,
 };
 
 #[cfg(test)]
@@ -253,10 +253,10 @@ pub use compile::{
 };
 pub use compile::{NativeJsCompiler, NativeSourceCompilation, NativeSourceKey, SourceDemands};
 
-/// Ordinary builds and producers (with the JIT) support dynamic compilation and execution.
-/// Execution-only native support (a static AOT image's, built without the JIT) requires
+/// Ordinary builds (with the lane interpreter or JIT) support dynamic execution.
+/// Execution-only native support (a static AOT image's, built without `lane`) requires
 /// linked code and archived records.
-pub const DYNAMIC_EXECUTION_ENABLED: bool = cfg!(feature = "jit");
+pub const DYNAMIC_EXECUTION_ENABLED: bool = cfg!(feature = "lane");
 
 /// Whether this build requires linked native code and archived program facts.
 pub const NATIVE_SUPPORT_IS_EXECUTION_ONLY: bool = !DYNAMIC_EXECUTION_ENABLED;

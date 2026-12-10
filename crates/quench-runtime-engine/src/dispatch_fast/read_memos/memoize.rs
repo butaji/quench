@@ -20,15 +20,16 @@ fn forward_memo_read(
     this: Value,
 ) -> Option<MemoRead> {
     // SAFETY: as for `ForwardRead::of`.
-    let forward = unsafe { ForwardRead::of(target) }?;
+    let forward = unsafe { ForwardRead::of(vm, target) }?;
     let (method, _) = forward.method(vm, code, arguments, this)?;
-    // SAFETY: as `Vm::script_call_entry`; nothing here resolves a target or collects.
-    let inner = unsafe { &*vm.script_call_entry(method)? };
-    if !inner.entry.reads() || inner.this_binding == ThisBinding::Lexical {
+    // SAFETY: as `Vm::script_call_entry`; copy before any leaf class refresh touches `script_targets`.
+    let inner = unsafe { *vm.script_call_entry(method)? };
+    if !inner.entry.reads() || inner.this_binding() == ThisBinding::Lexical {
         return None;
     }
     // SAFETY: as for `LeafRead::of`.
-    let leaf = MemoLeaf::of(vm, code, unsafe { LeafRead::of(inner) }?)?;
+    let inner_read = unsafe { LeafRead::of(vm, &inner) }?;
+    let leaf = MemoLeaf::of(vm, code, inner_read)?;
     let (field, method_field) = (hit_entry(vm, forward.field), hit_entry(vm, forward.method));
     let base = read_base_in_lane(
         quench_runtime::bytecode::FieldBase(forward.base),
@@ -36,7 +37,7 @@ fn forward_memo_read(
         this,
     );
     let receiver = base.and_then(|base| vm.record_field_entry_hit(field, base));
-    let read = method_leaf(vm, target, inner, receiver, leaf, arguments);
+    let read = method_leaf(vm, target, &inner, receiver, leaf, arguments);
     Some(MemoRead::Forward {
         base: forward.base,
         field: base.map_or(field, |base| vm.formed_entry(field, base)),
@@ -59,7 +60,7 @@ fn method_leaf(
     leaf: MemoLeaf,
     arguments: ReadArguments,
 ) -> MemoLeaf {
-    match receiver.and_then(|receiver| receiver_this_in_lane(vm, inner.this_binding, receiver)) {
+    match receiver.and_then(|receiver| receiver_this_in_lane(vm, inner.this_binding(), receiver)) {
         Some(method_this) => leaf.formed(vm, arguments.within(target.params), method_this),
         None => leaf,
     }
@@ -78,7 +79,7 @@ fn memo_read_of(
         return forward_memo_read(vm, code, target, arguments, this);
     }
     // SAFETY: as for `LeafRead::of`.
-    let read = unsafe { LeafRead::of(target) }?;
+    let read = unsafe { LeafRead::of(vm, target) }?;
     MemoLeaf::of(vm, code, read).map(|read| MemoRead::Leaf(read.formed(vm, arguments, this)))
 }
 
@@ -129,7 +130,7 @@ pub(super) fn memoize_read_in_lane(
     // SAFETY: the context's program outlives the lane run.
     let (vm, code) = unsafe { (vm(cx), &*(*cx).code) };
     note_memo_callee(vm, site, target);
-    if target.this_binding == ThisBinding::Lexical {
+    if target.this_binding() == ThisBinding::Lexical {
         return;
     }
     let Some(read) = memo_read_of(vm, code, target, arguments, this) else {
@@ -140,7 +141,7 @@ pub(super) fn memoize_read_in_lane(
         site,
         callee: target.callee,
         admission: vm.lane_stack.current_admission(),
-        this_binding: target.this_binding,
+        this_binding: target.this_binding(),
         read,
     };
     store_read_memo(&mut vm.lane_stack.resolved.read_memos, site, memo);

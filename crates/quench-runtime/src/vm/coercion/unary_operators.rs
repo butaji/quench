@@ -5,6 +5,9 @@ use super::*;
 
 impl Vm {
     pub fn unary(&mut self, p: &ResidualProgram, op: u32, value: Value) -> Result<Value, JsError> {
+        if let Some(result) = self.extended_unary(p, op, value) {
+            return result;
+        }
         let numeric = numeric_unary(op);
         let value = if numeric && self.is_object_like(value) {
             self.to_primitive(p, value, "number")?

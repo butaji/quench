@@ -44,15 +44,10 @@ impl Vm {
         if let Some((target, handler)) = self.proxy_parts(object) {
             return self.set_field_through_proxy(p, object, target, handler, atom, value, strict);
         }
-        if !self.is_object_like(object) {
-            return self.set_field_on_primitive(p, object, atom, value, strict);
+        if let Some(res) = self.set_field_intercepted_target(p, object, atom, value, strict) {
+            return res;
         }
         let own = self.own_property(object, atom).is_some();
-        // Private initialization owns the receiver's hidden storage. A Proxy
-        // in its public prototype chain cannot observe or mediate that write.
-        if !own && !self.is_private_name(atom) && self.prototype_chain_contains_proxy(object) {
-            return self.set_property_with_program_mode(p, object, atom, value, strict);
-        }
         if self.set_accessor_or_refusal(p, object, atom, value, site, strict, own)? {
             return Ok(());
         }
@@ -60,6 +55,32 @@ impl Vm {
             return self.set_array_length_field(p, object, value, strict);
         }
         self.set_field_store(p, object, atom, value, site)
+    }
+
+    fn set_field_intercepted_target(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        value: Value,
+        strict: bool,
+    ) -> Option<Result<(), JsError>> {
+        if !self.is_object_like(object) {
+            return Some(if p.key_rule == crate::bytecode::KeyRule::TypedValue {
+                self.set_property_with_program_mode(p, object, atom, value, strict)
+            } else {
+                self.set_field_on_primitive(p, object, atom, value, strict)
+            });
+        }
+        let own = self.own_property(object, atom).is_some();
+        let typed_meta = p.key_rule == crate::bytecode::KeyRule::TypedValue
+            && (value.is_undefined()
+                || (!own && self.raw_meta_hook(object, super::MetaHook::NewIndex).is_some()));
+        // Private initialization owns the receiver's hidden storage. A Proxy
+        // in its public prototype chain cannot observe or mediate that write.
+        let chain_proxy = !own && !self.is_private_name(atom) && self.prototype_chain_contains_proxy(object);
+        (typed_meta || chain_proxy)
+            .then(|| self.set_property_with_program_mode(p, object, atom, value, strict))
     }
 
     /// The store `set_field_uncached` makes once the accessor and refusal checks pass: a private name
@@ -77,7 +98,11 @@ impl Vm {
             self.set_property(object, atom, value)?;
             return Ok(());
         }
-        if !self.specialized || !p.specialized {
+        if !self.specialized
+            || !p.specialized
+            || self.is_meta_index_atom(atom)
+            || (p.key_rule == crate::bytecode::KeyRule::TypedValue && value.is_undefined())
+        {
             return self.set_property_with_program(p, object, atom, value);
         }
         self.set_field_store_cached(object, atom, value, site)

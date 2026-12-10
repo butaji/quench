@@ -8,7 +8,7 @@ pub trait Host: core::any::Any {
     /// that exercises no lane behaviour answers `false`: its VM derives no lane view and the
     /// compiler instantiates none of the lane for it (the lib test binary built nine copies).
     fn runs_lane(&self) -> bool {
-        true
+        cfg!(feature = "lane")
     }
 
     /// Whether host function `index` (into `functions`) observes the frame stack only by

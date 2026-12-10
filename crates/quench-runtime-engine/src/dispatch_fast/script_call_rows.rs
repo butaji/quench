@@ -298,7 +298,7 @@ pub(super) fn direct_call_this_in_lane(
     target: &ScriptCallTarget,
     receiver: Value,
 ) -> Option<Value> {
-    match target.this_binding {
+    match target.this_binding() {
         ThisBinding::Lexical => Some(target.lexical_this),
         binding => receiver_this_in_lane(vm, binding, receiver),
     }

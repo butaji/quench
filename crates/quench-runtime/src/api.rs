@@ -16,11 +16,12 @@ mod wasm;
 pub(crate) use native::CompiledScriptState;
 pub use native::{
     ArrayPrimordial, BufferStorage, BuiltinBrand, BuiltinData, CollectionContext,
-    CollectionPreview, CompiledScript, DescriptorFields, DeserializerDelegate, Detach,
-    ErrorSourcePosition, HostCallback, HostFunction, HostFunctionDescriptor, HostFunctionId,
-    HostWeakRoot, IntactBuiltin, ModuleAcceptArguments, ModuleAcceptCallback, NativeArithmetic,
-    NativeContext, PreparedScript, PromiseSnapshot, RootScopeMark, RootedIterator,
-    SerializerDelegate, SourceStackFrame, SynchronousModule, ValueType,
+    CollectionPreview, CompiledScript, CoroutineResume, CoroutineStatus, DescriptorFields,
+    DeserializerDelegate, Detach, ErrorSourcePosition, HostCallback, HostFunction,
+    HostFunctionDescriptor, HostFunctionId, HostWeakRoot, IntactBuiltin, META_HOOK_COUNT, MetaHook,
+    ModuleAcceptArguments, ModuleAcceptCallback, NativeArithmetic, NativeContext, PreparedScript,
+    PromiseSnapshot, RootScopeMark, RootedIterator, SerializerDelegate, SourceStackFrame,
+    SynchronousModule, ValueType,
 };
 
 /// The syntax context used when compiling source. Script and Module use
@@ -117,6 +118,11 @@ impl<H: Host> Runtime<H> {
             vm: Vm::new_static_with_builtins(host, builtins),
             host: std::marker::PhantomData,
         }
+    }
+
+    /// A runtime whose host owns all language builtins and globals (`BuiltinTable::NONE`).
+    pub fn new_bare(host: H) -> Self {
+        Self::new_static_with_builtins(host, &crate::BuiltinTable::NONE)
     }
     /// A runtime only ever restored from one saved at rest (`restore_native_at_rest` of a
     /// `snapshot_at_rest`): it never installs its host.
@@ -237,6 +243,23 @@ impl<H: Host> Runtime<H> {
     /// Execute without exposing a guest handle to the host.
     pub fn execute(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         self.execute_value(program).map(drop)
+    }
+
+    /// Execute `program` in a bare realm without installing guest-language builtins or prototypes.
+    pub fn execute_bare(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+        program
+            .validate_unless_proven()
+            .map_err(JsError::validation)?;
+        self.vm.execute_bare(program).map(drop)
+    }
+
+    /// Execute `program` in a bare realm and retain the result under a generation-checked root.
+    pub fn execute_bare_rooted(&mut self, program: &ResidualProgram) -> Result<RootId, JsError> {
+        program
+            .validate_unless_proven()
+            .map_err(JsError::validation)?;
+        let value = self.vm.execute_bare(program)?;
+        Ok(self.root(value))
     }
 
     /// Stage thread-local native artifacts without moving code ownership into

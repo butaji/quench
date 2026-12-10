@@ -1044,36 +1044,8 @@ enum ClassField<'a> {
     },
 }
 
-/// A constant's identity for deduplication, borrowed from it: numbers by their bits, so
-/// `-0` and each NaN payload stay distinct.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum ConstantKey<'a> {
-    Number(u64),
-    WasmBits64(u64),
-    WasmV128(&'a [u8; crate::wasm::V128_BYTES]),
-    String(&'a str),
-    StringUnits(&'a [u16]),
-    BigInt(&'a num_bigint::BigInt),
-    Boolean(bool),
-    Null,
-    Undefined,
-}
-
-impl<'a> From<&'a Constant> for ConstantKey<'a> {
-    fn from(value: &'a Constant) -> Self {
-        match value {
-            Constant::Number(value) => Self::Number(value.to_bits()),
-            Constant::WasmBits64(bits) => Self::WasmBits64(*bits),
-            Constant::WasmV128(bits) => Self::WasmV128(bits),
-            Constant::String(value) => Self::String(value),
-            Constant::StringUnits(value) => Self::StringUnits(value),
-            Constant::BigInt(value) => Self::BigInt(value),
-            Constant::Boolean(value) => Self::Boolean(*value),
-            Constant::Null => Self::Null,
-            Constant::Undefined => Self::Undefined,
-        }
-    }
-}
+mod constant_key;
+use constant_key::ConstantKey;
 
 /// Whether a load lowers every record it keeps instead of leaving it to the record's first
 /// read: under `verify-replay`, and in tests that compare the two (`LOWER_AT_LOAD`).

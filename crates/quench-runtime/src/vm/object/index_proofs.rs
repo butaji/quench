@@ -246,9 +246,9 @@ impl Vm {
             || data.has_indexed_descriptors()
             || self.shape_has_index_key(data.shape())
             || self.heap.sparse_length(holder).is_some()
-            || self
-                .heap
-                .array(holder)
-                .is_some_and(|array| array.elements().iter().any(|value| !value.is_deleted()))
+            || self.heap.array(holder).is_some_and(|array| {
+                (0..array.element_len())
+                    .any(|slot| array.element_at(slot).is_some_and(|value| !value.is_deleted()))
+            })
     }
 }

@@ -195,7 +195,10 @@ impl LiveCensus {
     }
 
     fn count_array_storage(&mut self, array: &ArrayObject, payload: usize) {
-        let elements = array.elements();
+        let Some(elements) = array.elements_if_backed() else {
+            self.composition.other_cell_payload_bytes += payload;
+            return;
+        };
         let element_bytes = elements.value_bytes();
         self.composition.other_cell_payload_bytes += payload.saturating_sub(element_bytes);
         let allocated_bytes = elements.allocated_bytes();
@@ -270,7 +273,10 @@ fn live_payload_bytes(
     if flags.object {
         object_record.map_or(0, Object::allocated_extra_bytes)
     } else if let Some(array) = array {
-        array.allocated_extra_bytes() + array.elements().capacity() * size_of::<Value>()
+        array.allocated_extra_bytes()
+            + array
+                .elements_if_backed()
+                .map_or(0, |elements| elements.capacity() * size_of::<Value>())
     } else if let Some(bytes) = record_payload_bytes(heap, identity, flags) {
         bytes
     } else if let Some(string) = string {

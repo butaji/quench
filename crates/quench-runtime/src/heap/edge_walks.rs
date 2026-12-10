@@ -185,12 +185,6 @@ impl Heap {
             trace_kind,
             last_proto,
         );
-        // The count of non-int32 values is kept per backing: none means no element to scan.
-        if array.elements().holds_only_int32() || array.elements().double_values().is_some() {
-            return;
-        }
-        // A run of one value (an array filled with one object or function) pushes it once:
-        // a pushed value is marked before the collection ends, and each repeat cost a pop.
         let mut last = Value::UNDEFINED;
         let mut push = |value: Value, work: &mut Vec<Value>| {
             if value != last && !Self::mark_leaf(&mut mark_string, value) {
@@ -198,7 +192,38 @@ impl Heap {
             }
             last = value;
         };
+        Self::push_array_elements(array, work, &mut push);
+    }
+
+    #[inline]
+    fn push_array_elements(
+        array: &ArrayObject,
+        work: &mut Vec<Value>,
+        mut push: impl FnMut(Value, &mut Vec<Value>),
+    ) {
+        if array.is_inline_elements() {
+            Self::push_inline_heap_elements(array, work, &mut push);
+            return;
+        }
+        // The count of non-int32 values is kept per backing: none means no element to scan.
+        if array.elements().holds_only_int32() || array.elements().double_values().is_some() {
+            return;
+        }
+        // A run of one value (an array filled with one object or function) pushes it once:
+        // a pushed value is marked before the collection ends, and each repeat cost a pop.
         Self::push_heap_elements(array.elements(), work, &mut push);
+    }
+
+    fn push_inline_heap_elements(
+        array: &ArrayObject,
+        work: &mut Vec<Value>,
+        push: &mut impl FnMut(Value, &mut Vec<Value>),
+    ) {
+        for word in array.inline_narrow_elements() {
+            if Value::narrow_is_heap(word) {
+                push(Value::from_narrow(word), work);
+            }
+        }
     }
 
     /// Pushes each heap value an array's elements hold, in order, through `push` (`array_children`).

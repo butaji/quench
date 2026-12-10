@@ -232,13 +232,12 @@ impl Instr {
         Self::pack_immediate(op, value).is_some()
     }
 
-    #[quench_macros::test_visible]
     #[inline(always)]
-    pub(crate) fn new(op: Op, a: Register, b: Register, c: Register, imm: u32) -> Self {
+    pub fn new(op: Op, a: Register, b: Register, c: Register, imm: u32) -> Self {
         Self::try_new(op, a, b, c, imm).expect("instruction exceeds packed domain")
     }
 
-    pub(crate) fn try_new(op: Op, a: Register, b: Register, c: Register, imm: u32) -> Option<Self> {
+    pub fn try_new(op: Op, a: Register, b: Register, c: Register, imm: u32) -> Option<Self> {
         let a = Self::pack_field(op, 0, a)?;
         let b = Self::pack_field(op, 1, b)?;
         let c = Self::pack_field(op, 2, c)?;
@@ -252,8 +251,7 @@ impl Instr {
         ))
     }
 
-    #[quench_macros::test_visible]
-    pub(crate) fn wide(index: usize) -> Option<Self> {
+    pub fn wide(index: usize) -> Option<Self> {
         let index = u64::try_from(index).ok()?;
         let payload_bits = u64::BITS - Self::OP_BITS;
         let max = (1_u64 << payload_bits) - 1;

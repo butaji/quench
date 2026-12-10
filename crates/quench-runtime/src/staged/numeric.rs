@@ -126,6 +126,37 @@ fn constant_int32(_number: f64) -> i32 {
     0
 }
 
+/// The `++`/`--` step: one, negated for a decrement.
+#[cfg(not(stencil_build))]
+#[inline]
+fn increment_delta(is_decrement: bool) -> f64 {
+    if is_decrement { -1.0 } else { 1.0 }
+}
+
+/// `++`/`--` of a Number operand, staying an integer while the result fits; `None` for any
+/// other operand, whose conversion may run guest code or allocate.
+#[cfg(not(stencil_build))]
+#[inline(always)]
+pub fn number_increment(input: crate::Value, is_decrement: bool) -> Option<crate::Value> {
+    if let Some(integer) = input.as_int() {
+        let next = if is_decrement {
+            integer.checked_sub(1)
+        } else {
+            integer.checked_add(1)
+        };
+        return Some(match next {
+            Some(next) => crate::Value::integer(next),
+            None => {
+                std::hint::cold_path();
+                crate::Value::overflowed_integer(f64::from(integer) + increment_delta(is_decrement))
+            }
+        });
+    }
+    input
+        .as_number()
+        .map(|number| crate::Value::number(number + increment_delta(is_decrement)))
+}
+
 /// Run the Number `operation` on `frame`; its word, or `Unresolved` where it left.
 #[inline(always)]
 pub(crate) fn step<S: NumericStage, F: ArithFrame<S>>(

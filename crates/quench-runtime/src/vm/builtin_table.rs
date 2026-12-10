@@ -79,6 +79,17 @@ impl BuiltinTable {
         promise: Some(install_promise),
         shadow_realm: Some(install_shadow_realm),
     };
+
+    pub const NONE: Self = Self {
+        families: BuiltinFamilies::NONE,
+        regexp: None,
+        typed_memory: None,
+        collections: None,
+        date: None,
+        json: None,
+        promise: None,
+        shadow_realm: None,
+    };
 }
 
 fn install_regexp(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsError> {

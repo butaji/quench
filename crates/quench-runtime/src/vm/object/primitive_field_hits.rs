@@ -41,6 +41,9 @@ impl Vm {
         atom: Atom,
         site: u16,
     ) -> Option<Value> {
+        if p.key_rule == crate::bytecode::KeyRule::TypedValue {
+            return None;
+        }
         if atom == self.atom.length {
             return self.string_length_value(object);
         }
@@ -66,6 +69,9 @@ impl Vm {
     /// `get_property` finds it. An accessor, an exotic link and a name `primitive_read_holder`
     /// answers with a builtin where the prototype holds none are left to the general read.
     pub fn cached_primitive_field_hit(&self, object: Value, atom: Atom) -> Option<Value> {
+        if self.atom.meta_hooks.atoms.is_some() {
+            return None;
+        }
         let prototype = self
             .primitive_prototype(object)
             .filter(|_| !self.heap.is_string(object))?;
@@ -226,7 +232,10 @@ impl Vm {
         cache: FieldCache,
         receiver: &Object,
     ) -> Option<FieldCacheHit> {
-        if cache.holder == NO_FIELD_HOLDER || cache.receiver != receiver.exact_shape() {
+        if cache.holder == NO_FIELD_HOLDER
+            || cache.receiver != receiver.exact_shape()
+            || (self.atom.meta_hooks.index_mutated && receiver.has_meta_descriptor())
+        {
             return None;
         }
         // Most prototypes are object records, read from the stored link without decoding it
@@ -259,6 +268,9 @@ impl Vm {
         receiver: &Object,
         atom: Atom,
     ) -> Option<FieldCacheHit> {
+        if self.atom.meta_hooks.index_mutated && receiver.has_meta_descriptor() {
+            return None;
+        }
         // A record prototype (an object's, or an array's as `Array.prototype`) is the holder as
         // it stands: entries record only holder shapes whose lookup answered the atom
         // (`shape_property_lookup`), and a shape fixes its dictionary state and keys, so a
@@ -371,6 +383,13 @@ impl Vm {
         }
         if let Some(getter) = self.cached_getter_after_miss(object, atom, site) {
             return self.call_value(p, getter, object, &[]);
+        }
+        if self.atom.meta_hooks.index_mutated
+            && self
+                .object_data(object)
+                .is_some_and(Object::has_meta_descriptor)
+        {
+            return self.get_property(p, object, atom);
         }
         if let Some(value) = self.field_miss_data_value(object, atom, site) {
             return Ok(value);

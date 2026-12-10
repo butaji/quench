@@ -84,6 +84,12 @@ impl Object {
         if let Some(realm) = extras.function_realm {
             visit(realm);
         }
+        if let Some(descriptor) = extras.meta_descriptor {
+            visit(descriptor);
+        }
+        if let Some(ref value_keys) = extras.value_keys {
+            value_keys.visit_roots(&mut visit);
+        }
         match extras.stack_data.as_ref() {
             Some(StackData::Captured { records, .. }) => {
                 for record in records {
@@ -96,6 +102,86 @@ impl Object {
             Some(StackData::Formatted(value)) => visit(*value),
             None => {}
         }
+    }
+
+    #[inline]
+    pub(crate) fn has_value_keys(&self) -> bool {
+        self.extras()
+            .and_then(ObjectExtras::rare)
+            .and_then(|rare| rare.value_keys.as_deref())
+            .is_some_and(|map| !map.is_empty())
+    }
+
+    #[inline]
+    pub(crate) fn has_meta_descriptor(&self) -> bool {
+        self.extras()
+            .and_then(ObjectExtras::rare)
+            .is_some_and(|rare| rare.meta_descriptor.is_some())
+    }
+
+    #[inline]
+    pub(crate) fn meta_descriptor(&self) -> Option<Value> {
+        self.extras()?.rare()?.meta_descriptor
+    }
+
+    pub(crate) fn set_meta_descriptor(&mut self, descriptor: Option<Value>) {
+        self.extras_mut().rare_mut().meta_descriptor = descriptor;
+    }
+
+    #[inline]
+    pub(crate) fn is_meta_descriptor(&self) -> bool {
+        self.extras()
+            .and_then(ObjectExtras::rare)
+            .is_some_and(|rare| rare.is_meta_descriptor)
+    }
+
+    pub(crate) fn mark_as_meta_descriptor(&mut self) {
+        self.extras_mut().rare_mut().is_meta_descriptor = true;
+    }
+
+    #[inline]
+    pub(crate) fn value_key_get(&self, norm: NormalizedKey) -> Option<Value> {
+        self.extras()?
+            .rare()?
+            .value_keys
+            .as_deref()?
+            .get(norm)
+    }
+
+    pub(crate) fn value_key_set(&mut self, norm: NormalizedKey, key: Value, value: Value) {
+        if value.is_undefined() || value.is_deleted() {
+            if let Some(map) = self
+                .extras_mut_existing()
+                .and_then(ObjectExtras::rare_mut_existing)
+                .and_then(|rare| rare.value_keys.as_deref_mut())
+            {
+                map.remove(norm);
+            }
+            return;
+        }
+        let rare = self.extras_mut().rare_mut();
+        rare.value_keys
+            .get_or_insert_with(Box::default)
+            .set(norm, key, value);
+    }
+
+    pub(crate) fn value_key_first(&self) -> Option<(Value, Value)> {
+        self.extras()?
+            .rare()?
+            .value_keys
+            .as_deref()?
+            .first_live()
+    }
+
+    pub(crate) fn value_key_next(&self, norm: NormalizedKey) -> Result<Option<(Value, Value)>, ()> {
+        let Some(map) = self
+            .extras()
+            .and_then(ObjectExtras::rare)
+            .and_then(|rare| rare.value_keys.as_deref())
+        else {
+            return Err(());
+        };
+        map.next_after(norm)
     }
 
     #[quench_macros::test_visible]
@@ -196,7 +282,7 @@ impl Object {
     /// namespace, whose exotic own properties its shape does not describe.
     #[inline(always)]
     pub(crate) fn admits_cached_add(&self) -> bool {
-        self.is_extensible() && !self.has_exotic_access()
+        self.is_extensible() && !self.has_exotic_access() && !self.has_meta_descriptor()
     }
     /// Whether the object's property access is not the ordinary one its shape describes: an
     /// arguments object, a module namespace or a proxy's own object. A header bit, so fast
