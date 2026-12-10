@@ -23,7 +23,6 @@ pub(super) const OUT_OF_MEMORY: i32 = 134;
 
 /// The region arena's start, its next free byte and the end of its memory.
 static mut BASE: usize = 0;
-static mut TOP: usize = 0;
 static mut END: usize = 0;
 /// The regions open: how many marks no release has closed (`set_open`, which a site reads in line as
 /// `collector::Bump::open`). A
@@ -34,6 +33,22 @@ static mut END: usize = 0;
 /// # Safety
 /// The run's one thread owns the arena.
 static mut OPEN: usize = 0;
+
+/// The region arena's top, kept in the bump record (`collector::Bump::region_top`).
+///
+/// # Safety
+/// The run's one thread owns the arena.
+unsafe fn top() -> usize {
+    unsafe { (*core::ptr::addr_of!(super::collector::quench_bump)).region_top }
+}
+
+/// Moves the region arena's top to `at`.
+///
+/// # Safety
+/// The run's one thread owns the arena.
+unsafe fn set_top(at: usize) {
+    unsafe { (*core::ptr::addr_of_mut!(super::collector::quench_bump)).region_top = at }
+}
 
 /// The regions open (`OPEN`).
 ///
@@ -82,11 +97,11 @@ pub(super) fn grow_unzeroed(bytes: usize, scanned: bool) -> (*mut u8, usize) {
         if open() == 0 {
             return super::collector::allocate_unzeroed(size, false, scanned);
         }
-        if TOP + size > END {
+        if top() + size > END {
             refill(size);
         }
-        let object = TOP;
-        TOP += size;
+        let object = top();
+        set_top(object + size);
         (object as *mut u8, size)
     }
 }
@@ -104,11 +119,11 @@ fn allocate_in(bytes: usize, scanned: bool) -> *mut u8 {
                 false => super::collector::allocate_unzeroed(size, true, scanned).0,
             };
         }
-        if TOP + size > END {
+        if top() + size > END {
             refill(size);
         }
-        let object = TOP;
-        TOP += size;
+        let object = top();
+        set_top(object + size);
         object as *mut u8
     }
 }
@@ -120,11 +135,11 @@ fn allocate_in(bytes: usize, scanned: bool) -> *mut u8 {
 pub extern "C" fn quench_region_allocate(size: usize) -> *mut u8 {
     // SAFETY: the run's one thread owns the arena.
     unsafe {
-        if TOP + size > END {
+        if top() + size > END {
             refill(size);
         }
-        let object = TOP;
-        TOP += size;
+        let object = top();
+        set_top(object + size);
         object as *mut u8
     }
 }
@@ -138,7 +153,7 @@ pub extern "C" fn quench_region_allocate(size: usize) -> *mut u8 {
 unsafe fn refill(size: usize) {
     unsafe {
         start();
-        if TOP + size > END {
+        if top() + size > END {
             super::system::exit(OUT_OF_MEMORY);
         }
     }
@@ -153,7 +168,7 @@ unsafe fn start() {
         let mut size = REGION_BYTES;
         while END == 0 && size >= LEAST_REGION_BYTES {
             BASE = super::system::reserve(size) as usize;
-            TOP = BASE;
+            set_top(BASE);
             END = if BASE == 0 { 0 } else { BASE + size };
             size >>= 1;
         }
@@ -187,7 +202,7 @@ pub(super) fn holds(address: usize) -> bool {
 /// The region arena's live bytes, which the collector reads as roots: an object there may hold a heap object.
 pub(super) fn live_range() -> (usize, usize) {
     // SAFETY: the run's one thread owns the arena.
-    unsafe { (BASE, TOP) }
+    unsafe { (BASE, top()) }
 }
 
 /// The capacity, in values, of a growing array's first values: a run of small pushes grows it a few times.
@@ -287,7 +302,7 @@ pub extern "C" fn quench_arena_mark() -> usize {
     unsafe {
         start();
         set_open(open() + 1);
-        TOP
+        top()
     }
 }
 
@@ -296,7 +311,7 @@ pub extern "C" fn quench_arena_mark() -> usize {
 pub extern "C" fn quench_arena_release(mark: usize) {
     // SAFETY: the run's one thread owns the arena; memory past a mark in one region stays mapped.
     unsafe {
-        TOP = mark;
+        set_top(mark);
         set_open(match mark == BASE {
             true => 0,
             false => open().saturating_sub(1),

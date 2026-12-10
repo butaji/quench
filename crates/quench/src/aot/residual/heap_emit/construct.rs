@@ -209,7 +209,7 @@ impl Emitter<'_, '_> {
         let pointer = self.module.pointer;
         let words = super::super::host::unwind::ERROR_WORDS;
         let bytes_of = words * super::super::heap::FIELD_BYTES;
-        let record = match self.kinds.region {
+        let record = match self.kinds.regions.dies_at_return {
             true => self.allocate(pc, bytes_of, |word| word < words),
             false => {
                 let size = code::constant(self.b, pointer, bytes_of as i64);

@@ -44,7 +44,7 @@ impl Emitter<'_, '_> {
     /// one `lea` at each use rather than a register held across calls; others take the arena. The caller writes the
     /// words `written` holds before anything reads the object (`arena_object`).
     pub(super) fn allocate(&mut self, pc: usize, bytes: usize, written: impl Fn(usize) -> bool) -> ir::Value {
-        if self.kinds.region && self.built_once(pc) {
+        if self.kinds.regions.dies_at_return && self.built_once(pc) {
             return self.frame_object(bytes);
         }
         self.arena_object(bytes, written)
@@ -78,7 +78,7 @@ impl Emitter<'_, '_> {
         let pointer = self.module.pointer;
         // A function whose objects die when it returns has its region open (`regions::mark_regions`): its objects
         // bump the region arena, which never fails or collects (`arena::quench_region_allocate`).
-        if self.kinds.region {
+        if self.kinds.regions.function {
             let size = code::constant(self.b, pointer, bytes.next_multiple_of(FIELD_BYTES) as i64);
             return self.edge_call(Edge::RegionAllocate, &[size])[0];
         }
@@ -120,7 +120,7 @@ impl Emitter<'_, '_> {
     }
 
     /// The address of the bump record (`host::BUMP_SYMBOL`), the support symbol imported past the edge rows.
-    fn bump_record(&mut self) -> ir::Value {
+    pub(super) fn bump_record(&mut self) -> ir::Value {
         let name = self
             .b
             .func

@@ -131,15 +131,19 @@ pub(super) struct Bump {
     /// All ones while a region is open, else zero (`arena::set_open`): a cursor masked by it is below no end while a
     /// region is open, so one comparison tells a site both. Zero at the start, so the record takes no image bytes.
     pub(super) open: usize,
+    /// The region arena's top (`arena`): where its next object starts. A loop whose iterations own their objects reads
+    /// it on entering and writes it back at each back edge, in line (`iteration_regions`).
+    pub(super) region_top: usize,
     cursor: [usize; KINDS],
     end: [usize; KINDS],
 }
 
 /// The symbol of the bump record, as the residual imports it.
 pub(super) const BUMP_SYMBOL: &str = "quench_bump";
-/// The offsets in the bump record of the open mask, and of the first class's cursor and end: a class's word is its
+/// The offsets in the bump record of the open mask, the region arena's top, and of the first class's cursor and end: a class's word is its
 /// index's word past them.
 pub(super) const BUMP_OPEN: usize = core::mem::offset_of!(Bump, open);
+pub(super) const BUMP_REGION_TOP: usize = core::mem::offset_of!(Bump, region_top);
 pub(super) const BUMP_CURSOR: usize = core::mem::offset_of!(Bump, cursor);
 pub(super) const BUMP_END: usize = core::mem::offset_of!(Bump, end);
 
@@ -147,6 +151,7 @@ pub(super) const BUMP_END: usize = core::mem::offset_of!(Bump, end);
 #[allow(non_upper_case_globals)]
 pub(super) static mut quench_bump: Bump = Bump {
     open: 0,
+    region_top: 0,
     cursor: [0; KINDS],
     end: [0; KINDS],
 };
