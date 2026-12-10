@@ -291,6 +291,17 @@ pub fn step_keyed<S: NumericStage, F: NumericFrame<S>>(
     step_keyed_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
 }
 
+/// `step_keyed` of an element row (`Decoder::Element`): the element capability (`ElementFrame`) alone, which a
+/// frame holding no host steps answers.
+#[inline(always)]
+pub fn step_element<S: NumericStage, F: ElementFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: Operation<S::Word, S::Proof>,
+) -> Step<S::Word, F::Control> {
+    super::element_rows::step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
+}
+
 /// `step` of a generic row (`RowStep::Generic`).
 #[inline(always)]
 pub(crate) fn step_generic_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(

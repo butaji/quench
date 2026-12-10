@@ -72,8 +72,6 @@ impl InterpreterFrame<'_> {
     }
 }
 
-impl crate::staged::ElementFrame<Concrete> for InterpreterFrame<'_> {}
-
 impl crate::staged::PropertyFrame<Concrete> for InterpreterFrame<'_> {
     type Plans = crate::staged::NoPlans;
 

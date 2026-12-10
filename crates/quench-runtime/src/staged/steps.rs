@@ -27,7 +27,7 @@ pub use guards::step_back_edge_of;
 #[cfg(not(stencil_build))]
 pub use rows::step_wasm_jump;
 pub use rows::{
-    step_flow, step_generic, step_keyed, step_local, step_names, step_number, step_property,
+    step_element, step_flow, step_generic, step_keyed, step_local, step_names, step_number, step_property,
     step_value,
 };
 #[cfg(stencil_build)]

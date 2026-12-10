@@ -1,6 +1,6 @@
-//! The frame of an operator row (`RowStep::Arith`, a comparison jump): the register file, the carried accumulator, the record's
-//! operand reads and the lane context its pure operators, steady decisions and `typeof` names are answered in,
-//! and nothing else of the lane frame.
+//! The frame of an operator row (`RowStep::Arith`, a comparison jump) and of an element read: the register file, the
+//! carried accumulator, the record's operand reads and the lane context its pure operators, steady decisions,
+//! `typeof` names and array records are answered in, and nothing else of the lane frame.
 
 use super::*;
 
@@ -26,6 +26,16 @@ pub(super) struct OperatorFrame<const ACC: u8> {
 pub(crate) const fn operator_frame_row(op: Op) -> bool {
     matches!(quench_runtime::staged::row_step(op), quench_runtime::staged::RowStep::Arith)
         || quench_runtime::staged::compare_jump(op)
+}
+
+/// Whether opcode `op`'s row is an element read (`Decoder::Element` into a result register), which steps over the
+/// operator frame (`OperatorFrame::step_element`): its host read is its miss sibling (`get_index_miss`).
+pub(crate) const fn element_read_row(op: Op) -> bool {
+    matches!(op.staged(), Some(quench_runtime::bytecode::Decoder::Element))
+        && matches!(
+            op.field_layout(quench_runtime::bytecode::InstructionField::A),
+            quench_runtime::bytecode::FieldLayout::ResultRegister
+        )
 }
 
 /// The frame of opcode `OP`'s operator row at the record `ip`: its operands unproved, noting operand
@@ -55,6 +65,12 @@ impl<const ACC: u8> OperatorFrame<ACC> {
     #[inline(always)]
     pub(super) fn step(&mut self, operation: Operation<u64, ()>) -> Step<u64, LaneControl> {
         quench_runtime::staged::step_arith(&mut Concrete::new(std::ptr::null()), self, operation)
+    }
+
+    /// The element read's step over this frame (`step_element`).
+    #[inline(always)]
+    pub(super) fn step_element(&mut self, operation: Operation<u64, ()>) -> Step<u64, LaneControl> {
+        quench_runtime::staged::step_element(&mut Concrete::new(std::ptr::null()), self, operation)
     }
 
     /// The value of `register` as the row reads it: a proven int32 operand re-tagged (`LaneFrame::read_value`), else
@@ -168,5 +184,40 @@ impl<const ACC: u8> Frame<Concrete> for OperatorFrame<ACC> {
     #[inline(always)]
     fn object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
         self.decisions()?.records()
+    }
+}
+
+/// An element read plans no property access.
+impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for OperatorFrame<ACC> {
+    type Plans = quench_runtime::staged::NoPlans;
+
+    fn plans(&self) -> quench_runtime::staged::NoPlans {
+        quench_runtime::staged::NoPlans
+    }
+
+    /// The host read is the row's miss sibling.
+    #[inline(always)]
+    fn reads_index_host(&self) -> bool {
+        false
+    }
+}
+
+/// An element read addresses the lane heap's array records and reads every backing in place, as values.
+impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for OperatorFrame<ACC> {
+    /// The live array record table of the lane's heap.
+    #[inline(always)]
+    fn array_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
+        // SAFETY: the running lane's context and heap, live for the row.
+        Some(unsafe { vm(self.cx) }.heap_reads().live_array_records() as u64)
+    }
+
+    #[inline(always)]
+    fn reads_any_backing(&self) -> bool {
+        true
+    }
+
+    #[inline(always)]
+    fn typed_values(&self) -> bool {
+        true
     }
 }

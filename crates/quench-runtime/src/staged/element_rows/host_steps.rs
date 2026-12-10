@@ -1,14 +1,14 @@
 //! The element rows' host read a row takes where its dense arm leaves, decided in line before its
 //! cold call so a frame without the step never hands itself over.
 
-use super::super::{NumericFrame, NumericStage};
+use super::super::{ElementFrame, NumericStage};
 use crate::bytecode::Operand;
 
 /// `base[key]` by the VM's own element step, once the dense arm and the key's int32 left it, where
 /// the frame has one (`PropertyFrame::reads_index_host`): a frame without leaves here, in line, so
 /// the cold step never takes it.
 #[inline(always)]
-pub(super) fn read_host<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn read_host<S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     object: S::Word,
@@ -24,7 +24,7 @@ pub(super) fn read_host<S: NumericStage, F: NumericFrame<S>>(
 /// `read_host`'s step.
 #[cfg_attr(not(stencil_build), cold, inline(never))]
 #[cfg_attr(stencil_build, inline(always))]
-fn index_host_read<S: NumericStage, F: NumericFrame<S>>(
+fn index_host_read<S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     object: S::Word,

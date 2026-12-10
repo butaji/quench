@@ -169,6 +169,8 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
         };
         let step = if const { literal_row(LaneFields::<OP>::OPCODE) } {
             literal_step::<OP, ACC, FLAG_UNREAD>(cx, r, ip, view, operation)
+        } else if const { element_read_row(LaneFields::<OP>::OPCODE) } {
+            operator_frame::<OP, ACC>(cx, r, ip, view, false).step_element(operation)
         } else {
             let mut frame = row_frame::<OP, ACC, FLAG_UNREAD>(cx, r, ip, i, view);
             if let Some(leaf) = const { return_form(MISS) } {
