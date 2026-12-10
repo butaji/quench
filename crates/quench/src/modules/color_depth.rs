@@ -1,7 +1,5 @@
-//! `getColorDepth(env)` and `shouldColorize(stream)` (internal/tty.js, internal/util/colors.js)
-//! on a Unix platform, over any environment. It uses `core` alone: the runtime's `tty` module
-//! reads a JavaScript object through it, and a strict image (`aot::strict`) links the same
-//! source to answer, as it starts, the color question its build-time run asked.
+//! `getColorDepth(env)` (internal/tty.js) on a Unix platform, over any environment. It uses
+//! `core` alone: the runtime's `tty` module reads a JavaScript object through it.
 
 /// The color depths `getColorDepth` reports: bits per color.
 pub(crate) const COLORS_2: f64 = 1.0;
