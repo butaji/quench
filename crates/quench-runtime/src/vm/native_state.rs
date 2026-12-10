@@ -13,11 +13,6 @@ pub struct NativeState {
     pub(super) stack_frames: Vec<(usize, String)>,
     /// Emptied root lists of finished native calls, reused by the next `NativeContext`.
     pub(crate) root_lists: Vec<Vec<RootId>>,
-    /// Idle JS entry contexts, one per nesting level reached: an entry takes one and a
-    /// reentrant entry under it another, so nested native calls allocate none.
-    #[allow(clippy::vec_box)]
-    #[cfg_attr(not(feature = "native-execution"), allow(dead_code))]
-    pub(super) js_contexts: Vec<Box<crate::vm::engine_types::CallContext>>,
     /// The environments native Wasm code holds across its calls into other instances.
     pub roots: Box<crate::vm::engine_types::NativeRoots>,
     pub execution_rejections: u64,
@@ -49,7 +44,6 @@ impl NativeState {
             table: Default::default(),
             stack_frames: vec![],
             root_lists: vec![],
-            js_contexts: Vec::new(),
             roots: crate::vm::engine_types::NativeRoots::new(),
             execution_rejections: 0,
             js_tier_pending: FxHashMap::default(),

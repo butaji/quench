@@ -217,16 +217,6 @@ fn initialize_local<S: NumericStage, F: NumericFrame<S>>(
     }
 }
 
-/// `local_step_of` for any operation.
-#[inline(always)]
-fn local_step<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    local_step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
-}
-
 /// `IncDecLocal`: the `++` (or `--`) of `source` written to frame local `local`, by the Number step of an
 /// int32 or binary64 operand, else the VM's update (`Frame::general_update`). Defines the updated value.
 #[inline(always)]

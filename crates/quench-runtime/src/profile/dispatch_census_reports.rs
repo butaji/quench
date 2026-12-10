@@ -256,6 +256,7 @@ impl Profile {
 }
 
 /// Prints the `"name":count` members of one released program's opcode counts.
+#[cfg(feature = "profile-aggregate")]
 fn eprint_opcode_counts<T: std::fmt::Display>(opcodes: &[T]) {
     for (index, count) in opcodes.iter().enumerate() {
         if index != 0 {

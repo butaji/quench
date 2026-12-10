@@ -1045,8 +1045,6 @@ magic crates/quench/src/modules/webstreams_shared_vm/transform.rs::construct 1
 magic crates/quench/src/modules/zlib_native_shared_vm.rs::params 1
 magic crates/quench/src/modules/zlib_native_zstd.rs::Codec::write 1
 magic crates/quench/src/shared_run.rs::guest_call_limit 2
-magic crates/quench-runtime/examples/native_publication.rs::executable_anonymous_bytes 3
-magic crates/quench-runtime/examples/native_publication.rs::median 1
 magic crates/quench-runtime/src/bigint.rs::parse_string 3
 magic crates/quench-runtime/src/bigint/digits.rs::div_rem_digits 2
 magic crates/quench-runtime/src/bigint/value.rs::JsBigInt::fmt 1

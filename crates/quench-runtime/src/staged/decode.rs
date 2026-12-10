@@ -26,22 +26,13 @@ impl DecodeContext<'static> {
 }
 
 impl<'a> DecodeContext<'a> {
-    /// The method sites of `program`; its constants are the tier's to type
-    /// (`of_constants`), so a `LoadConst` decodes only where the tier gives them.
+    /// The method sites of `program`; its constants are the tier's to type,
+    /// so a `LoadConst` decodes only where the tier gives them.
     pub fn of(program: &'a ResidualProgram) -> Self {
         Self {
             constants: &[],
             constant_at: None,
             method_sites: &program.method_sites,
-        }
-    }
-
-    /// Only the constants `constants`.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) const fn of_constants(constants: &'a [Constant]) -> Self {
-        DecodeContext {
-            constants,
-            ..DecodeContext::EMPTY
         }
     }
 

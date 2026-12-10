@@ -25,9 +25,6 @@ pub(super) struct Scope {
     pub(super) constant_atoms: Vec<Option<u32>>,
     /// Each `null`, `undefined` or Boolean constant's type, by constant index.
     pub(super) immediates: Vec<Option<Type>>,
-    /// Each nested field lookup's last field (`FieldSite`: `base.first.second`, or `base.first`): the field
-    /// its read delivers, by site index; `None` for a site with a sink, which stores rather than reads.
-    pub(super) site_reads: Vec<Option<u32>>,
     /// Each nested field lookup's base and fields (`base.first.second`), by site index, which a read's
     /// classes follow field by field (`effects::member_type`); `None` for a site with a sink.
     pub(super) site_paths: Vec<Option<(FieldBase, u32, Option<u32>)>>,
@@ -49,7 +46,6 @@ impl Scope {
                 .map(|atom| atom as u32),
             constant_atoms: string_constant_atoms(program),
             immediates: immediate_types(program),
-            site_reads: field_site_reads(program),
             site_paths: field_site_paths(program),
             root_globals: root_global_slots(program),
         }
@@ -131,18 +127,6 @@ fn immediate_types(program: &ResidualProgram) -> Vec<Option<Type>> {
             Constant::Undefined => Some(Type::language(ValueType::Undefined)),
             Constant::Boolean(_) => Some(Type::language(ValueType::Boolean)),
             _ => None,
-        })
-        .collect()
-}
-
-fn field_site_reads(program: &ResidualProgram) -> Vec<Option<u32>> {
-    program
-        .field_sites
-        .iter()
-        .map(|site| {
-            site.sink
-                .is_none()
-                .then(|| site.second.map_or(site.first.0, |(atom, _)| atom))
         })
         .collect()
 }

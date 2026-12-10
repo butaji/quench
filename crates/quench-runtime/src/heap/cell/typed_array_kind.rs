@@ -28,13 +28,11 @@ macro_rules! for_each_typed_array {
 pub(crate) use for_each_typed_array;
 
 #[quench_macros::test_visible]
-/// What one typed-array kind is: its constructor intrinsic, that constructor's name and the
-/// element width in bytes.
+/// What one typed-array kind is: its constructor intrinsic and that constructor's name.
 pub struct TypedArrayRow {
     pub(crate) kind: TypedArrayKind,
     pub(crate) native: Native,
     pub(crate) name: &'static str,
-    pub(crate) width: usize,
 }
 
 /// The typed-array kinds, one row each, in [`TypedArrayKind`] order.
@@ -43,73 +41,61 @@ pub const TYPED_ARRAYS: [TypedArrayRow; TypedArrayKind::COUNT] = [
         kind: TypedArrayKind::Uint8,
         native: Native::Uint8Array,
         name: "Uint8Array",
-        width: TypedArrayKind::Uint8.width(),
     },
     TypedArrayRow {
         kind: TypedArrayKind::Uint8Clamped,
         native: Native::Uint8ClampedArray,
         name: "Uint8ClampedArray",
-        width: TypedArrayKind::Uint8Clamped.width(),
     },
     TypedArrayRow {
         kind: TypedArrayKind::Uint16,
         native: Native::Uint16Array,
         name: "Uint16Array",
-        width: TypedArrayKind::Uint16.width(),
     },
     TypedArrayRow {
         kind: TypedArrayKind::Uint32,
         native: Native::Uint32Array,
         name: "Uint32Array",
-        width: TypedArrayKind::Uint32.width(),
     },
     TypedArrayRow {
         kind: TypedArrayKind::Int8,
         native: Native::Int8Array,
         name: "Int8Array",
-        width: TypedArrayKind::Int8.width(),
     },
     TypedArrayRow {
         kind: TypedArrayKind::Int16,
         native: Native::Int16Array,
         name: "Int16Array",
-        width: TypedArrayKind::Int16.width(),
     },
     TypedArrayRow {
         kind: TypedArrayKind::Int32,
         native: Native::Int32Array,
         name: "Int32Array",
-        width: TypedArrayKind::Int32.width(),
     },
     TypedArrayRow {
         kind: TypedArrayKind::BigInt64,
         native: Native::BigInt64Array,
         name: "BigInt64Array",
-        width: TypedArrayKind::BigInt64.width(),
     },
     TypedArrayRow {
         kind: TypedArrayKind::BigUint64,
         native: Native::BigUint64Array,
         name: "BigUint64Array",
-        width: TypedArrayKind::BigUint64.width(),
     },
     TypedArrayRow {
         kind: TypedArrayKind::Float16,
         native: Native::Float16Array,
         name: "Float16Array",
-        width: TypedArrayKind::Float16.width(),
     },
     TypedArrayRow {
         kind: TypedArrayKind::Float32,
         native: Native::Float32Array,
         name: "Float32Array",
-        width: TypedArrayKind::Float32.width(),
     },
     TypedArrayRow {
         kind: TypedArrayKind::Float64,
         native: Native::Float64Array,
         name: "Float64Array",
-        width: TypedArrayKind::Float64.width(),
     },
 ];
 

@@ -32,7 +32,6 @@ tier-stress = ["quench-runtime/tier-stress", "quench-layers/tier-stress"]
 profile-allocator = ["quench-runtime/profile-allocator", "quench-layers/profile-allocator"]
 
 [dependencies]
-quench-js-check = { path = "../quench-js-check" }
 quench-runtime = { path = "../quench-runtime", default-features = false }
 quench-regexp = { path = "../quench-regexp" }
 quench-layers = { path = "../quench-layers", default-features = false }

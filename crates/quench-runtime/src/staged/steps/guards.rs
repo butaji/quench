@@ -152,13 +152,3 @@ fn guard_stores_held_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         }
     }
 }
-
-/// `guard_step_of` for any operation.
-#[inline(always)]
-fn guard_step<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    guard_step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
-}

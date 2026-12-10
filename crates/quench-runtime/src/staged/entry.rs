@@ -137,6 +137,7 @@ fn plain_slot<S: Stage>(
 
 /// A field read through two cache entries: the first names a value the second entry's site reads from.
 #[inline(always)]
+#[cfg(any(stencil_build, test))]
 pub(crate) fn site_chain<S: Stage>(
     stage: &mut S,
     (entries, records, functions): (S::Word, S::Word, S::Word),
@@ -235,6 +236,7 @@ fn own_entry_value<S: Stage>(
 /// entry's slot. `None` (leaving at `miss`) for any other receiver, link or holder, so a changed
 /// prototype is a miss.
 #[inline(always)]
+#[cfg(any(stencil_build, test))]
 fn holder_entry_value<S: Stage>(
     stage: &mut S,
     records: S::Word,
@@ -340,6 +342,7 @@ pub(crate) fn shape_link_matches<S: Stage>(
 /// `None` (leaving at `miss`) where the word is no direct object or the entry is no entry for
 /// the record (`own_entry_value`, `holder_entry_value`).
 #[inline(always)]
+#[cfg(any(stencil_build, test))]
 fn site_read_in<S: Stage>(
     stage: &mut S,
     (entries, records, functions): (S::Word, S::Word, S::Word),
@@ -364,6 +367,7 @@ fn site_read_in<S: Stage>(
 /// `NATIVE_FUNCTION_LAYOUT.object_offset`), which a cache entry keys by its shape as any object's.
 /// `None` (leaving at `miss`) for any other word.
 #[inline(always)]
+#[cfg(any(stencil_build, test))]
 fn readable_record<S: Stage>(
     stage: &mut S,
     (records, functions): (S::Word, S::Word),
@@ -445,6 +449,7 @@ pub(crate) fn site_own_chain<S: Stage>(
 /// offset is the row's only per-site operand, so a site is read as the interpreter's cached
 /// read reads it.
 #[inline(always)]
+#[cfg(any(stencil_build, test))]
 pub(crate) fn site_read<S: Stage>(
     stage: &mut S,
     (entries, records, functions): (S::Word, S::Word, S::Word),
@@ -459,6 +464,7 @@ pub(crate) fn site_read<S: Stage>(
 /// A nested lookup's chain of two reads, `object.first.second` (`FieldLookup::Site`): the value
 /// the first entry reads is the object the second reads from, and the tables are proved once.
 #[inline(always)]
+#[cfg(stencil_build)]
 pub(crate) fn entry_word<S: Stage>(stage: &mut S, entry: S::Word, offset: S::Imm) -> S::Word {
     stage.load_site(Region::LoopEntry.readonly(), entry, offset)
 }

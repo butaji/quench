@@ -29,15 +29,6 @@ fn over_budget(windows: usize, length: usize) -> bool {
         .is_none_or(|bytes| bytes > MAX_MASK_BYTES)
 }
 
-/// Whether `function`'s root map is the conservative all-live one: its windows would exceed
-/// the byte budget.
-pub(crate) fn is_conservative(function: &Function, length: usize) -> bool {
-    over_budget(
-        usize::from(function.registers).div_ceil(RegisterSet::BITS as usize),
-        length,
-    )
-}
-
 /// The precise masks of a body past one set's width, or `None` past [`MAX_WINDOWS`].
 pub(super) fn masked(
     function: &Function,

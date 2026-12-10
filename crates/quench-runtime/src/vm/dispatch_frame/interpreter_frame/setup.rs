@@ -28,8 +28,6 @@ impl<'a> InterpreterFrame<'a> {
             locals_len,
             environment_function,
             raised: None,
-            stashed: Value::UNDEFINED,
-            resume: None,
             allow_inline_calls,
             pushed: None,
             instruction,

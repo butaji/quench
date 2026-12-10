@@ -287,17 +287,8 @@ impl Vm {
         Some(value)
     }
 
-    /// Whether the site has an inherited entry (`inherited_field_hit`).
-    pub(in crate::vm) fn field_site_inherited(&self, site: u16) -> bool {
-        self.field
-            .inherited_indices
-            .get(self.field_cache_index(site))
-            != NO_INHERITED_FIELD
-    }
-
-    /// The entry tier of a single-read site, in the order the four `field_site_*` predicates
-    /// test it: an accessor, the megamorphic entries, a prototype holder, then an inherited
-    /// entry, else the primary own entry. The site's cache index is derived once, so each
+    /// The entry tier of a single-read site, tested in order: an accessor, the megamorphic
+    /// entries, a prototype holder, then an inherited entry, else the primary own entry. The site's cache index is derived once, so each
     /// table is read at the same index without re-deriving the active cache layout.
     pub fn field_site_tier(&self, site: u16) -> crate::vm::engine_types::FieldSiteTier {
         use crate::vm::engine_types::FieldSiteTier;
@@ -315,24 +306,11 @@ impl Vm {
         }
     }
 
-    /// Whether a read at the site met an accessor it cached (`cached_field_getter`).
-    pub(in crate::vm) fn field_site_getter(&self, site: u16) -> bool {
-        self.field
-            .accessor_indices
-            .get(self.field_cache_index(site))
-            != NO_ACCESSOR_FIELD
-    }
-
     /// Whether the site's primary entry names a prototype holder (`primary_holder_field_hit`).
     /// Whether the site cached no entry yet: its first read has not recorded one.
     #[inline]
     pub fn field_site_empty(&self, site: u16) -> bool {
         let entry = self.field.caches.get(self.field_cache_index(site));
         entry.receiver == EMPTY_CACHE.receiver && entry.holder == EMPTY_CACHE.holder
-    }
-
-    /// Whether the site's primary entry is a prototype's (`FieldSiteTier::Holder`).
-    pub(in crate::vm) fn field_site_holder(&self, site: u16) -> bool {
-        self.field.caches.get(self.field_cache_index(site)).holder != NO_FIELD_HOLDER
     }
 }

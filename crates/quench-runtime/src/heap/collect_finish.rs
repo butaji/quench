@@ -12,6 +12,7 @@ const NARROW_PASS_GROWTH_SHARE: usize = 8;
 /// Full collections after which a narrow pass runs whatever the growth (`narrow_pass`).
 const NARROW_PASS_FULL_INTERVAL: u32 = 8;
 /// The `sweep_phase_nanos` slot of the compaction phase, after the slot and record phases.
+#[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
 const SWEEP_PHASE_COMPACTION: usize = 2;
 
 /// The mark and sweep times of a traced collection, in microseconds: the mark, then the sweep.

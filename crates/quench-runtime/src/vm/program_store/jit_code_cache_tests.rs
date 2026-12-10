@@ -3,7 +3,6 @@ use super::{
     JitArtifactKind, JitCodeCacheBudget, WASM_JIT_MAX_BASELINE_MAPPED_BYTES,
     WASM_JIT_MAX_TIER_MAPPED_BYTES, WASM_JIT_MAX_TIER_ROOTS,
 };
-use crate::vm::tier_policy::TierRows;
 
 #[test]
 fn wasm_module_compiles_whole_once_its_work_or_time_says_it_runs_long() {
@@ -81,30 +80,5 @@ fn jit_tier_manager_rejects_cross_frontend_state_for_one_program() {
     assert!(wasm_tiers.wasm_mut_or_default(4).is_some());
     assert!(!wasm_tiers.js_insert(3, super::JsTierState::Unsupported));
     assert_eq!(wasm_tiers.wasm_values().count(), 1);
-    assert_eq!(
-        wasm_tiers.note_js_entry(TierRows::Measured.table(), 3, true, true, 0, true),
-        super::JsEntryStep::Count
-    );
 }
 
-#[test]
-fn jit_tier_manager_owns_frontend_promotion_transitions() {
-    let mut js_tiers = super::JitTierManager::default();
-    let first = js_tiers.note_js_entry(TierRows::Measured.table(), 1, true, true, 0, true);
-    assert_eq!(first, super::JsEntryStep::PromoteAndCompile);
-    assert!(matches!(
-        js_tiers.js(1),
-        Some(super::JsTierState::PromotionPending)
-    ));
-
-    let mut wasm_tiers = super::JitTierManager::default();
-    for _ in 1..TierRows::Measured.table().wasm.promotion_entries {
-        assert!(!wasm_tiers.note_wasm_entry(TierRows::Measured.table(), 2, false));
-    }
-    assert!(wasm_tiers.note_wasm_entry(TierRows::Measured.table(), 2, false));
-    assert!(!wasm_tiers.note_wasm_entry(TierRows::Measured.table(), 2, false));
-    assert!(matches!(
-        wasm_tiers.wasm(2),
-        Some(super::WasmTierState::Attempted)
-    ));
-}

@@ -157,7 +157,6 @@ pub(crate) const NO_REALM_BINDING: u16 = u16::MAX;
 pub(crate) const INLINE_OBJECT_SITE_ATOMS: usize = 2;
 pub use crate::units::MAX_ARRAY_LENGTH;
 
-pub(crate) use crate::typed_ir::BindingTime;
 
 mod denotation;
 mod op_catalog;

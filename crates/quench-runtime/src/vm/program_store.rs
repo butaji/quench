@@ -153,7 +153,6 @@ use crate::vm::tier_policy::{
     WASM_MODULE_WEIGHED_FUNCTIONS,
 };
 
-mod entry_calls;
 mod js_jit_call_sites;
 mod js_jit_entry_records;
 mod js_tier_state;
@@ -319,13 +318,6 @@ impl JitCodeCacheBudget {
 
 #[derive(Clone)] // AUDIT(TOD-2542 #45) open work order (do it, then delete this comment; never delete it unfixed): delete this parallel tier enum; use the one TierState transition table in vm/tier_machine.rs for JS tiers.
 pub enum JsTierState {
-    Hot {
-        observations: u8,
-        numeric: u8,
-    },
-    /// The numeric profile passed its look, so wait for a numeric entry before
-    /// compiling the specialized artifact.
-    PromotionPending,
     Rejected {
         entries: u64,
         reason: &'static str,
@@ -334,27 +326,6 @@ pub enum JsTierState {
     /// bytecode lowers to the same code), so a retry only repeats the compile.
     Unsupported,
     Compiled(Rc<crate::vm::engine_types::CompiledJsFunction>),
-}
-
-/// What one entry of a function does past counting it: whether it promotes the function's
-/// tier state (a diagnostic event) and whether it compiles the function now. All four occur:
-/// a pending numeric promotion compiles at a later numeric entry without promoting again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum JsEntryStep {
-    Count,
-    Promote,
-    Compile,
-    PromoteAndCompile,
-}
-
-impl JsEntryStep {
-    fn promotes(self) -> bool {
-        matches!(self, Self::Promote | Self::PromoteAndCompile)
-    }
-
-    fn compiles(self) -> bool {
-        matches!(self, Self::Compile | Self::PromoteAndCompile)
-    }
 }
 
 /// One tier-state table per program, indexed by function. Frontend-specific transitions and
@@ -832,10 +803,6 @@ pub struct ProgramStore {
     /// Whether the lane prologue specializes a declined function into a frameless lane
     /// body (`Vm::compile_lane_method`).
     js_jit_lane_methods_enabled: bool,
-    /// The warming-entry clock a lane body's `recurrent` reads: one tick per entry a warming
-    /// body counts, program-wide. A plain cell of the store the lane already reaches, where a
-    /// thread-local read costs a `tlv_get_addr` call on every entry.
-    warming_ticks: std::cell::Cell<u32>,
     #[cfg(any(test, feature = "test-support"))]
     js_entry_specializations_enabled: bool,
     js_jit_dataview_float64_get_entries: u64,
@@ -894,7 +861,6 @@ impl Default for ProgramStore {
                 || crate::trace::Channel::Census.on())
             .then(FxHashMap::default),
             js_jit_lane_methods_enabled: tiers.stress,
-            warming_ticks: std::cell::Cell::new(0),
             #[cfg(any(test, feature = "test-support"))]
             js_entry_specializations_enabled: true,
             js_jit_dataview_float64_get_entries: 0,
@@ -969,15 +935,6 @@ fn write_json_string(output: &mut impl std::io::Write, value: &str) -> std::io::
         }
     }
     write!(output, "\"")
-}
-
-fn numeric_promotion_decision(tiers: &Tiers, numeric: u8, observations: u8) -> Option<bool> {
-    let minimum = tiers
-        .js_function
-        .promotion_looks
-        .iter()
-        .find_map(|(look, minimum)| (*look == observations).then_some(*minimum))?;
-    Some(numeric >= minimum)
 }
 
 /// Count one view-less run of a function; true once its deferred runs are complete.

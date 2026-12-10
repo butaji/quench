@@ -21,7 +21,7 @@ use super::namespace_ast;
 use oxc_allocator::{Allocator, Box as ArenaBox, TakeIn, Vec as ArenaVec};
 use oxc_ast::ast::*;
 use oxc_ast_visit::{VisitMut, walk_mut};
-use oxc_span::{GetSpan, SourceType, Span};
+use oxc_span::{GetSpan, Span};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::bytecode::{DeclaredKind, DeclaredTypes, EnumConstant};
@@ -114,25 +114,8 @@ pub(super) enum Export<'n> {
 type Produced<'a> = (Statement<'a>, bool);
 
 impl<'a> Admit<'a, '_> {
-    fn keyword(&self) -> &'static str {
-        if self.lexical { "let" } else { "var" }
-    }
-
     fn declare(&mut self, kind: DeclaredKind, name: Option<&str>, span: Span) {
         self.declarations.declare(kind, name, span);
-    }
-
-    /// JavaScript statements of `text`, at `span` of the typed source.
-    fn javascript(&self, text: &str, span: Span) -> ArenaVec<'a, Statement<'a>> {
-        let text = self.allocator.alloc_str(text);
-        let parsed = oxc_parser::Parser::new(self.allocator, text, SourceType::mjs()).parse();
-        debug_assert!(
-            parsed.diagnostics.is_empty(),
-            "admitted TypeScript emits valid JavaScript: {text}"
-        );
-        let mut program = parsed.program;
-        SetSpans(span).visit_program(&mut program);
-        program.body
     }
 
     /// Admit a statement list (of a namespace body when `namespace` names it).
@@ -289,15 +272,6 @@ impl<'a> Admit<'a, '_> {
     }
 }
 
-fn qualified_text(name: &TSQualifiedName<'_>) -> String {
-    let left = match &name.left {
-        TSTypeName::IdentifierReference(identifier) => identifier.name.to_string(),
-        TSTypeName::QualifiedName(left) => qualified_text(left),
-        TSTypeName::ThisExpression(_) => "this".to_owned(),
-    };
-    format!("{left}.{}", name.right.name)
-}
-
 fn bound_names(declaration: &Declaration<'_>) -> Vec<String> {
     match declaration {
         Declaration::VariableDeclaration(variables) => variables
@@ -313,42 +287,6 @@ fn bound_names(declaration: &Declaration<'_>) -> Vec<String> {
             class.id.iter().map(|id| id.name.to_string()).collect()
         }
         _ => Vec::new(),
-    }
-}
-
-/// Replace the placeholders `$$quench_ts_<n>` of generated statements with `values[n]`.
-fn fill<'a>(statements: &mut ArenaVec<'a, Statement<'a>>, values: Vec<Expression<'a>>) {
-    struct Fill<'a> {
-        values: Vec<Option<Expression<'a>>>,
-    }
-    impl<'a> VisitMut<'a> for Fill<'a> {
-        fn visit_expression(&mut self, expression: &mut Expression<'a>) {
-            if let Expression::Identifier(identifier) = expression
-                && let Some(index) = identifier
-                    .name
-                    .strip_prefix("$$quench_ts_")
-                    .and_then(|n| n.parse::<usize>().ok())
-                && let Some(value) = self.values.get_mut(index).and_then(Option::take)
-            {
-                *expression = value;
-                return;
-            }
-            walk_mut::walk_expression(self, expression);
-        }
-    }
-    let mut fill = Fill {
-        values: values.into_iter().map(Some).collect(),
-    };
-    for statement in statements.iter_mut() {
-        fill.visit_statement(statement);
-    }
-}
-
-struct SetSpans(Span);
-
-impl<'a> VisitMut<'a> for SetSpans {
-    fn visit_span(&mut self, span: &mut Span) {
-        *span = self.0;
     }
 }
 

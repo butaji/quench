@@ -144,6 +144,7 @@ pub(super) fn encode_compact_program(program: &super::ResidualProgram) -> (Vec<u
 
 /// An entry program's cached form (`ResidualProgram::encode_trusted`): the lossless encoding
 /// under the program's own atom ids, which seed the VM's, followed by its checksum.
+#[cfg(any(test, feature = "test-support"))]
 pub(super) fn encode_trusted_program(program: &super::ResidualProgram) -> Vec<u8> {
     // Call sites stay as they are: frozen here, they cost every run that writes its program a
     // second parse (with tokens, a parser of its own that no other path runs: P1 int_loop, cold
@@ -175,6 +176,7 @@ pub(super) fn region_start(encoding: &[u8]) -> Result<usize, String> {
 
 /// `encode_trusted_program`'s bytes, decoded once their checksum holds; the caller proves the
 /// program valid, as this build's compiler output.
+#[cfg(any(test, feature = "test-support"))]
 pub(super) fn decode_trusted_program(
     bytes: super::KeptBytes,
 ) -> Result<super::ResidualProgram, String> {

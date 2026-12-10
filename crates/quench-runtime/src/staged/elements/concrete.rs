@@ -3,12 +3,12 @@
 
 use super::super::Concrete;
 use super::backing::{any_backing_element, array_backing, array_length, writable_backing};
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(test)]
 use super::write::replace_element;
 use super::write::{append_in_room, other, recount, replace_uncounted_element};
 use super::*;
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(test)]
 /// The interpreter's reading of `replace_element` at `index` of the backing whose first value
 /// `values` addresses.
 ///

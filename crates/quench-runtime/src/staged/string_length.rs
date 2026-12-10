@@ -143,6 +143,7 @@ fn unit_count<S: Stage>(
 /// A flat string's units as the words a row reads: the address of the first, how many there
 /// are, and whether each is two bytes (one) or one (zero).
 #[derive(Clone, Copy)]
+#[cfg(stencil_build)]
 pub(crate) struct FlatString<W> {
     pub(crate) units: W,
     pub length: W,
@@ -152,6 +153,7 @@ pub(crate) struct FlatString<W> {
 /// The flat string `value` names among the string records at `record_base`: its units, length
 /// and width, read from its record (`flat_record`), or `None` (leaving at `miss`) where that leaves.
 #[inline(always)]
+#[cfg(stencil_build)]
 pub(crate) fn flat_string<S: Stage>(
     stage: &mut S,
     record_base: S::Word,

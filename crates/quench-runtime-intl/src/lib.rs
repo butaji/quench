@@ -1,4 +1,4 @@
-#![allow(dead_code, private_interfaces)]
+#![allow(private_interfaces)]
 
 pub mod dispatch;
 pub mod intl_collator;

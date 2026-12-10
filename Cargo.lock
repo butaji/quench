@@ -2133,7 +2133,6 @@ dependencies = [
  "oxc_syntax",
  "pkg-config",
  "quench-alloc",
- "quench-js-check",
  "quench-layers",
  "quench-regexp",
  "quench-runtime",
@@ -2209,16 +2208,6 @@ dependencies = [
  "icu_provider",
  "quench-temporal",
  "unicode-normalization",
-]
-
-[[package]]
-name = "quench-js-check"
-version = "0.1.0"
-dependencies = [
- "oxc_allocator",
- "oxc_parser",
- "oxc_span",
- "syn 2.0.119",
 ]
 
 [[package]]

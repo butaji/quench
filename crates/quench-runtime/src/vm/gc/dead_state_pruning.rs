@@ -87,18 +87,6 @@ impl Vm {
         *self.program.lowered_tier0.get_mut() = lowered;
     }
 
-    /// A home stays reachable through its environment; entries of swept environments go
-    /// before their slots can name new cells.
-    pub(super) fn prune_dead_private_homes(&mut self) {
-        let heap = &self.heap;
-        self.private
-            .homes
-            .retain(|key, _| heap.is_live(key.environment));
-        self.private
-            .site_homes
-            .prune_dead(|value| heap.is_live(value));
-    }
-
     /// Forgets the callees a sweep freed in the parked and spare lane stacks, and retires the
     /// watches of prototype hints whose holder died.
     pub(super) fn forget_dead_parked_lanes_and_hints(&mut self) {

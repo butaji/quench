@@ -129,19 +129,6 @@ impl LaneActivations {
         self.base.wrapping_add(depth)
     }
 
-    /// The innermost activation, read from the top address: no length is derived.
-    #[inline(always)]
-    pub(super) fn last(&self) -> Option<&Activation> {
-        // SAFETY: a non-empty region's activation below `top` is initialized.
-        (!self.is_empty()).then(|| unsafe { &*self.top.sub(1) })
-    }
-
-    #[inline(always)]
-    pub(super) fn last_mut(&mut self) -> Option<&mut Activation> {
-        // SAFETY: as `last`, and `&mut self` is the only access.
-        (!self.is_empty()).then(|| unsafe { &mut *self.top.sub(1) })
-    }
-
     /// Drops the innermost activation, which holds no drop glue; its slot stays as it is,
     /// unread by the region, until the next push.
     ///

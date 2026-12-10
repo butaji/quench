@@ -181,16 +181,6 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
     Step::Control(frame.branch(stage, taken))
 }
 
-/// `step_of` for any operation.
-#[inline(always)]
-pub(super) fn step<S: NumericStage, F: ArithFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
-}
-
 /// Whether `comparison` of `operands` holds, for a jump that `negate`s it; `None` where only the
 /// interpreter decides it.
 #[inline(always)]
