@@ -48,6 +48,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
             self.hand(instruction);
             return Ok(());
         }
+        if self.unreached(&state, instruction) {
+            self.trap();
+            self.provenance.folded += 1;
+            return Ok(());
+        }
         if self.kind_jump(pc, &state, instruction)? {
             self.hand(instruction);
             return Ok(());

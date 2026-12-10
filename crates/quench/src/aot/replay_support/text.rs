@@ -167,6 +167,84 @@ fn is_ascii(bytes: &[u8]) -> bool {
 /// `undefined`'s word (`closed_code::UNDEFINED_WORD`): it and `null`'s 0 lie below every string value's address.
 const UNDEFINED_WORD: usize = 1;
 
+/// The order of the string values at `left` and `right` by their UTF-16 units (ECMA-262 IsLessThan of two strings):
+/// -1, 0 or 1. Their UTF-8 bytes order as their code points do, so the order is the first differing code point's, by
+/// its first unit (`utf16_key`), else the shorter's first.
+///
+/// # Safety
+/// Each must address a string value: its length word, then that many bytes of UTF-8 text.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quench_strings_order(left: *const u8, right: *const u8) -> i32 {
+    // SAFETY: the caller's contract.
+    unsafe {
+        let count = |string: *const u8| string.cast::<usize>().read_unaligned() & !STRING_NON_ASCII;
+        let (a, b) = (left.add(STRING_LENGTH_BYTES), right.add(STRING_LENGTH_BYTES));
+        let (a_count, b_count) = (count(left), count(right));
+        let common = a_count.min(b_count);
+        let mut at = 0;
+        while at < common && *a.add(at) == *b.add(at) {
+            at += 1;
+        }
+        if at == common {
+            return a_count.cmp(&b_count) as i32;
+        }
+        // Equal bytes before `at` end equal code points, so both differ within one code point's bytes.
+        while at > 0 && *a.add(at) & CONTINUATION_MASK == CONTINUATION_TAG {
+            at -= 1;
+        }
+        utf16_key(code_point(a.add(at))).cmp(&utf16_key(code_point(b.add(at)))) as i32
+    }
+}
+
+/// A UTF-8 continuation byte's tag under its mask, and a lead byte's payload masks by the sequence's length.
+const CONTINUATION_MASK: u8 = 0xC0;
+const CONTINUATION_TAG: u8 = 0x80;
+const CONTINUATION_PAYLOAD: u32 = 0x3F;
+const CONTINUATION_SHIFT: u32 = 6;
+const TWO_BYTE_LEAD: u8 = 0xE0;
+const THREE_BYTE_LEAD: u8 = 0xF0;
+const TWO_BYTE_PAYLOAD: u32 = 0x1F;
+const THREE_BYTE_PAYLOAD: u32 = 0x0F;
+const FOUR_BYTE_PAYLOAD: u32 = 0x07;
+
+/// The code point whose UTF-8 sequence starts at `bytes`.
+///
+/// # Safety
+/// `bytes` addresses a whole UTF-8 sequence.
+unsafe fn code_point(bytes: *const u8) -> u32 {
+    // SAFETY: the caller's contract.
+    unsafe {
+        let lead = *bytes;
+        let (continuations, payload) = match lead {
+            _ if lead < CONTINUATION_TAG => return u32::from(lead),
+            _ if lead < TWO_BYTE_LEAD => (1, TWO_BYTE_PAYLOAD),
+            _ if lead < THREE_BYTE_LEAD => (2, THREE_BYTE_PAYLOAD),
+            _ => (3, FOUR_BYTE_PAYLOAD),
+        };
+        let mut point = u32::from(lead) & payload;
+        for at in 1..=continuations {
+            point = point << CONTINUATION_SHIFT | u32::from(*bytes.add(at)) & CONTINUATION_PAYLOAD;
+        }
+        point
+    }
+}
+
+/// The first unit's surrogates, the Basic Multilingual Plane's end, and how far a key moves the BMP's units past the
+/// surrogates above every supplementary code point's key.
+const SURROGATES: u32 = 0xD800;
+const SUPPLEMENTARY: u32 = 0x1_0000;
+const PAST_SURROGATES: u32 = 0x10_0000;
+
+/// A key that orders code points as their UTF-16 units do: below the surrogates a unit is the code point; a
+/// supplementary code point's high surrogate is in `0xD800..0xDC00`, below the units from `0xE000`.
+fn utf16_key(point: u32) -> u32 {
+    match point {
+        _ if point < SURROGATES => point,
+        _ if point >= SUPPLEMENTARY => SURROGATES + (point - SUPPLEMENTARY),
+        _ => point + PAST_SURROGATES,
+    }
+}
+
 /// Whether the string values at `left` and `right` are equal: one length word (its flag a function of the bytes) and
 /// the same bytes. An absent value (`null`, `undefined`), which one of them may be, equals no string.
 ///

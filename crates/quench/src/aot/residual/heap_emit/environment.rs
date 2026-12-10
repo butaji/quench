@@ -49,7 +49,7 @@ impl Emitter<'_, '_> {
     /// side by side from the page's start), and a region's bump, which keeps words, is aligned up past one more word.
     fn aligned_record(&mut self, bytes: usize) -> ir::Value {
         const ALIGN: usize = code::CLOSURE_RECORD_ALIGN as usize;
-        if !self.kinds.region {
+        if !self.kinds.regions.function {
             return self.arena_object(bytes.next_multiple_of(ALIGN), |word| word == 0);
         }
         let bumped = self.arena_object(bytes + ALIGN - super::super::heap::FIELD_BYTES, |word| word == 0);

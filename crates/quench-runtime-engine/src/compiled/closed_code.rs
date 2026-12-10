@@ -35,7 +35,7 @@ pub use indexing::{
 };
 mod control;
 pub use control::{
-    branch, branch_below, branch_on_answer, branch_on_nullish, chosen, dispatch, jump, nonzero_or,
+    branch, branch_below, branch_on_answer, branch_on_nullish, branch_with, chosen, dispatch, jump, nonzero_or,
     ret, unreachable,
 };
 mod arithmetic;
