@@ -102,12 +102,6 @@ cached_switch! {
     pub fn refusals = "QUENCH_REFUSALS";
 }
 
-/// `QUENCH_AUDIT_WARN`: a native image whose audit finds compilation or interpretation support
-/// retained is published with a warning instead of refused (`native_link::link::audit`).
-pub(crate) fn audit_warn() -> bool {
-    named("QUENCH_AUDIT_WARN")
-}
-
 /// `QUENCH_MEMORY_PAGE_SIZE`: the page size a memory snapshot reports its slabs in, where set
 /// to a power of two.
 #[cfg(feature = "profile-memory")]

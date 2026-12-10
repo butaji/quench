@@ -14,7 +14,7 @@ pub(super) const BOOTSTRAP_WORKER_OPTION: &str = "--bootstrap-worker";
 #[cfg(unix)]
 const PRIVATE_BUILD_DIRECTORY_MODE: u32 = 0o700;
 
-const USAGE: &str = "quench compile ENTRY -o BINARY [--report FILE] [--profile experiment|release|iteration|aot-compact] [--sdk-report FILE] [--dynamic-source|--static-source] [--target-cpu x86-64-v2|x86-64-v3|armv8|armv8.2|native] [--target TRIPLE]";
+const USAGE: &str = "quench compile ENTRY -o BINARY [--report FILE] [--profile experiment|release|iteration|aot-compact] [--sdk-report FILE] [--dynamic-source|--static-source] [--target-cpu x86-64-v2|x86-64-v3|armv8|armv8.2|native] [--target TRIPLE] [--engine-for-dynamic-code]";
 const RETAINED_SUPPORT: &[&str] = &[
     "unpruned Wasm frontend dependencies",
     "unpruned Node host support",
@@ -35,6 +35,9 @@ struct Options {
     profile: String,
     support: SourceSupport,
     target: NativeTarget,
+    /// `--engine-for-dynamic-code`: a program that runs dynamic code (`residual::dynamic_code`) builds its
+    /// engine image instead of being refused. Nothing else builds one.
+    engine_for_dynamic_code: bool,
 }
 
 /// Stores `value` in `slot`, or fails with `message` when the slot already holds one.
@@ -56,6 +59,7 @@ impl Options {
         let mut support = None;
         let mut target_cpu = None;
         let mut target_triple = None;
+        let mut engine_for_dynamic_code = false;
         while let Some(argument) = arguments.next() {
             match argument.as_str() {
                 "-o" | "--output" | "--report" | "--sdk-report" => {
@@ -79,6 +83,7 @@ impl Options {
                         "source support specified more than once",
                     )?;
                 }
+                "--engine-for-dynamic-code" => engine_for_dynamic_code = true,
                 option if option.starts_with('-') => {
                     return Err(format!("unknown compile option {option}\n{USAGE}"));
                 }
@@ -98,6 +103,7 @@ impl Options {
             profile,
             support: support.unwrap_or(SourceSupport::Automatic),
             target: NativeTarget::from_names(target_cpu.as_deref(), target_triple.as_deref())?,
+            engine_for_dynamic_code,
         })
     }
 }
@@ -301,7 +307,13 @@ fn compile(options: Options) -> Result<(), String> {
             &mut report,
         ),
         jones::Verdict::Refused(reason) => {
-            report["engine_fallback"] = json!({"declined": reason});
+            // The engine compiles dynamic code at run time; it is linked only for a program that runs some, and only
+            // where the command asks for it. Every other program the projection declines is refused.
+            let dynamic = super::residual::dynamic_code(graph.files.keys().map(PathBuf::as_path));
+            let Some(dynamic) = dynamic.as_ref().filter(|_| options.engine_for_dynamic_code) else {
+                return refuse(&reason, dynamic.as_deref(), report_path.as_deref(), &mut report);
+            };
+            report["engine_image"] = json!({"declined": reason, "dynamic_code": dynamic});
             let images = EngineImage {
                 entry: &entry,
                 output: &output,
@@ -314,6 +326,26 @@ fn compile(options: Options) -> Result<(), String> {
             engine_image(&images, manifest, &mut report)
         }
     }
+}
+
+/// Refuses the program the projection declined for `reason`, with its report: the error names the reason, and
+/// the `dynamic` code it runs where it runs some (which `--engine-for-dynamic-code` builds an engine image for).
+fn refuse(
+    reason: &str,
+    dynamic: Option<&str>,
+    report_path: Option<&Path>,
+    report: &mut Value,
+) -> Result<(), String> {
+    report["status"] = json!("refused");
+    report["reason"] = json!(reason);
+    if let Some(dynamic) = dynamic {
+        report["dynamic_code"] = json!(dynamic);
+    }
+    write_report(report_path, report)?;
+    Err(match dynamic {
+        Some(dynamic) => format!("refused: {reason}; it runs {dynamic}, which --engine-for-dynamic-code builds an engine image for"),
+        None => format!("refused: {reason}"),
+    })
 }
 
 /// Publishes the pure image `staged` to `output`, with its report.

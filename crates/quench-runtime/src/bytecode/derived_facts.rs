@@ -82,3 +82,25 @@ impl FactTables for ResidualProgram {
         &self.superinstructions
     }
 }
+
+impl ResidualProgram {
+    /// The dynamic code this program runs, which only an engine compiles at run time: a direct
+    /// `eval` or a `with` statement (a function whose names do not resolve statically), or a read
+    /// of the global `eval` or `Function` (indirect eval, `new Function`). `None` where it runs none.
+    pub fn dynamic_code(&self) -> Option<&'static str> {
+        (0..self.function_count()).find_map(|index| {
+            let function = self.function(index);
+            if !function.own_names_resolve_statically(self) {
+                return Some("a direct eval or a with statement");
+            }
+            function
+                .instructions()
+                .filter(|instruction| instruction.op().loads_name())
+                .find_map(|instruction| match self.atom_name(instruction.atom_index() as usize) {
+                    Some("eval") => Some("eval"),
+                    Some("Function") => Some("the Function constructor"),
+                    _ => None,
+                })
+        })
+    }
+}

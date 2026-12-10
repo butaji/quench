@@ -215,7 +215,6 @@ impl Boot<'_> {
     fn configure(&self, runtime: &mut EntryRuntime) {
         runtime.set_execution_mode(self.mode);
         runtime.set_memory_policy(self.memory_policy);
-        crate::qimg::install(runtime);
     }
 
     fn compile(

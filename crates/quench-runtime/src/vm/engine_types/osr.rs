@@ -347,30 +347,6 @@ impl OsrFacts {
     }
 }
 
-/// The images of each program stored while recording (`start_recording`); the entry may run
-/// on a worker thread, so this is process-wide. It holds the lowered images alone: a linked
-/// image belongs to the VM (and thread) that loaded it.
-pub static RECORDED: std::sync::Mutex<Option<Recording>> = std::sync::Mutex::new(None);
-
-/// A recording: the lowering that started it, which only a build links, and its images.
-pub struct Recording {
-    pub lower: fn(&ResidualProgram) -> Result<AheadImages, String>,
-    /// The lowering of a Wasm program, from its module's binding types.
-    pub lower_wasm: fn(
-        &Vm,
-        ProgramId,
-        &ResidualProgram,
-        &[crate::WasmBindingType],
-    ) -> Result<AheadImages, String>,
-    pub images: Vec<AotImage>,
-}
-
-pub fn recorded() -> std::sync::MutexGuard<'static, Option<Recording>> {
-    RECORDED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
 /// The halves of a cell's counters word.
 pub const EVIDENCE: Evidence = Evidence {
     half_bits: u32::BITS,

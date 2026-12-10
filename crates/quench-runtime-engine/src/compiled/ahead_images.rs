@@ -1,12 +1,10 @@
 //! The ahead-of-time image of a program as a loadable file. `AheadImages` holds the program's
 //! lowered `AotImage` (`aot_image::lower`), links it into the VM that loads it
-//! (`aot_image::live::install`), and reads and writes the file (`aot_image::file`). A recording
-//! bundles the images of one run into one file.
+//! (`aot_image::live::install`), and reads and writes the file (`aot_image::file`).
 use super::lane_unit::Origin;
 use super::*;
 use crate::aot_image::{
     self, AotImage,
-    file::Words,
     live::{self, LiveImage},
 };
 #[allow(unused_imports)]
@@ -278,8 +276,6 @@ pub(crate) fn ahead_quick_ir(
     usize::try_from(bytecodes.saturating_mul(tiers.loops.ir_per_bytecode)).unwrap_or(usize::MAX)
 }
 
-use quench_runtime::vm::engine_types::recorded;
-
 #[quench_macros::ext(AheadImagesOps1)]
 impl AheadImages {
     /// How many functions the image has.
@@ -307,55 +303,6 @@ impl AheadImages {
     /// The image `to_bytes` wrote; an error names what the file lacks.
     pub fn from_bytes(file: &[u8]) -> Result<Self, String> {
         Ok(Self::of(aot_image::file::from_bytes(file)?))
-    }
-
-    /// Starts collecting the images of every program this thread stores (`finish_recording`).
-    #[cfg(feature = "jit")]
-    pub fn start_recording() {
-        *recorded() = Some(quench_runtime::vm::engine_types::Recording {
-            lower: |program| AheadImages::compile(program),
-            lower_wasm: |vm, id, program, bindings| {
-                AheadImages::compile_wasm(vm, id, program, bindings)
-            },
-            images: Vec::new(),
-        });
-    }
-
-    /// An execution-only build records no images (it carries no lowering).
-    #[cfg(not(feature = "jit"))]
-    pub fn start_recording() {}
-
-    /// What was recorded since `start_recording`, which stops.
-    pub fn finish_recording() -> Vec<AheadImages> {
-        recorded()
-            .take()
-            .map(|recording| recording.images)
-            .unwrap_or_default()
-            .into_iter()
-            .map(Self::of)
-            .collect()
-    }
-
-    /// A file of several programs' images: each as `to_bytes` wrote it, after its length.
-    pub fn bundle(all: &[AheadImages]) -> Vec<u8> {
-        let mut out = (all.len() as u32).to_le_bytes().to_vec();
-        for images in all {
-            let bytes = images.to_bytes();
-            out.extend((bytes.len() as u32).to_le_bytes());
-            out.extend(bytes);
-        }
-        out
-    }
-
-    /// The images `bundle` wrote.
-    pub fn unbundle(file: &[u8]) -> Result<Vec<AheadImages>, String> {
-        let mut words = Words(file);
-        (0..words.half()?)
-            .map(|_| {
-                let length = words.half()? as usize;
-                Self::from_bytes(words.bytes(length)?)
-            })
-            .collect()
     }
 }
 

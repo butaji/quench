@@ -131,7 +131,7 @@ impl Default for NativeTarget {
 
 impl NativeTarget {
     /// The host's CPU on the host triple: what the live JIT compiles for, and an image this
-    /// process lowers for itself (an in-process `.qimg`).
+    /// process lowers for itself.
     pub fn host() -> Self {
         Self {
             baseline: IsaBaseline::Native,

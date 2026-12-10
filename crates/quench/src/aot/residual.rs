@@ -217,6 +217,15 @@ fn specialized(entry: &Path) -> Result<quench_runtime::ResidualProgram, String> 
     specialized_source(&source, &entry.display().to_string(), module)
 }
 
+/// The dynamic code one of `files` runs (`ResidualProgram::dynamic_code`), with the file that runs it. `None` where
+/// none runs any, or a file does not compile as the residual reads it.
+pub(super) fn dynamic_code<'p>(files: impl IntoIterator<Item = &'p Path>) -> Option<String> {
+    files.into_iter().find_map(|file| {
+        let construct = specialized(file).ok()?.dynamic_code()?;
+        Some(format!("{construct} in {}", file.display()))
+    })
+}
+
 /// `source`, the text of the script `name`, specialized as an ES module where `module` says so, else as a
 /// CommonJS module; as TypeScript where its extension names it.
 fn specialized_source(

@@ -150,9 +150,11 @@ fn run_aot(config: &Config, file: &Path) -> Option<Outcome> {
         .arg("compile")
         .arg(file)
         .arg("-o")
-        .arg(&image)
-        .arg("--engine-fallback");
+        .arg(&image);
     let built = run_command(compile, config.timeout);
+    if built.code != Some(0) || !image.exists() {
+        eprintln!("{}: AOT compile refused or failed; the AOT mode is skipped", file.display());
+    }
     let outcome = (built.code == Some(0) && image.exists())
         .then(|| run_command(Command::new(&image), config.timeout));
     let _ = fs::remove_file(&image);
