@@ -294,8 +294,11 @@ impl FunctionCompiler<'_, '_> {
         let capture_global_reference = !settled && self.needs_strict_global_reference_capture(atom);
         // RHS eval can introduce a nearer binding, but PutValue must retain
         // the environment selected by the LHS. Own local slots are stable.
-        let capture_eval_reference =
-            self.dynamic_eval && !self.local_slots.contains_key(&self.resolve_lexical(atom));
+        let capture_eval_reference = self.modes.dynamic_eval
+            && !self
+                .regs
+                .local_slots
+                .contains_key(&self.resolve_lexical(atom));
         let resolve_reference =
             self.with_depth != 0 || capture_global_reference || capture_eval_reference;
         let environment = if resolve_reference {

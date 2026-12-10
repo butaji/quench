@@ -38,12 +38,12 @@ impl FunctionCompiler<'_, '_> {
         let previous = self
             .current_source_position
             .replace(self.owner.source_offset(start));
-        let start = self.next_reg;
+        let start = self.regs.next_reg;
         let result = self.expression_at_current_position(expression, debug_name);
         self.current_source_position = previous;
         // An expression hands its consumer one register: every temporary it allocated
         // besides its result is dead once it completes, and the next one reuses them.
-        self.next_reg = if result >= start { result + 1 } else { start };
+        self.regs.next_reg = if result >= start { result + 1 } else { start };
         result
     }
 
@@ -66,7 +66,7 @@ impl FunctionCompiler<'_, '_> {
         dst: Register,
     ) {
         let first_pc = self.code.len();
-        let start = self.next_reg;
+        let start = self.regs.next_reg;
         let value = self.expression_with_debug_name(expression, debug_name);
         if value == dst {
             return;
@@ -306,7 +306,7 @@ impl FunctionCompiler<'_, '_> {
     /// A read of an identifier, which is the `arguments` binding where the arguments alias names it.
     fn read_identifier(&mut self, value: &oxc_ast::ast::IdentifierReference<'_>) -> Register {
         let name = value.name.as_str();
-        self.load_name(if self.arguments_alias.as_deref() == Some(name) {
+        self.load_name(if self.modes.arguments_alias.as_deref() == Some(name) {
             ARGUMENTS
         } else {
             name
@@ -369,7 +369,7 @@ impl FunctionCompiler<'_, '_> {
         let phase = self.literal(Constant::Number(phase.runtime_value()));
         let callee = self.load_name("\0quench:dynamic-import");
         let this = self.literal(Constant::Undefined);
-        let base = self.next_reg;
+        let base = self.regs.next_reg;
         let arguments = [specifier, options, phase];
         let count = arguments.len() as u16;
         for argument in arguments {

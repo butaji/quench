@@ -1,39 +1,28 @@
 use crate::bytecode::{Function, Traits};
 
+/// The instruction counts a census reports, summed over every function.
+#[derive(Default)]
+struct Traffic {
+    capture_loads: usize,
+    capture_stores: usize,
+    environment_loads: usize,
+    environment_stores: usize,
+    max_depth: usize,
+}
+
 pub(super) fn report(functions: &[Function]) {
     let mut captured = functions
         .iter()
         .map(|function| vec![false; function.locals as usize])
         .collect::<Vec<_>>();
     let mut defining_closures = vec![0usize; functions.len()];
-    let mut capture_loads = 0;
-    let mut capture_stores = 0;
-    let mut environment_loads = 0;
-    let mut environment_stores = 0;
-    let mut max_depth = 0;
-    for (id, function) in functions.iter().enumerate() {
-        for instruction in &function.code {
-            let traits = instruction.op().traits();
-            if traits.has(Traits::MAKES_CLOSURE) {
-                defining_closures[id] += 1;
-            } else if traits.has(Traits::ENV_LOCAL_LOAD) {
-                environment_loads += 1;
-            } else if traits.has(Traits::ENV_LOCAL_STORE) {
-                environment_stores += 1;
-            } else if instruction.op().addresses_capture() {
-                capture_loads += usize::from(traits.has(Traits::CAPTURE_LOAD));
-                capture_stores += usize::from(traits.has(Traits::CAPTURE_STORE));
-                let depth = usize::from(instruction.capture_depth());
-                max_depth = max_depth.max(depth);
-                if let Some(owner) = ancestor(functions, id, depth + 1) {
-                    let slot = usize::from(instruction.capture_slot());
-                    if slot < captured[owner].len() {
-                        captured[owner][slot] = true;
-                    }
-                }
-            }
-        }
-    }
+    let Traffic {
+        capture_loads,
+        capture_stores,
+        environment_loads,
+        environment_stores,
+        max_depth,
+    } = scan_traffic(functions, &mut captured, &mut defining_closures);
     let promoted_slots = defining_closures
         .iter()
         .enumerate()
@@ -54,6 +43,39 @@ pub(super) fn report(functions: &[Function]) {
         promoted_slots * size_of::<crate::value::Value>(),
         captured_slots * size_of::<crate::value::Value>(),
     );
+}
+
+/// Counts each function's instructions by kind, marking the slots of the owners its captures address.
+fn scan_traffic(
+    functions: &[Function],
+    captured: &mut [Vec<bool>],
+    defining_closures: &mut [usize],
+) -> Traffic {
+    let mut traffic = Traffic::default();
+    for (id, function) in functions.iter().enumerate() {
+        for instruction in &function.code {
+            let traits = instruction.op().traits();
+            if traits.has(Traits::MAKES_CLOSURE) {
+                defining_closures[id] += 1;
+            } else if traits.has(Traits::ENV_LOCAL_LOAD) {
+                traffic.environment_loads += 1;
+            } else if traits.has(Traits::ENV_LOCAL_STORE) {
+                traffic.environment_stores += 1;
+            } else if instruction.op().addresses_capture() {
+                traffic.capture_loads += usize::from(traits.has(Traits::CAPTURE_LOAD));
+                traffic.capture_stores += usize::from(traits.has(Traits::CAPTURE_STORE));
+                let depth = usize::from(instruction.capture_depth());
+                traffic.max_depth = traffic.max_depth.max(depth);
+                if let Some(owner) = ancestor(functions, id, depth + 1) {
+                    let slot = usize::from(instruction.capture_slot());
+                    if slot < captured[owner].len() {
+                        captured[owner][slot] = true;
+                    }
+                }
+            }
+        }
+    }
+    traffic
 }
 
 /// The functions after the first (the script) that address no capture of their own.

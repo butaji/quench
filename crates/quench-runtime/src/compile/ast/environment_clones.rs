@@ -32,18 +32,18 @@ pub(in crate::compile) struct ClonePlans {
 impl FunctionCompiler<'_, '_> {
     /// Runs `compile` for a loop statement.
     pub(in crate::compile) fn looping(&mut self, compile: impl FnOnce(&mut Self)) {
-        self.clone_plans.loop_depth += 1;
+        self.records.clone_plans.loop_depth += 1;
         compile(self);
-        self.clone_plans.loop_depth -= 1;
+        self.records.clone_plans.loop_depth -= 1;
     }
 
     /// Only a class evaluated again in one activation (inside a loop) needs its own copy of
     /// the environment; copying it costs every slot of the scope per class.
     pub(in crate::compile) fn open_class_clone(&mut self) -> Option<usize> {
-        (self.clone_plans.loop_depth > 0).then(|| {
+        (self.records.clone_plans.loop_depth > 0).then(|| {
             let scopes = self.active_lexical_slots();
             let plan = self.push_environment_clone(Vec::new(), scopes);
-            self.clone_plans.class.insert(plan);
+            self.records.clone_plans.class.insert(plan);
             self.emit(Op::CloneEnv, 0, 0, 0, plan as u32);
             plan
         })
@@ -52,7 +52,7 @@ impl FunctionCompiler<'_, '_> {
     /// The class's own slots, allocated since `first_slot`, are what its clone makes fresh.
     pub(in crate::compile) fn fill_class_clone(&mut self, plan: Option<usize>, first_slot: usize) {
         if let Some(plan) = plan {
-            self.clone_plans.slots[plan] = (first_slot..self.locals.len())
+            self.records.clone_plans.slots[plan] = (first_slot..self.locals.len())
                 .map(|slot| slot as u16)
                 .collect();
         }
@@ -72,11 +72,15 @@ impl FunctionCompiler<'_, '_> {
         cloned: Option<usize>,
     ) -> Vec<u16> {
         let joins = cloned.filter(|_| matches!(body, oxc_ast::ast::Statement::BlockStatement(_)));
-        self.clone_plans.fresh_iteration_body = joins;
-        self.clone_plans.iteration_body_slots.push(Vec::new());
+        self.records.clone_plans.fresh_iteration_body = joins;
+        self.records
+            .clone_plans
+            .iteration_body_slots
+            .push(Vec::new());
         self.statement(body);
-        self.clone_plans.fresh_iteration_body = None;
-        self.clone_plans
+        self.records.clone_plans.fresh_iteration_body = None;
+        self.records
+            .clone_plans
             .iteration_body_slots
             .pop()
             .unwrap_or_default()
@@ -103,13 +107,13 @@ impl FunctionCompiler<'_, '_> {
     /// The block scope entry clone of `slots`, or, for a loop body block, the slots joined
     /// to the loop's iteration plan (`iteration_body`).
     pub(in crate::compile) fn clone_block_environment_slots(&mut self, slots: Vec<u16>) {
-        match self.clone_plans.fresh_iteration_body.take() {
+        match self.records.clone_plans.fresh_iteration_body.take() {
             Some(plan) => {
-                let fresh = &mut self.clone_plans.slots[plan];
+                let fresh = &mut self.records.clone_plans.slots[plan];
                 fresh.extend_from_slice(&slots);
                 fresh.sort_unstable();
                 fresh.dedup();
-                if let Some(body) = self.clone_plans.iteration_body_slots.last_mut() {
+                if let Some(body) = self.records.clone_plans.iteration_body_slots.last_mut() {
                     *body = slots;
                 }
             }
@@ -134,16 +138,23 @@ impl FunctionCompiler<'_, '_> {
             hasher.finish()
         };
         let hash = plan_hash(&slots, &scopes);
-        let (clones, clone_scopes) = (&self.clone_plans.slots, &self.clone_plans.scopes);
-        let found = self.clone_plans.lookup.find(hash, |&index| {
+        let (clones, clone_scopes) = (
+            &self.records.clone_plans.slots,
+            &self.records.clone_plans.scopes,
+        );
+        let found = self.records.clone_plans.lookup.find(hash, |&index| {
             clones[index as usize] == slots && clone_scopes[index as usize] == scopes
         });
         let index = match found {
             Some(&index) => index as usize,
             None => {
                 let index = self.push_environment_clone(slots, scopes);
-                let (clones, clone_scopes) = (&self.clone_plans.slots, &self.clone_plans.scopes);
-                self.clone_plans
+                let (clones, clone_scopes) = (
+                    &self.records.clone_plans.slots,
+                    &self.records.clone_plans.scopes,
+                );
+                self.records
+                    .clone_plans
                     .lookup
                     .insert_unique(hash, index as u32, |&index| {
                         plan_hash(&clones[index as usize], &clone_scopes[index as usize])
@@ -161,14 +172,14 @@ impl FunctionCompiler<'_, '_> {
         slots: Vec<u16>,
         scopes: Vec<u32>,
     ) -> usize {
-        self.clone_plans.slots.push(slots);
-        self.clone_plans.scopes.push(scopes);
-        self.clone_plans.slots.len() - 1
+        self.records.clone_plans.slots.push(slots);
+        self.records.clone_plans.scopes.push(scopes);
+        self.records.clone_plans.slots.len() - 1
     }
 
     /// The lexical scopes active at the current position, outermost first (`lexical_slots`).
     pub(in crate::compile) fn active_lexical_slots(&mut self) -> Vec<u32> {
-        (0..self.lexical_scopes.len())
+        (0..self.lexical.scopes.len())
             .map(|index| self.lexical_slots(index))
             .collect()
     }
@@ -176,22 +187,22 @@ impl FunctionCompiler<'_, '_> {
     /// The sorted local slots of lexical scope `index`'s bindings.
     pub(in crate::compile) fn lexical_scope_slots_of(&mut self, index: usize) -> &[u16] {
         let id = self.lexical_slots(index);
-        &self.clone_plans.scope_slots[id as usize]
+        &self.records.clone_plans.scope_slots[id as usize]
     }
 
     /// The index in `ClonePlans::scope_slots` of lexical scope `index`'s slots: made once per
     /// scope and shared by every plan sited in it, until a target it found unslotted gains a
     /// slot.
     fn lexical_slots(&mut self, index: usize) -> u32 {
-        if let Some((epoch, id)) = self.lexical_scopes[index].slots
+        if let Some((epoch, id)) = self.lexical.scopes[index].slots
             && epoch == self.capture_memo.unslotted_epoch
         {
             return id;
         }
         let mut slots = Vec::new();
-        for at in self.lexical_scopes[index].bindings.clone() {
+        for at in self.lexical.scopes[index].bindings.clone() {
             let target = self.lexical_binding(at).target;
-            match self.local_slots.get(&target) {
+            match self.regs.local_slots.get(&target) {
                 Some(slot) => slots.push(*slot),
                 None => {
                     self.capture_memo
@@ -202,9 +213,9 @@ impl FunctionCompiler<'_, '_> {
         }
         slots.sort_unstable();
         slots.dedup();
-        let id = self.clone_plans.scope_slots.len() as u32;
-        self.clone_plans.scope_slots.push(slots.into());
-        self.lexical_scopes[index].slots = Some((self.capture_memo.unslotted_epoch, id));
+        let id = self.records.clone_plans.scope_slots.len() as u32;
+        self.records.clone_plans.scope_slots.push(slots.into());
+        self.lexical.scopes[index].slots = Some((self.capture_memo.unslotted_epoch, id));
         id
     }
 
@@ -223,7 +234,7 @@ impl FunctionCompiler<'_, '_> {
     pub(in crate::compile) fn per_site_environment_clones(
         &mut self,
     ) -> crate::bytecode::EnvironmentClones {
-        let plans = std::mem::take(&mut self.clone_plans);
+        let plans = std::mem::take(&mut self.records.clone_plans);
         let mut owned = plans
             .slots
             .iter()

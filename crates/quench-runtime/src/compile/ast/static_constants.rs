@@ -120,7 +120,7 @@ impl FunctionCompiler<'_, '_> {
         let BindingPattern::BindingIdentifier(name) = pattern else {
             return;
         };
-        if kind != VariableDeclarationKind::Const || self.dynamic_eval {
+        if kind != VariableDeclarationKind::Const || self.modes.dynamic_eval {
             return;
         }
         let Some(constant) = self.static_value(init) else {
@@ -132,7 +132,7 @@ impl FunctionCompiler<'_, '_> {
         };
         let binding = &mut self.owner.names.lexical.bindings[at as usize];
         if binding.kind == LexicalBindingKind::Immutable
-            && self.lexical_scopes[binding.scope as usize].folds_constants
+            && self.lexical.scopes[binding.scope as usize].folds_constants
         {
             binding.constant = Some(constant);
         }
@@ -141,7 +141,7 @@ impl FunctionCompiler<'_, '_> {
     /// The static value of the binding `name` reads here, if its scope folded one. An
     /// uninitialized shadowing binding is found first, and holds none.
     fn static_constant(&mut self, name: &str) -> Option<Constant> {
-        if self.dynamic_eval || self.arguments_alias.as_deref() == Some(name) {
+        if self.modes.dynamic_eval || self.modes.arguments_alias.as_deref() == Some(name) {
             return None;
         }
         let atom = self.owner.atom(name);
@@ -156,12 +156,12 @@ impl FunctionCompiler<'_, '_> {
     /// the initialization of: no binding of this function shadows it, and no `with` or eval
     /// can rebind it.
     pub(super) fn folded_capture(&mut self, atom: Atom) -> Option<Constant> {
-        if self.with_depth != 0 || self.dynamic_eval || self.is_compiler_binding(atom) {
+        if self.with_depth != 0 || self.modes.dynamic_eval || self.is_compiler_binding(atom) {
             return None;
         }
         let atom = self.parameter_binding_atom(atom);
         if self.active_lexical_binding(atom).is_some()
-            || self.local_slots.contains_key(&atom)
+            || self.regs.local_slots.contains_key(&atom)
             || self.function_scope.contains(&atom)
         {
             return None;

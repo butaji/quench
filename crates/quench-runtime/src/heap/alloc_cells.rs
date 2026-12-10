@@ -144,10 +144,10 @@ impl Heap {
         variant: &'static str,
         bytes: usize,
     ) {
-        self.gc_profile.allocated_kinds[kind as usize] += 1;
+        self.gc_profile.aggregate.allocated_kinds[kind as usize] += 1;
         *self.allocated_variants.entry(variant).or_default() += 1;
-        self.gc_profile.allocated_payload_bytes[kind as usize] += bytes as u64;
-        self.gc_profile.allocated_size_buckets[kind as usize]
+        self.gc_profile.aggregate.allocated_payload_bytes[kind as usize] += bytes as u64;
+        self.gc_profile.aggregate.allocated_size_buckets[kind as usize]
             [crate::profile::size_bucket(bytes)] += 1;
     }
 

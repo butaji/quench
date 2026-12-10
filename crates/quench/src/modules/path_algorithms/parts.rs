@@ -23,133 +23,116 @@ pub(crate) fn parse_str(path: &str, windows: bool) -> PathParts {
         return PathParts::default();
     }
     let chars: Vec<char> = path.chars().collect();
-    let len = chars.len();
-    let is_sep = |code: char| {
-        if windows {
-            is_path_separator(code)
-        } else {
-            is_posix_separator(code)
-        }
+    let Some(root_end) = root_end(&chars, windows) else {
+        return whole_path(path);
     };
-    let mut root_end = usize::from(!windows && chars[0] == '/');
-    if windows {
-        if len == 1 && is_sep(chars[0]) {
-            return PathParts {
-                root: path.to_owned(),
-                dir: path.to_owned(),
-                ..PathParts::default()
-            };
-        }
-        if is_sep(chars[0]) {
-            root_end = 1;
-            if len > 1 && is_sep(chars[1]) {
-                let mut cursor = 2;
-                let server_start = cursor;
-                while cursor < len && !is_sep(chars[cursor]) {
-                    cursor += 1;
-                }
-                if cursor < len && cursor != server_start {
-                    let separator_start = cursor;
-                    while cursor < len && is_sep(chars[cursor]) {
-                        cursor += 1;
-                    }
-                    if cursor < len && cursor != separator_start {
-                        let share_start = cursor;
-                        while cursor < len && !is_sep(chars[cursor]) {
-                            cursor += 1;
-                        }
-                        if cursor == len {
-                            root_end = cursor;
-                        } else if cursor != share_start {
-                            root_end = cursor + 1;
-                        }
-                    }
-                }
-            }
-        } else if len >= 2 && is_device_root(chars[0]) && chars[1] == ':' {
-            if len <= 2 {
-                return PathParts {
-                    root: path.to_owned(),
-                    dir: path.to_owned(),
-                    ..PathParts::default()
-                };
-            }
-            root_end = 2;
-            if is_sep(chars[2]) {
-                if len == 3 {
-                    return PathParts {
-                        root: path.to_owned(),
-                        dir: path.to_owned(),
-                        ..PathParts::default()
-                    };
-                }
-                root_end = 3;
-            }
-        }
-    }
+    let scan = scan_tail(
+        &chars,
+        root_end,
+        if windows { root_end } else { 0 },
+        windows,
+    );
     let root: String = chars[..root_end].iter().collect();
-    let mut start_part = if windows { root_end } else { 0 };
-    let mut start_dot: Option<usize> = None;
-    let mut end: Option<usize> = None;
-    let mut matched_slash = true;
-    let mut pre_dot_state = 0;
-    for index in (root_end..len).rev() {
-        let code = chars[index];
-        if is_sep(code) {
-            if !matched_slash {
-                start_part = index + 1;
-                break;
-            }
-            continue;
-        }
-        if end.is_none() {
-            matched_slash = false;
-            end = Some(index + 1);
-        }
-        if code == '.' {
-            if start_dot.is_none() {
-                start_dot = Some(index);
-            } else if pre_dot_state != 1 {
-                pre_dot_state = 1;
-            }
-        } else if start_dot.is_some() {
-            pre_dot_state = -1;
-        }
-    }
     let mut parts = PathParts {
         root: root.clone(),
         ..PathParts::default()
     };
-    if let Some(end) = end {
-        let start = if start_part == 0 && root_end > 0 {
-            root_end
-        } else {
-            start_part
-        };
-        let dot = start_dot.filter(|dot| {
-            pre_dot_state != 0 && !(pre_dot_state == 1 && *dot == end - 1 && *dot == start_part + 1)
-        });
-        if let Some(dot) = dot {
-            parts.name = chars[start..dot].iter().collect();
-            parts.base = chars[start..end].iter().collect();
-            parts.ext = chars[dot..end].iter().collect();
-        } else {
-            parts.base = chars[start..end].iter().collect();
-            parts.name = parts.base.clone();
-        }
+    if scan.end != -1 {
+        fill_base_parts(&chars, &scan, root_end, &mut parts);
     }
-    if windows {
-        if start_part > root_end {
-            parts.dir = chars[..start_part - 1].iter().collect();
-        } else {
-            parts.dir = root;
-        }
-    } else if start_part > 0 {
-        parts.dir = chars[..start_part - 1].iter().collect();
-    } else if root_end > 0 {
-        parts.dir = root;
-    }
+    let dir_floor = if windows { root_end } else { 0 };
+    parts.dir = if scan.start_part > dir_floor {
+        chars[..scan.start_part - 1].iter().collect()
+    } else {
+        root
+    };
     parts
+}
+
+/// The root length, or `None` when the whole path is a root (a bare separator or drive).
+fn root_end(chars: &[char], windows: bool) -> Option<usize> {
+    if !windows {
+        return Some(usize::from(chars[0] == '/'));
+    }
+    let len = chars.len();
+    if len == 1 && is_path_separator(chars[0]) {
+        return None;
+    }
+    if is_path_separator(chars[0]) {
+        return Some(unc_root_end(chars));
+    }
+    if len >= 2 && is_device_root(chars[0]) && chars[1] == ':' {
+        return drive_root_end(chars);
+    }
+    Some(0)
+}
+
+/// Root of `\\server\share`: the server and share must each be non-empty.
+fn unc_root_end(chars: &[char]) -> usize {
+    let len = chars.len();
+    if len <= 1 || !is_path_separator(chars[1]) {
+        return 1;
+    }
+    let server_end = skip_while(chars, 2, |code| !is_path_separator(code));
+    if server_end >= len || server_end == 2 {
+        return 1;
+    }
+    let separator_end = skip_while(chars, server_end, is_path_separator);
+    if separator_end >= len || separator_end == server_end {
+        return 1;
+    }
+    let share_end = skip_while(chars, separator_end, |code| !is_path_separator(code));
+    if share_end == len {
+        share_end
+    } else if share_end != separator_end {
+        share_end + 1
+    } else {
+        1
+    }
+}
+
+fn skip_while(chars: &[char], start: usize, skip: impl Fn(char) -> bool) -> usize {
+    let mut cursor = start;
+    while cursor < chars.len() && skip(chars[cursor]) {
+        cursor += 1;
+    }
+    cursor
+}
+
+fn drive_root_end(chars: &[char]) -> Option<usize> {
+    let len = chars.len();
+    if len <= 2 {
+        return None;
+    }
+    if !is_path_separator(chars[2]) {
+        return Some(2);
+    }
+    if len == 3 { None } else { Some(3) }
+}
+
+fn whole_path(path: &str) -> PathParts {
+    PathParts {
+        root: path.to_owned(),
+        dir: path.to_owned(),
+        ..PathParts::default()
+    }
+}
+
+fn fill_base_parts(chars: &[char], scan: &TailScan, root_end: usize, parts: &mut PathParts) {
+    let end = scan.end as usize;
+    let start = if scan.start_part == 0 && root_end > 0 {
+        root_end
+    } else {
+        scan.start_part
+    };
+    parts.base = chars[start..end].iter().collect();
+    if dotless(scan) {
+        parts.name = parts.base.clone();
+    } else {
+        let dot = scan.start_dot as usize;
+        parts.name = chars[start..dot].iter().collect();
+        parts.ext = chars[dot..end].iter().collect();
+    }
 }
 
 pub(crate) fn scan_tail(chars: &[char], start: usize, initial: usize, windows: bool) -> TailScan {

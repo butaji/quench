@@ -22,9 +22,7 @@ fn embedding_children_execute_node_arguments_instead_of_the_suite() {
     }
 }
 
-#[test]
-fn callbackify_matches_node_descriptors_receivers_and_tick_order() {
-    let source = r#"
+const CALLBACKIFY_MATCHES_NODE_DESCRIPTORS_RECEIVERS_AND_TICK_ORDER_SOURCE: &str = r#"
       const { callbackify } = require('util');
       const marker = Symbol('marker'), log = [];
       function original(a) { log.push(['original', this.tag, a]); return Promise.resolve(a); }
@@ -57,15 +55,19 @@ fn callbackify_matches_node_descriptors_receivers_and_tick_order() {
       Promise.resolve().then(()=>log.push(['microtask']));
       process.on('exit',()=>console.log(JSON.stringify(log)));
     "#;
+
+#[test]
+fn callbackify_matches_node_descriptors_receivers_and_tick_order() {
     let directory = tempfile::tempdir().unwrap();
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.current_dir(directory.path()).args(["-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command.current_dir(directory.path()).args([
+                "-e",
+                CALLBACKIFY_MATCHES_NODE_DESCRIPTORS_RECEIVERS_AND_TICK_ORDER_SOURCE,
+            ]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -82,9 +84,7 @@ fn callbackify_matches_node_descriptors_receivers_and_tick_order() {
     );
 }
 
-#[test]
-fn exec_file_matches_node_output_limits_errors_and_completion() {
-    let source = r#"const {execFile}=require('child_process');
+const EXEC_FILE_MATCHES_NODE_OUTPUT_LIMITS_ERRORS_AND_COMPLETION_SOURCE: &str = r#"const {execFile}=require('child_process');
 const {Buffer}=require('buffer');
 const results=[];
 function record(name,error,stdout,stderr){
@@ -112,15 +112,19 @@ const descriptor=Object.getOwnPropertyDescriptor(require('stream').Readable.prot
 console.log(descriptor.get.name,descriptor.enumerable,descriptor.configurable,descriptor.get.call({}));
 
 "#;
+
+#[test]
+fn exec_file_matches_node_output_limits_errors_and_completion() {
     let directory = tempfile::tempdir().unwrap();
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.current_dir(directory.path()).args(["-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command.current_dir(directory.path()).args([
+                "-e",
+                EXEC_FILE_MATCHES_NODE_OUTPUT_LIMITS_ERRORS_AND_COMPLETION_SOURCE,
+            ]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -137,9 +141,7 @@ console.log(descriptor.get.name,descriptor.enumerable,descriptor.configurable,de
     );
 }
 
-#[test]
-fn exec_normalization_and_collection_match_node() {
-    let source = r#"const cp=require('child_process');
+const EXEC_NORMALIZATION_AND_COLLECTION_MATCH_NODE_SOURCE: &str = r#"const cp=require('child_process');
 const inspect=require('util').inspect;
 for(const text of [...Array.from({length:256},(_,i)=>String.fromCharCode(i)),"a'b",'a\'"b','a\'"`b','a\'"${b}', '\ud800x\udfff', '\ud83d\ude00']) console.log(JSON.stringify(inspect(text)));
 const original=cp.execFile;
@@ -168,15 +170,18 @@ cp.exec('printf failure >&2; exit 3',(e,o,s)=>record('failure',e,o,s));
 cp.exec('printf abcdef',{maxBuffer:3},(e,o,s)=>record('limit',e,o,s));
 cp.exec('sleep 1',{timeout:20},(e,o,s)=>record('timeout',e,o,s));
 "#;
+
+#[test]
+fn exec_normalization_and_collection_match_node() {
     let directory = tempfile::tempdir().unwrap();
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.current_dir(directory.path()).args(["-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command
+                .current_dir(directory.path())
+                .args(["-e", EXEC_NORMALIZATION_AND_COLLECTION_MATCH_NODE_SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -193,9 +198,7 @@ cp.exec('sleep 1',{timeout:20},(e,o,s)=>record('timeout',e,o,s));
     );
 }
 
-#[test]
-fn promisified_child_execution_matches_node_capabilities_and_validation() {
-    let source = r#"const cp=require('child_process');
+const PROMISIFIED_CHILD_EXECUTION_MATCHES_NODE_CAPABILITIES_AND_VALIDATION_SOURCE: &str = r#"const cp=require('child_process');
 const {promisify}=require('util');
 for(const original of [cp.exec,cp.execFile]) {
   const descriptor=Object.getOwnPropertyDescriptor(original,promisify.custom);
@@ -221,15 +224,19 @@ record('exec',exec('printf out; printf err >&2'));
 record('file',execFile(process.execPath,['-e','process.stdout.write("file")']));
 record('failure',exec('printf failure >&2; exit 3'));
 "#;
+
+#[test]
+fn promisified_child_execution_matches_node_capabilities_and_validation() {
     let directory = tempfile::tempdir().unwrap();
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.current_dir(directory.path()).args(["-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command.current_dir(directory.path()).args([
+                "-e",
+                PROMISIFIED_CHILD_EXECUTION_MATCHES_NODE_CAPABILITIES_AND_VALIDATION_SOURCE,
+            ]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -261,14 +268,12 @@ const promise=promisify(exec)('sleep 3',{signal:controller.signal});
 promise.catch(error=>{console.log(error.name,error.code,error.cause,JSON.stringify(error.stdout),JSON.stringify(error.stderr));done();});
 controller.abort('cause');
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(2)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command.args(["-e", source]);
+        },
+        Duration::from_secs(2),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -299,14 +304,12 @@ const child=cp.exec(command,{maxBuffer:0,killSignal:'SIGKILL'},(error,out,err)=>
   console.log(error===marker,error.message,out==='',err==='',child.killed,child instanceof cp.ChildProcess,error.cmd===command);
 });
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["--expose-internals", "-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command.args(["--expose-internals", "-e", source]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -338,14 +341,12 @@ fn shell_argument_deprecation_is_shared_and_emitted_once() {
       });
     "#;
     let directory = tempfile::tempdir().unwrap();
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.current_dir(directory.path()).args(["-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command.current_dir(directory.path()).args(["-e", source]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -371,14 +372,12 @@ const child=spawn(process.execPath,['-e',source]);let output='',replied=false;
 child.stdout.on('data',chunk=>{output+=chunk;if(!replied&&output==='ready'){replied=true;assert.strictEqual(child.kill(0),true);child.stdin.end('input')}});
 child.on('error',error=>{throw error});child.on('close',(code,signal)=>{assert.strictEqual(code,0);assert.strictEqual(signal,null);assert.strictEqual(replied,true);assert.strictEqual(output,'readyack:input\n');console.log('complete')});
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(

@@ -1,7 +1,7 @@
 //! The `Url` methods and the `url` module functions over `Legacy`: each reads its receiver or
 //! arguments, runs one algorithm and writes the result back.
 use super::constructor::{is_url_instance, new_url};
-use super::parse::{parse, ParseRequest};
+use super::parse::{ParseRequest, parse};
 use super::resolve::resolve_object;
 use super::*;
 use crate::modules::js::arg;

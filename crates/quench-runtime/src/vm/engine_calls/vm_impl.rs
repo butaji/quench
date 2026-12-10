@@ -95,8 +95,9 @@ impl EngineVm for Vm {
         quench_engine_vm_hot_loop_lane_view(self, program, function)
     }
     #[inline(always)]
-    fn runs_call_in_lane(view: *const LaneView) -> bool {
-        quench_engine_vm_runs_call_in_lane(view)
+    unsafe fn runs_call_in_lane(view: *const LaneView) -> bool {
+        // SAFETY: the caller upholds `runs_call_in_lane`'s contract, which is this one's.
+        unsafe { quench_engine_vm_runs_call_in_lane(view) }
     }
     #[inline(always)]
     fn tier_may_run(&self, tiers: &[crate::jit_mode::Tier]) -> bool {
@@ -107,11 +108,12 @@ impl EngineVm for Vm {
         quench_engine_vm_view_any_in_lane(self, program, function)
     }
     #[inline(always)]
-    fn runs_in_lane(view: *const LaneView, pc: usize) -> bool {
-        quench_engine_vm_runs_in_lane(view, pc)
+    unsafe fn runs_in_lane(view: *const LaneView, pc: usize) -> bool {
+        // SAFETY: the caller upholds `runs_in_lane`'s contract, which is this one's.
+        unsafe { quench_engine_vm_runs_in_lane(view, pc) }
     }
     #[inline(always)]
-    fn run_fast_lane(
+    unsafe fn run_fast_lane(
         &mut self,
         code: &ResidualProgram,
         program: ProgramId,
@@ -122,17 +124,20 @@ impl EngineVm for Vm {
         executing: &mut crate::vm::dispatch_frame::ExecutingProgram,
         inline_calls: bool,
     ) -> usize {
-        quench_engine_vm_run_fast_lane(
-            self,
-            code,
-            program,
-            view,
-            frame,
-            pc,
-            pending,
-            executing,
-            inline_calls,
-        )
+        // SAFETY: the caller upholds `run_fast_lane`'s contract, which is this one's.
+        unsafe {
+            quench_engine_vm_run_fast_lane(
+                self,
+                code,
+                program,
+                view,
+                frame,
+                pc,
+                pending,
+                executing,
+                inline_calls,
+            )
+        }
     }
     #[inline(always)]
     fn js_tier_frame_entry(&mut self, program: &ResidualProgram, frame: usize) -> Option<usize> {

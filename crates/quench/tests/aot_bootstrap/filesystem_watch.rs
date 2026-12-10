@@ -71,12 +71,11 @@ fn compile_command_preserves_filesystem_watch_delivery_and_lifecycle() {
 }
 
 fn watch_guest_for(extension: &str, guest: &str) -> String {
-    let text = if extension == "cts" {
+    if extension == "cts" {
         guest.replace("const watcher = fs.watch(", "const watcher = (fs.watch(").replace("watcher.close();\n  });", "watcher.close();\n  }) as unknown as { close():number, ref():string, unref():boolean });")
     } else {
         guest.to_owned()
-    };
-    text
+    }
 }
 
 fn collect_watch_oracles(
@@ -103,7 +102,7 @@ fn node_watch_oracle(
     use std::process::Command;
     let data = directory.join(format!("{extension}-{mode}-data"));
     let mut node = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()));
-    let oracle = node.arg(&entry).arg(mode).arg(&data).output().unwrap();
+    let oracle = node.arg(entry).arg(mode).arg(&data).output().unwrap();
     assert!(
         oracle.status.success(),
         "{}",
@@ -130,7 +129,7 @@ fn assert_watch_jit_matches(
             command.arg("--no-jit");
         }
         let actual = command
-            .arg(&entry)
+            .arg(entry)
             .arg(mode)
             .arg(&actual_data)
             .output()
@@ -157,11 +156,11 @@ fn assert_watch_native_matches(
     use std::fs;
     use std::process::Command;
     let data = directory.join(format!("{extension}-{mode}-native-data"));
-    let actual = Command::new(&binary)
+    let actual = Command::new(binary)
         .arg(mode)
         .arg(&data)
         .env_clear()
-        .current_dir(&directory)
+        .current_dir(directory)
         .output()
         .unwrap();
     assert_eq!(

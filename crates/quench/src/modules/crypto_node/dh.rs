@@ -7,24 +7,24 @@ mod ecdh;
 mod finite_field;
 
 pub(crate) use ecdh::{
-    ecdh_constructor, ecdh_generate_keys, ecdh_get_private_key, ecdh_get_public_key,
-    ecdh_set_private_key, ecdh_set_public_key, Ecdh,
+    Ecdh, ecdh_constructor, ecdh_generate_keys, ecdh_get_private_key, ecdh_get_public_key,
+    ecdh_set_private_key, ecdh_set_public_key,
 };
 pub(crate) use finite_field::{
-    dh_generate_keys, dh_get_generator, dh_get_prime, dh_get_private_key, dh_get_public_key,
-    dh_set_private_key, dh_set_public_key, diffie_hellman_group_constructor, DiffieHellman,
+    DiffieHellman, dh_generate_keys, dh_get_generator, dh_get_prime, dh_get_private_key,
+    dh_get_public_key, dh_set_private_key, dh_set_public_key, diffie_hellman_group_constructor,
 };
 
 use super::errors::{self, CryptoError};
 use super::keys::Key;
-use super::{construct_if_called, Class};
+use super::{Class, construct_if_called};
 use crate::host::shared_vm::MarkedOperation;
 use crate::modules::crypto_asymmetric::OwnedKey;
-use crate::modules::js::{arg, get, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, get, put};
 use finite_field::PeerError;
 use openssl::bn::{BigNum, BigNumContext};
 use quench_runtime::{RootId, RootedError};
-use std::ffi::{c_char, c_int, CStr};
+use std::ffi::{CStr, c_char, c_int};
 use std::sync::Arc;
 
 /// The generator a DiffieHellman uses when none is given.
@@ -143,6 +143,17 @@ pub(crate) fn diffie_hellman_constructor(
             finite_field::GROUP_ARGUMENT_TYPES,
         ));
     }
+    let size = size_argument(c, size_or_key)?;
+    let (key_encoding, generator, generator_encoding) =
+        shift_generator_argument(c, key_encoding, generator, generator_encoding)?;
+    let generator = generator_value(c, generator, generator_encoding)?;
+    let prime = prime_value(c, size, size_or_key, key_encoding, &generator)?;
+    let state = DiffieHellman::new(prime, generator).map_err(|stack| errors::openssl(c, stack))?;
+    finite_field::install_diffie_hellman(c, this, state)
+}
+
+/// The prime length of a numeric `sizeOrKey`, range-checked; `None` for a key.
+fn size_argument(c: &mut Context<'_>, size_or_key: RootId) -> Result<Option<f64>, RootedError> {
     let size = c
         .rooted_value(size_or_key)
         .and_then(|value| value.as_number());
@@ -155,12 +166,7 @@ pub(crate) fn diffie_hellman_constructor(
             i32::MAX as f64,
         )?;
     }
-    let (key_encoding, generator, generator_encoding) =
-        shift_generator_argument(c, key_encoding, generator, generator_encoding)?;
-    let generator = generator_value(c, generator, generator_encoding)?;
-    let prime = prime_value(c, size, size_or_key, key_encoding, &generator)?;
-    let state = DiffieHellman::new(prime, generator).map_err(|stack| errors::openssl(c, stack))?;
-    finite_field::install_diffie_hellman(c, this, state)
+    Ok(size)
 }
 
 /// A `keyEncoding` that names no encoding is the generator: the arguments after it shift back.

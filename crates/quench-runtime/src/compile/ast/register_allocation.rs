@@ -5,31 +5,33 @@ use super::*;
 impl<'a, 'b> FunctionCompiler<'a, 'b> {
     /// The function-wide register holding `undefined`, the receiver of plain calls.
     pub(in crate::compile) fn undefined_register(&mut self) -> Register {
-        self.shared_undefined.used = true;
-        self.shared_undefined.register
+        self.regs.shared_undefined.used = true;
+        self.regs.shared_undefined.register
     }
 
     /// The `undefined` register frame entry must set, if any call uses it.
     pub(in crate::compile) fn used_undefined_register(&self) -> Option<Register> {
-        self.shared_undefined
+        self.regs
+            .shared_undefined
             .used
-            .then_some(self.shared_undefined.register)
+            .then_some(self.regs.shared_undefined.register)
     }
 
     pub(in crate::compile) fn reg(&mut self) -> Register {
-        let value = self.next_reg;
+        let value = self.regs.next_reg;
         if value >= SET_THIS_REGISTER {
             self.reject_packed_domain("register allocation exceeds its encoded domain");
             return 0;
         }
-        self.next_reg += 1;
-        self.max_reg = self.max_reg.max(self.next_reg);
+        self.regs.next_reg += 1;
+        self.regs.max_reg = self.regs.max_reg.max(self.regs.next_reg);
         value
     }
 
     pub(in crate::compile) fn local_register(&self, atom: Atom) -> Option<Register> {
-        let slot = self.local_slots.get(&atom)?;
-        self.local_registers
+        let slot = self.regs.local_slots.get(&atom)?;
+        self.regs
+            .local_registers
             .get(usize::from(*slot))
             .copied()
             .flatten()
@@ -37,16 +39,17 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
 
     /// Whether `atom` is a promoted local some expression writes (`clobbered_locals`).
     pub(in crate::compile) fn local_is_clobbered(&self, atom: Atom) -> bool {
-        self.local_slots
+        self.regs
+            .local_slots
             .get(&atom)
-            .and_then(|slot| self.clobbered_locals.get(usize::from(*slot)))
+            .and_then(|slot| self.regs.clobbered_locals.get(usize::from(*slot)))
             .is_some_and(|clobbered| *clobbered)
     }
 
     /// Whether `register` holds a promoted local: promoted locals occupy the registers
     /// below the shared `undefined` register.
     pub(in crate::compile) fn is_promoted_register(&self, register: Register) -> bool {
-        register < self.shared_undefined.register
+        register < self.regs.shared_undefined.register
     }
 
     /// Compiles `expression` as the last operand its consumer evaluates before executing.
@@ -58,7 +61,8 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     }
 
     pub(in crate::compile) fn promoted_local_layout(&self) -> Vec<crate::bytecode::LocalRegister> {
-        self.local_registers
+        self.regs
+            .local_registers
             .iter()
             .enumerate()
             .filter_map(|(local, register)| {
@@ -71,11 +75,11 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     }
 
     pub(in crate::compile) fn release_temporaries(&mut self) {
-        self.next_reg = self
+        self.regs.next_reg = self
             .statement_completion
             .register()
-            .map_or(self.temporary_floor, |register| {
-                self.temporary_floor.max(register + 1)
+            .map_or(self.regs.temporary_floor, |register| {
+                self.regs.temporary_floor.max(register + 1)
             });
     }
 
@@ -86,8 +90,8 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         result: Register,
         body: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        debug_assert!(result >= self.temporary_floor && result < self.next_reg);
-        self.next_reg = result + 1;
+        debug_assert!(result >= self.regs.temporary_floor && result < self.regs.next_reg);
+        self.regs.next_reg = result + 1;
         body(self)
     }
 
@@ -97,9 +101,9 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         &mut self,
         body: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        let floor = std::mem::replace(&mut self.temporary_floor, self.next_reg);
+        let floor = std::mem::replace(&mut self.regs.temporary_floor, self.regs.next_reg);
         let result = body(self);
-        self.temporary_floor = floor;
+        self.regs.temporary_floor = floor;
         result
     }
 }

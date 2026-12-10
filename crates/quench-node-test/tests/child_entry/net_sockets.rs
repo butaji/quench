@@ -14,25 +14,12 @@ for(const value of [-1,NaN,Infinity,-Infinity,1.5,65536,'65536','']) {
 }
 console.log(JSON.stringify(result));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(10)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(10),
+    );
 }
 
 #[test]
@@ -56,25 +43,12 @@ for(const mode of ['before','after','ref']) {
 }
 console.log(JSON.stringify(result));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(15)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(15),
+    );
 }
 
 #[test]
@@ -97,25 +71,12 @@ const marker={};assert.throws(()=>new net.Socket({get objectMode(){throw marker}
 let lookupReads=0;capture(()=>net.connect({port:0,host:'localhost',get lookup(){lookupReads++;return lookupReads===1?function(){}:1}}));result.push(lookupReads);
 console.log(JSON.stringify(result));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(15)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(15),
+    );
 }
 
 #[test]
@@ -133,25 +94,12 @@ for(const name of ['isIP','isIPv4','isIPv6']){
 }
 console.log(JSON.stringify(result));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(10)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(10),
+    );
 }
 
 #[test]
@@ -184,25 +132,12 @@ for(const hadError of [false,true])await new Promise(resolve=>{
 console.log(JSON.stringify(result));
 })().catch(error=>{console.error(error);process.exitCode=1});
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(15)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(15),
+    );
 }
 
 #[test]
@@ -235,25 +170,12 @@ for(const host of ['127.0.0.1','validation.invalid']) {
 }
 console.log(JSON.stringify(result));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(10)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(10),
+    );
 }
 
 #[test]
@@ -267,26 +189,12 @@ fn net_family_attempt_timeout_cli_preserves_value_and_last_override() {
             "--network-family-autoselection-attempt-timeout=456",
         ],
     ] {
-        let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-            let mut command = Command::new(executable);
-            command.args(&flags).args(["-e", SOURCE]);
-            if executable != "node" {
-                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-            }
-            quench_node_test::case_process::observe_command(command, Duration::from_secs(10))
-                .unwrap()
-        });
-        for observation in &observations {
-            assert!(!observation.timed_out);
-            assert_eq!(
-                observation.exit_code,
-                Some(0),
-                "{}",
-                String::from_utf8_lossy(&observation.stderr)
-            );
-            assert!(observation.stderr.is_empty());
-        }
-        assert_eq!(observations[0].stdout, observations[1].stdout);
+        compare_node_command(
+            |command| {
+                command.args(&flags).args(["-e", SOURCE]);
+            },
+            Duration::from_secs(10),
+        );
     }
 }
 

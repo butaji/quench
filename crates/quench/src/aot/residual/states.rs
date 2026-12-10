@@ -205,7 +205,12 @@ impl States {
 
     /// `join` of a point kept whole, in place: a checkpoint with pcs past it re-states their changes by the slots that
     /// moved.
-    fn join_whole(&mut self, pc: usize, state: &[Val], combine: fn(&Val, &Val) -> Val) -> (bool, bool) {
+    fn join_whole(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        combine: fn(&Val, &Val) -> Val,
+    ) -> (bool, bool) {
         let checkpoint = self.spacing > 1 && self.checkpoint(pc) == pc;
         let Point::Whole(kept) = &mut self.points[pc] else {
             unreachable!("a whole point joins whole");

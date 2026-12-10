@@ -4,7 +4,8 @@ use super::*;
 
 impl FunctionCompiler<'_, '_> {
     pub(in crate::compile::ast) fn abrupt_context_index(&self, control: usize) -> Option<usize> {
-        self.finally_contexts
+        self.pending
+            .finally_contexts
             .iter()
             .rposition(|context| control < context.control_depth)
     }
@@ -29,7 +30,9 @@ impl FunctionCompiler<'_, '_> {
             cleanup(self);
             let iterator_depth = self
                 .abrupt_context_index(abrupt.control)
-                .map_or(0, |index| self.finally_contexts[index].iterator_depth);
+                .map_or(0, |index| {
+                    self.pending.finally_contexts[index].iterator_depth
+                });
             self.close_iterators_leaving(abrupt.control, iterator_depth);
             let tail = self.emit(Op::Jump, 0, 0, 0, 0);
             paths.push((
@@ -58,7 +61,7 @@ impl FunctionCompiler<'_, '_> {
         span: Span,
     ) {
         if let Some(context_index) = self.abrupt_context_index(control) {
-            self.finally_contexts[context_index]
+            self.pending.finally_contexts[context_index]
                 .abrupt_edges
                 .push(FinallyAbrupt {
                     edge: tail,

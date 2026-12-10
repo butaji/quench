@@ -50,9 +50,10 @@ impl LexicalNames {
 impl<'a, 'b> FunctionCompiler<'a, 'b> {
     /// Where this function's open lexical bindings end.
     fn lexical_top(&self) -> u32 {
-        self.lexical_scopes
+        self.lexical
+            .scopes
             .last()
-            .map_or(self.lexical_base, |scope| scope.bindings.end)
+            .map_or(self.lexical.base, |scope| scope.bindings.end)
     }
 
     /// The positions of this function's bindings of `atom`, innermost first.
@@ -60,7 +61,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         self.owner
             .names
             .lexical
-            .positions(atom, self.lexical_base..self.lexical_top())
+            .positions(atom, self.lexical.base..self.lexical_top())
     }
 
     pub(super) fn lexical_binding(&self, at: u32) -> &LexicalBinding {
@@ -75,7 +76,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
 
     /// The bindings lexical scope `index` declares.
     pub(super) fn scope_bindings(&self, index: usize) -> &[LexicalBinding] {
-        let range = &self.lexical_scopes[index].bindings;
+        let range = &self.lexical.scopes[index].bindings;
         &self.owner.names.lexical.bindings[range.start as usize..range.end as usize]
     }
 
@@ -84,7 +85,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     pub(super) fn visible_lexical_position(&self, atom: Atom) -> Option<u32> {
         self.lexical_positions(atom).find(|at| {
             let scope = self.lexical_binding(*at).scope as usize;
-            self.with_depth == 0 || self.lexical_scopes[scope].with_depth >= self.with_depth
+            self.with_depth == 0 || self.lexical.scopes[scope].with_depth >= self.with_depth
         })
     }
 
@@ -116,8 +117,8 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     fn open_lexical_scope(&mut self, folds_constants: bool) {
         let top = self.lexical_top();
         self.owner.names.lexical.unwind(top);
-        self.lexical_scope_pushes += 1;
-        self.lexical_scopes.push(LexicalScope {
+        self.lexical.pushes += 1;
+        self.lexical.scopes.push(LexicalScope {
             bindings: top..top,
             folds_constants,
             catch_parameter: false,
@@ -129,7 +130,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
 
     /// The position of the innermost scope's binding of `source`, where it binds one.
     fn innermost_scope_binding(&self, source: Atom) -> Option<u32> {
-        let start = self.lexical_scopes.last()?.bindings.start;
+        let start = self.lexical.scopes.last()?.bindings.start;
         self.lexical_positions(source)
             .next()
             .filter(|at| *at >= start)
@@ -149,9 +150,9 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         let top = self.lexical_top();
         let names = &mut self.owner.names.lexical;
         names.unwind(top);
-        let scope = self.lexical_scopes.len() - 1;
+        let scope = self.lexical.scopes.len() - 1;
         names.declare(source, target, kind, scope as u32);
-        self.lexical_scopes[scope].bindings.end += 1;
+        self.lexical.scopes[scope].bindings.end += 1;
     }
 
     /// Makes the innermost scope's binding of `source` immutable.
@@ -231,7 +232,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     }
 
     pub(super) fn lexical_scope_slots(&mut self) -> Vec<u16> {
-        match self.lexical_scopes.len().checked_sub(1) {
+        match self.lexical.scopes.len().checked_sub(1) {
             Some(innermost) => self.lexical_scope_slots_of(innermost).to_vec(),
             None => Vec::new(),
         }
@@ -265,7 +266,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     }
 
     pub(in crate::compile) fn pop_lexical_scope(&mut self) {
-        if let Some(scope) = self.lexical_scopes.pop() {
+        if let Some(scope) = self.lexical.scopes.pop() {
             self.owner.names.lexical.unwind(scope.bindings.start);
         }
     }
@@ -331,7 +332,11 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         let disposal_body_end = self.code.len() as u32;
         self.pop_lexical_scope();
         if let Some(error) = disposal_error {
-            let context = self.finally_contexts.pop().expect("block disposal context");
+            let context = self
+                .pending
+                .finally_contexts
+                .pop()
+                .expect("block disposal context");
             self.emit_disposal_scope_exit(
                 disposal_body_start,
                 disposal_body_end,
@@ -363,11 +368,12 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         }
         // Annex B permits redeclaration only for a simple catch identifier. Marking the scope
         // changes its capture projection, so it counts as a fresh lexical state.
-        self.lexical_scopes
+        self.lexical
+            .scopes
             .last_mut()
             .expect("catch binding scope was just pushed")
             .catch_parameter = !requires_initialization;
-        self.lexical_scope_pushes += 1;
+        self.lexical.pushes += 1;
         if requires_initialization {
             self.initialize_lexical_scope();
         }

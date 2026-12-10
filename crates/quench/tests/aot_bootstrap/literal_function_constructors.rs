@@ -120,7 +120,7 @@ fn compile_command_selects_dynamic_function_without_eval() {
 
 fn write_dynamic_entry(entry: &std::path::PathBuf, source: &str) {
     use std::fs;
-    fs::write(&entry, format!(r#"
+    fs::write(entry, format!(r#"
             const input = {source};
             const body = input.body;
             const Alias = Function;
@@ -156,18 +156,17 @@ fn run_dynamic_constructor(command: &mut std::process::Command) -> std::process:
 }
 
 fn dynamic_source_for(extension: &str) -> &'static str {
-    let source = if extension == "cts" {
+    (if extension == "cts" {
         "(JSON.parse(require('node:fs').readFileSync(0, 'utf8')) as unknown as { body: number, generator: number })"
     } else {
         "JSON.parse(require('node:fs').readFileSync(0, 'utf8'))"
-    };
-    source
+    }) as _
 }
 
 fn run_expected_dynamic(entry: &std::path::PathBuf) -> std::process::Output {
     use std::process::Command;
     let expected = run_dynamic_constructor(
-        Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into())).arg(&entry),
+        Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into())).arg(entry),
     );
     assert!(
         expected.status.success(),
@@ -183,7 +182,7 @@ fn assert_dynamic_native_matches(
     expected: &std::process::Output,
 ) {
     use std::process::Command;
-    let actual = run_dynamic_constructor(Command::new(&binary).env_clear().current_dir(&directory));
+    let actual = run_dynamic_constructor(Command::new(binary).env_clear().current_dir(directory));
     assert_eq!(
         actual.status.code(),
         expected.status.code(),
@@ -196,11 +195,13 @@ fn assert_dynamic_native_matches(
 
 fn assert_dynamic_report(report: &serde_json::Value, binary: &std::path::PathBuf) {
     assert!(report["dynamic_eval_sites"].as_array().unwrap().is_empty());
-    assert!(!report["dynamic_function_sites"]
-        .as_array()
-        .unwrap()
-        .is_empty());
+    assert!(
+        !report["dynamic_function_sites"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(report["source_support_selection"], "automatic");
     assert_eq!(report["execution_mode"], "native_with_dynamic_source");
-    assert_reduced_payload(&report, &binary);
+    assert_reduced_payload(report, binary);
 }

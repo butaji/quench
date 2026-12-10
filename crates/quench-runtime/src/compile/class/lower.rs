@@ -212,7 +212,7 @@ impl FunctionCompiler<'_, '_> {
                 identifier.name.as_str(),
                 self.function_id
             ));
-            let slot = self.local_slots[&binding];
+            let slot = self.regs.local_slots[&binding];
             self.emit(TDZ_INIT, 0, 0, 0, u32::from(slot));
             self.push_lexical_binding(source, binding, LexicalBindingKind::Immutable);
             binding

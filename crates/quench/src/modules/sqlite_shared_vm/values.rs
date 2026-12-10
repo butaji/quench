@@ -1,8 +1,8 @@
 //! Values between JavaScript and the engine, binding of parameters, and the engine's errors
 //! as `node:sqlite` throws them (`ERR_SQLITE_ERROR` with `errcode` and `errstr`).
 use super::statement::Prepared;
-use super::{throw, with_state, Failure};
-use crate::modules::js::{put, Context, Outcome};
+use super::{Failure, throw, with_state};
+use crate::modules::js::{Context, Outcome, put};
 use crate::modules::node_errors_shared_vm::{decorate_error, decorate_range_error};
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::num::NonZero;
@@ -219,7 +219,7 @@ pub(crate) fn sql_to_js(c: &mut Context<'_>, value: &Value, big: bool) -> Outcom
         Value::Numeric(Numeric::Integer(integer)) => integer_value(c, *integer, big),
         Value::Numeric(Numeric::Float(float)) => Ok(c.number(f64::from(*float))),
         Value::Text(text) => Ok(c.string_rooted(text.value.as_ref())),
-        Value::Blob(bytes) => c.uint8_array_from_rooted(bytes.to_vec()),
+        Value::Blob(bytes) => c.uint8_array_from_rooted(bytes.clone()),
     }
 }
 

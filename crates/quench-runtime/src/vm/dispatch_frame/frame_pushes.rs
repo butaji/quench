@@ -286,7 +286,8 @@ impl Vm {
         } else {
             self.entered_lane_view(p, id)
         };
-        let result = if Self::runs_call_in_lane(view) {
+        // SAFETY: `view` is the entry's lane view, live for this call (`entered_lane_view`).
+        let result = if unsafe { Self::runs_call_in_lane(view) } {
             let cursor = self.entry_cursor(p, id, view);
             self.run_frame_from_lane(p, frame_index, &cursor, 0)
         } else {

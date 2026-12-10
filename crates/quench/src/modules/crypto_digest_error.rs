@@ -1,7 +1,7 @@
 //! Node26 operation-specific presentation, delegated to the shared crypto/TLS
 //! error authority. SDK validation remains in the unmodified original SDK.
 use super::{crypto_digest::DigestError, crypto_error_shared_vm};
-use quench_runtime::{NativeContext, RootedError};
+use quench_runtime::{NativeContext, RootId, RootedError};
 use std::ffi::{c_char, c_int};
 #[derive(Clone, Copy)]
 pub enum Operation<'a> {
@@ -37,29 +37,10 @@ pub fn throw(
     error: DigestError,
 ) -> RootedError {
     let root = match error {
-        DigestError::Unsupported => {
-            let result = match operation {
-                Operation::Hash => context.error_rooted("Digest method not supported"),
-                Operation::Hmac(name) => context.type_error_rooted(&format!(
-                    "Invalid digest: {}",
-                    name.split('\0').next().unwrap()
-                )),
-            };
-            let root = match result {
-                Ok(root) => root,
-                Err(e) => return e,
-            };
-            if matches!(operation, Operation::Hmac(_)) {
-                let key = context.string_rooted("code");
-                let code = context.string_rooted(crate::modules::codes::CRYPTO_INVALID_DIGEST);
-                if let Err(e) =
-                    context.define_data_property_rooted(root, key, code, true, true, true)
-                {
-                    return e;
-                }
-            }
-            root
-        }
+        DigestError::Unsupported => match unsupported_root(context, operation) {
+            Ok(root) => root,
+            Err(e) => return e,
+        },
         DigestError::InvalidLength { .. } => {
             return crypto_error_shared_vm::decorated(context, invalid_xof_length());
         }
@@ -72,4 +53,24 @@ pub fn throw(
         }
     };
     context.throw(root)
+}
+
+/// The error for an unsupported digest: an HMAC also carries the `ERR_CRYPTO_INVALID_DIGEST` code.
+fn unsupported_root(
+    context: &mut NativeContext<'_>,
+    operation: Operation<'_>,
+) -> Result<RootId, RootedError> {
+    let root = match operation {
+        Operation::Hash => context.error_rooted("Digest method not supported")?,
+        Operation::Hmac(name) => context.type_error_rooted(&format!(
+            "Invalid digest: {}",
+            name.split('\0').next().unwrap()
+        ))?,
+    };
+    if matches!(operation, Operation::Hmac(_)) {
+        let key = context.string_rooted("code");
+        let code = context.string_rooted(crate::modules::codes::CRYPTO_INVALID_DIGEST);
+        context.define_data_property_rooted(root, key, code, true, true, true)?;
+    }
+    Ok(root)
 }

@@ -1,9 +1,9 @@
 //! Native provider facts consumed by the configured SDK normalization policy.
 #[path = "crypto_provider_facts.rs"]
 pub(crate) mod native;
-use crate::modules::js::{define, get, Context};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
-use quench_runtime::{RootId, RootedError};
+use crate::modules::js::{Context, define, get};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use quench_runtime::{BuiltinBrand, RootId, RootedError};
 pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     openssl::init();
     // The same constructor/constant values must be available at both SDK ABIs.
@@ -47,23 +47,35 @@ pub(crate) fn operation(
     let op = c.to_string(op)?;
     match op.as_str() {
         "timingSafeEqual" => timing_safe_equal(c, args),
+        "secureBuffer" => secure_buffer(c, args),
+        "randomFillSync" => random_fill(c, args),
+        "setFipsCrypto" => set_fips_crypto(c, args),
+        "isKeyAlgorithmAvailable" => key_algorithm_available(c, args),
+        _ => query_fact(c, &op),
+    }
+}
+
+fn query_fact(c: &mut Context<'_>, op: &str) -> Result<RootId, RootedError> {
+    match op {
         "getHashes" => super::crypto_secret_job_shared_vm::digest_inventory(c, false),
         "getCachedAliases" => super::crypto_secret_job_shared_vm::digest_inventory(c, true),
         "secureHeapUsed" => Ok(c.bigint_rooted(native::secure_heap_used() as i128)),
-        "secureBuffer" => secure_buffer(c, args),
-        "randomFillSync" => random_fill(c, args),
-        "getFipsCrypto" => Ok(c.number(if native::fips_enabled() { 1.0 } else { 0.0 })),
         "getFipsCryptoGeneration" => Ok(c.bigint_rooted(i128::from(native::fips_generation()))),
-        "setFipsCrypto" => set_fips_crypto(c, args),
+        "getOpenSSLSecLevelCrypto" => openssl_security_level(c),
+        "getCiphers" => algorithm_inventory(c, native::Kind::Cipher),
+        "getMacs" => algorithm_inventory(c, native::Kind::Mac),
+        _ => flag_fact(c, op),
+    }
+}
+
+fn flag_fact(c: &mut Context<'_>, op: &str) -> Result<RootId, RootedError> {
+    match op {
+        "getFipsCrypto" => Ok(c.number(if native::fips_enabled() { 1.0 } else { 0.0 })),
         "testFipsCrypto" => Ok(c.number(if native::test_fips_provider() {
             1.0
         } else {
             0.0
         })),
-        "isKeyAlgorithmAvailable" => key_algorithm_available(c, args),
-        "getOpenSSLSecLevelCrypto" => openssl_security_level(c),
-        "getCiphers" => algorithm_inventory(c, native::Kind::Cipher),
-        "getMacs" => algorithm_inventory(c, native::Kind::Mac),
         _ => Err(RootedError::host("Unknown native crypto provider fact")),
     }
 }
@@ -235,7 +247,6 @@ pub(crate) fn random_destination(
     offset: usize,
     size: usize,
 ) -> Result<(RootId, RootId), RootedError> {
-    use quench_runtime::BuiltinBrand;
     c.with_startup_intrinsics(|c| {
         let global = c.global_root()?;
         let constructor = get(c, global, "Uint8Array")?;
@@ -244,38 +255,9 @@ pub(crate) fn random_destination(
         let setter = get(c, typed_proto, "set")?;
         let (backing, base, length) =
             if c.has_builtin_brand_rooted(input, BuiltinBrand::AnyArrayBuffer)? {
-                let array = get(c, global, "ArrayBuffer")?;
-                let proto = get(c, array, "prototype")?;
-                let proto = if c.has_builtin_brand_rooted(input, BuiltinBrand::SharedArrayBuffer)? {
-                    let ctor = get(c, global, "SharedArrayBuffer")?;
-                    get(c, ctor, "prototype")?
-                } else {
-                    proto
-                };
-                let key = c.string_rooted("byteLength");
-                let descriptor = c.own_property_descriptor_rooted(proto, key)?;
-                let getter = get(c, descriptor, "get")?;
-                let length = c.call_rooted(getter, input, &[])?;
-                (input, 0, c.to_number(length)? as usize)
+                array_buffer_window(c, global, input)?
             } else {
-                let proto = if c.has_builtin_brand_rooted(input, BuiltinBrand::DataView)? {
-                    let ctor = get(c, global, "DataView")?;
-                    get(c, ctor, "prototype")?
-                } else {
-                    typed_proto
-                };
-                let mut values = Vec::new();
-                for name in ["buffer", "byteOffset", "byteLength"] {
-                    let key = c.string_rooted(name);
-                    let desc = c.own_property_descriptor_rooted(proto, key)?;
-                    let getter = get(c, desc, "get")?;
-                    values.push(c.call_rooted(getter, input, &[])?);
-                }
-                (
-                    values[0],
-                    c.to_number(values[1])? as usize,
-                    c.to_number(values[2])? as usize,
-                )
+                view_window(c, global, typed_proto, input)?
             };
         if offset.checked_add(size).is_none_or(|end| end > length) {
             return Err(RootedError::host("Native random fill range exceeds buffer"));
@@ -287,6 +269,55 @@ pub(crate) fn random_destination(
         Ok((destination, setter))
     })
 }
+
+/// The whole buffer is the window; a SharedArrayBuffer reads its own byteLength getter.
+fn array_buffer_window(
+    c: &mut Context<'_>,
+    global: RootId,
+    input: RootId,
+) -> Result<(RootId, usize, usize), RootedError> {
+    let array = get(c, global, "ArrayBuffer")?;
+    let proto = get(c, array, "prototype")?;
+    let proto = if c.has_builtin_brand_rooted(input, BuiltinBrand::SharedArrayBuffer)? {
+        let ctor = get(c, global, "SharedArrayBuffer")?;
+        get(c, ctor, "prototype")?
+    } else {
+        proto
+    };
+    let key = c.string_rooted("byteLength");
+    let descriptor = c.own_property_descriptor_rooted(proto, key)?;
+    let getter = get(c, descriptor, "get")?;
+    let length = c.call_rooted(getter, input, &[])?;
+    Ok((input, 0, c.to_number(length)? as usize))
+}
+
+/// A view's window is its buffer, byteOffset and byteLength, read through the view prototype.
+fn view_window(
+    c: &mut Context<'_>,
+    global: RootId,
+    typed_proto: RootId,
+    input: RootId,
+) -> Result<(RootId, usize, usize), RootedError> {
+    let proto = if c.has_builtin_brand_rooted(input, BuiltinBrand::DataView)? {
+        let ctor = get(c, global, "DataView")?;
+        get(c, ctor, "prototype")?
+    } else {
+        typed_proto
+    };
+    let mut values = Vec::new();
+    for name in ["buffer", "byteOffset", "byteLength"] {
+        let key = c.string_rooted(name);
+        let desc = c.own_property_descriptor_rooted(proto, key)?;
+        let getter = get(c, desc, "get")?;
+        values.push(c.call_rooted(getter, input, &[])?);
+    }
+    Ok((
+        values[0],
+        c.to_number(values[1])? as usize,
+        c.to_number(values[2])? as usize,
+    ))
+}
+
 pub(crate) fn random_write(
     c: &mut Context<'_>,
     destination: RootId,

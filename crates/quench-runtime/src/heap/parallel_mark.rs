@@ -307,12 +307,15 @@ impl Heap {
     ) {
         #[cfg(feature = "profile-aggregate")]
         {
-            self.gc_profile.work_items += batch.work_items;
-            self.gc_profile.max_worklist =
-                self.gc_profile.max_worklist.max(batch.max_worklist as u64);
+            self.gc_profile.aggregate.work_items += batch.work_items;
+            self.gc_profile.aggregate.max_worklist = self
+                .gc_profile
+                .aggregate
+                .max_worklist
+                .max(batch.max_worklist as u64);
             for (kind, count) in batch.marked_kinds.iter().copied().enumerate() {
-                self.gc_profile.marked += count;
-                self.gc_profile.marked_kinds[kind] += count;
+                self.gc_profile.aggregate.marked += count;
+                self.gc_profile.aggregate.marked_kinds[kind] += count;
             }
         }
         for (owner, shape, prototype) in batch.object_roots {

@@ -98,7 +98,7 @@ fn compile_command_rejects_guest_caught_native_capability_errors() {
 
 fn write_capability_entry(entry: &std::path::PathBuf) {
     use std::fs;
-    fs::write(&entry, r#"
+    fs::write(entry, r#"
         const mode = process.argv[2];
         const body = process.argv[3];
         function dynamic() { try { Function(body); } catch (_) {} }
@@ -123,11 +123,11 @@ fn compile_capability_entry(
     use std::process::Command;
     let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
-        .arg(&entry)
+        .arg(entry)
         .arg("-o")
-        .arg(&binary)
+        .arg(binary)
         .arg("--sdk-report")
-        .arg(&sdk)
+        .arg(sdk)
         .args(["--profile", "iteration", "--static-source"])
         .output()
         .unwrap();
@@ -141,7 +141,7 @@ fn compile_capability_entry(
 fn assert_capability_mode(entry: &std::path::PathBuf, binary: &std::path::PathBuf, mode: &str) {
     use std::process::Command;
     let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-        .arg(&entry)
+        .arg(entry)
         .args([mode, "return 42;"])
         .output()
         .unwrap();
@@ -151,7 +151,7 @@ fn assert_capability_mode(entry: &std::path::PathBuf, binary: &std::path::PathBu
         String::from_utf8_lossy(&oracle.stderr)
     );
     assert!(oracle.stderr.is_empty());
-    let native = Command::new(&binary)
+    let native = Command::new(binary)
         .args([mode, "return 42;"])
         .output()
         .unwrap();
@@ -220,7 +220,7 @@ fn native_bootstrap_command(
         .env_clear()
         .env("TZ", "UTC")
         .env("QUENCH_BOOTSTRAP_TEST_MARKER", "fresh-runtime-value")
-        .current_dir(&cwd);
+        .current_dir(cwd);
     if configuration != Configuration::Neutral {
         command.env("HOME", directory.join("runtime-home"));
     }
@@ -295,7 +295,7 @@ fn assert_bootstrap_matches(
 fn write_bootstrap_entry(entry: &std::path::PathBuf, extension: &str, source: &str) {
     use std::fs;
     fs::write(
-        &entry,
+        entry,
         if extension == "cts" {
             format!("const typed: number = 1;\n{source}")
         } else {
@@ -314,13 +314,13 @@ fn compile_bootstrap_entry(
     use std::process::Command;
     let output = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
-        .arg(&entry)
+        .arg(entry)
         .arg("-o")
-        .arg(&binary)
+        .arg(binary)
         .args(["--profile", "release", "--sdk-report"])
-        .arg(&sdk)
+        .arg(sdk)
         .arg("--report")
-        .arg(&report)
+        .arg(report)
         .output()
         .unwrap();
     assert!(

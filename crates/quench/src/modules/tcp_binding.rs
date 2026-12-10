@@ -2,7 +2,7 @@
 #[cfg(unix)]
 use super::child_process_ipc_shared_vm::destroy_transferred_public_socket;
 use super::net_shared_vm as net;
-use crate::modules::js::{define, get, node_state, Context};
+use crate::modules::js::{Context, define, get, node_state};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "tcp_binding/natives.rs"]
@@ -219,17 +219,7 @@ pub(crate) fn close(
     let endpoint = id(c, receiver)?;
     #[cfg(unix)]
     {
-        // ChildProcess.send() closes a transferred accepted TCP handle after
-        // its IPC acknowledgement. The handle's owner is the source public
-        // Socket; close that Socket through net's destroy lifecycle so its
-        // server's connection set drains with the transport descriptor.
-        let owner_key = super::net_reference_shared_vm::owner_symbol(c)?;
-        let owner = c.get_property_rooted(receiver, owner_key)?;
-        if c.truthy_rooted(owner)?
-            && c.is_object_rooted(owner)?
-            && super::net_shared_vm::socket_id(c, owner).ok() == Some(endpoint)
-        {
-            destroy_transferred_public_socket(c, owner, endpoint)?;
+        if close_transferred_socket(c, receiver, endpoint)? {
             return Ok(c.undefined());
         }
     }
@@ -256,6 +246,27 @@ pub(crate) fn close(
         c.release_root(root);
     }
     Ok(c.undefined())
+}
+/// ChildProcess.send() closes a transferred accepted TCP handle after
+/// its IPC acknowledgement. The handle's owner is the source public
+/// Socket; close that Socket through net's destroy lifecycle so its
+/// server's connection set drains with the transport descriptor.
+#[cfg(unix)]
+fn close_transferred_socket(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    endpoint: u64,
+) -> Result<bool, RootedError> {
+    let owner_key = super::net_reference_shared_vm::owner_symbol(c)?;
+    let owner = c.get_property_rooted(receiver, owner_key)?;
+    if !(c.truthy_rooted(owner)?
+        && c.is_object_rooted(owner)?
+        && super::net_shared_vm::socket_id(c, owner).ok() == Some(endpoint))
+    {
+        return Ok(false);
+    }
+    destroy_transferred_public_socket(c, owner, endpoint)?;
+    Ok(true)
 }
 fn reference(c: &mut Context<'_>, receiver: RootId, value: bool) -> Result<RootId, RootedError> {
     if super::udp_binding::identity(c, receiver)?.is_some() {

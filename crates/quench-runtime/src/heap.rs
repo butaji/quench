@@ -271,6 +271,8 @@ mod sweep_outputs;
 mod triggers;
 mod word_runs;
 pub use cell_kinds::CellKind;
+#[cfg(feature = "profile-aggregate")]
+pub(crate) use gc_profile::GcAggregate;
 #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
 pub(crate) use gc_profile::GcProfile;
 pub use heap_state::Heap;
@@ -324,23 +326,7 @@ impl Default for GcProfile {
     fn default() -> Self {
         Self {
             #[cfg(feature = "profile-aggregate")]
-            allocated_kinds: [0; CellKind::COUNT],
-            #[cfg(feature = "profile-aggregate")]
-            allocated_payload_bytes: [0; CellKind::COUNT],
-            #[cfg(feature = "profile-aggregate")]
-            allocated_size_buckets: [[0; crate::profile::SIZE_BUCKETS]; CellKind::COUNT],
-            #[cfg(feature = "profile-aggregate")]
-            roots: 0,
-            #[cfg(feature = "profile-aggregate")]
-            work_items: 0,
-            #[cfg(feature = "profile-aggregate")]
-            max_worklist: 0,
-            #[cfg(feature = "profile-aggregate")]
-            marked: 0,
-            #[cfg(feature = "profile-aggregate")]
-            freed: 0,
-            #[cfg(feature = "profile-aggregate")]
-            sweep_slots: 0,
+            aggregate: GcAggregate::default(),
             mark_nanos: 0,
             full_mark_nanos: 0,
             minor_mark_nanos: 0,
@@ -350,24 +336,6 @@ impl Default for GcProfile {
             vm_phase_nanos: [0; 4],
             full_collections: 0,
             minor_collections: 0,
-            #[cfg(feature = "profile-aggregate")]
-            remembered_owner_scans: 0,
-            #[cfg(feature = "profile-aggregate")]
-            young_cells_swept: 0,
-            #[cfg(feature = "profile-aggregate")]
-            allocations_between_collections_total: 0,
-            #[cfg(feature = "profile-aggregate")]
-            allocations_between_collections_min: u64::MAX,
-            #[cfg(feature = "profile-aggregate")]
-            allocations_between_collections_max: 0,
-            #[cfg(feature = "profile-aggregate")]
-            survivors_total: 0,
-            #[cfg(feature = "profile-aggregate")]
-            survivors_min: u64::MAX,
-            #[cfg(feature = "profile-aggregate")]
-            survivors_max: 0,
-            #[cfg(feature = "profile-aggregate")]
-            marked_kinds: [0; CellKind::COUNT],
         }
     }
 }

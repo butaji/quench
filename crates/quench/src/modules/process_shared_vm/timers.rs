@@ -36,14 +36,7 @@ fn run_timer(
         .borrow()
         .timer_handle_api
         .expect("queued timer handle API");
-    let (primitive_id, callback_result) =
-        match runtime.get_property_rooted(timer.callback.receiver, api.async_id_key) {
-            Ok(id) => (
-                Some(id),
-                invoke_timer_callback(runtime, program, &timer.callback),
-            ),
-            Err(error) => (None, route_callback_failure(runtime, program, error)),
-        };
+    let (primitive_id, callback_result) = invoke_timer(runtime, program, api, &timer);
     let callback_result = refresh_timer_interval(
         runtime,
         program,
@@ -58,21 +51,46 @@ fn run_timer(
             .scheduler
             .cancel_shared_timer(timer.id);
     }
-    let released = shared_state
-        .borrow_mut()
-        .scheduler
-        .complete_shared_timer(timer, quench_runtime::clock::instant_now());
-    let settled = match released {
-        Some(callback) => destroy_released_timer(runtime, api, callback, primitive_id),
-        None => Ok(()),
-    };
-    if let Some(id) = primitive_id {
-        runtime.release_root(id);
-    }
+    let settled = complete_timer(runtime, api, shared_state, timer, primitive_id);
     if let Err(error) = settled {
         route_callback_failure(runtime, program, error)?;
     }
     callback_result
+}
+
+fn complete_timer(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    api: crate::modules::timers_shared_vm::TimerHandleApi,
+    shared_state: &Rc<RefCell<crate::host::SharedNodeState>>,
+    timer: crate::modules::shared_event_loop::SharedTimer,
+    primitive_id: Option<RootId>,
+) -> Result<(), RootedError> {
+    let released = shared_state
+        .borrow_mut()
+        .scheduler
+        .complete_shared_timer(timer, quench_runtime::clock::instant_now());
+    let settled = released.map_or(Ok(()), |callback| {
+        destroy_released_timer(runtime, api, callback, primitive_id)
+    });
+    if let Some(id) = primitive_id {
+        runtime.release_root(id);
+    }
+    settled
+}
+
+fn invoke_timer(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+    api: crate::modules::timers_shared_vm::TimerHandleApi,
+    timer: &crate::modules::shared_event_loop::SharedTimer,
+) -> (Option<RootId>, Result<(), String>) {
+    match runtime.get_property_rooted(timer.callback.receiver, api.async_id_key) {
+        Ok(id) => (
+            Some(id),
+            invoke_timer_callback(runtime, program, &timer.callback),
+        ),
+        Err(error) => (None, route_callback_failure(runtime, program, error)),
+    }
 }
 
 /// Asks the timer's repeat-delay hook for its next interval. A failing hook cancels the
@@ -158,7 +176,11 @@ pub(super) fn run_check_phase(
         ran_immediate = true;
         run_shared_immediate(runtime, program, shared_state, immediate)?;
     }
-    Ok(ran_immediate || shared_state.borrow().scheduler.has_runnable_shared_immediates())
+    Ok(ran_immediate
+        || shared_state
+            .borrow()
+            .scheduler
+            .has_runnable_shared_immediates())
 }
 
 /// One queued immediate: its reference is settled, its callback runs, and the jobs it queued
@@ -200,7 +222,10 @@ fn run_native_immediates(
         crate::modules::trace_state::EnvironmentSpan::enter(state, "RunAndClearNativeImmediates");
     let mut ran = false;
     loop {
-        let immediate = state.borrow_mut().scheduler.take_shared_native_immediate_through(cutoff);
+        let immediate = state
+            .borrow_mut()
+            .scheduler
+            .take_shared_native_immediate_through(cutoff);
         let Some(immediate) = immediate else {
             return Ok(ran);
         };

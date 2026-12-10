@@ -61,6 +61,7 @@ use crate::ext_traits::*;
 use quench_bjit::HOLES;
 use quench_bjit::call::{self, CallRow};
 use quench_runtime::bytecode::Traits;
+use quench_runtime::vm::pinned::Pinned;
 
 pub(crate) mod lowering;
 pub(crate) use lowering::{STEP_WRITES, calls_in_place, decode_step, lowering};
@@ -160,7 +161,7 @@ impl Planned {
 fn chained(
     parts: Vec<CallPart>,
     spills: usize,
-    owned: Vec<Box<quench_bjit::call_record::CallRecord>>,
+    owned: Vec<Pinned<quench_bjit::call_record::CallRecord>>,
 ) -> Result<Planned, String> {
     let mut parts = parts.into_iter().map(Planned::of_part);
     let before: Vec<Planned> = parts.by_ref().take(spills).collect();

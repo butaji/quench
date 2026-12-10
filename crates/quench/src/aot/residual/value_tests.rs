@@ -3,17 +3,17 @@
 //! whether a word addresses an object answers, and a `typeof` test of a dynamic word; each as a jump's branch or as
 //! the boolean a value instruction defines.
 use super::emit::{Emitter, Held};
-use super::kinds::{self, Val, RANK_OPTIONAL};
+use super::kinds::{self, RANK_OPTIONAL, Val};
 use super::lower::Edge;
 use super::ops;
 use quench_layers::engine::closed;
 use quench_layers::engine::closed_code::{self as code, ir};
-use quench_runtime::bytecode::{typeof_test, ImmediateRole, WideInstruction};
+use quench_runtime::bytecode::{ImmediateRole, WideInstruction, typeof_test};
 use quench_runtime::staged::machine::{Binary, Lane, MachineScalar, Relation};
-use quench_runtime::staged::sealed;
 use quench_runtime::staged::number_machine::number_relation;
 use quench_runtime::staged::numeric::Domain;
 use quench_runtime::staged::residual_word as word;
+use quench_runtime::staged::sealed;
 use quench_runtime::vm::operations::NumberRelation;
 
 impl Emitter<'_, '_> {
@@ -41,7 +41,10 @@ impl Emitter<'_, '_> {
                 let relation = NumberRelation::from_operator(operator)
                     .ok_or("a string relation of no relational operator")?;
                 let machine = code::scalar_machine(self.b);
-                (number_relation(machine, relation, order, zero, Domain::Int32), true)
+                (
+                    number_relation(machine, relation, order, zero, Domain::Int32),
+                    true,
+                )
             } else if ops::absence_test(operator, left_kind, right_kind) {
                 let ((Held::Number(word, RANK_OPTIONAL), _)
                 | (_, Held::Number(word, RANK_OPTIONAL))) = (left, right)
@@ -54,10 +57,16 @@ impl Emitter<'_, '_> {
                     return Err("a boolean held as no byte".into());
                 };
                 (byte, known == affirms)
-            } else if let Some(identity) = super::dynamic::identity(operator, left_kind, right_kind) {
+            } else if let Some(identity) = super::dynamic::identity(operator, left_kind, right_kind)
+            {
                 let operands = ((left, left_kind), (right, right_kind));
-                (self.word_identical(identity, operands.0, operands.1)?, affirms)
-            } else if let Some(tag) = ops::tag_test(self.context().facts, operator, left_kind, right_kind) {
+                (
+                    self.word_identical(identity, operands.0, operands.1)?,
+                    affirms,
+                )
+            } else if let Some(tag) =
+                ops::tag_test(self.context().facts, operator, left_kind, right_kind)
+            {
                 (self.addresses(left, left_kind, tag)?, true)
             } else if let Some(classes) =
                 super::instance::by_class(self.context().facts, operator, left_kind, right_kind)

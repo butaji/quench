@@ -7,15 +7,13 @@ fn fatal_source_excerpts_use_compiler_snapshots_and_commonjs_origins() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("rewritten.cjs");
     let source = "require('fs').writeFileSync(__filename,'rewritten after compilation');\nthrow new Error('source snapshot');\n";
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        std::fs::write(&path, source).unwrap();
-        let mut command = Command::new(executable);
-        command.arg(&path);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            std::fs::write(&path, source).unwrap();
+            command.arg(&path);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(observation.exit_code, Some(1));
@@ -68,15 +66,12 @@ fn really_exit_coerces_int32_and_skips_guest_exit_handlers() {
         let source = format!(
             "process.on('exit',()=>console.log('must-not-emit'));console.log('before');process.reallyExit({value});console.log('must-not-return');"
         );
-        let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-            let mut command = Command::new(executable);
-            command.args(["-e", &source]);
-            if executable != "node" {
-                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-            }
-            quench_node_test::case_process::observe_command(command, Duration::from_secs(15))
-                .unwrap()
-        });
+        let observations = compare_node_command(
+            |command| {
+                command.args(["-e", &source]);
+            },
+            Duration::from_secs(15),
+        );
         for observation in &observations {
             assert!(!observation.timed_out);
             assert!(observation.signal.is_none());
@@ -95,25 +90,12 @@ fn before_exit_restarts_referenced_work_and_precedes_exit() {
     const SOURCE: &str = r#"
 const result=[];let visits=0;process.on('beforeExit',code=>{result.push(['beforeExit',code]);if(visits++===0)setImmediate(()=>result.push(['immediate']));});process.on('exit',code=>{result.push(['exit',code]);console.log(JSON.stringify(result))});
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
 }
 
 #[test]
@@ -124,25 +106,12 @@ process.on('beforeExit',()=>{result.push('before');if(calls++===0)throw marker})
 process.on('uncaughtException',error=>{result.push(error===marker);setImmediate(()=>result.push('immediate'))});
 process.on('exit',()=>console.log(JSON.stringify(result)));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
 }
 
 #[test]
@@ -175,55 +144,7 @@ fn fatal_before_exit_errors_retain_diagnostics_and_final_exit_status() {
     }
 }
 
-#[test]
-fn fatal_promise_rejections_preserve_original_stack_and_intrinsic_wrapper() {
-    for mode in ["throw", "strict"] {
-        for primitive in [false, true] {
-            let source = if primitive {
-                "globalThis.Error=function(){throw 'constructor-poison'};Promise.reject('primitive-rejection-marker');"
-            } else {
-                "const error=new Error('original-rejection-marker');error.stack='Error: original-rejection-marker\\n    at preserved-origin';globalThis.Error=function(){throw 'constructor-poison'};Promise.reject(error);"
-            };
-            for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-                let mut command = Command::new(executable);
-                command.arg(format!("--unhandled-rejections={mode}")).args([
-                    "--no-warnings",
-                    "-e",
-                    source,
-                ]);
-                if executable != "node" {
-                    command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-                }
-                let observation = quench_node_test::case_process::observe_command(
-                    command,
-                    Duration::from_secs(10),
-                )
-                .unwrap();
-                assert!(!observation.timed_out);
-                assert_eq!(observation.exit_code, Some(1));
-                assert_eq!(observation.signal, None);
-                assert!(observation.stdout.is_empty());
-                let stderr = String::from_utf8_lossy(&observation.stderr);
-                let marker = if primitive {
-                    "primitive-rejection-marker"
-                } else {
-                    "original-rejection-marker"
-                };
-                assert!(stderr.contains(marker), "{executable}: {stderr}");
-                assert!(
-                    !stderr.contains("constructor-poison"),
-                    "{executable}: {stderr}"
-                );
-                if !primitive {
-                    assert!(
-                        stderr.contains("at preserved-origin"),
-                        "{executable}: {stderr}"
-                    );
-                }
-            }
-        }
-    }
-    const SOURCE: &str = r#"
+const FATAL_PROMISE_REJECTIONS_PRESERVE_ORIGINAL_STACK_AND_INTRINSIC_WRAPPER_SOURCE: &str = r#"
 const OriginalError=Error,assert=require('assert');
 globalThis.Error=function(){throw 'constructor-poison'};
 process.on('uncaughtException',(error,origin)=>{
@@ -233,30 +154,65 @@ process.on('uncaughtException',(error,origin)=>{
 });
 Promise.reject('primitive-rejection-marker');
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args([
-            "--unhandled-rejections=throw",
-            "--no-warnings",
-            "-e",
-            SOURCE,
-        ]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(10)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
+
+fn assert_fatal_rejection(executable: &str, mode: &str, primitive: bool) {
+    let source = if primitive {
+        "globalThis.Error=function(){throw 'constructor-poison'};Promise.reject('primitive-rejection-marker');"
+    } else {
+        "const error=new Error('original-rejection-marker');error.stack='Error: original-rejection-marker\\n    at preserved-origin';globalThis.Error=function(){throw 'constructor-poison'};Promise.reject(error);"
+    };
+    let mut command = Command::new(executable);
+    command
+        .arg(format!("--unhandled-rejections={mode}"))
+        .args(["--no-warnings", "-e", source]);
+    if executable != "node" {
+        command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
     }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    let observation =
+        quench_node_test::case_process::observe_command(command, Duration::from_secs(10)).unwrap();
+    assert!(!observation.timed_out);
+    assert_eq!(observation.exit_code, Some(1));
+    assert_eq!(observation.signal, None);
+    assert!(observation.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&observation.stderr);
+    let marker = if primitive {
+        "primitive-rejection-marker"
+    } else {
+        "original-rejection-marker"
+    };
+    assert!(stderr.contains(marker), "{executable}: {stderr}");
+    assert!(
+        !stderr.contains("constructor-poison"),
+        "{executable}: {stderr}"
+    );
+    if !primitive {
+        assert!(
+            stderr.contains("at preserved-origin"),
+            "{executable}: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn fatal_promise_rejections_preserve_original_stack_and_intrinsic_wrapper() {
+    for mode in ["throw", "strict"] {
+        for primitive in [false, true] {
+            for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
+                assert_fatal_rejection(executable, mode, primitive);
+            }
+        }
+    }
+    compare_node_command(
+        |command| {
+            command.args([
+                "--unhandled-rejections=throw",
+                "--no-warnings",
+                "-e",
+                FATAL_PROMISE_REJECTIONS_PRESERVE_ORIGINAL_STACK_AND_INTRINSIC_WRAPPER_SOURCE,
+            ]);
+        },
+        Duration::from_secs(10),
+    );
 }
 
 #[test]
@@ -300,15 +256,12 @@ fn fatal_source_excerpts_follow_javascript_line_terminators_and_original_file_li
     let path = directory.path().join("source-lines.cjs");
     for separator in ["\n", "\r\n", "\r", "\u{2028}", "\u{2029}"] {
         std::fs::write(&path, format!("void 0;{separator}  missing();")).unwrap();
-        let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-            let mut command = Command::new(executable);
-            command.arg(&path);
-            if executable != "node" {
-                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-            }
-            quench_node_test::case_process::observe_command(command, Duration::from_secs(15))
-                .unwrap()
-        });
+        let observations = compare_node_command(
+            |command| {
+                command.arg(&path);
+            },
+            Duration::from_secs(15),
+        );
         for observation in &observations {
             assert!(!observation.timed_out);
             assert_eq!(observation.exit_code, Some(1));
@@ -357,7 +310,9 @@ fn native_exit_listener_throw_still_abandons_owned_work_without_callbacks() {
         assert!(!observation.timed_out);
         assert_eq!(observation.exit_code, Some(1));
         assert_eq!(observation.stdout, b"native-exit-work-accepted\n");
-        assert!(String::from_utf8_lossy(&observation.stderr)
-            .contains("Error: native-exit-lifecycle-marker"));
+        assert!(
+            String::from_utf8_lossy(&observation.stderr)
+                .contains("Error: native-exit-lifecycle-marker")
+        );
     }
 }

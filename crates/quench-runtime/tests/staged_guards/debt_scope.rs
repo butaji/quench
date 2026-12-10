@@ -41,12 +41,12 @@ fn package(workspace: &Path, member: &str, names: &BTreeSet<String>) -> (String,
     let (mut name, mut depends, mut section) = (String::new(), BTreeSet::new(), String::new());
     for line in manifest.lines().map(str::trim) {
         if line.starts_with('[') {
-            section = line.to_owned();
+            line.clone_into(&mut section);
             continue;
         }
         let key = line.split(['=', '.', ' ']).next().unwrap_or("");
         if section == "[package]" && key == "name" {
-            name = line.split('"').nth(1).unwrap_or("").to_owned();
+            line.split('"').nth(1).unwrap_or("").clone_into(&mut name);
         }
         if section.contains("dependencies")
             && !section.contains("dev-dependencies")

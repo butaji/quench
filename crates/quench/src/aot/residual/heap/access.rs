@@ -1,12 +1,12 @@
 //! The fields of the heap as code reads and writes them: a store's target and value, a load's kind, and the prototype
 //! and static cases of both.
-use super::super::kinds::{register, Bound, Context, Val, UNHELD};
-use super::this_fields::{this_atom, this_home, STORED_FLAG};
+use super::super::kinds::{Bound, Context, UNHELD, Val, register};
+use super::this_fields::{STORED_FLAG, this_atom, this_home};
 use super::*;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
-use quench_runtime::vm::native_rows::{holder_native, Holder};
+use quench_runtime::vm::native_rows::{Holder, holder_native};
 
 /// The object a field store writes: `this` or a register, which must be an object.
 pub(in crate::aot::residual) fn store_target(
@@ -16,7 +16,7 @@ pub(in crate::aot::residual) fn store_target(
 ) -> Result<Val, String> {
     match written_object(instruction) {
         Some(object) => register(state, object),
-        None => Ok(cx.this.clone()),
+        None => Ok(*cx.this),
     }
 }
 
@@ -70,7 +70,7 @@ fn store_this_field(
     super::super::kinds::unbind(state, home);
     // A store through `this` is the field's value from here on, published where another can read it.
     if this_atom(instruction).is_some() {
-        state[home] = value.clone();
+        state[home] = *value;
         state[home + STORED_FLAG] = Val::Bool(true);
         return true;
     }
@@ -212,7 +212,7 @@ fn method_field(cx: &Context<'_>, class: u32, atom: u32) -> Result<Val, String> 
 /// object's read keeps its fault). Otherwise nothing yet.
 fn object_field(cx: &Context<'_>, base: &Val, class: u32, atom: u32) -> Val {
     match cx.facts.field(class, atom) {
-        Some((_, kind)) => kind.clone(),
+        Some((_, kind)) => *kind,
         None if cx.facts.settled()
             && matches!(base, Val::Object(_))
             && cx.facts.inherited(class, atom).is_none()

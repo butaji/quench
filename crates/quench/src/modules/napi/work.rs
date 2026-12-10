@@ -7,9 +7,9 @@
 
 use super::abi::node_api;
 use super::functions::call;
-use super::lifecycle::{collected, finalize, Finalizer};
-use super::threadsafe::{run_threadsafe, ThreadsafeFunction};
-use super::{api, enter, js_api, out, Context, Env, NapiValue, Status, ENVS, NULL_VALUE};
+use super::lifecycle::{Finalizer, collected, finalize};
+use super::threadsafe::{ThreadsafeFunction, run_threadsafe};
+use super::{Context, ENVS, Env, NULL_VALUE, NapiValue, Status, api, enter, js_api, out};
 use crate::host::NodeHost;
 use quench_runtime::{RootId, RootedError};
 use std::cell::RefCell;
@@ -123,39 +123,48 @@ impl WakeSignal {
     pub(crate) fn drain(&self) {
         #[cfg(target_os = "linux")]
         {
-            let mut value = 0u64;
-            loop {
-                // SAFETY: `fd` is a live eventfd and `value` is an eight-byte output buffer.
-                let read = unsafe {
-                    libc::read(
-                        self.fd,
-                        (&mut value as *mut u64).cast(),
-                        std::mem::size_of::<u64>(),
-                    )
-                };
-                if read == std::mem::size_of::<u64>() as isize {
-                    continue;
-                }
-                if read < 0
-                    && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted
-                {
-                    continue;
-                }
-                break;
-            }
+            self.drain_eventfd();
         }
         #[cfg(not(target_os = "linux"))]
         {
-            let mut reader = self.reader.lock().unwrap_or_else(|e| e.into_inner());
-            let mut bytes = [0; 256];
-            loop {
-                match reader.read(&mut bytes) {
-                    Ok(0) => break,
-                    Ok(_) => continue,
-                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
-                    Err(_) => break,
-                }
+            self.drain_pipe();
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn drain_eventfd(&self) {
+        let mut value = 0u64;
+        loop {
+            // SAFETY: `fd` is a live eventfd and `value` is an eight-byte output buffer.
+            let read = unsafe {
+                libc::read(
+                    self.fd,
+                    (&mut value as *mut u64).cast(),
+                    std::mem::size_of::<u64>(),
+                )
+            };
+            if read == std::mem::size_of::<u64>() as isize {
+                continue;
+            }
+            if read < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted
+            {
+                continue;
+            }
+            break;
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn drain_pipe(&self) {
+        let mut reader = self.reader.lock().unwrap_or_else(|e| e.into_inner());
+        let mut bytes = [0; 256];
+        loop {
+            match reader.read(&mut bytes) {
+                Ok(0) => break,
+                Ok(_) => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(_) => break,
             }
         }
     }
@@ -360,32 +369,40 @@ fn next_event() -> Option<(*mut Env, Event)> {
     })
 }
 
+/// Delivers an async work item's completion to the addon with its final status.
+fn complete_work(
+    c: &mut Context<'_>,
+    env: *mut Env,
+    work: *mut AsyncWork,
+) -> Result<(), RootedError> {
+    // SAFETY: the item is live until its completion is delivered.
+    let item = unsafe { &*work };
+    // SAFETY: environments are leaked at creation.
+    let env_ref = unsafe { &*env };
+    env_ref
+        .pending_async_work
+        .set(env_ref.pending_async_work.get().saturating_sub(1));
+    let status = if item.state.load(Ordering::Acquire) == WorkState::Cancelled as u8 {
+        Status::Cancelled
+    } else {
+        Status::Ok
+    };
+    if let Some(complete) = item.complete {
+        let data = item.data;
+        enter(c, env, |env| {
+            // SAFETY: the addon's completion receives its status and data.
+            unsafe { complete(env, status, data) };
+            NULL_VALUE
+        })?;
+    }
+    Ok(())
+}
+
 /// `napiDrain`: deliver one pending event or collected finalizer; `true` when one ran.
 pub(crate) fn drain(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     if let Some((env, event)) = next_event() {
         match event {
-            Event::WorkComplete(work) => {
-                // SAFETY: the item is live until its completion is delivered.
-                let item = unsafe { &*work };
-                // SAFETY: environments are leaked at creation.
-                let env_ref = unsafe { &*env };
-                env_ref
-                    .pending_async_work
-                    .set(env_ref.pending_async_work.get().saturating_sub(1));
-                let status = if item.state.load(Ordering::Acquire) == WorkState::Cancelled as u8 {
-                    Status::Cancelled
-                } else {
-                    Status::Ok
-                };
-                if let Some(complete) = item.complete {
-                    let data = item.data;
-                    enter(c, env, |env| {
-                        // SAFETY: the addon's completion receives its status and data.
-                        unsafe { complete(env, status, data) };
-                        NULL_VALUE
-                    })?;
-                }
-            }
+            Event::WorkComplete(work) => complete_work(c, env, work)?,
             Event::Threadsafe(function) => run_threadsafe(c, function)?,
             Event::Finalize(finalizer) => finalize(c, env, finalizer)?,
             Event::Uncaught(error) => {

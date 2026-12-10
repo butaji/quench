@@ -17,8 +17,8 @@ use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{ControlFlowLayout, Register, Traits, WideInstruction};
 use quench_runtime::compile::liveness::{RegisterSet, register_in, transfer};
 use quench_runtime::staged::meaning_residual::{
-    is_construct_opcode, is_define_array_element_opcode, is_define_field_opcode, is_make_object_opcode,
-    is_set_field_opcode, is_set_index_opcode,
+    is_construct_opcode, is_define_array_element_opcode, is_define_field_opcode,
+    is_make_object_opcode, is_set_field_opcode, is_set_index_opcode,
 };
 
 /// Where a function stores objects into the heap: into objects other than its `this`, and into its `this`.
@@ -64,7 +64,12 @@ fn reads_object(
     state: &[Val],
     skip: Option<Register>,
 ) -> bool {
-    let (uses, _) = transfer(instruction, program, &program.field_sites, &program.superinstructions);
+    let (uses, _) = transfer(
+        instruction,
+        program,
+        &program.field_sites,
+        &program.superinstructions,
+    );
     let loads_local = instruction.op().traits().has(Traits::FRAME_LOCAL_LOAD);
     state.iter().enumerate().any(|(slot, kind)| {
         holds_object(kind)
@@ -80,7 +85,12 @@ impl Callee {
     /// Whether a call of it leaves every object where it was, by the callees' `stores`: a plain callee stores none, a
     /// construction none but into the object it makes. A callee the build cannot name may store what it is passed.
     fn keeps(&self, stores: &[Stores], passes_object: impl FnOnce() -> bool) -> bool {
-        let stored = |function: &u32| stores.get(*function as usize).copied().unwrap_or(Stores::ANY);
+        let stored = |function: &u32| {
+            stores
+                .get(*function as usize)
+                .copied()
+                .unwrap_or(Stores::ANY)
+        };
         match self {
             Self::Plain(function) => stored(function) == Stores::default(),
             Self::Construct(function) => !stored(function).beyond_this,
@@ -90,18 +100,30 @@ impl Callee {
 }
 
 /// The callee of the call `instruction` at `pc` of `caller`, by its callee register's kind.
-fn callee(bodies: &Bodies, (caller, pc): (u32, usize), instruction: WideInstruction, state: &[Val]) -> Callee {
+fn callee(
+    bodies: &Bodies,
+    (caller, pc): (u32, usize),
+    instruction: WideInstruction,
+    state: &[Val],
+) -> Callee {
     match state.get(usize::from(instruction.register_b())) {
         Some(Val::Closure(function)) if is_construct_opcode(instruction) => {
             Callee::Construct(bodies.callee(caller, pc, *function))
         }
-        Some(Val::Closure(function) | Val::Bound(function)) => Callee::Plain(bodies.callee(caller, pc, *function)),
+        Some(Val::Closure(function) | Val::Bound(function)) => {
+            Callee::Plain(bodies.callee(caller, pc, *function))
+        }
         _ => Callee::Unknown,
     }
 }
 
 /// A function's own stores, and the calls whose callees' stores it takes on.
-fn own_stores(program: &ResidualProgram, bodies: &Bodies, index: u32, kinds: &FunctionKinds) -> (Stores, Vec<Callee>) {
+fn own_stores(
+    program: &ResidualProgram,
+    bodies: &Bodies,
+    index: u32,
+    kinds: &FunctionKinds,
+) -> (Stores, Vec<Callee>) {
     let frame = (program, bodies.registers(index));
     let (mut own, mut calls) = (Stores::default(), Vec::new());
     for (pc, instruction) in bodies.code(index).iter().copied().enumerate() {
@@ -110,7 +132,9 @@ fn own_stores(program: &ResidualProgram, bodies: &Bodies, index: u32, kinds: &Fu
         };
         if instruction.op().control_flow_layout() == ControlFlowLayout::Call {
             match callee(bodies, (index, pc), instruction, &state) {
-                Callee::Unknown if reads_object(frame, instruction, &state, Some(instruction.register_b())) => {
+                Callee::Unknown
+                    if reads_object(frame, instruction, &state, Some(instruction.register_b())) =>
+                {
                     own.beyond_this = true;
                 }
                 Callee::Unknown => {}
@@ -131,7 +155,11 @@ fn own_stores(program: &ResidualProgram, bodies: &Bodies, index: u32, kinds: &Fu
 
 /// Each function's stores, its callees' taken on: a callee that does not keep its caller's objects where they were
 /// (`Callee::keeps`) may store one beyond its caller's `this`.
-fn all_stores(program: &ResidualProgram, bodies: &Bodies, functions: &[Option<FunctionKinds>]) -> Vec<Stores> {
+fn all_stores(
+    program: &ResidualProgram,
+    bodies: &Bodies,
+    functions: &[Option<FunctionKinds>],
+) -> Vec<Stores> {
     let local: Vec<(Stores, Vec<Callee>)> = functions
         .iter()
         .enumerate()
@@ -146,7 +174,8 @@ fn all_stores(program: &ResidualProgram, bodies: &Bodies, functions: &[Option<Fu
             .iter()
             .zip(&stores)
             .map(|((_, calls), now)| Stores {
-                beyond_this: now.beyond_this || calls.iter().any(|call| !call.keeps(&stores, || true)),
+                beyond_this: now.beyond_this
+                    || calls.iter().any(|call| !call.keeps(&stores, || true)),
                 to_this: now.to_this,
             })
             .collect();
@@ -166,7 +195,12 @@ fn dead_at(program: &ResidualProgram, code: &[WideInstruction], pc: usize, slot:
 }
 
 /// The frame slots an instruction of `span` writes, of the `slots` a state holds: every local where one stores a local.
-fn written_slots(code: &[WideInstruction], (head, latch): (usize, usize), slots: usize, registers: usize) -> BitSet {
+fn written_slots(
+    code: &[WideInstruction],
+    (head, latch): (usize, usize),
+    slots: usize,
+    registers: usize,
+) -> BitSet {
     let mut written = BitSet::new(slots);
     for instruction in &code[head..=latch] {
         for register in instruction.written_registers() {
@@ -220,10 +254,12 @@ fn body_stores_nothing(
             return true;
         };
         if instruction.op().control_flow_layout() == ControlFlowLayout::Call {
-            let passes_object = || reads_object(frame, instruction, &state, Some(instruction.register_b()));
+            let passes_object =
+                || reads_object(frame, instruction, &state, Some(instruction.register_b()));
             return callee(bodies, (index, pc), instruction, &state).keeps(stores, passes_object);
         }
-        !(heap_store(instruction) && reads_object(frame, instruction, &state, written_object(instruction)))
+        !(heap_store(instruction)
+            && reads_object(frame, instruction, &state, written_object(instruction)))
     })
 }
 
@@ -231,7 +267,11 @@ fn body_stores_nothing(
 /// region of an owning function a loop of which allocates where no such loop frees: its region would hold every
 /// iteration's objects until the return, which the collector frees as they die. A function with handlers keeps no
 /// loop: a throw leaves one by no edge the emitter rewinds on.
-pub(super) fn mark_iterations(program: &ResidualProgram, bodies: &Bodies, functions: &mut [Option<FunctionKinds>]) {
+pub(super) fn mark_iterations(
+    program: &ResidualProgram,
+    bodies: &Bodies,
+    functions: &mut [Option<FunctionKinds>],
+) {
     let stores = all_stores(program, bodies, functions);
     loop {
         let net = net_allocating(bodies, functions);
@@ -240,7 +280,8 @@ pub(super) fn mark_iterations(program: &ResidualProgram, bodies: &Bodies, functi
             let Some(kinds) = kinds.as_mut().filter(|kinds| kinds.regions.function) else {
                 continue;
             };
-            kinds.regions.iterations = owned_loops((program, bodies, &stores, &net), (index as u32, kinds));
+            kinds.regions.iterations =
+                owned_loops((program, bodies, &stores, &net), (index as u32, kinds));
             if grows_in_loop(bodies, &net, (index as u32, kinds)) {
                 kinds.regions.function = false;
                 kinds.regions.iterations.clear();
@@ -265,14 +306,21 @@ fn owned_loops(
     let registers = bodies.registers(index);
     innermost_loops(bodies.code(index))
         .into_iter()
-        .filter(|&(head, latch)| (head..=latch).any(|pc| allocates(bodies, net, (index, kinds), pc)))
+        .filter(|&(head, latch)| {
+            (head..=latch).any(|pc| allocates(bodies, net, (index, kinds), pc))
+        })
         .filter(|&span| owns_iterations((program, bodies, stores), (index, kinds, registers), span))
         .collect()
 }
 
 /// Whether the instruction at `pc` of `index` makes arena memory its caller's region keeps: a construction or a
 /// literal, or a call of a function that does (`net`).
-fn allocates(bodies: &Bodies, net: &BitSet, (index, kinds): (u32, &FunctionKinds), pc: usize) -> bool {
+fn allocates(
+    bodies: &Bodies,
+    net: &BitSet,
+    (index, kinds): (u32, &FunctionKinds),
+    pc: usize,
+) -> bool {
     let instruction = bodies.code(index)[pc];
     if is_construct_opcode(instruction) || is_make_object_opcode(instruction) {
         return true;
@@ -297,7 +345,8 @@ fn net_allocating(bodies: &Bodies, functions: &[Option<FunctionKinds>]) -> BitSe
         let next = BitSet::from_fn(functions.len(), |index| {
             functions[index].as_ref().is_some_and(|kinds| {
                 !kinds.regions.function
-                    && (0..bodies.code(index as u32).len()).any(|pc| allocates(bodies, &net, (index as u32, kinds), pc))
+                    && (0..bodies.code(index as u32).len())
+                        .any(|pc| allocates(bodies, &net, (index as u32, kinds), pc))
             })
         });
         if next == net {
@@ -309,8 +358,16 @@ fn net_allocating(bodies: &Bodies, functions: &[Option<FunctionKinds>]) -> BitSe
 
 /// Whether a loop of owning function `index` allocates outside every loop whose iterations own their objects.
 fn grows_in_loop(bodies: &Bodies, net: &BitSet, (index, kinds): (u32, &FunctionKinds)) -> bool {
-    let owned = |pc: usize| kinds.regions.iterations.iter().any(|&(head, latch)| (head..=latch).contains(&pc));
+    let owned = |pc: usize| {
+        kinds
+            .regions
+            .iterations
+            .iter()
+            .any(|&(head, latch)| (head..=latch).contains(&pc))
+    };
     super::loop_access::loops(bodies.code(index))
         .into_iter()
-        .any(|(head, latch)| (head..=latch).any(|pc| !owned(pc) && allocates(bodies, net, (index, kinds), pc)))
+        .any(|(head, latch)| {
+            (head..=latch).any(|pc| !owned(pc) && allocates(bodies, net, (index, kinds), pc))
+        })
 }

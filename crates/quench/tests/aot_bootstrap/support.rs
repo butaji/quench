@@ -3,7 +3,7 @@
 pub(super) fn run_node_oracle(entry: &std::path::PathBuf) -> std::process::Output {
     use std::process::Command;
     let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-        .arg(&entry)
+        .arg(entry)
         .output()
         .unwrap();
     assert!(
@@ -19,9 +19,9 @@ pub(super) fn run_native_binary(
     directory: &std::path::PathBuf,
 ) -> std::process::Output {
     use std::process::Command;
-    let native = Command::new(&binary)
+    let native = Command::new(binary)
         .env_clear()
-        .current_dir(&directory)
+        .current_dir(directory)
         .output()
         .unwrap();
     native
@@ -36,13 +36,13 @@ pub(super) fn compile_report_first_entry(
     use std::process::Command;
     let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
-        .arg(&entry)
+        .arg(entry)
         .arg("-o")
-        .arg(&binary)
+        .arg(binary)
         .arg("--report")
-        .arg(&report)
+        .arg(report)
         .args(["--profile", "iteration", "--sdk-report"])
-        .arg(&sdk)
+        .arg(sdk)
         .output()
         .unwrap();
     assert!(
@@ -61,13 +61,13 @@ pub(super) fn compile_report_last_entry(
     use std::process::Command;
     let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
-        .arg(&entry)
+        .arg(entry)
         .arg("-o")
-        .arg(&binary)
+        .arg(binary)
         .args(["--profile", "iteration", "--sdk-report"])
-        .arg(&sdk)
+        .arg(sdk)
         .arg("--report")
-        .arg(&report)
+        .arg(report)
         .output()
         .unwrap();
     assert!(
@@ -84,7 +84,7 @@ pub(super) fn assert_jit_modes_match(entry: &std::path::PathBuf, oracle: &std::p
         if !jit {
             command.arg("--no-jit");
         }
-        let actual = command.arg(&entry).output().unwrap();
+        let actual = command.arg(entry).output().unwrap();
         assert_eq!(
             actual.status.code(),
             oracle.status.code(),

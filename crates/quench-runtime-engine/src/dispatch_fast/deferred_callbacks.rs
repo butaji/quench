@@ -127,7 +127,8 @@ impl Vm {
         // SAFETY: handlers only return records of the active view.
         let pc = unsafe { record_pc(cx, exit) };
         self.lane_stack.boundary_frames = None;
-        self.materialize_lane_exit(cx);
+        // SAFETY: the lane's context is live until its exit materializes.
+        unsafe { self.materialize_lane_exit(cx) };
         if let Some(made) =
             std::mem::replace(&mut self.lane_stack.boundary_frames, outer_boundary_frames)
         {

@@ -9,6 +9,7 @@
 //! Reported per publication: median compile time, executable anonymous
 //! mapping bytes the compile added, and median execution time.
 
+use quench_layers::engine::NativeJsProgramOps1;
 use quench_runtime::{
     Engine, ExecutionMode, NativeJsProgram, ResidualProgram, Runtime, SystemHost,
 };

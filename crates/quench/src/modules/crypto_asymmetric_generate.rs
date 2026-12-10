@@ -8,7 +8,7 @@ use openssl::{
     error::ErrorStack,
     pkey::{PKey, Private},
 };
-use std::ffi::{c_char, c_int, c_void, CString};
+use std::ffi::{CString, c_char, c_int, c_void};
 pub struct Pss<'a> {
     pub digest: Option<&'a Digest>,
     pub mgf1_digest: Option<&'a Digest>,
@@ -151,73 +151,84 @@ pub(crate) fn standard_group(name: &str) -> Result<BigNum, KeyError> {
 impl OwnedKey {
     pub fn generate(config: Generation<'_>) -> Result<Self, KeyError> {
         let key = match config {
-            Generation::Named(name) => {
-                let c = Context::named(name)?;
-                native(unsafe { openssl_sys::EVP_PKEY_keygen_init(c.0) })?;
-                c.keygen()?
-            }
+            Generation::Named(name) => generate_named(name)?,
             Generation::Rsa {
                 bits,
                 exponent,
                 pss,
-            } => {
-                let c = Context::named(if pss.is_some() { "RSA-PSS" } else { "RSA" })?;
-                native(unsafe { openssl_sys::EVP_PKEY_keygen_init(c.0) })?;
-                c.control("rsa_keygen_bits", &bits.to_string())?;
-                c.control("rsa_keygen_pubexp", &exponent.to_string())?;
-                if let Some(p) = pss {
-                    if let Some(d) = p.digest {
-                        encodable(d)?;
-                        native(unsafe {
-                            EVP_PKEY_CTX_set_rsa_pss_keygen_md(c.0, d.native_md().as_ptr())
-                        })?
-                    }
-                    if let Some(d) = p.mgf1_digest.or(p.digest) {
-                        encodable(d)?;
-                        native(unsafe {
-                            EVP_PKEY_CTX_set_rsa_pss_keygen_mgf1_md(c.0, d.native_md().as_ptr())
-                        })?
-                    }
-                    if let Some(n) = p.salt_length.or_else(|| p.digest.map(|d| d.size() as u32)) {
-                        c.control("rsa_pss_keygen_saltlen", &n.to_string())?
-                    }
-                }
-                c.keygen()?
-            }
-            Generation::Ec { curve, explicit } => {
-                let c = Context::named("EC")?;
-                native(unsafe { openssl_sys::EVP_PKEY_keygen_init(c.0) })?;
-                c.control("ec_paramgen_curve", curve)?;
-                c.control(
-                    "ec_param_enc",
-                    if explicit { "explicit" } else { "named_curve" },
-                )?;
-                c.keygen()?
-            }
-            Generation::Dsa { bits, divisor_bits } => {
-                let c = Context::named("DSA")?;
-                native(unsafe { openssl_sys::EVP_PKEY_paramgen_init(c.0) })?;
-                c.control("dsa_paramgen_bits", &bits.to_string())?;
-                if let Some(n) = divisor_bits {
-                    c.control("dsa_paramgen_q_bits", &n.to_string())?
-                }
-                c.generate_from_params()?
-            }
-            Generation::Dh { params, generator } => {
-                let params = match params {
-                    DhParameters::Bits(bits) => Dh::generate_params(bits, generator)?,
-                    DhParameters::Prime(p) => {
-                        Dh::from_pqg(BigNum::from_slice(p)?, None, BigNum::from_u32(generator)?)?
-                    }
-                    DhParameters::Group(name) => {
-                        Dh::from_pqg(standard_group(name)?, None, BigNum::from_u32(2)?)?
-                    }
-                };
-                PKey::from_dh(params.generate_key()?)?
-            }
+            } => generate_rsa(bits, exponent, pss)?,
+            Generation::Ec { curve, explicit } => generate_ec(curve, explicit)?,
+            Generation::Dsa { bits, divisor_bits } => generate_dsa(bits, divisor_bits)?,
+            Generation::Dh { params, generator } => generate_dh(params, generator)?,
         };
         Ok(Self::Private(key))
     }
+}
+
+fn generate_named(name: &str) -> Result<PKey<Private>, KeyError> {
+    let c = Context::named(name)?;
+    native(unsafe { openssl_sys::EVP_PKEY_keygen_init(c.0) })?;
+    c.keygen()
+}
+
+fn generate_rsa(bits: u32, exponent: u32, pss: Option<Pss<'_>>) -> Result<PKey<Private>, KeyError> {
+    let c = Context::named(if pss.is_some() { "RSA-PSS" } else { "RSA" })?;
+    native(unsafe { openssl_sys::EVP_PKEY_keygen_init(c.0) })?;
+    c.control("rsa_keygen_bits", &bits.to_string())?;
+    c.control("rsa_keygen_pubexp", &exponent.to_string())?;
+    if let Some(p) = pss {
+        configure_pss(&c, p)?;
+    }
+    c.keygen()
+}
+
+fn configure_pss(c: &Context, p: Pss<'_>) -> Result<(), KeyError> {
+    if let Some(d) = p.digest {
+        encodable(d)?;
+        native(unsafe { EVP_PKEY_CTX_set_rsa_pss_keygen_md(c.0, d.native_md().as_ptr()) })?
+    }
+    if let Some(d) = p.mgf1_digest.or(p.digest) {
+        encodable(d)?;
+        native(unsafe { EVP_PKEY_CTX_set_rsa_pss_keygen_mgf1_md(c.0, d.native_md().as_ptr()) })?
+    }
+    if let Some(n) = p.salt_length.or_else(|| p.digest.map(|d| d.size() as u32)) {
+        c.control("rsa_pss_keygen_saltlen", &n.to_string())?
+    }
+    Ok(())
+}
+
+fn generate_ec(curve: &str, explicit: bool) -> Result<PKey<Private>, KeyError> {
+    let c = Context::named("EC")?;
+    native(unsafe { openssl_sys::EVP_PKEY_keygen_init(c.0) })?;
+    c.control("ec_paramgen_curve", curve)?;
+    c.control(
+        "ec_param_enc",
+        if explicit { "explicit" } else { "named_curve" },
+    )?;
+    c.keygen()
+}
+
+fn generate_dsa(bits: u32, divisor_bits: Option<u32>) -> Result<PKey<Private>, KeyError> {
+    let c = Context::named("DSA")?;
+    native(unsafe { openssl_sys::EVP_PKEY_paramgen_init(c.0) })?;
+    c.control("dsa_paramgen_bits", &bits.to_string())?;
+    if let Some(n) = divisor_bits {
+        c.control("dsa_paramgen_q_bits", &n.to_string())?
+    }
+    c.generate_from_params()
+}
+
+fn generate_dh(params: DhParameters<'_>, generator: u32) -> Result<PKey<Private>, KeyError> {
+    let params = match params {
+        DhParameters::Bits(bits) => Dh::generate_params(bits, generator)?,
+        DhParameters::Prime(p) => {
+            Dh::from_pqg(BigNum::from_slice(p)?, None, BigNum::from_u32(generator)?)?
+        }
+        DhParameters::Group(name) => {
+            Dh::from_pqg(standard_group(name)?, None, BigNum::from_u32(2)?)?
+        }
+    };
+    Ok(PKey::from_dh(params.generate_key()?)?)
 }
 
 unsafe extern "C" {

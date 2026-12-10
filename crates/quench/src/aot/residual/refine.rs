@@ -64,6 +64,10 @@ fn unfolded(program: &ResidualProgram, solved: Analysis) -> Analysis {
     // An unfolding is optional: its solve takes a budget of its own, over the bodies it solves, rather than what the
     // rounds before it left. Spent by them, it failed and dropped every unfold (deltablue at a 26-bytecode inline
     // bound: 0.64x the iterations, its accessors called again in its hottest loop).
-    super::kinds::fund((0..bodies.count() as u32).map(|f| bodies.code(f).len()).sum());
+    super::kinds::fund(
+        (0..bodies.count() as u32)
+            .map(|f| bodies.code(f).len())
+            .sum(),
+    );
     super::kinds::analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(solved)
 }

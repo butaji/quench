@@ -3,8 +3,8 @@
 use super::emit::{Emitter, Held};
 use super::kinds::{self, Val};
 use super::lower::Edge;
-use quench_layers::engine::closed_code::{self as code, ir};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
+use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::RegisterWindow;
 
 /// The values a call passes: the registers of its window, or the arguments its function was called with (a forwarding
@@ -133,9 +133,7 @@ impl Emitter<'_, '_> {
                         NATIVE_FUNCTION_NAMESPACE,
                         index as u32,
                     ));
-                let signature = self
-                    .b
-                    .import_signature(self.module.edge_import(index).1);
+                let signature = self.b.import_signature(self.module.edge_import(index).1);
                 let callee = self.b.import_function(ir::ExtFuncData {
                     name: ir::ExternalName::user(name),
                     signature,
@@ -197,7 +195,6 @@ impl Emitter<'_, '_> {
         self.call_held(function, &result)
     }
 
-
     /// `function`'s index among the module's functions and its signature.
     pub(super) fn declaration_of(&self, function: u32) -> Result<(u32, ir::Signature), String> {
         self.module
@@ -236,7 +233,9 @@ impl Emitter<'_, '_> {
         // A call with no receiver passes `undefined` to a callee whose `this` is a word (one that joins it with
         // objects): its word among objects, and a dynamic word's alike (`code::UNDEFINED_WORD`).
         let this = callee.this.is_pointer().then(|| {
-            this.unwrap_or_else(|| code::constant(self.b, self.module.pointer, code::UNDEFINED_WORD))
+            this.unwrap_or_else(|| {
+                code::constant(self.b, self.module.pointer, code::UNDEFINED_WORD)
+            })
         });
         let mut arguments: Vec<ir::Value> = environment.into_iter().chain(this).collect();
         for (at, param) in callee.params.iter().enumerate() {

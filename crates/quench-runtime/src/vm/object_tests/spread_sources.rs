@@ -33,7 +33,7 @@ fn object_spread_of_a_plain_source_adopts_its_shape_in_key_order() {
 fn function_named<'a>(
     program: &'a ResidualProgram,
     name: &str,
-) -> (usize, &'a crate::bytecode::Function) {
+) -> (usize, &'a crate::bytecode::FunctionSlot) {
     program
         .functions
         .iter()

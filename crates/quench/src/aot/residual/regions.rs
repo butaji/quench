@@ -1,7 +1,7 @@
 //! Which residual functions own the objects they allocate (`mark_regions`): a function whose objects none
 //! outlives its return marks the arena at entry and releases back to the mark at each return
 //! (`replay_support::arena`), or keeps an object it builds once in its frame (`Emitter::allocate`).
-use super::heap::{written_object, Facts};
+use super::heap::{Facts, written_object};
 use super::kinds::{FunctionKinds, Val};
 use quench_runtime::bytecode::{ImmediateRole, Traits, WideInstruction};
 
@@ -119,56 +119,97 @@ fn pushing(
     let calls: Vec<(bool, Vec<u32>, bool)> = functions
         .iter()
         .enumerate()
-        .map(|(index, kinds)| {
-            let (mut push, mut callees, mut any) = (facts.records(index as u32), Vec::new(), false);
-            let Some(kinds) = kinds else {
-                return (push, callees, any);
-            };
-            for (pc, instruction) in bodies.code(index as u32).iter().enumerate() {
-                let Some(state) = kinds.states.get(pc) else {
-                    continue;
-                };
-                push |= outlives(
-                    *instruction,
-                    &state,
-                    kinds.states.get(pc + 1).as_deref(),
-                    facts,
-                );
-                if instruction.op().control_flow_layout()
-                    != quench_runtime::bytecode::ControlFlowLayout::Call
-                {
-                    continue;
-                }
-                match state.get(usize::from(instruction.register_b())) {
-                    // A push's values and a Number method's text are arena memory that outlives the call.
-                    Some(Val::Push(_) | Val::Join(_) | Val::NumberMethod(_)) => push = true,
-                    Some(Val::Closure(function) | Val::Bound(function)) => callees.push(*function),
-                    // A union's method calls its receiver's class's closure, each a callee
-                    // (`union::targets`); a receiver the build cannot name may call anything.
-                    Some(Val::Method(atom)) => {
-                        match state.get(usize::from(instruction.register_c())) {
-                            Some(Val::Union(classes, _)) => {
-                                for method in classes
-                                    .get()
-                                    .iter()
-                                    .filter_map(|class| facts.method(*class, *atom))
-                                {
-                                    match method {
-                                        Val::Closure(function) => callees.push(*function),
-                                        _ => any = true,
-                                    }
-                                }
-                            }
-                            _ => any = true,
-                        }
-                    }
-                    _ => {}
+        .map(|(index, kinds)| function_calls(bodies, index as u32, kinds.as_ref(), facts))
+        .collect();
+    let pushes = calls.iter().map(|(push, ..)| *push).collect();
+    settle_pushes(&calls, pushes)
+}
+
+/// Whether function `index` pushes itself, with the closures its calls name and whether a call reaches any function.
+fn function_calls(
+    bodies: &super::bodies::Bodies,
+    index: u32,
+    kinds: Option<&FunctionKinds>,
+    facts: &Facts,
+) -> (bool, Vec<u32>, bool) {
+    let (mut push, mut callees, mut any) = (facts.records(index), Vec::new(), false);
+    let Some(kinds) = kinds else {
+        return (push, callees, any);
+    };
+    for (pc, instruction) in bodies.code(index).iter().enumerate() {
+        let Some(state) = kinds.states.get(pc) else {
+            continue;
+        };
+        push |= outlives(
+            *instruction,
+            &state,
+            kinds.states.get(pc + 1).as_deref(),
+            facts,
+        );
+        if instruction.op().control_flow_layout()
+            == quench_runtime::bytecode::ControlFlowLayout::Call
+        {
+            push |= call_targets(&state, *instruction, facts, &mut callees, &mut any);
+        }
+    }
+    (push, callees, any)
+}
+
+/// What a call of the instruction reaches: a push or a text that outlives it (`true`), or the closures it may call
+/// (`callees`, `any` where it may reach any function).
+fn call_targets(
+    state: &[Val],
+    instruction: WideInstruction,
+    facts: &Facts,
+    callees: &mut Vec<u32>,
+    any: &mut bool,
+) -> bool {
+    match state.get(usize::from(instruction.register_b())) {
+        // A push's values and a Number method's text are arena memory that outlives the call.
+        Some(Val::Push(_) | Val::Join(_) | Val::NumberMethod(_)) => true,
+        Some(Val::Closure(function) | Val::Bound(function)) => {
+            callees.push(*function);
+            false
+        }
+        // A union's method calls its receiver's class's closure, each a callee (`union::targets`); a receiver the
+        // build cannot name may call anything.
+        Some(Val::Method(atom)) => {
+            union_method_targets(state, instruction, *atom, facts, callees, any);
+            false
+        }
+        _ => false,
+    }
+}
+
+/// The closures a union's method may call, per the classes of its receiver; `any` where the receiver is unnamed.
+fn union_method_targets(
+    state: &[Val],
+    instruction: WideInstruction,
+    atom: u32,
+    facts: &Facts,
+    callees: &mut Vec<u32>,
+    any: &mut bool,
+) {
+    match state.get(usize::from(instruction.register_c())) {
+        Some(Val::Union(classes, _)) => {
+            for method in classes
+                .get()
+                .iter()
+                .filter_map(|class| facts.method(*class, atom))
+            {
+                match method {
+                    Val::Closure(function) => callees.push(*function),
+                    _ => *any = true,
                 }
             }
-            (push, callees, any)
-        })
-        .collect();
-    let mut pushes: Vec<bool> = calls.iter().map(|(push, ..)| *push).collect();
+        }
+        _ => *any = true,
+    }
+}
+
+/// Settles which functions push: a function that calls a pushing one, or any function where a union's method may
+/// reach one, pushes too, until no function changes.
+fn settle_pushes(calls: &[(bool, Vec<u32>, bool)], mut pushes: Vec<bool>) -> Vec<bool> {
     loop {
         let anyone = pushes.iter().any(|push| *push);
         let next: Vec<bool> = calls

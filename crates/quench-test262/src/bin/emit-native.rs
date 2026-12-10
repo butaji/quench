@@ -1,5 +1,5 @@
 use quench_runtime::native_link::{CATALOG_FILENAME, NativeSupport, REQUIRED_EXPORTS_FILENAME};
-use quench_runtime::{ExecutionMode, NativeProgramNamespace, ResidualProgram, SourceKind};
+use quench_runtime::{ExecutionMode, NativeProgramNamespace, SourceKind};
 use quench_test262::{HarnessCache, TestMetadata, TestVariant};
 use std::{
     collections::BTreeSet,
@@ -328,7 +328,7 @@ fn option_literal(value: &Option<String>) -> String {
     value
         .as_ref()
         .map(|s| format!("Some({s:?}.into())"))
-        .unwrap_or("None".into())
+        .unwrap_or_else(|| "None".into())
 }
 
 /// The input lists the native link consumes: the required exports, the exports manifest, and the unit count.

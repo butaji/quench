@@ -24,14 +24,13 @@ mod this_fields;
 
 pub(super) use access::{load_field, store_field, store_target, written_object};
 pub(super) use arrays::{
-    define_constants, define_element, literal_length, observe_identity, pushed_kind,
-    store_element,
+    define_constants, define_element, literal_length, observe_identity, pushed_kind, store_element,
 };
 pub(super) use captures::{
-    capture, capture_home, capture_stores, captures, captured, read_boxes, scopes, store_capture,
+    capture, capture_home, capture_stores, captured, captures, read_boxes, scopes, store_capture,
 };
 pub(super) use classes::share_prototypes;
-pub(super) use construct::{construct, define_literal, failure, object_literal, ERRORS};
+pub(super) use construct::{ERRORS, construct, define_literal, failure, object_literal};
 pub(super) use narrow::{narrowed, pointer_rank};
 pub(super) use this_fields::{
     called_out, entry_fields, field_lookup_if_role, forwarded, publish, this_atom, this_fields,
@@ -178,7 +177,6 @@ pub(super) fn assumed() -> bool {
 }
 
 impl Facts {
-
     /// The facts of a program of `functions` functions and `classes` classes (`Bodies::classes`), before any store.
     pub(super) fn new(functions: usize, classes: usize, entry: u32) -> Self {
         Self {
@@ -272,5 +270,4 @@ impl Facts {
         super::reuse::note(|reads| reads.settled = true);
         self.settled
     }
-
 }

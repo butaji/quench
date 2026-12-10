@@ -103,7 +103,7 @@ fn write_wasm_entry(entry: &std::path::PathBuf) {
     let guest = WASM_VALIDATION_GUEST
         .replace("__EMPTY_BYTES__", &format!("{:?}", empty.bytes()))
         .replace("__SHARED_BYTES__", &format!("{:?}", shared.bytes()));
-    fs::write(&entry, guest).unwrap();
+    fs::write(entry, guest).unwrap();
 }
 
 fn compile_wasm_entry(
@@ -115,11 +115,11 @@ fn compile_wasm_entry(
     use std::process::Command;
     let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
-        .arg(&entry)
+        .arg(entry)
         .arg("-o")
-        .arg(&binary)
+        .arg(binary)
         .arg("--report")
-        .arg(&report)
+        .arg(report)
         .args(["--profile", "iteration", "--sdk-report"])
         .arg(sdk)
         .output()

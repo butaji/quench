@@ -79,9 +79,9 @@ fn collect_lazy_oracles(
     let mut oracles = Vec::new();
     for path in [&data, &missing] {
         let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-            .arg(&entry)
+            .arg(entry)
             .arg(path)
-            .current_dir(&directory)
+            .current_dir(directory)
             .output()
             .unwrap();
         assert!(
@@ -103,10 +103,10 @@ fn assert_lazy_native_matches(
     oracle: std::process::Output,
 ) {
     use std::process::Command;
-    let native = Command::new(&binary)
+    let native = Command::new(binary)
         .arg(path)
         .env_clear()
-        .current_dir(&directory)
+        .current_dir(directory)
         .output()
         .unwrap();
     assert_eq!(

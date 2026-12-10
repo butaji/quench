@@ -23,25 +23,12 @@ process.on('uncaughtException',error=>result.push(['uncaught',error===thrown,cal
 fs.readFile('small',function(error,data){calls++;throw thrown;});
 process.on('exit',()=>console.log(JSON.stringify(result.map(value=>JSON.stringify(value)).sort())));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.current_dir(directory.path()).args(["-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.current_dir(directory.path()).args(["-e", source]);
+        },
+        Duration::from_secs(5),
+    );
 }
 
 #[test]
@@ -69,25 +56,12 @@ assert.strictEqual(Object.getPrototypeOf(options),null);assert(Object.isFrozen(o
 result.push(removedCalls,Object.getOwnPropertySymbols(options).length);
 queueMicrotask(()=>{globalThis.Event=EventConstructor;assert.strictEqual(delivered.currentTarget,null);active[Symbol.dispose]();console.log(JSON.stringify(result))});
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
 }
 
 #[test]
@@ -110,31 +84,15 @@ for(const value of [null,original,null,{},replacement,replacement,null]){
 }
 console.log(JSON.stringify(result));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
 }
 
-#[test]
-fn events_async_iterator_preserves_queues_cleanup_abort_and_watermarks() {
-    let observations = compare_node_stream_source(
-        r#"
+const EVENTS_ASYNC_ITERATOR_PRESERVES_QUEUES_CLEANUP_ABORT_AND_WATERMARKS_SOURCE: &str = r#"
 const assert=require('assert'),{EventEmitter,on}=require('events');
 (async()=>{
  const e=new EventEmitter(),flow=[];
@@ -167,7 +125,12 @@ const assert=require('assert'),{EventEmitter,on}=require('events');
  assert.strictEqual(e.listenerCount('data')+e.listenerCount('error'),0);
  console.log(JSON.stringify({complete:true}));
 })().catch(error=>{console.error(error);process.exitCode=1});
-"#,
+"#;
+
+#[test]
+fn events_async_iterator_preserves_queues_cleanup_abort_and_watermarks() {
+    let observations = compare_node_stream_source(
+        EVENTS_ASYNC_ITERATOR_PRESERVES_QUEUES_CLEANUP_ABORT_AND_WATERMARKS_SOURCE,
     );
     assert_eq!(
         String::from_utf8_lossy(&observations[1].stdout).trim(),

@@ -272,10 +272,10 @@ fn arrow_tables(record: &mut BcFunction, mut function: FunctionCompiler<'_, '_>)
     record.locals = function.locals.len() as u16;
     record.local_atoms = function.locals.clone().into();
     record.local_registers = function.promoted_local_layout().into();
-    record.binding_sites = std::mem::take(&mut function.binding_sites).into();
+    record.binding_sites = std::mem::take(&mut function.records.binding_sites).into();
     record.source_positions = function.source_positions.freeze();
-    record.registers = function.max_reg;
-    record.handlers = std::mem::take(&mut function.handlers).into();
+    record.registers = function.regs.max_reg;
+    record.handlers = std::mem::take(&mut function.records.handlers).into();
     record.wide = function.wide;
     record.code = function.code;
     // As in `Compiler::compile_function`: no doubling slack beside the syntax tree.
@@ -294,19 +294,21 @@ fn arrow_compiler<'a, 'b>(
 ) -> FunctionCompiler<'a, 'b> {
     FunctionCompiler::new(
         compiler,
-        std::mem::take(&mut locals.locals),
-        std::mem::take(&mut locals.function_scope),
-        std::mem::take(&mut locals.annex_b_collisions),
-        context.scopes.clone(),
-        id,
-        (false, false),
-        value.r#async,
-        false,
-        None,
-        locals.parameter_local_count,
-        context.with_depth,
-        &promoted.promoted_local_slots,
-        &promoted.clobbered_local_slots,
+        FunctionFrame {
+            locals: std::mem::take(&mut locals.locals),
+            function_scope: std::mem::take(&mut locals.function_scope),
+            annex_b_collisions: std::mem::take(&mut locals.annex_b_collisions),
+            scopes: context.scopes.clone(),
+            function_id: id,
+            super_flags: (false, false),
+            async_function: value.r#async,
+            generator: false,
+            parameter_arguments_slot: None,
+            parameter_local_count: locals.parameter_local_count,
+            with_depth: context.with_depth,
+            promoted_local_slots: &promoted.promoted_local_slots,
+            clobbered_local_slots: &promoted.clobbered_local_slots,
+        },
     )
 }
 
@@ -323,16 +325,16 @@ fn configure_arrow(
         .code
         .reserve(super::code_capacity_hint(source_span));
     function.strict = locals.strict;
-    function.declared_key = source_span.map(|span| span.start);
-    function.super_static = context.super_static;
-    function.super_home = context.super_home;
-    function.super_home_atom = context.super_home_atom;
+    function.bookkeeping.declared_key = source_span.map(|span| span.start);
+    function.supers.static_ = context.super_static;
+    function.supers.home = context.super_home;
+    function.supers.home_atom = context.super_home_atom;
     function.class_initializer = context.class_initializer;
-    function.super_call_binds_this = context.super_call_binds_this;
+    function.supers.call_binds_this = context.super_call_binds_this;
     function.this_override = context
         .lexical_this_atom
         .map(|atom| function.load_atom(atom));
-    function.dynamic_eval = dynamic_eval;
+    function.modes.dynamic_eval = dynamic_eval;
 }
 
 /// Declares an arrow's lexical slots, its parameters and its body lexical bindings, then emits
@@ -345,7 +347,7 @@ fn emit_arrow_contents(
     let lexical_slots = locals
         .lexical_atoms
         .iter()
-        .filter_map(|atom| function.local_slots.get(atom).copied())
+        .filter_map(|atom| function.regs.local_slots.get(atom).copied())
         .collect();
     function.initialize_tdz_slots(lexical_slots);
     function.emit_parameter_bindings(&value.params);

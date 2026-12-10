@@ -45,6 +45,23 @@ impl Request {
     pub(crate) fn run(
         self,
     ) -> Result<crate::modules::crypto_signature_request::Output, ErrorStack> {
+        let owner = self.new_context()?;
+        self.start(&owner)?;
+        let output = self.finalize(&owner)?;
+        if let Some(signature) = self.signature {
+            let verified = output.len() == signature.len()
+                && (output.is_empty() || openssl::memcmp::eq(&output, &signature));
+            Ok(crate::modules::crypto_signature_request::Output::Verified(
+                verified,
+            ))
+        } else {
+            Ok(crate::modules::crypto_signature_request::Output::Signature(
+                output,
+            ))
+        }
+    }
+
+    fn new_context(&self) -> Result<MacContext, ErrorStack> {
         let name = match self.variant {
             Variant::Kmac128 => c"KMAC128",
             Variant::Kmac256 => c"KMAC256",
@@ -59,24 +76,12 @@ impl Request {
             unsafe { openssl_sys::EVP_MAC_free(mac) };
             return Err(ErrorStack::get());
         }
-        let owner = MacContext { mac, context };
+        Ok(MacContext { mac, context })
+    }
 
-        // EVP_MAC's KMAC provider requires an explicit output size. The
-        // customization parameter is omitted when empty, matching Node's
-        // native KmacJob implementation.
+    fn start(&self, owner: &MacContext) -> Result<(), ErrorStack> {
         let mut output_length = self.output_length;
-        let mut parameters =
-            vec![unsafe { OSSL_PARAM_construct_size_t(c"size".as_ptr(), &mut output_length) }];
-        if !self.customization.is_empty() {
-            parameters.push(unsafe {
-                openssl_sys::OSSL_PARAM_construct_octet_string(
-                    c"custom".as_ptr(),
-                    self.customization.as_ptr().cast_mut().cast::<c_void>(),
-                    self.customization.len(),
-                )
-            });
-        }
-        parameters.push(unsafe { openssl_sys::OSSL_PARAM_construct_end() });
+        let parameters = self.parameters(&mut output_length);
         let initialized = unsafe {
             openssl_sys::EVP_MAC_init(
                 owner.context,
@@ -94,7 +99,29 @@ impl Request {
         {
             return Err(ErrorStack::get());
         }
+        Ok(())
+    }
 
+    // EVP_MAC's KMAC provider requires an explicit output size. The
+    // customization parameter is omitted when empty, matching Node's
+    // native KmacJob implementation.
+    fn parameters(&self, output_length: &mut usize) -> Vec<OSSL_PARAM> {
+        let mut parameters =
+            vec![unsafe { OSSL_PARAM_construct_size_t(c"size".as_ptr(), output_length) }];
+        if !self.customization.is_empty() {
+            parameters.push(unsafe {
+                openssl_sys::OSSL_PARAM_construct_octet_string(
+                    c"custom".as_ptr(),
+                    self.customization.as_ptr().cast_mut().cast::<c_void>(),
+                    self.customization.len(),
+                )
+            });
+        }
+        parameters.push(unsafe { openssl_sys::OSSL_PARAM_construct_end() });
+        parameters
+    }
+
+    fn finalize(&self, owner: &MacContext) -> Result<Vec<u8>, ErrorStack> {
         // Keep a valid output pointer for zero-length signatures while
         // advertising a zero output capacity to EVP_MAC, as Node does.
         let mut output = Vec::new();
@@ -116,19 +143,7 @@ impl Request {
             return Err(ErrorStack::get());
         }
         output.truncate(written);
-
-        if let Some(signature) = self.signature {
-            let verified = output.len() == signature.len()
-                && ((!output.is_empty() && openssl::memcmp::eq(&output, &signature))
-                    || (output.is_empty()));
-            Ok(crate::modules::crypto_signature_request::Output::Verified(
-                verified,
-            ))
-        } else {
-            Ok(crate::modules::crypto_signature_request::Output::Signature(
-                output,
-            ))
-        }
+        Ok(output)
     }
 }
 

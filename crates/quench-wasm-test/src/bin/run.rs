@@ -120,7 +120,7 @@ fn file_timeout_ms() -> Result<u64, String> {
         .parse::<u64>()
         .ok()
         .filter(|value| *value > 0)
-        .ok_or("WASM_FILE_TIMEOUT_MS must be a positive file deadline".into())
+        .ok_or_else(|| "WASM_FILE_TIMEOUT_MS must be a positive file deadline".into())
 }
 
 fn sha256_of(path: &Path) -> Result<String, String> {

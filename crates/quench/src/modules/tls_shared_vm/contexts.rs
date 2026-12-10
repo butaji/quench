@@ -21,9 +21,8 @@ pub(crate) struct Announcements {
 
 pub(crate) type SharedAnnouncements = std::sync::Mutex<Announcements>;
 
-pub(crate) fn announcements_index(
-) -> Result<&'static openssl::ex_data::Index<Ssl, SharedAnnouncements>, openssl::error::ErrorStack>
-{
+pub(crate) fn announcements_index()
+-> Result<&'static openssl::ex_data::Index<Ssl, SharedAnnouncements>, openssl::error::ErrorStack> {
     static INDEX: OnceLock<
         Result<openssl::ex_data::Index<Ssl, SharedAnnouncements>, openssl::error::ErrorStack>,
     > = OnceLock::new();
@@ -47,8 +46,8 @@ pub(crate) fn with_announcements<T>(
     ))
 }
 
-pub(crate) fn alpn_protocols_index(
-) -> Result<&'static openssl::ex_data::Index<Ssl, AlpnProtocols>, openssl::error::ErrorStack> {
+pub(crate) fn alpn_protocols_index()
+-> Result<&'static openssl::ex_data::Index<Ssl, AlpnProtocols>, openssl::error::ErrorStack> {
     static INDEX: OnceLock<
         Result<openssl::ex_data::Index<Ssl, AlpnProtocols>, openssl::error::ErrorStack>,
     > = OnceLock::new();
@@ -58,8 +57,8 @@ pub(crate) fn alpn_protocols_index(
         .map_err(Clone::clone)
 }
 
-pub(crate) fn server_names_index(
-) -> Result<&'static openssl::ex_data::Index<Ssl, ServerNames>, openssl::error::ErrorStack> {
+pub(crate) fn server_names_index()
+-> Result<&'static openssl::ex_data::Index<Ssl, ServerNames>, openssl::error::ErrorStack> {
     static INDEX: OnceLock<
         Result<openssl::ex_data::Index<Ssl, ServerNames>, openssl::error::ErrorStack>,
     > = OnceLock::new();
@@ -69,8 +68,8 @@ pub(crate) fn server_names_index(
         .map_err(Clone::clone)
 }
 
-pub(crate) fn peer_servername_index(
-) -> Result<&'static openssl::ex_data::Index<Ssl, String>, openssl::error::ErrorStack> {
+pub(crate) fn peer_servername_index()
+-> Result<&'static openssl::ex_data::Index<Ssl, String>, openssl::error::ErrorStack> {
     static INDEX: OnceLock<
         Result<openssl::ex_data::Index<Ssl, String>, openssl::error::ErrorStack>,
     > = OnceLock::new();
@@ -431,7 +430,7 @@ impl State {
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
+        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
         let Self {
             api,
             ciphers,

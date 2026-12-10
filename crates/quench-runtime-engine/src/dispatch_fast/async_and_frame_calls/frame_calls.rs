@@ -196,7 +196,8 @@ fn direct_call_arguments<'a>(
 fn loop_frame_in_lane(call: &FrameCall, vm: &mut Vm) -> Resumed {
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*call.cx).code };
-    vm.materialize_lane_activations(call.cx);
+    // SAFETY: the lane context is live while its run materializes.
+    unsafe { vm.materialize_lane_activations(call.cx) };
     // The caller is now the innermost frame, its registers the frame's.
     let (frame, r) = unsafe { ((*call.cx).frame(), (*call.cx).registers) };
     // SAFETY: the call record lies in the running view.

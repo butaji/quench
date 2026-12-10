@@ -233,9 +233,9 @@ impl FunctionCompiler<'_, '_> {
         ctx: &ClassCtx<'_, '_, '_>,
         class_value: Register,
     ) {
-        let temporaries = self.next_reg; // An element's temporaries die once it is defined.
+        let temporaries = self.regs.next_reg; // An element's temporaries die once it is defined.
         for element in &ctx.class.body.body {
-            self.next_reg = temporaries;
+            self.regs.next_reg = temporaries;
             match element {
                 ClassElement::PropertyDefinition(_) | ClassElement::AccessorProperty(_) => {
                     self.define_static_field(element, class_value);

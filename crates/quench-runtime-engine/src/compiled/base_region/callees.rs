@@ -19,6 +19,7 @@ use crate::ext_traits::*;
 use quench_runtime::bytecode::Function;
 use quench_runtime::compile::liveness::RegisterMasks;
 use quench_runtime::tier_surface::GlobalFact;
+use quench_runtime::vm::pinned::Pinned;
 use std::rc::Rc;
 
 /// A function a site may inline: its instructions, registers, the register each parameter is
@@ -445,7 +446,7 @@ const RECORD_HOLE: u8 = 0;
 /// carries (`aot_image::CallSite`), its address no hole of the code.
 pub(crate) fn name_records(
     parts: &mut [super::call_plan::CallPart],
-    records: &[Box<quench_bjit::call_record::CallRecord>],
+    records: &[Pinned<quench_bjit::call_record::CallRecord>],
     symbol: crate::aot_image::Symbol,
 ) {
     let addresses: Vec<u64> = records

@@ -38,8 +38,8 @@ impl Heap {
         }
         #[cfg(feature = "profile-aggregate")]
         {
-            self.gc_profile.marked += 1;
-            self.gc_profile.marked_kinds[CellKind::Environment as usize] += 1;
+            self.gc_profile.aggregate.marked += 1;
+            self.gc_profile.aggregate.marked_kinds[CellKind::Environment as usize] += 1;
         }
         // SAFETY: as above.
         Self::environment_children(
@@ -62,8 +62,8 @@ impl Heap {
         if self.wasm_gc_records.mark(record_id) {
             #[cfg(feature = "profile-aggregate")]
             {
-                self.gc_profile.marked += 1;
-                self.gc_profile.marked_kinds[CellKind::WasmGc as usize] += 1;
+                self.gc_profile.aggregate.marked += 1;
+                self.gc_profile.aggregate.marked_kinds[CellKind::WasmGc as usize] += 1;
             }
             // SAFETY: just marked, so occupied.
             unsafe { self.wasm_gc_records.get_live(record_id) }.trace_children(ctx.work);
@@ -87,8 +87,8 @@ impl Heap {
         if self.symbol_records.mark(record_id) {
             #[cfg(feature = "profile-aggregate")]
             {
-                self.gc_profile.marked += 1;
-                self.gc_profile.marked_kinds[CellKind::Symbol as usize] += 1;
+                self.gc_profile.aggregate.marked += 1;
+                self.gc_profile.aggregate.marked_kinds[CellKind::Symbol as usize] += 1;
             }
             self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
         }
@@ -104,8 +104,8 @@ impl Heap {
         }
         #[cfg(feature = "profile-aggregate")]
         {
-            self.gc_profile.marked += 1;
-            self.gc_profile.marked_kinds[CellKind::AwaitState as usize] += 1;
+            self.gc_profile.aggregate.marked += 1;
+            self.gc_profile.aggregate.marked_kinds[CellKind::AwaitState as usize] += 1;
         }
         // SAFETY: a direct await Value names an initialized record.
         unsafe { self.await_records.get_live(record_id) }.extend_roots(ctx.work);
@@ -125,8 +125,8 @@ impl Heap {
         }
         #[cfg(feature = "profile-aggregate")]
         {
-            self.gc_profile.marked += 1;
-            self.gc_profile.marked_kinds[CellKind::Object as usize] += 1;
+            self.gc_profile.aggregate.marked += 1;
+            self.gc_profile.aggregate.marked_kinds[CellKind::Object as usize] += 1;
         }
         // SAFETY: a direct promise Value names an initialized record.
         let promise = unsafe { self.promise_records.get_live(record_id) };
@@ -163,8 +163,8 @@ impl Heap {
         let cell = slot.cell.as_ref().unwrap();
         #[cfg(feature = "profile-aggregate")]
         {
-            self.gc_profile.marked += 1;
-            self.gc_profile.marked_kinds[Self::cell_kind(cell) as usize] += 1;
+            self.gc_profile.aggregate.marked += 1;
+            self.gc_profile.aggregate.marked_kinds[Self::cell_kind(cell) as usize] += 1;
         }
         Self::children(
             value,
@@ -192,8 +192,8 @@ impl Heap {
             }
             #[cfg(feature = "profile-aggregate")]
             {
-                self.gc_profile.marked += 1;
-                self.gc_profile.marked_kinds[CellKind::String as usize] += 1;
+                self.gc_profile.aggregate.marked += 1;
+                self.gc_profile.aggregate.marked_kinds[CellKind::String as usize] += 1;
             }
         }
     }

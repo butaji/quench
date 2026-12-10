@@ -139,11 +139,7 @@ fn inspect_container(
 
 /// The brackets of a plain object or array.
 fn brackets(array: bool) -> (&'static str, &'static str) {
-    if array {
-        ("[", "]")
-    } else {
-        ("{", "}")
-    }
+    if array { ("[", "]") } else { ("{", "}") }
 }
 
 /// `formatRaw`'s text for a container without entries, or nested past `DEPTH`; `None` for any

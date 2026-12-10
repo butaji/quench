@@ -119,7 +119,7 @@ impl FunctionCompiler<'_, '_> {
             0,
             0,
         );
-        self.iterator_closures.push(IteratorClosure {
+        self.iterations.closures.push(IteratorClosure {
             iterator: iterator_atom,
             asynchronous: false,
             control_depth: self.controls.len(),
@@ -142,17 +142,21 @@ impl FunctionCompiler<'_, '_> {
         let return_target = self.code.len() as u32;
         self.emit(Op::IteratorCleanupPop, 0, 0, 0, 0);
         self.binding_iterator_close(iterator);
-        let closure = self.iterator_closures.pop().expect("pattern cleanup owner");
+        let closure = self
+            .iterations
+            .closures
+            .pop()
+            .expect("pattern cleanup owner");
         let value = self.load_atom(return_atom);
         self.emit_return(value);
-        self.iterator_closures.push(closure);
+        self.iterations.closures.push(closure);
         (Some(return_target), self.local_slot(return_atom))
     }
 
     /// Pushes a handler over `start..end` that enters `target` with the thrown value in the
     /// local `error_atom`, with no return path.
     fn push_local_handler(&mut self, start: u32, end: u32, target: u32, error_atom: Atom) {
-        self.handlers.push(crate::bytecode::Handler {
+        self.records.handlers.push(crate::bytecode::Handler {
             start,
             end,
             target,
@@ -175,7 +179,7 @@ impl FunctionCompiler<'_, '_> {
         error_atom: Atom,
         (return_target, return_slot): (Option<u32>, Option<u16>),
     ) {
-        self.handlers.push(crate::bytecode::Handler {
+        self.records.handlers.push(crate::bytecode::Handler {
             start,
             end,
             target,
@@ -224,7 +228,7 @@ impl FunctionCompiler<'_, '_> {
         self.patch_to(normal_exit, self.code.len() as u32);
         self.binding_iterator_close(iterator);
         self.emit(Op::IteratorCleanupPop, 0, 0, 0, 0);
-        self.iterator_closures.pop();
+        self.iterations.closures.pop();
     }
 
     pub(super) fn emit_copy_data_properties(

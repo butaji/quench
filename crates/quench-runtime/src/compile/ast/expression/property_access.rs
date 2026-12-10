@@ -158,7 +158,7 @@ impl FunctionCompiler<'_, '_> {
     /// The object a computed read addresses: a `super` base's prototype when the read has no
     /// static or home object of its own, else the object's value.
     fn computed_object(&mut self, object: &Expression<'_>) -> Register {
-        if matches!(object, Expression::Super(_)) && !self.super_static && !self.super_home {
+        if matches!(object, Expression::Super(_)) && !self.supers.static_ && !self.supers.home {
             let base = self.expression(object);
             let prototype = self.reg();
             let atom = self.owner.atom("prototype");
@@ -380,7 +380,10 @@ impl FunctionCompiler<'_, '_> {
         let source = self.owner.atom(name);
         let compiler_binding = self.is_compiler_binding(source);
         let lexical = self.active_lexical_binding(source);
-        if lexical.is_none() && !compiler_binding && self.with_depth != self.inherited_with_depth {
+        if lexical.is_none()
+            && !compiler_binding
+            && self.with_depth != self.modes.inherited_with_depth
+        {
             return None;
         }
         // Only a local held in a register: the lane reads no frame-slot operand, so a

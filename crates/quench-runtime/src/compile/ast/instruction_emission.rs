@@ -103,13 +103,13 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     /// names by the scope they run in.
     #[inline]
     pub(super) fn record_emitted_sites(&mut self, op: Op, at: usize, imm: u32) {
-        if op == Op::MakeClosure && self.with_depth != self.inherited_with_depth {
+        if op == Op::MakeClosure && self.with_depth != self.modes.inherited_with_depth {
             self.record_lexical_binding_site(at);
         }
         // Deletion always resolves a binding by name, including block slots
         // whose storage atom differs from their source name.
         if op == Op::DeleteName
-            || (self.with_depth != self.inherited_with_depth
+            || (self.with_depth != self.modes.inherited_with_depth
                 && matches!(
                     op,
                     Op::LoadName
@@ -162,9 +162,9 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     }
 
     pub(super) fn reject_packed_domain(&mut self, reason: &str) {
-        if !self.packed_domain_error {
+        if !self.pending.packed_domain_error {
             self.owner.reject(Span::default(), reason);
-            self.packed_domain_error = true;
+            self.pending.packed_domain_error = true;
         }
     }
 
@@ -226,7 +226,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             if self.function_id == 0
                 && self.owner.eval_context.is_some()
                 && self.active_lexical_binding(atom).is_none()
-                && let Some(slot) = self.local_slots.get(&atom).copied()
+                && let Some(slot) = self.regs.local_slots.get(&atom).copied()
             {
                 self.emit(Op::StoreVarBinding, dst, 0, 0, u32::from(slot));
             } else {

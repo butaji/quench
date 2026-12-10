@@ -42,8 +42,12 @@ impl Vm {
     }
 
     /// Whether the instruction at `pc` of `view` runs in the lane.
+    ///
+    /// # Safety
+    ///
+    /// A non-null `view` must be a live lane view of a program, as `LaneView` entries are read in place.
     #[inline(always)]
-    pub(crate) fn runs_in_lane(view: *const LaneView, pc: usize) -> bool {
+    pub(crate) unsafe fn runs_in_lane(view: *const LaneView, pc: usize) -> bool {
         // SAFETY: a non-null view has an entry for every validated PC.
         !view.is_null()
             && unsafe {
@@ -55,17 +59,25 @@ impl Vm {
 
     /// Whether a call from a native enters `view` at its first instruction: where the general
     /// loop would, or where the lane runs the call whole (`LaneView::returns_from_entry`).
+    ///
+    /// # Safety
+    ///
+    /// As `runs_in_lane`: a non-null `view` is a live lane view.
     #[inline(always)]
-    pub(crate) fn runs_call_in_lane(view: *const LaneView) -> bool {
+    pub(crate) unsafe fn runs_call_in_lane(view: *const LaneView) -> bool {
         // SAFETY: a non-null view lives with its program.
-        Self::runs_in_lane(view, 0) || !view.is_null() && unsafe { (*view).returns_from_entry }
+        unsafe { Self::runs_in_lane(view, 0) || !view.is_null() && (*view).returns_from_entry }
     }
 
     /// Run lane instructions from `pc` in `frame` up to the first one that needs the general path.
+    ///
+    /// # Safety
+    ///
+    /// `view` must be a live lane view of `program` (`LaneView`), which outlives the run.
     #[cfg(feature = "jit")]
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn run_fast_lane(
+    pub(crate) unsafe fn run_fast_lane(
         &mut self,
         code: &ResidualProgram,
         program: ProgramId,

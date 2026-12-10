@@ -125,11 +125,7 @@ type Signature = Option<(Val, Val)>;
 pub(super) fn signatures(functions: &[Option<FunctionKinds>]) -> Vec<Signature> {
     functions
         .iter()
-        .map(|kinds| {
-            kinds
-                .as_ref()
-                .map(|kinds| (kinds.returns.clone(), kinds.throws.clone()))
-        })
+        .map(|kinds| kinds.as_ref().map(|kinds| (kinds.returns, kinds.throws)))
         .collect()
 }
 
@@ -273,7 +269,7 @@ impl Reuse {
         }
         let callees: Vec<u32> = calls.iter().map(|call| call.0).collect();
         self.solved[function] = Some(Solved {
-            entry: (output.params.clone(), output.this.clone(), output.argc),
+            entry: (output.params.clone(), output.this, output.argc),
             calls,
             signatures: stamped(callees, |at| self.signature(at)),
             shared: self.shared,
@@ -291,7 +287,10 @@ impl Reuse {
 }
 
 /// Each of `keys`, once, in order, with its epoch now.
-fn stamped<K: Copy + Ord>(keys: impl IntoIterator<Item = K>, epoch: impl Fn(K) -> u64) -> Vec<(K, u64)> {
+fn stamped<K: Copy + Ord>(
+    keys: impl IntoIterator<Item = K>,
+    epoch: impl Fn(K) -> u64,
+) -> Vec<(K, u64)> {
     let mut keys: Vec<K> = keys.into_iter().collect();
     keys.sort_unstable();
     keys.dedup();

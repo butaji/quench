@@ -320,7 +320,8 @@ impl Vm {
         } else {
             dispatch_in_lane(cx, first)
         };
-        self.materialize_lane_exit(cx);
+        // SAFETY: the lane's context is live until its exit materializes.
+        unsafe { self.materialize_lane_exit(cx) };
         std::mem::forget(tls_guard);
         LANE_FUEL.with(|current| current.set(outer_fuel));
         retire_outer_binding(outer, self.cache_epochs.gc != epoch);

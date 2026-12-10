@@ -60,7 +60,8 @@ fn residual_readline_primitives() {
 /// not residual.
 #[test]
 fn residual_readline_lines_need_stdin_alone() {
-    let reason = super::program_object(&fixture("readline.ts"), &Default::default(), false).unwrap_err();
+    let reason =
+        super::program_object(&fixture("readline.ts"), &Default::default(), false).unwrap_err();
     assert!(reason.contains("async"), "{reason}");
 }
 
@@ -114,7 +115,7 @@ fn loops_of(file: &str, name: &str) -> Vec<Option<super::loop_access::Summary>> 
         function
             .name
             .and_then(|atom| program.atoms.get(atom as usize))
-            .is_some_and(|text| format!("{text}") == name)
+            .is_some_and(|text| text.to_string() == name)
     };
     let index = (0..analysis.functions.len())
         .find(|&index| named(index) && analysis.functions[index].is_some())

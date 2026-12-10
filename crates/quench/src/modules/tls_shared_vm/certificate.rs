@@ -1,19 +1,30 @@
 //! Actual X509 data supplies TLS peer-certificate projections.
-use openssl::x509::{X509NameRef, X509Ref};
+use openssl::x509::{X509NameEntryRef, X509NameRef, X509Ref};
 use quench_runtime::{NativeContext, RootId, RootedError};
-fn name_object(context: &mut NativeContext<'_>, name: &X509NameRef) -> Result<RootId, RootedError> {
+/// The key of one name entry: its short name, or its OID text when unnamed.
+fn entry_key(
+    context: &mut NativeContext<'_>,
+    entry: &X509NameEntryRef,
+) -> Result<String, RootedError> {
+    if entry.object().nid() == openssl::nid::Nid::UNDEF {
+        return Ok(entry.object().to_string());
+    }
+    Ok(entry
+        .object()
+        .nid()
+        .short_name()
+        .map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?
+        .to_owned())
+}
+
+/// Each name key with its values, in first-appearance order.
+fn name_fields(
+    context: &mut NativeContext<'_>,
+    name: &X509NameRef,
+) -> Result<Vec<(String, Vec<String>)>, RootedError> {
     let mut fields: Vec<(String, Vec<String>)> = Vec::new();
     for entry in name.entries() {
-        let key = if entry.object().nid() == openssl::nid::Nid::UNDEF {
-            entry.object().to_string()
-        } else {
-            entry
-                .object()
-                .nid()
-                .short_name()
-                .map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?
-                .to_owned()
-        };
+        let key = entry_key(context, entry)?;
         // Node omits X509 name components that OpenSSL cannot convert to a
         // string (for example BIT STRING or SEQUENCE values). A malformed
         // component must not make otherwise readable certificate metadata
@@ -27,21 +38,37 @@ fn name_object(context: &mut NativeContext<'_>, name: &X509NameRef) -> Result<Ro
             fields.push((key, vec![value]));
         }
     }
+    Ok(fields)
+}
+
+/// Defines `key` on `object`: a string when it has one value, an array otherwise.
+fn define_name_field(
+    context: &mut NativeContext<'_>,
+    object: RootId,
+    key: &str,
+    values: &[String],
+) -> Result<(), RootedError> {
+    let values = values
+        .iter()
+        .map(|value| context.string_rooted(value))
+        .collect::<Vec<_>>();
+    let value = if values.len() == 1 {
+        values[0]
+    } else {
+        context.array_rooted(&values)?
+    };
+    let key = context.string_rooted(key);
+    context.define_data_property_rooted(object, key, value, true, true, true)?;
+    Ok(())
+}
+
+fn name_object(context: &mut NativeContext<'_>, name: &X509NameRef) -> Result<RootId, RootedError> {
+    let fields = name_fields(context, name)?;
     let object = context.object_rooted()?;
     let null = context.null();
     context.set_prototype_rooted(object, null)?;
     for (key, values) in fields {
-        let values = values
-            .iter()
-            .map(|value| context.string_rooted(value))
-            .collect::<Vec<_>>();
-        let value = if values.len() == 1 {
-            values[0]
-        } else {
-            context.array_rooted(&values)?
-        };
-        let key = context.string_rooted(&key);
-        context.define_data_property_rooted(object, key, value, true, true, true)?;
+        define_name_field(context, object, &key, &values)?;
     }
     Ok(object)
 }
@@ -200,29 +227,18 @@ fn registered_id(object: *mut openssl_sys::ASN1_OBJECT) -> Option<String> {
     (written > 0).then(|| String::from_utf8_lossy(&buffer[..written as usize]).into_owned())
 }
 
-fn other_name_value(name: *mut openssl_sys::GENERAL_NAME) -> Option<(String, String)> {
-    if name.is_null() {
-        return None;
+/// The label and ASN.1 type tag of an OtherName whose OID this module renders.
+fn other_name_kind(oid: &str) -> Option<(&'static str, std::ffi::c_int)> {
+    match oid {
+        "1.3.6.1.5.5.7.8.5" => Some(("XmppAddr", 12)),
+        "1.3.6.1.5.5.7.8.7" => Some(("SRVName", 22)),
+        _ => None,
     }
-    let general = unsafe { &*name };
-    if general.d.is_null() {
-        return None;
-    }
-    let other = unsafe { &*general.d.cast::<OtherName>() };
-    let oid = registered_id(other.type_id)?;
-    let (label, expected_type) = match oid.as_str() {
-        "1.3.6.1.5.5.7.8.5" => ("XmppAddr", 12),
-        "1.3.6.1.5.5.7.8.7" => ("SRVName", 22),
-        _ => return None,
-    };
-    if other.value.is_null() {
-        return None;
-    }
-    let value = unsafe { &*other.value.cast::<Asn1Type>() };
-    if value.type_id != expected_type || value.value.is_null() {
-        return None;
-    }
-    let string = value.value.cast::<openssl_sys::ASN1_STRING>();
+}
+
+/// The UTF-8 text of an ASN.1 string value.
+fn asn1_text(value: *mut std::ffi::c_void) -> Option<String> {
+    let string = value.cast::<openssl_sys::ASN1_STRING>();
     let length = unsafe { openssl_sys::ASN1_STRING_length(string) };
     if length < 0 {
         return None;
@@ -236,11 +252,32 @@ fn other_name_value(name: *mut openssl_sys::GENERAL_NAME) -> Option<(String, Str
         }
         unsafe { std::slice::from_raw_parts(data, length as usize) }
     };
-    let text = std::str::from_utf8(bytes).ok()?;
+    std::str::from_utf8(bytes).ok().map(str::to_owned)
+}
+
+fn other_name_value(name: *mut openssl_sys::GENERAL_NAME) -> Option<(String, String)> {
+    if name.is_null() {
+        return None;
+    }
+    let general = unsafe { &*name };
+    if general.d.is_null() {
+        return None;
+    }
+    let other = unsafe { &*general.d.cast::<OtherName>() };
+    let oid = registered_id(other.type_id)?;
+    let (label, expected_type) = other_name_kind(&oid)?;
+    if other.value.is_null() {
+        return None;
+    }
+    let value = unsafe { &*other.value.cast::<Asn1Type>() };
+    if value.type_id != expected_type || value.value.is_null() {
+        return None;
+    }
+    let text = asn1_text(value.value)?;
     if expected_type == 22 && !text.is_ascii() {
         return None;
     }
-    Some((label.to_owned(), text.to_owned()))
+    Some((label.to_owned(), text))
 }
 
 fn other_name(name: *mut openssl_sys::GENERAL_NAME) -> Option<String> {

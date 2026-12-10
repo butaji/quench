@@ -4,7 +4,7 @@
 //! residual keeps only where each register lives and realizes the control a row ends in.
 use super::emit::{Emitter, Held};
 use super::heap::{GROWN_LENGTH, GROWN_VALUES};
-use super::kinds::{self, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
+use super::kinds::{self, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL, Val};
 use super::lower::{Key, Variables};
 use super::ops;
 use quench_layers::engine::closed::{self, Flow, Homes, Rep, Stepped};
@@ -595,7 +595,7 @@ impl Emitter<'_, '_> {
         if let Some(atom) = self.fields.makes(pc) {
             // The stored pointer is the field's word (`field_cache`): the variable the reads after it take.
             let slot = usize::from(instruction.register_a());
-            let kind = state.get(slot).ok_or("a store past the frame")?.clone();
+            let kind = *state.get(slot).ok_or("a store past the frame")?;
             match (stepped.is_some(), self.read(slot, &kind)) {
                 (true, Held::Pointer(word)) => {
                     let var = self.vars.get(self.b, Key::Field(atom));
@@ -605,7 +605,7 @@ impl Emitter<'_, '_> {
                     return Err(format!(
                         "a field store of function {} pc {pc} with no pointer word",
                         self.index
-                    ))
+                    ));
                 }
             }
         }
@@ -700,7 +700,12 @@ impl Emitter<'_, '_> {
         match self.decided(at, branch) {
             Some(only) => self.jump(at, only)?,
             None if self.step(at, &state, branch, false)? => {}
-            None => return Err(format!("a conditional at {at} of function {} that no row runs", self.index)),
+            None => {
+                return Err(format!(
+                    "a conditional at {at} of function {} that no row runs",
+                    self.index
+                ));
+            }
         }
         if meaning::is_jump(self.code[pc + 1]) && self.blocks[pc + 1].is_none() {
             self.skipped = Some(pc + 1);
@@ -730,7 +735,8 @@ impl Emitter<'_, '_> {
     /// Whether a reached instruction other than `from` jumps to `to`, so `to` keeps a predecessor when `from` falls
     /// through to it.
     fn enters_elsewhere(&self, to: usize, from: usize) -> bool {
-        let from_enters = self.kinds.states.reached(from) && successors(from, self.code[from]).contains(&to);
+        let from_enters =
+            self.kinds.states.reached(from) && successors(from, self.code[from]).contains(&to);
         self.entries[to] > u32::from(from_enters)
     }
 
@@ -757,7 +763,11 @@ fn successors(pc: usize, instruction: WideInstruction) -> smallvec::SmallVec<[us
 /// than by a walk of the code per question (`Emitter::enters_elsewhere`).
 pub(super) fn entries(code: &[WideInstruction], states: &super::states::States) -> Vec<u32> {
     let mut entries = vec![0; code.len()];
-    for (pc, instruction) in code.iter().enumerate().filter(|(pc, _)| states.reached(*pc)) {
+    for (pc, instruction) in code
+        .iter()
+        .enumerate()
+        .filter(|(pc, _)| states.reached(*pc))
+    {
         for next in successors(pc, *instruction) {
             if let Some(count) = entries.get_mut(next) {
                 *count += 1;

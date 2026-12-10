@@ -292,7 +292,8 @@ fn enter_export_run(
 /// the call record (`pc_is_resume`), once the lane's activations are materialized. Returns the
 /// caller's frame and the call record's PC.
 fn note_export_call_site(vm: &mut Vm, cx: *mut LaneContext, ip: Ip) -> (usize, usize) {
-    vm.materialize_lane_activations(cx);
+    // SAFETY: the lane context is live while its run materializes.
+    unsafe { vm.materialize_lane_activations(cx) };
     let caller = unsafe { (*cx).frame() };
     // SAFETY: the call record lies in the running view.
     let call_pc = unsafe { record_pc(cx, ip) };

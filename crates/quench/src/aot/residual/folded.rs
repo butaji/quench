@@ -9,8 +9,8 @@
 use super::bodies::Bodies;
 use super::heap::{self, Facts};
 use super::kinds::{Analysis, FunctionKinds};
-use quench_runtime::bytecode::{Traits, WideInstruction};
 use quench_runtime::ResidualProgram;
+use quench_runtime::bytecode::{Traits, WideInstruction};
 
 /// The analysis of `bodies`, the folding of `first`'s.
 pub(super) fn analysis(program: &ResidualProgram, first: Analysis, bodies: Bodies) -> Analysis {

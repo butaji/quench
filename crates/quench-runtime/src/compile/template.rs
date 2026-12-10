@@ -43,6 +43,20 @@ impl FunctionCompiler<'_, '_> {
             0,
             value.quasi.quasis.len() as u32,
         );
+        self.store_template_strings(value, strings, raw_strings);
+        self.freeze_template_strings(strings, raw_strings);
+        self.emit(TEMPLATE_CACHE_STORE, strings, 0, 0, site);
+        self.patch(cached_template);
+        self.call_tagged_template(value, tag, this, strings)
+    }
+
+    /// Stores each quasi's cooked and raw text at its index in the template's two arrays.
+    fn store_template_strings(
+        &mut self,
+        value: &oxc_ast::ast::TaggedTemplateExpression<'_>,
+        strings: Register,
+        raw_strings: Register,
+    ) {
         for (index, quasi) in value.quasi.quasis.iter().enumerate() {
             let key = self.literal(Constant::Number(index as f64));
             let string = quasi
@@ -55,6 +69,11 @@ impl FunctionCompiler<'_, '_> {
             let raw = self.literal(Constant::String(quasi.value.raw.as_str().into()));
             self.emit(ELEMENT_STORE, raw, raw_strings, key, 0);
         }
+    }
+
+    /// Defines the template's `raw` property as a non-writable, non-enumerable, non-configurable
+    /// descriptor, then freezes both arrays.
+    fn freeze_template_strings(&mut self, strings: Register, raw_strings: Register) {
         let descriptor = self.reg();
         self.emit(OBJECT_MAKE, descriptor, 0, 0, 0);
         self.set_template_descriptor_field(descriptor, "value", raw_strings);
@@ -69,8 +88,16 @@ impl FunctionCompiler<'_, '_> {
         );
         self.call_template_intrinsic("\0quench:object-freeze", &[raw_strings]);
         self.call_template_intrinsic("\0quench:object-freeze", &[strings]);
-        self.emit(TEMPLATE_CACHE_STORE, strings, 0, 0, site);
-        self.patch(cached_template);
+    }
+
+    /// Calls the tag with the template strings and each substitution, in a contiguous argument window.
+    fn call_tagged_template(
+        &mut self,
+        value: &oxc_ast::ast::TaggedTemplateExpression<'_>,
+        tag: Register,
+        this: Register,
+        strings: Register,
+    ) -> Register {
         // Evaluate substitutions before reserving the contiguous call-argument
         // window. Each expression may allocate temporaries; reserving a slot
         // first would let those temporaries occupy the next argument register.
@@ -80,7 +107,7 @@ impl FunctionCompiler<'_, '_> {
             .iter()
             .map(|expression| self.expression(expression))
             .collect::<Vec<_>>();
-        let base = self.next_reg;
+        let base = self.regs.next_reg;
         let strings_arg = self.reg();
         self.emit(REGISTER_MOVE, strings_arg, strings, 0, 0);
         for value in substitutions {
@@ -108,13 +135,13 @@ impl FunctionCompiler<'_, '_> {
     /// `ToString`) right after it is evaluated, which is when the nested `+` would convert it,
     /// and `StringConcat` joins the parts once instead of building every intermediate string.
     pub(super) fn string_chain(&mut self, value: &BinaryExpression<'_>) -> Option<Register> {
-        if self.chain_miss == Some(value.span.start) {
+        if self.pending.chain_miss == Some(value.span.start) {
             return None;
         }
         let (leading, rights) = match addition_chain(value) {
             Ok(chain) => chain,
             Err(miss) => {
-                self.chain_miss = miss.then_some(value.span.start);
+                self.pending.chain_miss = miss.then_some(value.span.start);
                 return None;
             }
         };
@@ -128,7 +155,7 @@ impl FunctionCompiler<'_, '_> {
         let dynamic = parts.iter().filter(|(_, text)| text.is_none()).count();
         if dynamic == 0 {
             // Every chain below it, starting here, has only some of these static parts.
-            self.chain_miss = Some(value.span.start);
+            self.pending.chain_miss = Some(value.span.start);
         }
         (parts.len() >= CHAIN_MIN_PARTS && dynamic > 0).then(|| self.concat_parts(parts))
     }
@@ -139,7 +166,7 @@ impl FunctionCompiler<'_, '_> {
         &mut self,
         parts: Vec<(Option<&Expression<'_>>, Option<Constant>)>,
     ) -> Register {
-        let base = self.next_reg;
+        let base = self.regs.next_reg;
         for _ in &parts {
             self.reg();
         }
@@ -175,7 +202,7 @@ impl FunctionCompiler<'_, '_> {
     fn call_template_intrinsic(&mut self, name: &str, arguments: &[Register]) -> Register {
         let callee = self.load_name(name);
         let this = self.literal(Constant::Undefined);
-        let base = self.next_reg;
+        let base = self.regs.next_reg;
         for argument in arguments {
             let slot = self.reg();
             self.emit(REGISTER_MOVE, slot, *argument, 0, 0);
@@ -234,7 +261,7 @@ impl FunctionCompiler<'_, '_> {
             .map(|quasi| &quasi.value)
             .filter(|text| text.cooked.as_ref().is_some_and(|text| !text.is_empty()));
         let parts = texts.count() + template.expressions.len();
-        let base = self.next_reg;
+        let base = self.regs.next_reg;
         for _ in 0..parts {
             self.reg();
         }

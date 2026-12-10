@@ -143,7 +143,8 @@ impl Vm {
         // SAFETY: handlers only return records of the active view.
         let pc = unsafe { record_pc(cx, exit) };
         let code = self.callback_code(run, target, crosses);
-        self.materialize_lane_exit(cx);
+        // SAFETY: the lane's context is live until its exit materializes.
+        unsafe { self.materialize_lane_exit(cx) };
         let frame = unsafe { (*cx).frame() };
         debug_assert!(
             frame >= site.frames,

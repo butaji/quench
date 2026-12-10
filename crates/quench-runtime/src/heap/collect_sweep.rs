@@ -164,8 +164,8 @@ impl Heap {
     /// The slot counts of a sweep for the profile: the slots it swept and the cells it freed.
     #[cfg(feature = "profile-aggregate")]
     fn count_swept_slots(&mut self, swept_slots: usize, freed_cells: usize) {
-        self.gc_profile.sweep_slots += swept_slots as u64;
-        self.gc_profile.freed += freed_cells as u64;
+        self.gc_profile.aggregate.sweep_slots += swept_slots as u64;
+        self.gc_profile.aggregate.freed += freed_cells as u64;
     }
 
     /// The slot counts of a sweep for the profile: none without the aggregate profile.
@@ -212,7 +212,7 @@ impl Heap {
     /// The record families' slots, counted for the profile.
     #[cfg(feature = "profile-aggregate")]
     fn count_record_slots(&mut self) {
-        self.gc_profile.sweep_slots += self
+        self.gc_profile.aggregate.sweep_slots += self
             .record_families()
             .iter()
             .map(|(family, _)| family.high_water())
@@ -226,7 +226,7 @@ impl Heap {
     /// The cells the record and side sweeps freed, counted for the profile.
     #[cfg(feature = "profile-aggregate")]
     fn count_freed_records(&mut self, freed: usize) {
-        self.gc_profile.freed += freed as u64;
+        self.gc_profile.aggregate.freed += freed as u64;
     }
 
     /// The cells the record and side sweeps freed, counted for the profile: none without the

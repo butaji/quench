@@ -75,46 +75,68 @@ fn decode_units(raw: &str, quoted: bool) -> Vec<u16> {
         let Some(escape) = chars.next() else {
             break;
         };
-        match escape {
-            'u' => {
-                let value = if chars.clone().next() == Some('{') {
-                    chars.next();
-                    let mut value = 0_u32;
-                    for digit in chars.by_ref() {
-                        if digit == '}' {
-                            break;
-                        }
-                        value = value * 16 + hex(digit).unwrap_or(0) as u32;
-                    }
-                    value
-                } else {
-                    read_hex(&mut chars, 4)
-                };
-                if value <= crate::unicode::UTF16_MAX_CODE_UNIT {
-                    units.push(value as u16);
-                } else if let Some(ch) = char::from_u32(value) {
-                    push_char(&mut units, ch);
-                }
-            }
-            'x' => units.push(read_hex(&mut chars, 2) as u16),
-            '\n' => {}
-            '\r' => {
-                if chars.clone().next() == Some('\n') {
-                    chars.next();
-                }
-            }
-            '\u{2028}' | '\u{2029}' => {}
-            'b' => units.push(8),
-            'f' => units.push(12),
-            'n' => units.push(10),
-            'r' => units.push(13),
-            't' => units.push(9),
-            'v' => units.push(11),
-            '0'..='7' => units.push(read_octal_escape(&mut chars, escape)),
-            other => push_char(&mut units, other),
-        }
+        push_escape(&mut units, &mut chars, escape);
     }
     units
+}
+
+/// Pushes the units of the escape `\escape` whose operands follow in `chars`.
+fn push_escape(units: &mut Vec<u16>, chars: &mut std::str::Chars<'_>, escape: char) {
+    match escape {
+        'u' => push_unicode_escape(units, chars),
+        'x' => units.push(read_hex(chars, 2) as u16),
+        '\n' | '\u{2028}' | '\u{2029}' => {}
+        '\r' => {
+            if chars.clone().next() == Some('\n') {
+                chars.next();
+            }
+        }
+        '0'..='7' => units.push(read_octal_escape(chars, escape)),
+        other => match simple_escape_unit(other) {
+            Some(unit) => units.push(unit),
+            None => push_char(units, other),
+        },
+    }
+}
+
+/// The code unit a single-letter control escape (`\b`, `\n`, ...) stands for.
+fn simple_escape_unit(escape: char) -> Option<u16> {
+    Some(match escape {
+        'b' => 8,
+        'f' => 12,
+        'n' => 10,
+        'r' => 13,
+        't' => 9,
+        'v' => 11,
+        _ => return None,
+    })
+}
+
+/// Pushes the code point of a `\u` escape: four hex digits, or a braced code point.
+fn push_unicode_escape(units: &mut Vec<u16>, chars: &mut std::str::Chars<'_>) {
+    let value = if chars.clone().next() == Some('{') {
+        chars.next();
+        braced_code_point(chars)
+    } else {
+        read_hex(chars, 4)
+    };
+    if value <= crate::unicode::UTF16_MAX_CODE_UNIT {
+        units.push(value as u16);
+    } else if let Some(ch) = char::from_u32(value) {
+        push_char(units, ch);
+    }
+}
+
+/// The value of a braced code point's hex digits, through its closing brace.
+fn braced_code_point(chars: &mut std::str::Chars<'_>) -> u32 {
+    let mut value = 0_u32;
+    for digit in chars.by_ref() {
+        if digit == '}' {
+            break;
+        }
+        value = value * 16 + hex(digit).unwrap_or(0) as u32;
+    }
+    value
 }
 
 fn read_octal_escape(chars: &mut std::str::Chars<'_>, first: char) -> u16 {

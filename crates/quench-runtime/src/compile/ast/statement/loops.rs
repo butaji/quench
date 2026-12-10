@@ -114,7 +114,11 @@ impl FunctionCompiler<'_, '_> {
 
     /// Ends the disposal of a `for` head opened by `open_for_disposal`, which covers `start..end`.
     fn close_for_disposal(&mut self, error_atom: Atom, start: u32, end: u32) {
-        let context = self.finally_contexts.pop().expect("for disposal context");
+        let context = self
+            .pending
+            .finally_contexts
+            .pop()
+            .expect("for disposal context");
         self.emit_disposal_scope_exit(start, end, error_atom, Some(context));
         self.pop_disposal_scope();
     }

@@ -105,7 +105,7 @@ fn copy_observable_sources(
         let graph = manifest
             .add_module_graph(&fixtures.join(fixture).canonicalize().unwrap())
             .unwrap();
-        copy_graph_sources(&graph, &app_root, &sources);
+        copy_graph_sources(&graph, app_root, sources);
     }
 }
 
@@ -113,7 +113,7 @@ fn write_observables_entry(entry: &std::path::PathBuf, source: &str, extension: 
     use std::fs;
     let typed = extension == "cts";
     fs::write(
-        &entry,
+        entry,
         source
             .replace("__DECLARATION__", if typed { ": number" } else { "" })
             .replace(
@@ -133,10 +133,10 @@ fn run_node_observables(
     use std::process::Command;
     let mut oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()));
     let expected = oracle
-        .arg(&entry)
+        .arg(entry)
         .env_clear()
         .env("NODE_ENV", "release")
-        .current_dir(&directory)
+        .current_dir(directory)
         .output()
         .unwrap();
     assert!(
@@ -163,13 +163,13 @@ fn compile_observables(
     use std::process::Command;
     let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
-        .arg(&entry)
+        .arg(entry)
         .arg("-o")
-        .arg(&binary)
+        .arg(binary)
         .arg("--report")
-        .arg(&report)
+        .arg(report)
         .args(["--profile", profile, "--sdk-report"])
-        .arg(&sdk)
+        .arg(sdk)
         .output()
         .unwrap();
     assert!(
@@ -187,10 +187,10 @@ fn run_observables_native(
     extension: &str,
 ) -> std::process::Output {
     use std::process::Command;
-    let actual = Command::new(&binary)
+    let actual = Command::new(binary)
         .env_clear()
         .env("NODE_ENV", "release")
-        .current_dir(&directory)
+        .current_dir(directory)
         .output()
         .unwrap();
     assert_eq!(
@@ -219,13 +219,13 @@ fn check_observables_case(
         .join("workloads")
         .join(format!("observables.{extension}"));
     write_observables_entry(&entry, source, extension);
-    let expected = run_node_observables(&entry, &directory, profile, extension);
+    let expected = run_node_observables(&entry, directory, profile, extension);
     let expected_value = observables_oracle_value(&expected);
     let binary = directory.join(format!("{profile}-{extension}"));
     let report = directory.join(format!("{profile}-{extension}.json"));
-    compile_observables(&entry, &sdk, &binary, &report, profile, extension);
+    compile_observables(&entry, sdk, &binary, &report, profile, extension);
     fs::remove_dir_all(&sources).unwrap();
-    let actual = run_observables_native(&binary, &directory, &expected, profile, extension);
+    let actual = run_observables_native(&binary, directory, &expected, profile, extension);
     let value: serde_json::Value = serde_json::from_slice(&actual.stdout).unwrap();
     assert_eq!(value, expected_value, "{profile}/{extension}");
     assert_native_observables_report(&report, &binary);
@@ -239,10 +239,12 @@ fn observables_oracle_value(expected: &std::process::Output) -> serde_json::Valu
     let expected_value: serde_json::Value = serde_json::from_slice(&expected.stdout).unwrap();
     assert_eq!(expected_value["type"], "string");
     assert_eq!(expected_value["thrown"]["same"], true);
-    assert!(expected_value["html"]
-        .as_str()
-        .unwrap()
-        .contains("&lt;&amp;&gt;"));
+    assert!(
+        expected_value["html"]
+            .as_str()
+            .unwrap()
+            .contains("&lt;&amp;&gt;")
+    );
     expected_value
 }
 

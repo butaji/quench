@@ -21,9 +21,8 @@ mod enumerate;
 #[path = "residual/fallback.rs"]
 mod fallback;
 mod field_cache;
-mod preserving;
-mod frame_objects;
 mod folded;
+mod frame_objects;
 mod fresh_this;
 mod heads;
 #[path = "residual/heap.rs"]
@@ -62,6 +61,7 @@ mod overwritten;
 /// Access-path identity of field reads: the holder a bound keeps across reads of one path.
 mod paths;
 mod present;
+mod preserving;
 #[path = "residual/print.rs"]
 mod print;
 mod reals;
@@ -71,22 +71,22 @@ mod regions;
 mod register_emit;
 mod reuse;
 mod splice;
-mod stored_first;
 mod split_fold;
 mod states;
 mod stdin_lines;
+mod stored_first;
 mod string_slices;
 mod text_units;
 mod threading;
 mod trails;
+mod types;
 mod union;
 mod union_emit;
 mod unread;
 mod unroll;
 mod value_tests;
-mod types;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::path::Path;
 
 /// Whether this compiler's support object reads its arguments without a C library.
@@ -106,7 +106,8 @@ pub(super) fn compile(
     match built {
         Ok((object, provenance)) => {
             super::image_link::link_object(&object, output, work)?;
-            report["residual"] = json!({"status": "image", "instructions": instructions(&provenance)});
+            report["residual"] =
+                json!({"status": "image", "instructions": instructions(&provenance)});
             report["engine_linked"] = json!(false);
             Ok(true)
         }
@@ -131,7 +132,8 @@ pub(super) fn write_engine_object(
     match engine_object(entry, target) {
         Ok((object, provenance)) => {
             std::fs::write(path, object).map_err(|error| error.to_string())?;
-            report["residual"] = json!({"status": "linked", "instructions": instructions(&provenance)});
+            report["residual"] =
+                json!({"status": "linked", "instructions": instructions(&provenance)});
             Ok(true)
         }
         Err(reason) => {
@@ -165,24 +167,24 @@ pub(super) fn program_object(
 
 /// The residual object of `entry` that its engine's process runs first, as `quench` runs a script (`memory::run`):
 /// the same analysis, whose failed check restarts the run as the engine's. An engine image links it (`run_linked`).
-pub(super) fn engine_object(entry: &Path, target: &quench_runtime::vm::jit_backend::NativeTarget) -> Built {
+pub(super) fn engine_object(
+    entry: &Path,
+    target: &quench_runtime::vm::jit_backend::NativeTarget,
+) -> Built {
     object_for(entry, target, kinds::Host::Engine)
 }
 
 /// The residual object of `entry` for `host`, lowered for `target`.
-fn object_for(entry: &Path, target: &quench_runtime::vm::jit_backend::NativeTarget, host: kinds::Host) -> Built {
+fn object_for(
+    entry: &Path,
+    target: &quench_runtime::vm::jit_backend::NativeTarget,
+    host: kinds::Host,
+) -> Built {
     let path = std::fs::canonicalize(entry).map_err(|error| error.to_string())?;
     kinds::lowered(
         || specialized(entry),
         host,
-        |program, analysis| {
-            lower::object(
-                program,
-                analysis,
-                &path.display().to_string(),
-                target,
-            )
-        },
+        |program, analysis| lower::object(program, analysis, &path.display().to_string(), target),
     )
 }
 
@@ -204,7 +206,7 @@ fn unbound_atoms(program: &quench_runtime::ResidualProgram) -> Vec<u32> {
     read.dedup();
     let names: Vec<&str> = read
         .iter()
-        .filter_map(|atom| program.atoms.get(*atom as usize).map(|name| name.as_ref()))
+        .filter_map(|atom| program.atoms.get(*atom as usize).map(|name| name))
         .collect();
     let unbound = unbound(&names);
     read.iter()

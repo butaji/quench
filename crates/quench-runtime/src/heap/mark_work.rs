@@ -142,13 +142,16 @@ impl Heap {
             };
             #[cfg(feature = "profile-aggregate")]
             {
-                self.gc_profile.work_items += 1;
+                self.gc_profile.aggregate.work_items += 1;
             }
             self.mark_value(value, ctx);
             #[cfg(feature = "profile-aggregate")]
             {
-                self.gc_profile.max_worklist =
-                    self.gc_profile.max_worklist.max(ctx.work.len() as u64);
+                self.gc_profile.aggregate.max_worklist = self
+                    .gc_profile
+                    .aggregate
+                    .max_worklist
+                    .max(ctx.work.len() as u64);
             }
         }
     }

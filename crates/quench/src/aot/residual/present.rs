@@ -1,7 +1,7 @@
 //! The check an arithmetic row's int32-or-hole operand takes where the run has an exact fallback
 //! (`ops::checked_present`): proved once where the row reads it, the operand is its int32 from there on.
 use super::emit::{Emitter, Held};
-use super::kinds::{Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
+use super::kinds::{RANK_INT32, RANK_NUMBER, RANK_OPTIONAL, Val};
 use super::ops;
 use oxc_ast::ast::BinaryOperator as B;
 use quench_layers::engine::closed_code as code;
@@ -19,7 +19,7 @@ impl Emitter<'_, '_> {
                 [instruction.operand_b(), instruction.operand_c()].map(Some),
             ),
             _ if instruction.op().stores_element() => {
-                return self.held_element_store(state, instruction)
+                return self.held_element_store(state, instruction);
             }
             _ if meaning::is_inc_dec(instruction) => (
                 B::Addition as u32,
@@ -37,20 +37,32 @@ impl Emitter<'_, '_> {
             else {
                 continue;
             };
-            let (Some(kind), Some(other)) = (&kinds[at], &kinds[1 - at]) else {
-                continue;
-            };
-            let Some(present) = ops::checked_present(operator, kind, other) else {
-                continue;
-            };
-            let slot = usize::from(register);
-            if let Held::Number(word, RANK_OPTIONAL) = self.read(slot, kind) {
-                let held = code::optional_present(self.b, word);
-                self.restart_unless(|b, on, restart| code::branch(b, held, on, restart));
-                let int32 = code::count(self.b, word);
-                self.write(slot, &present, Held::Number(int32, RANK_INT32));
-                state[slot] = present;
-            }
+            self.hold_present(state, operator, (&kinds[at], &kinds[1 - at]), register);
+        }
+    }
+
+    /// Holds the register `register` of an operand of kind `kind` as the int32 it is where `other` makes the operation
+    /// an int32 one (`ops::checked_present`): its hole checked once, the run restarting as the engine's on one.
+    fn hold_present(
+        &mut self,
+        state: &mut [Val],
+        operator: u32,
+        (kind, other): (&Option<Val>, &Option<Val>),
+        register: u16,
+    ) {
+        let (Some(kind), Some(other)) = (kind, other) else {
+            return;
+        };
+        let Some(present) = ops::checked_present(operator, kind, other) else {
+            return;
+        };
+        let slot = usize::from(register);
+        if let Held::Number(word, RANK_OPTIONAL) = self.read(slot, kind) {
+            let held = code::optional_present(self.b, word);
+            self.restart_unless(|b, on, restart| code::branch(b, held, on, restart));
+            let int32 = code::count(self.b, word);
+            self.write(slot, &present, Held::Number(int32, RANK_INT32));
+            state[slot] = present;
         }
     }
 

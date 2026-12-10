@@ -136,7 +136,7 @@ impl ProgramFootprint {
             footprint.code,
             footprint.wide,
             footprint.positions,
-            footprint.handlers,
+            footprint.records.handlers,
             footprint.atom_lists,
             footprint.layout,
             footprint.constants,

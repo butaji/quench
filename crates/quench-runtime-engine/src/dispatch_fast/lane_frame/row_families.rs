@@ -192,6 +192,17 @@ fn gc_frame<const OP: u16, const ACC: u8>(
     })
 }
 
+/// Whether `OP` is a row of the names decoder.
+#[inline(always)]
+fn is_names_row<const OP: u16>() -> bool {
+    const {
+        matches!(
+            LaneFields::<OP>::OPCODE.staged(),
+            Some(quench_runtime::bytecode::Decoder::Names)
+        )
+    }
+}
+
 /// The frame of a name's read, write and call rows: the arguments count, the environment and its window
 /// clones, the iterator cleanups, and the protocol step (`fast_protocol_step`).
 #[inline]
@@ -202,12 +213,7 @@ fn names_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     i: &LaneInstruction,
     view: Carried,
 ) -> Option<LaneFrame<ACC>> {
-    if !(const {
-        matches!(
-            LaneFields::<OP>::OPCODE.staged(),
-            Some(quench_runtime::bytecode::Decoder::Names)
-        )
-    }) {
+    if !is_names_row::<OP>() {
         return None;
     }
     let heap: *const Vm = unsafe { vm(cx) };
@@ -222,7 +228,10 @@ fn names_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
         heap: Some(heap),
         arguments: Some((cx.cast(), arguments_count_of::<FLAG>())),
         kept,
-        environment: Some(environment_reads_of(cx, quench_runtime::staged::window_base(i.imm()))),
+        environment: Some(environment_reads_of(
+            cx,
+            quench_runtime::staged::window_base(i.imm()),
+        )),
         global_store: global_store_of::<OP, FLAG>(cx, i),
         names: Some((cx.cast(), names)),
         clones: clone_window_of::<OP>(cx, i),

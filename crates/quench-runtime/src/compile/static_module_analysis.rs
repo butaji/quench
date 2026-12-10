@@ -158,12 +158,17 @@ impl Engine {
             &type_only_imports,
             &mut crate::bytecode::DeclaredTypes::default(),
         );
+        Self::module_analysis(&parsed.program.body, module_name)
+    }
+
+    /// The analysis of an admitted module body: its link plan, its requests and its top-level await.
+    fn module_analysis(body: &[Statement<'_>], module_name: &str) -> StaticModuleAnalysis {
         StaticModuleAnalysis {
             early_error: None,
             plan: Some(StaticModulePlan {
-                link_plan: Self::module_link_plan(&parsed.program.body, module_name),
-                requests: module_requests(&parsed.program.body),
-                has_top_level_await: has_top_level_await(&parsed.program.body),
+                link_plan: Self::module_link_plan(body, module_name),
+                requests: module_requests(body),
+                has_top_level_await: has_top_level_await(body),
             }),
         }
     }

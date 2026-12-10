@@ -1,6 +1,7 @@
 //! Ahead images: AOT and native images, their recipes, regexps and published programs.
 
 use super::*;
+use crate::vm::pinned::Pinned;
 
 /// A numeric function compiled ahead of time: position-independent code with the relocations
 /// that link it, and what its entry returns. It is the same lowering as the live JIT's
@@ -184,7 +185,7 @@ pub struct BaseImage {
 /// What the bindings keep: every closure bound, and by key every descriptor the record named.
 pub struct Held {
     pub callees: RefCell<FoldedRoots>,
-    pub descriptors: Box<[RefCell<Vec<Box<DirectCallee>>>]>,
+    pub descriptors: Box<[RefCell<Vec<Pinned<DirectCallee>>>]>,
 }
 
 /// A lane body compiled ahead: its code, and what its lowering proved about the entry ABI.

@@ -38,6 +38,7 @@
 
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use quench_runtime::vm::pinned::Pinned;
 pub(crate) mod builtin;
 pub(crate) mod chain;
 mod direct_rows;
@@ -210,7 +211,7 @@ pub(crate) struct CallPart {
 /// the choice that made them.
 pub(crate) struct CallChain {
     pub(crate) parts: Vec<CallPart>,
-    pub(crate) records: Vec<Box<CallRecord>>,
+    pub(crate) records: Vec<Pinned<CallRecord>>,
     pub(crate) choice: Choice,
 }
 
@@ -346,7 +347,7 @@ fn direct_parts(
     plan: &CallPlan,
     choices: Vec<(Choice, &DirectFacts)>,
     arguments: [u8; PLACED_ARGUMENTS],
-) -> Result<Vec<(CallPart, Box<CallRecord>)>, String> {
+) -> Result<Vec<(CallPart, Pinned<CallRecord>)>, String> {
     let mut directs = Vec::new();
     for (_, facts) in choices
         .into_iter()
@@ -366,8 +367,8 @@ fn direct_parts(
 /// row behind them (`past`: the first reload, or the next instruction), and returns the records they own.
 fn push_direct_rows(
     parts: &mut Vec<CallPart>,
-    directs: Vec<(CallPart, Box<CallRecord>)>,
-) -> Vec<Box<CallRecord>> {
+    directs: Vec<(CallPart, Pinned<CallRecord>)>,
+) -> Vec<Pinned<CallRecord>> {
     let past = parts.len() + directs.len() + 1;
     let mut records = Vec::new();
     for (mut row, owned) in directs {

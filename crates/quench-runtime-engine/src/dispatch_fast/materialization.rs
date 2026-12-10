@@ -11,7 +11,8 @@ impl Vm {
             return;
         };
         let before = self.frames.len();
-        self.materialize_lane_activations(cx.cast::<LaneContext>());
+        // SAFETY: the lane context is live while its run materializes.
+        unsafe { self.materialize_lane_activations(cx.cast::<LaneContext>()) };
         self.resume_deferred_caller(call_pc, before);
     }
 
@@ -31,12 +32,22 @@ impl Vm {
     /// leave the lane (`materialize_leaf_in_lane`), then every activation becomes a frame the
     /// general path runs. Nothing else materializes while a leaf runs: its records call
     /// nothing, and a getter's activation makes it first.
-    fn materialize_lane_exit(&mut self, cx: *mut LaneContext) {
+    ///
+    /// # Safety
+    ///
+    /// `cx` must be the live lane context of the exiting run.
+    unsafe fn materialize_lane_exit(&mut self, cx: *mut LaneContext) {
         materialize_running_leaf_in_lane(cx);
-        self.materialize_lane_activations(cx);
+        // SAFETY: the lane context is live while its run materializes.
+        unsafe { self.materialize_lane_activations(cx) };
     }
 
-    fn materialize_lane_activations(&mut self, cx: *mut LaneContext) {
+    /// Makes the lane's activations frames.
+    ///
+    /// # Safety
+    ///
+    /// `cx` must be the live lane context of the run that is materializing.
+    unsafe fn materialize_lane_activations(&mut self, cx: *mut LaneContext) {
         debug_assert!(
             unsafe { (*cx).leaf.call }.is_null(),
             "a running leaf materializes at the lane's exit"

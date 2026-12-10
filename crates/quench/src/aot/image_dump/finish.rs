@@ -135,14 +135,16 @@ fn count_stray_words(
     kept: &dyn Fn(u64) -> bool,
 ) {
     for (index, (x, y)) in a
-        .chunks_exact(DUMP_WORD_BYTES)
+        .as_chunks::<DUMP_WORD_BYTES>()
+        .0
+        .iter()
         .zip(b.chunks_exact(DUMP_WORD_BYTES))
         .enumerate()
     {
         if x == y || !kept(base + DUMP_WORD_BYTES as u64 * index as u64) {
             continue;
         }
-        let word = u64::from_le_bytes(x.try_into().unwrap_or_default());
+        let word = u64::from_le_bytes(*x);
         if let Some(found) = foreign
             .iter()
             .position(|&(start, end, _)| (start..end).contains(&word))

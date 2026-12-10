@@ -57,7 +57,7 @@ impl Heap {
         };
         let page_start = self.base + (page << PAGE_SHIFT);
         let cell =
-            ((word - page_start) as u64 * u64::from(cut.reciprocal) >> RECIPROCAL_SHIFT) as usize;
+            (((word - page_start) as u64 * u64::from(cut.reciprocal)) >> RECIPROCAL_SHIFT) as usize;
         if cell >= usize::from(cut.cells) {
             return trace;
         }

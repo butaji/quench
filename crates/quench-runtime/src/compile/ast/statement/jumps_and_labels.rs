@@ -81,7 +81,7 @@ impl FunctionCompiler<'_, '_> {
         } else {
             control.break_destinations.push(destination.clone());
         }
-        self.finally_contexts[context_index]
+        self.pending.finally_contexts[context_index]
             .abrupt_edges
             .push(FinallyAbrupt {
                 edge,

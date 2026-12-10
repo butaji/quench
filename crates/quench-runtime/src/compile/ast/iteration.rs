@@ -291,7 +291,7 @@ impl FunctionCompiler<'_, '_> {
     ) -> ControlTarget {
         let iteration_body_start = self.code.len() as u32;
         self.emit(Op::IteratorCleanupPush, step.iterator, step.done, 0, 0);
-        self.iterator_closures.push(IteratorClosure {
+        self.iterations.closures.push(IteratorClosure {
             iterator: step.iterator_atom,
             asynchronous: step.await_values,
             control_depth: self.controls.len(),
@@ -314,7 +314,7 @@ impl FunctionCompiler<'_, '_> {
             iteration_body_end,
             step.await_values,
         );
-        self.iterator_closures.pop();
+        self.iterations.closures.pop();
         self.controls.pop().unwrap()
     }
 
@@ -334,6 +334,7 @@ impl FunctionCompiler<'_, '_> {
     fn close_for_of_disposal(&mut self, error: Atom, start: u32) {
         let end = self.code.len() as u32;
         let context = self
+            .pending
             .finally_contexts
             .pop()
             .expect("iteration disposal context");

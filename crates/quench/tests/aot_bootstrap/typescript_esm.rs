@@ -48,10 +48,10 @@ fn run_release_native(
     executable: &std::path::PathBuf,
 ) -> std::process::Output {
     use std::process::Command;
-    let native = Command::new(&executable)
+    let native = Command::new(executable)
         .arg("guest value, spaces")
         .env_clear()
-        .current_dir(&directory)
+        .current_dir(directory)
         .output()
         .unwrap();
     native
@@ -65,11 +65,11 @@ fn compile_release_entry(
     use std::process::Command;
     let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
-        .arg(&entry)
+        .arg(entry)
         .arg("-o")
-        .arg(&executable)
+        .arg(executable)
         .arg("--report")
-        .arg(&report)
+        .arg(report)
         .output()
         .unwrap();
     assert!(
@@ -91,11 +91,13 @@ fn typescript_esm_graph_erases_type_edges_without_assuming_value_types() {
         let graph = manifest.add_module_graph(&entry).unwrap();
         assert!(graph.requirements.is_empty(), "{:?}", graph.requirements);
         assert_eq!(graph.files.len(), 3);
-        assert!(manifest
-            .assets()
-            .modules
-            .values()
-            .all(|(_, typescript)| *typescript));
+        assert!(
+            manifest
+                .assets()
+                .modules
+                .values()
+                .all(|(_, typescript)| *typescript)
+        );
         manifest.compile().unwrap();
         let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
             .arg(&entry)
@@ -189,7 +191,7 @@ fn unscoped_typescript_type_import_does_not_force_module_goal() {
 fn assert_entry_matches_node(entry: &std::path::PathBuf) {
     use std::process::Command;
     let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-        .arg(&entry)
+        .arg(entry)
         .output()
         .unwrap();
     assert!(
@@ -197,7 +199,7 @@ fn assert_entry_matches_node(entry: &std::path::PathBuf) {
         "{}",
         String::from_utf8_lossy(&oracle.stderr)
     );
-    assert_jit_modes_match(&entry, &oracle);
+    assert_jit_modes_match(entry, &oracle);
 }
 
 #[cfg(unix)]

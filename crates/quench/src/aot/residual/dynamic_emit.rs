@@ -1,8 +1,8 @@
 //! The code of dynamic words (`dynamic`): a value boxed where its kind joins into one, and a word's tag read where a
 //! use needs one kind, by the rows of `staged::residual_word`.
-use super::emit::{Emitter, Held};
 use super::dynamic::Identity;
-use super::kinds::{Val, RANK_NUMBER, RANK_OPTIONAL};
+use super::emit::{Emitter, Held};
+use super::kinds::{RANK_NUMBER, RANK_OPTIONAL, Val};
 use super::lower::Edge;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::WideInstruction;
@@ -119,7 +119,11 @@ impl Emitter<'_, '_> {
             return Err(format!("{other_kind:?} held as no Number"));
         };
         let number = self.widen(value, rank, RANK_NUMBER);
-        Ok(word::number_equal(code::scalar_machine(self.b), boxed, number))
+        Ok(word::number_equal(
+            code::scalar_machine(self.b),
+            boxed,
+            number,
+        ))
     }
 
     /// Whether the dynamic word `boxed` holds a string equal to `other`, a value of kind `other_kind` that must be a
@@ -155,7 +159,11 @@ impl Emitter<'_, '_> {
         let both_strings = machine.raw_binary(Binary::And, strings[0], strings[1]);
         let apart = machine.raw_compare(Relation::NotEqual, left, right);
         let compared = machine.raw_binary(Binary::And, both_strings, apart);
-        let (call, skip, done) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        let (call, skip, done) = (
+            self.b.create_block(),
+            self.b.create_block(),
+            self.b.create_block(),
+        );
         let equal = self.b.append_block_param(done, ir::types::I8);
         code::branch(self.b, compared, call, skip);
         self.b.switch_to_block(skip);
@@ -173,7 +181,12 @@ impl Emitter<'_, '_> {
 
     /// Whether `held`, of a kind that may hold a value of another tag (`instance::Instance::Tagged`), holds an address
     /// tagged `tag`.
-    pub(super) fn addresses(&mut self, held: Held, kind: &Val, tag: i64) -> Result<ir::Value, String> {
+    pub(super) fn addresses(
+        &mut self,
+        held: Held,
+        kind: &Val,
+        tag: i64,
+    ) -> Result<ir::Value, String> {
         let Held::Pointer(address) = held else {
             return Err(format!("{kind:?} held as no word"));
         };
@@ -194,14 +207,19 @@ impl Emitter<'_, '_> {
     /// The string the dynamic word in `slot` holds, as a test proved it does (`Val::StringProbe`): its address.
     pub(super) fn unboxed_string(&mut self, slot: usize, have: &Val) {
         if let Held::Pointer(boxed) = self.read(slot, have) {
-            let address = code::scalar_machine(self.b).raw_binary_imm(Binary::Sub, boxed, word::STRING_TAG);
+            let address =
+                code::scalar_machine(self.b).raw_binary_imm(Binary::Sub, boxed, word::STRING_TAG);
             self.write(slot, &Val::Str, Held::Pointer(address));
         }
     }
 
     /// Checks each dynamic word a use of one kind reads (`dynamic::assumed`), the run restarting as the engine's where
     /// it holds another (which raises a null base's TypeError itself), and holds it as that kind from there on.
-    pub(super) fn assume(&mut self, state: &mut [Val], instruction: WideInstruction) -> Result<(), String> {
+    pub(super) fn assume(
+        &mut self,
+        state: &mut [Val],
+        instruction: WideInstruction,
+    ) -> Result<(), String> {
         let uses = super::dynamic::assumed(&self.context(), instruction, state);
         for (register, kind) in uses.into_iter().flatten() {
             let Held::Pointer(boxed) = self.read(register, &state[register]) else {

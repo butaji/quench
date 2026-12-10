@@ -14,7 +14,7 @@ impl FunctionCompiler<'_, '_> {
     pub(super) fn object_literal_create(&mut self, object: Register, prototype: Register) {
         let callee = self.load_name("\0quench:object-literal-create");
         let this = self.literal(Constant::Undefined);
-        let start = self.next_reg;
+        let start = self.regs.next_reg;
         let slot = self.reg();
         self.emit(Op::Move, slot, prototype, 0, 0);
         self.emit(
@@ -29,7 +29,7 @@ impl FunctionCompiler<'_, '_> {
     pub(super) fn object_literal_prototype(&mut self, object: Register, prototype: Register) {
         let callee = self.load_name("\0quench:object-literal-prototype");
         let this = self.literal(Constant::Undefined);
-        let start = self.next_reg;
+        let start = self.regs.next_reg;
         for argument in [object, prototype] {
             let slot = self.reg();
             self.emit(Op::Move, slot, argument, 0, 0);

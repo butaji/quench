@@ -275,24 +275,31 @@ impl Heap {
     /// The allocation and survivor extremes of the collections so far (`GcProfile`).
     #[cfg(feature = "profile-aggregate")]
     fn record_survivor_profile(&mut self, live: usize, allocations_between_collections: u64) {
-        self.gc_profile.allocations_between_collections_total += allocations_between_collections;
-        self.gc_profile.survivors_total += live as u64;
+        self.gc_profile
+            .aggregate
+            .allocations_between_collections_total += allocations_between_collections;
+        self.gc_profile.aggregate.survivors_total += live as u64;
         if self.collections == 1 {
-            self.gc_profile.allocations_between_collections_min = allocations_between_collections;
-            self.gc_profile.allocations_between_collections_max = allocations_between_collections;
-            self.gc_profile.survivors_min = live as u64;
-            self.gc_profile.survivors_max = live as u64;
+            self.gc_profile
+                .aggregate
+                .allocations_between_collections_min = allocations_between_collections;
+            self.gc_profile
+                .aggregate
+                .allocations_between_collections_max = allocations_between_collections;
+            self.gc_profile.aggregate.survivors_min = live as u64;
+            self.gc_profile.aggregate.survivors_max = live as u64;
         } else {
-            self.gc_profile.allocations_between_collections_min = self
-                .gc_profile
+            let aggregate = &mut self.gc_profile.aggregate;
+            aggregate.allocations_between_collections_min = aggregate
                 .allocations_between_collections_min
                 .min(allocations_between_collections);
-            self.gc_profile.allocations_between_collections_max = self
-                .gc_profile
+            aggregate.allocations_between_collections_max = aggregate
                 .allocations_between_collections_max
                 .max(allocations_between_collections);
-            self.gc_profile.survivors_min = self.gc_profile.survivors_min.min(live as u64);
-            self.gc_profile.survivors_max = self.gc_profile.survivors_max.max(live as u64);
+            self.gc_profile.aggregate.survivors_min =
+                self.gc_profile.aggregate.survivors_min.min(live as u64);
+            self.gc_profile.aggregate.survivors_max =
+                self.gc_profile.aggregate.survivors_max.max(live as u64);
         }
     }
 

@@ -212,7 +212,8 @@ impl Vm {
         let cx = prepared.cx;
         // SAFETY: handlers only return records of the active view.
         let pc = unsafe { record_pc(cx, exit) };
-        self.materialize_lane_exit(cx);
+        // SAFETY: the lane's context is live until its exit materializes.
+        unsafe { self.materialize_lane_exit(cx) };
         let frame = unsafe { (*cx).frame() };
         debug_assert!(
             frame >= site.frames,

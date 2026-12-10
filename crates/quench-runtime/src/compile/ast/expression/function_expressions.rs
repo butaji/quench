@@ -37,13 +37,13 @@ impl FunctionCompiler<'_, '_> {
         let context = super::super::super::replay::ArrowContext {
             scopes: self.capture_scopes(),
             parent: Some(self.function_id),
-            super_static: self.super_static,
-            super_home: self.super_home,
-            super_home_atom: self.super_home_atom,
+            super_static: self.supers.static_,
+            super_home: self.supers.home,
+            super_home_atom: self.supers.home_atom,
             inherited_strict: self.strict,
             class_initializer: self.class_initializer,
             lexical_this_atom,
-            super_call_binds_this: self.super_call_binds_this,
+            super_call_binds_this: self.supers.call_binds_this,
             with_depth: self.with_depth,
         };
         let function = self.owner.compile_replayable_arrow(value, context);
@@ -60,11 +60,11 @@ impl FunctionCompiler<'_, '_> {
             return None;
         };
         let name = identifier.name.as_str();
-        if (name != ARGUMENTS && self.arguments_alias.as_deref() != Some(name))
+        if (name != ARGUMENTS && self.modes.arguments_alias.as_deref() != Some(name))
             || self.with_depth != 0
-            || self.dynamic_eval
-            || self.parameter_context
-            || self.parameter_arguments_slot.is_some()
+            || self.modes.dynamic_eval
+            || self.parameters.context
+            || self.parameters.arguments_slot.is_some()
         {
             return None;
         }
@@ -72,6 +72,6 @@ impl FunctionCompiler<'_, '_> {
         if self.resolve_lexical(atom) != atom || self.local_register(atom).is_some() {
             return None;
         }
-        self.local_slots.get(&atom).copied()
+        self.regs.local_slots.get(&atom).copied()
     }
 }

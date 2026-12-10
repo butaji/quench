@@ -104,8 +104,13 @@ fn resident_runs(start: u64, end: u64) -> Vec<(u64, u64)> {
         return vec![(start, end)];
     }
     let mut runs: Vec<(u64, u64)> = Vec::new();
-    for (index, entry) in entries.chunks_exact(PAGEMAP_ENTRY_BYTES).enumerate() {
-        let entry = u64::from_le_bytes(entry.try_into().unwrap_or_default());
+    for (index, entry) in entries
+        .as_chunks::<PAGEMAP_ENTRY_BYTES>()
+        .0
+        .iter()
+        .enumerate()
+    {
+        let entry = u64::from_le_bytes(*entry);
         // Present or swapped.
         if entry & PRESENT_OR_SWAPPED == 0 {
             continue;
@@ -189,7 +194,12 @@ fn push_pages(runs: &mut Vec<(u64, Vec<u8>, bool)>, start: u64, end: u64, mapped
     while page < end {
         let mut bytes = bytes_at(page, page + PAGE as u64);
         let freed = quench_alloc::freed_granules(page as usize);
-        for (index, granule) in bytes.chunks_exact_mut(GRANULE_BYTES).enumerate() {
+        for (index, granule) in bytes
+            .as_chunks_mut::<GRANULE_BYTES>()
+            .0
+            .iter_mut()
+            .enumerate()
+        {
             if freed[index / GRANULE_BITS] >> (index % GRANULE_BITS) & 1 != 0 {
                 granule.fill(0);
             }

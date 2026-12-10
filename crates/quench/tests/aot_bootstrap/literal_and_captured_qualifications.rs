@@ -133,14 +133,14 @@ fn compile_literal_import_entry(
     let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
     compiler
         .arg("compile")
-        .arg(&entry)
+        .arg(entry)
         .arg("-o")
-        .arg(&binary)
+        .arg(binary)
         .args(["--profile", profile])
         .arg("--report")
-        .arg(&report);
+        .arg(report);
     if support.is_some() {
-        compiler.arg("--sdk-report").arg(&sdk);
+        compiler.arg("--sdk-report").arg(sdk);
     }
     let compiled = compiler.output().unwrap();
     assert!(
@@ -252,9 +252,9 @@ fn run_captured_native(
     directory: &std::path::PathBuf,
 ) -> std::process::Output {
     use std::process::Command;
-    let actual = Command::new(&binary)
+    let actual = Command::new(binary)
         .env_clear()
-        .current_dir(&directory)
+        .current_dir(directory)
         .output()
         .unwrap();
     assert!(
@@ -277,14 +277,14 @@ fn compile_captured_entry(
     let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
     compiler
         .arg("compile")
-        .arg(&entry)
+        .arg(entry)
         .arg("-o")
-        .arg(&binary)
+        .arg(binary)
         .args(["--profile", profile])
         .arg("--report")
-        .arg(&report);
+        .arg(report);
     if support.is_some() {
-        compiler.arg("--sdk-report").arg(&sdk);
+        compiler.arg("--sdk-report").arg(sdk);
     }
     let compiled = compiler.output().unwrap();
     assert!(
@@ -341,14 +341,14 @@ fn compile_function_entry(
     let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
     compiler
         .arg("compile")
-        .arg(&entry)
+        .arg(entry)
         .arg("-o")
-        .arg(&binary)
+        .arg(binary)
         .args(["--profile", profile, "--static-source"])
         .arg("--report")
-        .arg(&report);
+        .arg(report);
     if support.is_some() {
-        compiler.arg("--sdk-report").arg(&sdk);
+        compiler.arg("--sdk-report").arg(sdk);
     }
     let compiled = compiler.output().unwrap();
     assert!(
@@ -360,7 +360,7 @@ fn compile_function_entry(
 
 fn write_function_entry(entry: &std::path::PathBuf) {
     use std::fs;
-    fs::write(&entry, r#"
+    fs::write(entry, r#"
             globalThis.answer = 40;
             async function exercise() {
                 const first = Function('x', 'return answer + x;');

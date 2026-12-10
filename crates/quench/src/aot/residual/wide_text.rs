@@ -35,15 +35,22 @@ pub(super) fn units(text: &str) -> Vec<u16> {
     let mut units = Vec::with_capacity(bytes.len());
     let mut at = 0;
     while at < bytes.len() {
-        let word = bytes.get(at..at + ASCII_RUN).map(|word| {
-            u64::from_ne_bytes(word.try_into().expect("a word of bytes"))
-        });
+        let word = bytes
+            .get(at..at + ASCII_RUN)
+            .map(|word| u64::from_ne_bytes(word.try_into().expect("a word of bytes")));
         if word.is_some_and(|word| word & NON_ASCII_BITS == 0) {
-            units.extend(bytes[at..at + ASCII_RUN].iter().map(|byte| u16::from(*byte)));
+            units.extend(
+                bytes[at..at + ASCII_RUN]
+                    .iter()
+                    .map(|byte| u16::from(*byte)),
+            );
             at += ASCII_RUN;
             continue;
         }
-        let character = text[at..].chars().next().expect("a character at a boundary");
+        let character = text[at..]
+            .chars()
+            .next()
+            .expect("a character at a boundary");
         units.extend_from_slice(character.encode_utf16(&mut [0; MOST_UNITS]));
         at += character.len_utf8();
     }
@@ -59,7 +66,11 @@ pub(super) struct Cursor<'a> {
 
 impl<'a> Cursor<'a> {
     pub(super) fn new(text: &'a str) -> Self {
-        Self { text, unit: 0, byte: 0 }
+        Self {
+            text,
+            unit: 0,
+            byte: 0,
+        }
     }
 
     /// The byte of the character holding unit `unit` (at or past the cursor's), and which of its units it is (0, or

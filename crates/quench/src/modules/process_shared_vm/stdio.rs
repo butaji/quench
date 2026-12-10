@@ -353,21 +353,31 @@ fn format_raw_debug(
             output.push('%');
             continue;
         }
-        if matches!(specifier, 's' | 'd' | 'i' | 'f' | 'j' | 'o' | 'O') {
-            if let Some(value) = rest.next() {
-                output.push_str(&context.to_string(value)?);
-            } else {
+        if !matches!(specifier, 's' | 'd' | 'i' | 'f' | 'j' | 'o' | 'O') {
+            output.push('%');
+            output.push(specifier);
+            continue;
+        }
+        match rest.next() {
+            Some(value) => output.push_str(&context.to_string(value)?),
+            None => {
                 output.push('%');
                 output.push(specifier);
             }
-        } else {
-            output.push('%');
-            output.push(specifier);
         }
     }
+    push_extra_arguments(context, &mut output, rest)?;
+    Ok(output)
+}
+
+fn push_extra_arguments(
+    context: &mut NativeContext<'_>,
+    output: &mut String,
+    rest: impl Iterator<Item = RootId>,
+) -> Result<(), RootedError> {
     for value in rest {
         output.push(' ');
         output.push_str(&context.to_string(value)?);
     }
-    Ok(output)
+    Ok(())
 }

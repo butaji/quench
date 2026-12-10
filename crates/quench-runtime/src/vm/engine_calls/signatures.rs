@@ -51,15 +51,15 @@ pub type quench_engine_vm_entry_lane_view = fn(&Vm, ProgramId, u32) -> *const La
 #[allow(non_camel_case_types)]
 pub type quench_engine_vm_hot_loop_lane_view = fn(&Vm, ProgramId, u32) -> *const LaneView;
 #[allow(non_camel_case_types)]
-pub type quench_engine_vm_runs_call_in_lane = fn(*const LaneView) -> bool;
+pub type quench_engine_vm_runs_call_in_lane = unsafe fn(*const LaneView) -> bool;
 #[allow(non_camel_case_types)]
 pub type quench_engine_vm_tier_may_run = fn(&Vm, &[crate::jit_mode::Tier]) -> bool;
 #[allow(non_camel_case_types)]
 pub type quench_engine_vm_view_any_in_lane = fn(&Vm, ProgramId, u32) -> Option<*const LaneView>;
 #[allow(non_camel_case_types)]
-pub type quench_engine_vm_runs_in_lane = fn(*const LaneView, usize) -> bool;
+pub type quench_engine_vm_runs_in_lane = unsafe fn(*const LaneView, usize) -> bool;
 #[allow(non_camel_case_types)]
-pub type quench_engine_vm_run_fast_lane = fn(
+pub type quench_engine_vm_run_fast_lane = unsafe fn(
     &mut Vm,
     &ResidualProgram,
     ProgramId,

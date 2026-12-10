@@ -137,10 +137,11 @@ impl Heap {
             // only when it already exists. `capacity()` flattens a rope and perturbs the
             // allocation shape the profile is meant to observe.
             let bytes = string.flat_unit_bytes();
-            self.gc_profile.allocated_kinds[kind] += 1;
+            self.gc_profile.aggregate.allocated_kinds[kind] += 1;
             *self.allocated_variants.entry("string").or_default() += 1;
-            self.gc_profile.allocated_payload_bytes[kind] += bytes as u64;
-            self.gc_profile.allocated_size_buckets[kind][crate::profile::size_bucket(bytes)] += 1;
+            self.gc_profile.aggregate.allocated_payload_bytes[kind] += bytes as u64;
+            self.gc_profile.aggregate.allocated_size_buckets[kind]
+                [crate::profile::size_bucket(bytes)] += 1;
         }
         self.charge_materialized_text();
         let payload = string.flat_unit_bytes();

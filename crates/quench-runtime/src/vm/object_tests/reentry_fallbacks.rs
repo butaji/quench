@@ -216,13 +216,13 @@ fn optional_method_lookup_reenters_accessor_once_and_preserves_receiver() {
         if vm.specialized {
             let method = vm.intern_atom("method");
             assert!(
-                field_cache_entries(vm, &program, method)
+                field_cache_entries(&vm, &program, method)
                     .iter()
                     .all(|entry| entry.receiver == NO_FIELD_RECEIVER),
                 "optional accessor lookup must retain the generic getter path"
             );
             assert!(
-                method_cache_entries(vm).all(|entry| entry.atom != method),
+                method_cache_entries(&vm).all(|entry| entry.atom != method),
                 "optional accessor lookup must not enter the method cache"
             );
         }

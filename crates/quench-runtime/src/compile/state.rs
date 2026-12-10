@@ -178,7 +178,8 @@ impl ReplayState<'_> {
 pub(super) struct NameState {
     /// The capture markers made so far by binding kind (`None` for a catch parameter's) and
     /// source atom (`capture_marker`).
-    pub(super) capture_markers: FxHashMap<(Option<crate::bytecode::LexicalBindingKind>, Atom), Atom>,
+    pub(super) capture_markers:
+        FxHashMap<(Option<crate::bytecode::LexicalBindingKind>, Atom), Atom>,
     /// The captured scopes and declared names of each function's name bindings, resolved
     /// in `finish` for the functions dynamic name resolution can reach.
     pub(super) deferred_name_bindings: crate::dense_map::DenseMap<DeferredNameBindings>,

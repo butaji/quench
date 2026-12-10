@@ -51,48 +51,69 @@ fn validate_unicode_escapes(pattern: &str, unicode_sets: bool) -> Result<(), Str
         let Some(&escaped) = chars.get(index + 1) else {
             break;
         };
-        match escaped {
-            '1'..='9' => {
-                let end = (index + 1..chars.len())
-                    .find(|cursor| !chars[*cursor].is_ascii_digit())
-                    .unwrap_or(chars.len());
-                let reference = chars[index + 1..end]
-                    .iter()
-                    .collect::<String>()
-                    .parse::<usize>()
-                    .unwrap_or(usize::MAX);
-                if reference > capture_count {
-                    return Err(invalid_pattern());
-                }
-                index = end;
-            }
-            'c' => {
-                if !chars
-                    .get(index + 2)
-                    .is_some_and(|character| character.is_ascii_alphabetic())
-                {
-                    return Err(invalid_pattern());
-                }
-                index += 3;
-            }
-            'u' => index = validate_unicode_escape(&chars, index + 2)?,
-            'x' => index = validate_fixed_hex_escape(&chars, index + 2, HEX_ESCAPE_DIGITS)?,
-            'p' | 'P' => index = skip_braced_escape(&chars, index + 2),
-            'k' => index = skip_delimited_escape(&chars, index + 2, '<', '>'),
-            'q' if unicode_sets => index = skip_braced_escape(&chars, index + 2),
-            character if character.is_ascii_alphabetic() => {
-                if !matches!(
-                    character,
-                    'b' | 'B' | 'f' | 'n' | 'r' | 't' | 'v' | 'd' | 'D' | 's' | 'S' | 'w' | 'W'
-                ) {
-                    return Err(invalid_pattern());
-                }
-                index += 2;
-            }
-            _ => index += 2,
-        }
+        index = escape_end(&chars, index, escaped, capture_count, unicode_sets)?;
     }
     Ok(())
+}
+
+/// The index past the escape `\escaped` at `index`, after validating it.
+fn escape_end(
+    chars: &[char],
+    index: usize,
+    escaped: char,
+    capture_count: usize,
+    unicode_sets: bool,
+) -> Result<usize, String> {
+    match escaped {
+        '1'..='9' => backreference_end(chars, index, capture_count),
+        'c' => control_escape_end(chars, index),
+        'u' => validate_unicode_escape(chars, index + 2),
+        'x' => validate_fixed_hex_escape(chars, index + 2, HEX_ESCAPE_DIGITS),
+        'p' | 'P' => Ok(skip_braced_escape(chars, index + 2)),
+        'k' => Ok(skip_delimited_escape(chars, index + 2, '<', '>')),
+        'q' if unicode_sets => Ok(skip_braced_escape(chars, index + 2)),
+        character => letter_escape_end(index, character),
+    }
+}
+
+/// The index past a back-reference `\N` at `index`, which must name an existing group.
+fn backreference_end(chars: &[char], index: usize, capture_count: usize) -> Result<usize, String> {
+    let end = (index + 1..chars.len())
+        .find(|cursor| !chars[*cursor].is_ascii_digit())
+        .unwrap_or(chars.len());
+    let reference = chars[index + 1..end]
+        .iter()
+        .collect::<String>()
+        .parse::<usize>()
+        .unwrap_or(usize::MAX);
+    if reference > capture_count {
+        return Err(invalid_pattern());
+    }
+    Ok(end)
+}
+
+/// The index past a control escape `\cX` at `index`, whose letter must be ASCII.
+fn control_escape_end(chars: &[char], index: usize) -> Result<usize, String> {
+    if !chars
+        .get(index + 2)
+        .is_some_and(|character| character.is_ascii_alphabetic())
+    {
+        return Err(invalid_pattern());
+    }
+    Ok(index + 3)
+}
+
+/// The index past a two-character escape of `character`, which an alphabetic escape must name a class or control of.
+fn letter_escape_end(index: usize, character: char) -> Result<usize, String> {
+    if character.is_ascii_alphabetic()
+        && !matches!(
+            character,
+            'b' | 'B' | 'f' | 'n' | 'r' | 't' | 'v' | 'd' | 'D' | 's' | 'S' | 'w' | 'W'
+        )
+    {
+        return Err(invalid_pattern());
+    }
+    Ok(index + 2)
 }
 
 fn validate_unicode_escape(chars: &[char], start: usize) -> Result<usize, String> {
@@ -172,40 +193,38 @@ fn validate_quantified_assertions(pattern: &str, unicode: bool) -> Result<(), St
     let bytes = pattern.as_bytes();
     let mut index = 0;
     while index + 2 < bytes.len() {
-        match bytes[index] {
-            b'\\' => {
-                index += 2;
-                continue;
-            }
-            b'[' => {
-                index = character_class_end(bytes, index + 1).saturating_add(1);
-                continue;
-            }
-            _ => {}
-        }
-        let lookbehind =
-            bytes[index..].starts_with(b"(?<") && matches!(bytes.get(index + 3), Some(b'=' | b'!'));
-        let lookahead = unicode
-            && bytes[index..].starts_with(b"(?")
-            && matches!(bytes.get(index + 2), Some(b'=' | b'!'));
-        if !lookbehind && !lookahead {
-            index += 1;
-            continue;
-        }
-        let body_start = if lookbehind { index + 4 } else { index + 3 };
-        if let Some(close) = matching_group_end(pattern, body_start) {
-            if bytes
-                .get(close + 1)
-                .is_some_and(|next| matches!(next, b'?' | b'*' | b'+' | b'{'))
-            {
-                return Err(invalid_pattern());
-            }
-            index = close + 1;
-        } else {
-            index = body_start;
-        }
+        index = match bytes[index] {
+            b'\\' => index + 2,
+            b'[' => character_class_end(bytes, index + 1).saturating_add(1),
+            _ => assertion_end(pattern, index, unicode)?,
+        };
     }
     Ok(())
+}
+
+/// The index past the group at `index` when it is a lookaround, which no quantifier may follow;
+/// `index + 1` otherwise.
+fn assertion_end(pattern: &str, index: usize, unicode: bool) -> Result<usize, String> {
+    let bytes = pattern.as_bytes();
+    let lookbehind =
+        bytes[index..].starts_with(b"(?<") && matches!(bytes.get(index + 3), Some(b'=' | b'!'));
+    let lookahead = unicode
+        && bytes[index..].starts_with(b"(?")
+        && matches!(bytes.get(index + 2), Some(b'=' | b'!'));
+    if !lookbehind && !lookahead {
+        return Ok(index + 1);
+    }
+    let body_start = if lookbehind { index + 4 } else { index + 3 };
+    let Some(close) = matching_group_end(pattern, body_start) else {
+        return Ok(body_start);
+    };
+    if bytes
+        .get(close + 1)
+        .is_some_and(|next| matches!(next, b'?' | b'*' | b'+' | b'{'))
+    {
+        return Err(invalid_pattern());
+    }
+    Ok(close + 1)
 }
 
 fn matching_group_end(pattern: &str, start: usize) -> Option<usize> {
@@ -287,33 +306,28 @@ fn is_capturing_group(bytes: &[u8], open: usize) -> bool {
     }
 }
 
+/// Whether the escape at `index` is a braced one (`\u{`, `\p{`, `\P{`, or `\q{` in unicode sets).
+fn is_braced_escape(bytes: &[u8], index: usize, unicode_sets: bool) -> bool {
+    let named = matches!(bytes.get(index + 1), Some(b'u' | b'p' | b'P'))
+        || unicode_sets && bytes.get(index + 1) == Some(&b'q');
+    named && bytes.get(index + 2) == Some(&b'{')
+}
+
+/// The index past the braced escape at `index`, at its closing brace or the pattern's end.
+fn braced_escape_end(pattern: &str, index: usize) -> usize {
+    pattern[index + 3..]
+        .find('}')
+        .map_or(pattern.len(), |offset| index + 4 + offset)
+}
+
 fn validate_unicode_quantifier_braces(pattern: &str, unicode_sets: bool) -> Result<(), String> {
     let bytes = pattern.as_bytes();
     let mut in_class = false;
     let mut index = 0;
     while index < bytes.len() {
         match bytes[index] {
-            b'\\' if bytes.get(index + 1) == Some(&b'u') && bytes.get(index + 2) == Some(&b'{') => {
-                index = pattern[index + 3..]
-                    .find('}')
-                    .map_or(bytes.len(), |offset| index + 4 + offset);
-            }
-            b'\\'
-                if matches!(bytes.get(index + 1), Some(b'p' | b'P'))
-                    && bytes.get(index + 2) == Some(&b'{') =>
-            {
-                index = pattern[index + 3..]
-                    .find('}')
-                    .map_or(bytes.len(), |offset| index + 4 + offset);
-            }
-            b'\\'
-                if unicode_sets
-                    && bytes.get(index + 1) == Some(&b'q')
-                    && bytes.get(index + 2) == Some(&b'{') =>
-            {
-                index = pattern[index + 3..]
-                    .find('}')
-                    .map_or(bytes.len(), |offset| index + 4 + offset);
+            b'\\' if is_braced_escape(bytes, index, unicode_sets) => {
+                index = braced_escape_end(pattern, index);
             }
             b'\\' => index += 2,
             b'[' => {

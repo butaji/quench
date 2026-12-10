@@ -65,7 +65,7 @@ impl Heap {
         if unsafe { *self.marks.add(bit / BITMAP_WORD_BITS) } != 0 {
             return cell + size;
         }
-        let span_end = self.base + ((bit / BITMAP_WORD_BITS + 1) * BITMAP_WORD_BITS << WORD_SHIFT);
+        let span_end = self.base + (((bit / BITMAP_WORD_BITS + 1) * BITMAP_WORD_BITS) << WORD_SHIFT);
         start + (span_end - start + size - 1).checked_div(size).unwrap_or(1) * size
     }
 

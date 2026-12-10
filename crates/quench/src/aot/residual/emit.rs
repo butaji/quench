@@ -5,7 +5,7 @@
 //! returns and handlers), `values` (register reads and writes), `conform` (joins), `arguments`,
 //! `numbers`, `calls`, `stack` (growing arrays) and `text` (captured pieces).
 use super::kinds::{self, Context, FunctionKinds, Val};
-use super::lower::{Edge, Key, Module, Variables, EDGES};
+use super::lower::{EDGES, Edge, Key, Module, Variables};
 use quench_layers::engine::closed_code::{self as code, frontend::FunctionBuilder, ir};
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::WideInstruction;
@@ -246,7 +246,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             .function(origin)
             .name
             .and_then(|atom| program.atoms.get(atom as usize))
-            .map_or("<anonymous>", |name| name.as_ref());
+            .map_or("<anonymous>", |name| name);
         format!("function {} {name} pc {pc}", self.index)
     }
 }

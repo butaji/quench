@@ -10,7 +10,7 @@ use std::cell::Cell;
 use std::ptr;
 use std::sync::atomic::Ordering;
 
-use super::{scratch, ENABLED};
+use super::{ENABLED, scratch};
 
 /// The process's mmap threshold: smaller blocks are the arena's and are already reused.
 const LARGE_MIN_BYTES: usize = 1 << 20;
@@ -337,9 +337,11 @@ mod tests {
     fn full_slots_of_fresh_blocks_refuse_another() {
         recurring(LARGE_MIN_BYTES);
         let blocks: Vec<_> = (0..SLOTS).map(|_| system_block(LARGE_MIN_BYTES)).collect();
-        assert!(blocks
-            .iter()
-            .all(|&block| keep(block, layout(LARGE_MIN_BYTES))));
+        assert!(
+            blocks
+                .iter()
+                .all(|&block| keep(block, layout(LARGE_MIN_BYTES)))
+        );
         let extra = system_block(LARGE_MIN_BYTES);
         assert!(!keep(extra, layout(LARGE_MIN_BYTES)));
         free(extra, LARGE_MIN_BYTES);
@@ -350,9 +352,11 @@ mod tests {
     fn a_full_cache_evicts_its_oldest_block() {
         recurring(LARGE_MIN_BYTES);
         let blocks: Vec<_> = (0..SLOTS).map(|_| system_block(LARGE_MIN_BYTES)).collect();
-        assert!(blocks
-            .iter()
-            .all(|&block| keep(block, layout(LARGE_MIN_BYTES))));
+        assert!(
+            blocks
+                .iter()
+                .all(|&block| keep(block, layout(LARGE_MIN_BYTES)))
+        );
         age();
         let extra = system_block(LARGE_MIN_BYTES);
         assert!(keep(extra, layout(LARGE_MIN_BYTES)));

@@ -2,7 +2,7 @@
 
 use crate::{
     case_process::{
-        observe_command, observe_inventory_case, CaseObservation, DEFAULT_CASE_TIMEOUT_SECS,
+        CaseObservation, DEFAULT_CASE_TIMEOUT_SECS, observe_command, observe_inventory_case,
     },
     fixture_metadata::fixture_flags,
     outcome::NodeOutcome,
@@ -122,9 +122,32 @@ fn capture_observation(
         .map_err(|error| format!("read {}: {error}", fixture.display()))?;
     let flags = fixture_flags(&source);
     let parallel_fixture = crate::case_process::is_node_parallel_fixture(repository, fixture);
+    let node_command =
+        local_node_command(node, repository, fixture, &source, &flags, parallel_fixture);
+    let node_observation = observe_command(node_command, timeout)
+        .map_err(|error| format!("local Node {}: {error}", fixture.display()))?;
+    let shared_observation = observe_inventory_case(shared_runner, fixture, repository, timeout)
+        .map_err(|error| format!("shared VM {}: {error}", fixture.display()))?;
+    Ok(ObservationRecord {
+        path: fixture.to_path_buf(),
+        node: ProcessRecord::from(&node_observation),
+        shared_vm: ProcessRecord::from(&shared_observation),
+        shared_worker: shared_observation.worker,
+    })
+}
+
+/// Build the local Node command that runs the adapter for one fixture.
+fn local_node_command(
+    node: &Path,
+    repository: &Path,
+    fixture: &Path,
+    source: &str,
+    flags: &[String],
+    parallel_fixture: bool,
+) -> Command {
     let mut node_command = Command::new(node);
     node_command
-        .args(&flags)
+        .args(flags)
         .arg("--input-type=commonjs")
         .arg("--eval")
         .arg(NODE_COMMONJS_ADAPTER)
@@ -136,21 +159,12 @@ fn capture_observation(
         if let Some(project) = crate::case_process::parallel_checkout_root(fixture) {
             node_command.current_dir(project);
         }
-        node_command.envs(crate::fixture_metadata::fixture_metadata(&source).env);
+        node_command.envs(crate::fixture_metadata::fixture_metadata(source).env);
         // The official Node test runner applies fixture flags before asking
         // common/index.js to inspect them, so the child must not re-exec.
         node_command.env("NODE_SKIP_FLAG_CHECK", "true");
     }
-    let node_observation = observe_command(node_command, timeout)
-        .map_err(|error| format!("local Node {}: {error}", fixture.display()))?;
-    let shared_observation = observe_inventory_case(shared_runner, fixture, repository, timeout)
-        .map_err(|error| format!("shared VM {}: {error}", fixture.display()))?;
-    Ok(ObservationRecord {
-        path: fixture.to_path_buf(),
-        node: ProcessRecord::from(&node_observation),
-        shared_vm: ProcessRecord::from(&shared_observation),
-        shared_worker: shared_observation.worker,
-    })
+    node_command
 }
 
 fn shared_worker_description(worker: Option<&NodeOutcome>) -> String {

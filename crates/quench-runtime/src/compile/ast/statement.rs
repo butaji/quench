@@ -252,13 +252,13 @@ impl FunctionCompiler<'_, '_> {
     ) {
         // The alias's reads read `arguments` itself (`arguments_alias`).
         if let BindingPattern::BindingIdentifier(name) = &item.id
-            && self.arguments_alias.as_deref() == Some(name.name.as_str())
+            && self.modes.arguments_alias.as_deref() == Some(name.name.as_str())
         {
             return;
         }
         if let Some(init) = &item.init {
             let reference = (kind == VariableDeclarationKind::Var
-                && self.with_depth != self.inherited_with_depth)
+                && self.with_depth != self.modes.inherited_with_depth)
                 .then(|| self.resolve_binding_pattern(&item.id))
                 .flatten();
             let value = self.initializer_value(init, &item.id);
@@ -278,7 +278,7 @@ impl FunctionCompiler<'_, '_> {
     /// Numbers alone (`DeclaredTypes::declared_local_elements`).
     fn declares_number_elements(&self, name: &str) -> bool {
         let numbers = crate::typed_ir::Languages::of(crate::ValueType::Number).bits();
-        self.declared_key.and_then(|key| {
+        self.bookkeeping.declared_key.and_then(|key| {
             self.owner
                 .script
                 .declared_types

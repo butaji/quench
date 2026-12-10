@@ -165,7 +165,7 @@ fn run_bootstrap_worker(metadata: &Path, output: &Path, configured: bool) -> std
     command
         .env_clear()
         .args(["compile", "--bootstrap-worker"])
-        .arg(&metadata)
+        .arg(metadata)
         .arg(output);
     if configured {
         command.env("HOME", "/different-bootstrap-configuration");
@@ -181,7 +181,7 @@ fn assert_missing_preparation_rejected(
     use std::process::Command;
     let output = Command::new(executable)
         .env_clear()
-        .current_dir(&directory)
+        .current_dir(directory)
         .output()
         .unwrap();
     assert!(!output.status.success());

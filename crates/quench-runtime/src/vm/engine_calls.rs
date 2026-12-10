@@ -98,15 +98,15 @@ crate::vm::layer_hooks::engine_hooks! {
         program: ProgramId,
         function: u32,
     ) -> *const LaneView;
-    safe fn quench_engine_vm_runs_call_in_lane(view: *const LaneView) -> bool;
+    unsafe fn quench_engine_vm_runs_call_in_lane(view: *const LaneView) -> bool;
     safe fn quench_engine_vm_tier_may_run(this: &Vm, tiers: &[crate::jit_mode::Tier]) -> bool;
     safe fn quench_engine_vm_view_any_in_lane(
         this: &Vm,
         program: ProgramId,
         function: u32,
     ) -> Option<*const LaneView>;
-    safe fn quench_engine_vm_runs_in_lane(view: *const LaneView, pc: usize) -> bool;
-    safe fn quench_engine_vm_run_fast_lane(
+    unsafe fn quench_engine_vm_runs_in_lane(view: *const LaneView, pc: usize) -> bool;
+    unsafe fn quench_engine_vm_run_fast_lane(
         this: &mut Vm,
         code: &ResidualProgram,
         program: ProgramId,

@@ -7,12 +7,12 @@ use super::kinds::{Analysis, FunctionKinds, Val};
 use quench_layers::engine::closed_code::frontend::{
     FunctionBuilder, FunctionBuilderContext, Variable,
 };
-use quench_layers::engine::closed_code::ir::{self, types, AbiParam, TargetIsa};
+use quench_layers::engine::closed_code::ir::{self, AbiParam, TargetIsa, types};
 use quench_layers::engine::{
-    emit_native_module_with_sites, NativeData, NativeFunction, NATIVE_FUNCTION_NAMESPACE,
+    NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction, emit_native_module_with_sites,
 };
-use quench_runtime::vm::jit_backend::NativeTarget;
 use quench_runtime::ResidualProgram;
+use quench_runtime::vm::jit_backend::NativeTarget;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The ABI types an edge row takes: `P` a pointer.
@@ -63,8 +63,16 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 45] = [
     ("quench_withhold", &[], &[]),
     ("quench_restart", &[T::I64], &[]),
     ("quench_strings_equal", &[T::P, T::P], &[T::I8]),
-    ("quench_regexp_find", &[T::I64, T::P, T::P, T::P, T::I32], &[T::I32]),
-    ("quench_regexp_replace", &[T::I64, T::P, T::P, T::P, T::P], &[T::I32]),
+    (
+        "quench_regexp_find",
+        &[T::I64, T::P, T::P, T::P, T::I32],
+        &[T::I32],
+    ),
+    (
+        "quench_regexp_replace",
+        &[T::I64, T::P, T::P, T::P, T::P],
+        &[T::I32],
+    ),
     ("quench_regexp_reset", &[T::I64], &[]),
     ("quench_text_substring", &[T::P, T::I32, T::I32], &[T::I8]),
     ("quench_string_units", &[T::P], &[T::I32]),
@@ -320,7 +328,13 @@ pub(super) fn object(
 /// A program's functions: the support object's edge rows as imports (`EDGES`), then what `define` made of each
 /// reached function, by declaration index after them; the data they address, the site table's record, and where
 /// their instructions came from.
-pub(super) type Functions<T> = (Vec<NativeFunction>, Vec<T>, Vec<NativeData>, Option<usize>, Provenance);
+pub(super) type Functions<T> = (
+    Vec<NativeFunction>,
+    Vec<T>,
+    Vec<NativeData>,
+    Option<usize>,
+    Provenance,
+);
 
 /// The functions of `program` for `isa`, each reached function, the entry as `main`, handed to `define` with its
 /// declaration index as it is emitted, callees first (`define_functions`).

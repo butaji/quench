@@ -161,7 +161,7 @@ fn is_ascii(bytes: &[u8]) -> bool {
     };
     let word = |chunk: &[u8]| chunk.try_into().map_or(0, u64::from_ne_bytes);
     let tail = word(&bytes[last..]);
-    bytes.chunks_exact(WORD).fold(tail, |any, chunk| any | word(chunk)) & HIGH_BITS == 0
+    bytes.as_chunks::<WORD>().0.iter().fold(tail, |any, chunk| any | word(chunk)) & HIGH_BITS == 0
 }
 
 /// `undefined`'s word (`closed_code::UNDEFINED_WORD`): it and `null`'s 0 lie below every string value's address.

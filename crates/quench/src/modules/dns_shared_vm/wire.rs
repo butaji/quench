@@ -294,10 +294,7 @@ impl<'a> Reader<'a> {
             if length == 0 {
                 break;
             }
-            let label = self
-                .message
-                .get(offset..offset + usize::from(length))
-                .ok_or(BadResponse)?;
+            let label = label_bytes(self.message, offset, length)?;
             total += usize::from(length) + 1;
             if total > MAX_NAME_LEN {
                 return Err(BadResponse);
@@ -382,6 +379,13 @@ pub(crate) fn decode(message: &[u8]) -> Result<Response, BadResponse> {
         question,
         answers: records,
     })
+}
+
+/// The bytes of a label of `length` at `offset`, which must lie within the message.
+fn label_bytes(message: &[u8], offset: usize, length: u8) -> Result<&[u8], BadResponse> {
+    message
+        .get(offset..offset + usize::from(length))
+        .ok_or(BadResponse)
 }
 
 #[cfg(test)]

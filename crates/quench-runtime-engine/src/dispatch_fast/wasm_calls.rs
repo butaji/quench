@@ -319,7 +319,8 @@ impl WasmActivation for LaneCall<'_> {
 
     fn materialize_activations(&mut self) {
         let vm = unsafe { vm(self.cx) };
-        vm.materialize_lane_activations(self.cx);
+        // SAFETY: the lane context is live while its run materializes.
+        unsafe { vm.materialize_lane_activations(self.cx) };
     }
 
     fn grow_stack(&mut self, full: LaneStackFull, room: usize) {

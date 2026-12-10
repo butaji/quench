@@ -156,8 +156,8 @@ fn copy_framework_fixture(
     sources: &std::path::PathBuf,
 ) {
     let mut manifest = SourceManifest::default();
-    let graph = manifest.add_module_graph(&original).unwrap();
-    copy_graph_sources(&graph, &app_root, &sources);
+    let graph = manifest.add_module_graph(original).unwrap();
+    copy_graph_sources(&graph, app_root, sources);
 }
 
 fn compile_framework_entry(
@@ -173,16 +173,16 @@ fn compile_framework_entry(
     let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
     compiler
         .arg("compile")
-        .arg(&entry)
+        .arg(entry)
         .arg("-o")
-        .arg(&executable)
+        .arg(executable)
         .arg("--report")
-        .arg(&report);
+        .arg(report);
     if support.is_some() {
         compiler
             .args(["--profile", profile])
             .arg("--sdk-report")
-            .arg(&sdk_report);
+            .arg(sdk_report);
     }
     let compiled = compiler.output().unwrap();
     assert!(
@@ -197,7 +197,7 @@ fn assert_framework_report(
     executable: &std::path::PathBuf,
     profile: &str,
 ) {
-    assert_reduced_payload(&report, &executable);
+    assert_reduced_payload(report, executable);
     assert_eq!(report["status"], "compiled");
     assert_eq!(report["execution_mode"], "native_only");
     assert_eq!(report["source_compilation"], false);
@@ -219,7 +219,7 @@ fn run_framework_native(
         .env("NODE_ENV", "release")
         .env("QUENCH_BENCH_ROUNDS", "20")
         .env("QUENCH_BENCH_WARMUPS", "5")
-        .current_dir(&directory)
+        .current_dir(directory)
         .output()
         .unwrap();
     assert!(

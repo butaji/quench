@@ -196,19 +196,19 @@ fn internal_options_match_node_without_source_in_native_js_and_ts() {
 fn load_internal_options_support() -> quench::aot::NativeSupport {
     use quench::aot::NativeSupport;
     use std::fs;
-    let support = NativeSupport::from_cargo_report(
+
+    NativeSupport::from_cargo_report(
         &fs::read_to_string(
             std::env::var_os("QUENCH_INTERNAL_OPTIONS_SDK_REPORT")
                 .expect("production execution-only Cargo report"),
         )
         .unwrap(),
     )
-    .unwrap();
-    support
+    .unwrap()
 }
 
 fn internal_option_arguments() -> [&'static str; 7] {
-    let arguments = [
+    [
         "--expose-internals",
         "--no-warnings",
         "--conditions=one",
@@ -216,8 +216,7 @@ fn internal_option_arguments() -> [&'static str; 7] {
         "--report-directory=chosen",
         "--report-compact",
         "--test-random-seed=7",
-    ];
-    arguments
+    ]
 }
 
 fn patched_image_driver(arguments: &[&str]) -> String {
@@ -242,7 +241,7 @@ fn patched_image_driver(arguments: &[&str]) -> String {
 fn write_internal_options_source(source: &std::path::PathBuf, extension: &str) {
     use std::fs;
     fs::write(
-        &source,
+        source,
         if extension == "cts" {
             format!("const typed: number = 1;\n{SOURCE}")
         } else {
@@ -258,7 +257,7 @@ fn run_expected_node(source: &std::path::PathBuf, arguments: &[&str]) -> std::pr
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .args(arguments)
-        .arg(&source)
+        .arg(source)
         .output()
         .unwrap();
     assert!(
@@ -278,7 +277,7 @@ fn link_internal_options_binary(
 ) -> std::path::PathBuf {
     use quench::aot::SourceManifest;
     let mut manifest = SourceManifest::default();
-    let graph = manifest.add_module_graph(&source).unwrap();
+    let graph = manifest.add_module_graph(source).unwrap();
     manifest
         .extend(SourceManifest::capture_for_graph(&graph).unwrap())
         .unwrap();
@@ -292,9 +291,7 @@ fn link_internal_options_binary(
         )
         .unwrap();
     let binary = directory.join(format!("native-{extension}"));
-    support
-        .link_audited(&inputs, &driver_path, &binary)
-        .unwrap();
+    support.link_audited(&inputs, driver_path, &binary).unwrap();
     binary
 }
 
@@ -304,7 +301,7 @@ fn assert_internal_options_native(
     extension: &str,
 ) {
     use std::process::Command;
-    let actual = Command::new(&binary).env_clear().output().unwrap();
+    let actual = Command::new(binary).env_clear().output().unwrap();
     assert_eq!(
         actual.status.code(),
         expected.status.code(),

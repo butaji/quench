@@ -75,7 +75,7 @@ fn compile_sdk_admission(
             runtime.parent().unwrap().display()
         ))
         .arg("-o")
-        .arg(&executable);
+        .arg(executable);
     add_sdk_codegen_flags(&mut compiler, support);
     let output = compiler.output().unwrap();
     assert!(

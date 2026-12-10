@@ -27,7 +27,8 @@ impl JsStepDispatch {
             self.bind_run_storage(unsafe { &*vm });
         } else {
             self.vm = vm.addr();
-            self.bind_native_storage(vm);
+            // SAFETY: `vm` is the live VM this lane frame binds (`bind_lane_storage`'s caller).
+            unsafe { self.bind_native_storage(vm) };
         }
     }
 

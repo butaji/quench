@@ -28,10 +28,12 @@ fn commonjs_graph_keeps_cycles_json_dynamic_edges_and_original_bytes() {
     );
     assert!(graph.builtins.contains("node:path"));
     assert!(graph.builtins.contains("node:console"));
-    assert!(graph
-        .requirements
-        .iter()
-        .any(|edge| matches!(edge, GraphRequirement::DynamicRequire { .. })));
+    assert!(
+        graph
+            .requirements
+            .iter()
+            .any(|edge| matches!(edge, GraphRequirement::DynamicRequire { .. }))
+    );
     assert!(graph.requirements.iter().any(|edge| matches!(edge, GraphRequirement::Unresolved { specifier, .. } if specifier == "unknown")));
     assert_eq!(manifest.compile().unwrap().units.len(), 2);
     fs::remove_dir_all(directory).unwrap();
@@ -53,14 +55,16 @@ fn literal_dynamic_imports_close_graph_without_evaluating_modules() {
 
 fn compile_literal_graph(entry: &std::path::PathBuf) {
     let mut manifest = SourceManifest::default();
-    let graph = manifest.add_module_graph(&entry).unwrap();
+    let graph = manifest.add_module_graph(entry).unwrap();
     assert!(graph.requirements.is_empty(), "{:?}", graph.requirements);
     assert_eq!(graph.files.len(), 8);
-    assert!(manifest
-        .assets()
-        .imports
-        .keys()
-        .any(|(_, specifier)| specifier == "./uncalled.mjs"));
+    assert!(
+        manifest
+            .assets()
+            .imports
+            .keys()
+            .any(|(_, specifier)| specifier == "./uncalled.mjs")
+    );
     manifest.compile().unwrap();
 }
 
@@ -75,7 +79,7 @@ fn assert_literal_jit_modes(
         if !jit {
             command.arg("--no-jit");
         }
-        let actual = command.arg(&entry).output().unwrap();
+        let actual = command.arg(entry).output().unwrap();
         assert_eq!(
             actual.status.code(),
             oracle.status.code(),
@@ -128,7 +132,7 @@ fn run_shadow_oracle(entry: &std::path::PathBuf) -> std::process::Output {
     use std::process::Command;
     let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
         .arg("--harmony-shadow-realm")
-        .arg(&entry)
+        .arg(entry)
         .output()
         .unwrap();
     assert!(
@@ -146,7 +150,7 @@ fn assert_shadow_jit_modes(entry: &std::path::PathBuf, oracle: &std::process::Ou
         if !jit {
             command.arg("--no-jit");
         }
-        let actual = command.arg(&entry).output().unwrap();
+        let actual = command.arg(entry).output().unwrap();
         assert_eq!(
             actual.status.code(),
             oracle.status.code(),
@@ -264,7 +268,7 @@ fn run_dynamic_scope_oracles(
     inputs.map(|input| {
         let mut command =
             Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()));
-        command.arg(&entry);
+        command.arg(entry);
         let output = run_dynamic_scope(&mut command, input);
         assert!(
             output.status.success(),
@@ -316,14 +320,14 @@ fn compile_dynamic_scope_entry(
     use std::process::Command;
     let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
-        .arg(&entry)
+        .arg(entry)
         .arg("-o")
-        .arg(&binary)
+        .arg(binary)
         .args(["--profile", "iteration"])
         .arg("--sdk-report")
-        .arg(&sdk)
+        .arg(sdk)
         .arg("--report")
-        .arg(&report)
+        .arg(report)
         .output()
         .unwrap();
     assert!(
@@ -342,7 +346,7 @@ fn assert_dynamic_scope_native(
 ) {
     use std::process::Command;
     let actual = run_dynamic_scope(
-        Command::new(&binary).env_clear().current_dir(&directory),
+        Command::new(binary).env_clear().current_dir(directory),
         input,
     );
     assert_eq!(
@@ -369,5 +373,5 @@ fn assert_dynamic_scope_report(report: std::path::PathBuf, binary: &std::path::P
         assert_eq!(report[capability], true, "{capability}");
     }
     assert_eq!(report["support_artifacts"]["dynamic_source"], true);
-    assert_reduced_payload(&report, &binary);
+    assert_reduced_payload(&report, binary);
 }

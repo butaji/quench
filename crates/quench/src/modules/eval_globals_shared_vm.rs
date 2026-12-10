@@ -1,5 +1,5 @@
 //! CLI eval's lazy builtin globals, using the original Module loader and VM properties.
-use crate::modules::js::{define, get, node_state, Context};
+use crate::modules::js::{Context, define, get, node_state};
 use quench_runtime::{RootId, RootedError, Value};
 
 fn named(c: &mut Context<'_>, function: RootId, name: &str) -> Result<(), RootedError> {
@@ -38,29 +38,42 @@ pub(crate) fn install(c: &mut Context<'_>) -> Result<(), RootedError> {
         if !c.rooted_value(own).is_some_and(Value::is_undefined) {
             continue;
         }
-        // Setter data does not retain the dummy module after the initial getter
-        // is replaced. Saved initial getters retain their original loader.
-        let binding = c.null_object_rooted()?;
-        define(c, binding, "target", global)?;
-        define(c, binding, "key", key)?;
-        define(c, binding, "delete", delete)?;
-        let setter = c.host_function_with_data(
-            crate::host::shared_vm::operation!("nodeEvalBuiltinSet"),
-            binding,
-        )?;
-        named(c, setter, "setReal")?;
-        define(c, binding, "setter", setter)?;
-        let data = c.null_object_rooted()?;
-        define(c, data, "binding", binding)?;
-        define(c, data, "module", dummy)?;
-        let getter = c.host_function_with_data(
-            crate::host::shared_vm::operation!("nodeEvalBuiltinGet"),
-            data,
-        )?;
-        named(c, getter, "get")?;
-        let descriptor = descriptor(c, getter, setter)?;
-        c.define_property_descriptor_rooted(global, key, descriptor)?;
+        install_lazy_builtin(c, global, key, dummy, delete)?;
     }
+    Ok(())
+}
+
+/// Makes a builtin's global property lazy: its getter loads the builtin, and its setter
+/// replaces the getter with the user's value.
+fn install_lazy_builtin(
+    c: &mut Context<'_>,
+    global: RootId,
+    key: RootId,
+    dummy: RootId,
+    delete: RootId,
+) -> Result<(), RootedError> {
+    // Setter data does not retain the dummy module after the initial getter
+    // is replaced. Saved initial getters retain their original loader.
+    let binding = c.null_object_rooted()?;
+    define(c, binding, "target", global)?;
+    define(c, binding, "key", key)?;
+    define(c, binding, "delete", delete)?;
+    let setter = c.host_function_with_data(
+        crate::host::shared_vm::operation!("nodeEvalBuiltinSet"),
+        binding,
+    )?;
+    named(c, setter, "setReal")?;
+    define(c, binding, "setter", setter)?;
+    let data = c.null_object_rooted()?;
+    define(c, data, "binding", binding)?;
+    define(c, data, "module", dummy)?;
+    let getter = c.host_function_with_data(
+        crate::host::shared_vm::operation!("nodeEvalBuiltinGet"),
+        data,
+    )?;
+    named(c, getter, "get")?;
+    let descriptor = descriptor(c, getter, setter)?;
+    c.define_property_descriptor_rooted(global, key, descriptor)?;
     Ok(())
 }
 

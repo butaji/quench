@@ -166,13 +166,14 @@ impl Heap {
         {
             let kind = Self::cell_kind(&cell) as usize;
             let bytes = Self::cell_payload_bytes(&cell);
-            self.gc_profile.allocated_kinds[kind] += 1;
+            self.gc_profile.aggregate.allocated_kinds[kind] += 1;
             *self
                 .allocated_variants
                 .entry(cell.profile_variant_name())
                 .or_default() += 1;
-            self.gc_profile.allocated_payload_bytes[kind] += bytes as u64;
-            self.gc_profile.allocated_size_buckets[kind][crate::profile::size_bucket(bytes)] += 1;
+            self.gc_profile.aggregate.allocated_payload_bytes[kind] += bytes as u64;
+            self.gc_profile.aggregate.allocated_size_buckets[kind]
+                [crate::profile::size_bucket(bytes)] += 1;
         }
         self.charge_allocation(cell.payload_bytes(), cell.external_bytes());
         let track_young = self.tracks_young_cells();

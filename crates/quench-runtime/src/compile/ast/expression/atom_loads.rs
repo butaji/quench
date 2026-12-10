@@ -9,9 +9,9 @@ impl FunctionCompiler<'_, '_> {
     }
 
     pub(in crate::compile::ast) fn parameter_binding_atom(&self, atom: Atom) -> Atom {
-        if self.parameter_context
+        if self.parameters.context
             && &self.owner.atoms[atom as usize] == "arguments"
-            && let Some(slot) = self.parameter_arguments_slot
+            && let Some(slot) = self.parameters.arguments_slot
         {
             self.locals[usize::from(slot)]
         } else {
@@ -29,7 +29,7 @@ impl FunctionCompiler<'_, '_> {
     /// root's own reads and its declarations' initializations take it too: a direct eval cannot
     /// shadow the root's own top-level lexicals (a conflicting `var` is an early error).
     pub(super) fn root_lexical_declaration(&self, atom: Atom) -> Option<u32> {
-        if self.with_depth != self.inherited_with_depth
+        if self.with_depth != self.modes.inherited_with_depth
             || (self.function_id != 0 && !self.outer_names_static())
         {
             return None;
@@ -96,7 +96,8 @@ impl FunctionCompiler<'_, '_> {
     /// The active lexical binding a reference to `atom` resolves to, if any: a sloppy direct eval
     /// may shadow a function-name binding, so that one is not taken.
     fn lexical_reference(&self, atom: Atom) -> Option<Atom> {
-        if self.dynamic_eval && self.lexical_binding_kind(atom) == LexicalBindingKind::FunctionName
+        if self.modes.dynamic_eval
+            && self.lexical_binding_kind(atom) == LexicalBindingKind::FunctionName
         {
             None
         } else {
@@ -109,7 +110,7 @@ impl FunctionCompiler<'_, '_> {
     /// and so keeps its vars to itself (ECMA-262 19.2.1.1), which leaves a strict direct eval
     /// harmless; only a sloppy one forces by-name resolution.
     pub(in crate::compile::ast) fn outer_names_static(&self) -> bool {
-        !self.dynamic_eval || self.strict
+        !self.modes.dynamic_eval || self.strict
     }
 
     /// Loads a reference that resolves statically to a promoted register, a frame local or a
@@ -124,7 +125,7 @@ impl FunctionCompiler<'_, '_> {
         let lexical = self.lexical_reference(atom);
         let atom = lexical.unwrap_or(atom);
         if self.reads_frame_local(atom, lexical.is_some(), compiler_binding)
-            && let Some(slot) = self.local_slots.get(&atom).copied()
+            && let Some(slot) = self.regs.local_slots.get(&atom).copied()
         {
             return Some(self.frame_local_read(atom, slot, last_operand));
         }
@@ -139,7 +140,7 @@ impl FunctionCompiler<'_, '_> {
     /// Whether a read of `atom` may take a frame local: a read under a `with` only does for a
     /// name the `with` cannot shadow, and a plain var only when its frame holds it.
     fn reads_frame_local(&self, atom: Atom, lexical: bool, compiler_binding: bool) -> bool {
-        (self.with_depth == self.inherited_with_depth || lexical || compiler_binding)
+        (self.with_depth == self.modes.inherited_with_depth || lexical || compiler_binding)
             && (self.frame_var(atom) || lexical || compiler_binding)
     }
 
@@ -190,9 +191,10 @@ impl FunctionCompiler<'_, '_> {
         declaration_start: u32,
     ) -> bool {
         let parameter_binding = self
+            .regs
             .local_slots
             .get(&atom)
-            .is_some_and(|slot| usize::from(*slot) < self.parameter_local_count);
+            .is_some_and(|slot| usize::from(*slot) < self.parameters.local_count);
         !parameter_binding && !self.annex_b_collisions.contains(declaration_start)
     }
 

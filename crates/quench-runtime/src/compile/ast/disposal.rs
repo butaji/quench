@@ -18,7 +18,8 @@ impl FunctionCompiler<'_, '_> {
         self.statements(body);
         let end = self.code.len() as u32;
         let context = has_using.then(|| {
-            self.finally_contexts
+            self.pending
+                .finally_contexts
                 .pop()
                 .expect("function disposal context")
         });
@@ -38,15 +39,18 @@ impl FunctionCompiler<'_, '_> {
     }
 
     pub(super) fn push_disposal_scope(&mut self) {
-        self.disposal_scopes.push(DisposalScope::default());
+        self.bookkeeping
+            .disposal_scopes
+            .push(DisposalScope::default());
     }
 
     pub(super) fn pop_disposal_scope(&mut self) {
-        self.disposal_scopes.pop();
+        self.bookkeeping.disposal_scopes.pop();
     }
 
     pub(super) fn has_disposal_stack(&self) -> bool {
-        self.disposal_scopes
+        self.bookkeeping
+            .disposal_scopes
             .last()
             .is_some_and(|scope| scope.stack.is_some())
     }
@@ -70,6 +74,7 @@ impl FunctionCompiler<'_, '_> {
         context: Option<FinallyContext>,
     ) {
         let (stack_atom, asynchronous) = self
+            .bookkeeping
             .disposal_scopes
             .last()
             .and_then(|scope| scope.stack.map(|stack| (stack, scope.asynchronous)))
@@ -86,7 +91,7 @@ impl FunctionCompiler<'_, '_> {
         }
         let end_target = self.code.len() as u32;
         self.patch_to(normal_exit, end_target);
-        self.handlers.push(crate::bytecode::Handler {
+        self.records.handlers.push(crate::bytecode::Handler {
             start,
             end,
             target: exceptional_target,
@@ -153,6 +158,7 @@ impl FunctionCompiler<'_, '_> {
 
     pub(super) fn ensure_disposable_stack(&mut self, asynchronous: bool) -> Register {
         let scope = self
+            .bookkeeping
             .disposal_scopes
             .last_mut()
             .expect("function disposal scope is present");
@@ -161,7 +167,8 @@ impl FunctionCompiler<'_, '_> {
             return self.load_atom(atom);
         }
         let atom = self.hidden_local("\0quench:disposable-stack");
-        self.disposal_scopes
+        self.bookkeeping
+            .disposal_scopes
             .last_mut()
             .expect("function disposal scope is present")
             .stack = Some(atom);
@@ -173,7 +180,7 @@ impl FunctionCompiler<'_, '_> {
     }
 
     pub(crate) fn emit_disposal(&mut self) {
-        let Some(scope) = self.disposal_scopes.last_mut() else {
+        let Some(scope) = self.bookkeeping.disposal_scopes.last_mut() else {
             return;
         };
         let Some(atom) = scope.stack else {

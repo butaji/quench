@@ -2,27 +2,29 @@
 
 use super::*;
 
-#[test]
-fn oversized_read_file_returns_node_range_error_without_allocating() {
-    let directory = tempfile::tempdir().unwrap();
-    let file = std::fs::File::create(directory.path().join("large")).unwrap();
-    file.set_len(i32::MAX as u64 + 1).unwrap();
-    std::fs::write(directory.path().join("small"), b"small").unwrap();
-    let source = r#"const fs=require('fs');
+const OVERSIZED_READ_FILE_RETURNS_NODE_RANGE_ERROR_WITHOUT_ALLOCATING_SOURCE: &str = r#"const fs=require('fs');
 function record(error){console.log(error.name,error.code,error.message)}
 try{fs.readFileSync('large')}catch(error){record(error)}
 fs.readFile('large',error=>record(error));
 fs.promises.readFile('large').catch(error=>record(error));
 console.log(fs.readFileSync('small','utf8'));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.current_dir(directory.path()).args(["-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+
+#[test]
+fn oversized_read_file_returns_node_range_error_without_allocating() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = std::fs::File::create(directory.path().join("large")).unwrap();
+    file.set_len(i32::MAX as u64 + 1).unwrap();
+    std::fs::write(directory.path().join("small"), b"small").unwrap();
+    let observations = compare_node_command(
+        |command| {
+            command.current_dir(directory.path()).args([
+                "-e",
+                OVERSIZED_READ_FILE_RETURNS_NODE_RANGE_ERROR_WITHOUT_ALLOCATING_SOURCE,
+            ]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(

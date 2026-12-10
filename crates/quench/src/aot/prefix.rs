@@ -13,8 +13,8 @@
 //! runtime notes (`quench_runtime::clock::note_input`). The run ends at its first dynamic input,
 //! since nothing after it can change the outcome.
 use quench_runtime::{NativeContext, RootId, RootedError};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The host operations a build-time run may make: they read and write only the realm and
 /// the host's own state, write the process's output (`processStreamWrite`), which the run
@@ -106,7 +106,7 @@ impl crate::modules::color_depth::Environment for ProcessEnvironment {
     type Text = Vec<u8>;
 
     fn variable(&self, name: &str) -> Option<Vec<u8>> {
-        std::env::var_os(name).map(|value| std::os::unix::ffi::OsStringExt::into_vec(value))
+        std::env::var_os(name).map(std::os::unix::ffi::OsStringExt::into_vec)
     }
 
     fn has(&self, name: &str) -> bool {

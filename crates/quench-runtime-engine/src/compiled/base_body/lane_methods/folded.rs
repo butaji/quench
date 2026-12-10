@@ -64,13 +64,8 @@ impl Vm {
         generic: &[LaneExit],
     ) -> Result<Body, String> {
         let folds = inputs.folds;
-        let SiteFacts {
-            constructors,
-            presences,
-            globals,
-        } = &inputs.site;
         let reads = |site: u16| self.native_field_read_descriptors(site);
-        let instanceofs = |pc: usize| self.instanceof_at(constructors, pc);
+        let instanceofs = |pc: usize| self.instanceof_at(&inputs.site.constructors, pc);
         let adds = |site: u16, atom, chained| self.native_field_add(site, atom, chained);
         let names = |site: u16, atom| self.native_function_name(site, atom);
         let fields = |site: u16| self.field_cache_filled(site);
@@ -86,9 +81,9 @@ impl Vm {
             typeof_names: &self.atom.typeof_names,
             instanceofs: folds
                 .then_some(&instanceofs as &dyn Fn(usize) -> Option<(Value, InstanceofFact)>),
-            presences: folds.then_some(presences.as_slice()),
+            presences: folds.then_some(inputs.site.presences.as_slice()),
             fields: folds.then_some(&fields as &dyn Fn(u16) -> bool),
-            globals: globals.as_ref(),
+            globals: inputs.site.globals.as_ref(),
             classes: if folds {
                 inputs.classes.as_slice()
             } else {

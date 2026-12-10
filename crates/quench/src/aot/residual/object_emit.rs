@@ -4,7 +4,7 @@
 //! index the build fixes (`ops::fixed_index`) with no bounds test.
 use super::emit::{Emitter, Held};
 use super::heap::{FIELD_BYTES, GROWN_CAPACITY, GROWN_VALUES, GROWN_WORDS, INLINE_VALUES};
-use super::kinds::{self, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
+use super::kinds::{self, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL, Val};
 use super::lower::{Edge, Key};
 use super::ops;
 use super::trails;
@@ -12,7 +12,7 @@ use quench_layers::engine::closed::{self, ClosedPlans, ElementAt, ElementWrite, 
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Constant, RegisterWindow, WideInstruction};
 use quench_runtime::staged::machine::{MachineScalar, Relation};
-use quench_runtime::staged::{sealed, Allocation};
+use quench_runtime::staged::{Allocation, sealed};
 
 /// The alignment of an object in a frame slot as a power of two: a word, its fields' unit.
 const WORD_ALIGN_SHIFT: u8 = 3;
@@ -43,7 +43,12 @@ impl Emitter<'_, '_> {
     /// entry keeps it in its frame (lifetime = the activation, no arena call), whose address is
     /// one `lea` at each use rather than a register held across calls; others take the arena. The caller writes the
     /// words `written` holds before anything reads the object (`arena_object`).
-    pub(super) fn allocate(&mut self, pc: usize, bytes: usize, written: impl Fn(usize) -> bool) -> ir::Value {
+    pub(super) fn allocate(
+        &mut self,
+        pc: usize,
+        bytes: usize,
+        written: impl Fn(usize) -> bool,
+    ) -> ir::Value {
         if self.kinds.regions.dies_at_return && self.built_once(pc) {
             return self.frame_object(bytes);
         }
@@ -62,10 +67,20 @@ impl Emitter<'_, '_> {
     }
 
     /// Zeroes the words of the first `words` of `object` that `written` does not hold, which the marking reads.
-    pub(super) fn zero_unwritten(&mut self, object: ir::Value, words: usize, written: impl Fn(usize) -> bool) {
+    pub(super) fn zero_unwritten(
+        &mut self,
+        object: ir::Value,
+        words: usize,
+        written: impl Fn(usize) -> bool,
+    ) {
         let zero = code::constant(self.b, self.module.pointer, 0);
         for word in (0..words).filter(|word| !written(*word)) {
-            closed::field_write(self.b, object, sealed::Place::word(word, sealed::Held::Word), zero);
+            closed::field_write(
+                self.b,
+                object,
+                sealed::Place::word(word, sealed::Held::Word),
+                zero,
+            );
         }
     }
 
@@ -74,7 +89,11 @@ impl Emitter<'_, '_> {
     /// row, which may collect and is the site's one call, on its cold way. The class is the size's fact, read when the
     /// site compiles. The caller writes the words `written` holds before anything reads the object; a cell taken in
     /// line is not zeroed, and the marking reads every word of it, so the site zeroes the rest (`host::cell_bytes`).
-    pub(super) fn arena_object(&mut self, bytes: usize, written: impl Fn(usize) -> bool) -> ir::Value {
+    pub(super) fn arena_object(
+        &mut self,
+        bytes: usize,
+        written: impl Fn(usize) -> bool,
+    ) -> ir::Value {
         let pointer = self.module.pointer;
         // A function whose objects die when it returns has its region open (`regions::mark_regions`): its objects
         // bump the region arena, which never fails or collects (`arena::quench_region_allocate`).
@@ -84,7 +103,10 @@ impl Emitter<'_, '_> {
         }
         // A site that runs once per program (the entry's, outside its loops) calls the allocating row: a fast path in
         // line would run once, and costs the build its code.
-        let once = self.repeated.as_ref().is_some_and(|repeated| !repeated.contains(self.at));
+        let once = self
+            .repeated
+            .as_ref()
+            .is_some_and(|repeated| !repeated.contains(self.at));
         let Some(class) = super::host::allocation_class(bytes).filter(|_| !once) else {
             let size = code::constant(self.b, pointer, bytes as i64);
             return self.edge_call(Edge::ArenaAllocate, &[size])[0];
@@ -94,7 +116,12 @@ impl Emitter<'_, '_> {
 
     /// A new object's cell of the collected heap's class `class` (`bytes` of it the object's): taken in line where it
     /// may be, its words `written` does not hold zeroed, else the allocating row's, zeroed already (`arena_object`).
-    fn class_cell(&mut self, class: usize, bytes: usize, written: impl Fn(usize) -> bool) -> ir::Value {
+    fn class_cell(
+        &mut self,
+        class: usize,
+        bytes: usize,
+        written: impl Fn(usize) -> bool,
+    ) -> ir::Value {
         let pointer = self.module.pointer;
         let cell = super::host::cell_bytes(class);
         let (record, run) = (self.bump_record(), super::host::cell_run(class));
@@ -350,7 +377,12 @@ impl Emitter<'_, '_> {
         };
         if length <= UNROLLED_HOLES {
             for index in 0..length {
-                closed::element_write(self.b, allocated, place(index * FIELD_BYTES, &element)?, hole);
+                closed::element_write(
+                    self.b,
+                    allocated,
+                    place(index * FIELD_BYTES, &element)?,
+                    hole,
+                );
             }
         } else {
             self.fill_words(allocated, length, place(0, &element)?, hole);
@@ -504,7 +536,12 @@ impl Emitter<'_, '_> {
         };
         // A growing literal's elements are pushed in order onto its record (`heap::define_element`).
         if self.module.analysis.facts.grown((function, at)).is_some() {
-            self.push_register(state, (function, at), instruction.register_b(), instruction.register_a())?;
+            self.push_register(
+                state,
+                (function, at),
+                instruction.register_b(),
+                instruction.register_a(),
+            )?;
             return Ok(ClosedPlans::default());
         }
         let (offset, element) = self.element_at((function, at), instruction.imm() as usize)?;
@@ -625,7 +662,8 @@ impl Emitter<'_, '_> {
         instruction: WideInstruction,
         site: (u32, u32),
     ) -> Result<Option<ElementAt>, String> {
-        let Some(index) = ops::fixed_index(&self.context(), state, instruction.operand_c(), site) else {
+        let Some(index) = ops::fixed_index(&self.context(), state, instruction.operand_c(), site)
+        else {
             return Ok(None);
         };
         let Ok((_, element)) = self.element_at(site, index) else {
@@ -804,7 +842,8 @@ impl Emitter<'_, '_> {
         (function, pc): (u32, u32),
     ) -> Result<ClosedPlans, String> {
         let site = (function, pc);
-        let Some(index) = ops::fixed_index(&self.context(), state, instruction.operand_c(), site) else {
+        let Some(index) = ops::fixed_index(&self.context(), state, instruction.operand_c(), site)
+        else {
             return self.masked_plan(at, state, instruction, site);
         };
         let at = match self.held_element(state, instruction, (function, pc))? {
@@ -829,13 +868,16 @@ impl Emitter<'_, '_> {
         instruction: WideInstruction,
         (function, pc): (u32, u32),
     ) -> Result<ClosedPlans, String> {
-        let Ok(key @ Val::Int(range)) = kinds::operand(&self.context(), state, instruction.operand_c()) else {
+        let Ok(key @ Val::Int(range)) =
+            kinds::operand(&self.context(), state, instruction.operand_c())
+        else {
             return Ok(ClosedPlans::default());
         };
         if !ops::masked_within(&self.context(), (function, pc), range) {
             return self.unbounded_element_plan(at, instruction, (function, pc), &key);
         }
-        let element = super::union::masked_element(&self.context(), (function, pc), ops::masked(range)?)?;
+        let element =
+            super::union::masked_element(&self.context(), (function, pc), ops::masked(range)?)?;
         Ok(ClosedPlans {
             element_read: Some(self.indexed_at(at, instruction, place(0, &element)?, None)),
             ..ClosedPlans::default()
@@ -853,7 +895,7 @@ impl Emitter<'_, '_> {
         (key, range): (&Val, quench_runtime::typed_ir::IntRange),
     ) -> Result<ClosedPlans, String> {
         let element = super::union::masked_element(&self.context(), site, ops::masked(range)?)?;
-        let result = self.after(at)?[usize::from(instruction.result_register())].clone();
+        let result = self.after(at)?[usize::from(instruction.result_register())];
         let absent = self.absent_hole(&element, &result)?.ok_or_else(|| {
             format!("an element of {element:?} read as {result:?} at an absent key")
         })?;
@@ -896,7 +938,7 @@ impl Emitter<'_, '_> {
         let grown = analysis.facts.grown(site).is_some();
         let fixed = super::heap::literal_length(&analysis.bodies, &analysis.facts, site);
         let element = analysis.facts.values(site);
-        let result = self.after(at)?[usize::from(instruction.result_register())].clone();
+        let result = self.after(at)?[usize::from(instruction.result_register())];
         let absent = self.absent_hole(&element, &result)?.ok_or_else(|| {
             format!("an element of {element:?} read as {result:?} past the literal")
         })?;

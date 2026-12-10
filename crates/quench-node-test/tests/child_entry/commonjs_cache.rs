@@ -2,9 +2,7 @@
 
 use super::*;
 
-#[test]
-fn util_styles_match_node_ansi_aliases_cache_and_iterator_protocol() {
-    let source = r#"const util=require('util');const colors=util.inspect.colors;
+const UTIL_STYLES_MATCH_NODE_ANSI_ALIASES_CACHE_AND_ITERATOR_PROTOCOL_SOURCE: &str = r#"const util=require('util');const colors=util.inspect.colors;
 function print(format,text,options){try{console.log(JSON.stringify(util.styleText(format,text,options)))}catch(error){console.log(error.name,error.code,error.message)}}
 for(const format of Object.getOwnPropertyNames(colors))print(format,'text',{validateStream:false});
 for(const format of ['#fc0','#AAbbCc','#xyz','invalid',null,undefined])print(format,'text',{validateStream:false});
@@ -22,14 +20,18 @@ const stream={write(){},on(){},isTTY:true,getColorDepth(){return {valueOf(){retu
 stream.getColorDepth=()=>3n;print('red','bigint depth',{stream});
 console.log(typeof process.stdout.on,process.stdout instanceof require('events').EventEmitter);
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+
+#[test]
+fn util_styles_match_node_ansi_aliases_cache_and_iterator_protocol() {
+    let observations = compare_node_command(
+        |command| {
+            command.args([
+                "-e",
+                UTIL_STYLES_MATCH_NODE_ANSI_ALIASES_CACHE_AND_ITERATOR_PROTOCOL_SOURCE,
+            ]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -46,14 +48,7 @@ console.log(typeof process.stdout.on,process.stdout instanceof require('events')
     );
 }
 
-#[test]
-fn stack_locations_use_module_urls_and_commonjs_paths() {
-    let directory = tempfile::tempdir().unwrap();
-    let entry = directory.path().join("entry space # ü.mjs");
-    let helper = directory.path().join("capture.cjs");
-    std::fs::write(
-        &helper,
-        r#"
+const STACK_LOCATIONS_USE_MODULE_URLS_AND_COMMONJS_PATHS_SOURCE: &str = r#"
 exports.capture = function capture() {
   const previous = Error.prepareStackTrace;
   Error.prepareStackTrace = (_, sites) => sites;
@@ -63,12 +58,9 @@ exports.capture = function capture() {
   Error.prepareStackTrace = previous;
   return sites;
 };
-"#,
-    )
-    .unwrap();
-    std::fs::write(
-        &entry,
-        r#"
+"#;
+
+const STACK_LOCATIONS_USE_MODULE_URLS_AND_COMMONJS_PATHS_SOURCE_2: &str = r#"
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import helper from './capture.cjs';
@@ -81,7 +73,21 @@ assert.equal(common.getFileName(), fileURLToPath(new URL('./capture.cjs', import
 assert(own.toString().includes(import.meta.url));
 assert(common.toString().includes(common.getFileName()));
 console.log('stack-source-identities');
-"#,
+"#;
+
+#[test]
+fn stack_locations_use_module_urls_and_commonjs_paths() {
+    let directory = tempfile::tempdir().unwrap();
+    let entry = directory.path().join("entry space # ü.mjs");
+    let helper = directory.path().join("capture.cjs");
+    std::fs::write(
+        &helper,
+        STACK_LOCATIONS_USE_MODULE_URLS_AND_COMMONJS_PATHS_SOURCE,
+    )
+    .unwrap();
+    std::fs::write(
+        &entry,
+        STACK_LOCATIONS_USE_MODULE_URLS_AND_COMMONJS_PATHS_SOURCE_2,
     )
     .unwrap();
     for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
@@ -114,15 +120,12 @@ fn cli_print_evaluates_script_statements_and_language_completion_like_node() {
         "globalThis.eval=()=>99; 5",
         "const t=require('timers/promises'); t.setTimeout(1000,null,{ref:false}).then(()=>{throw Error('unreferenced timer fired')});",
     ] {
-        let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-            let mut command = Command::new(executable);
-            command.args(["-pe", source]);
-            if executable != "node" {
-                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-            }
-            quench_node_test::case_process::observe_command(command, Duration::from_secs(5))
-                .unwrap()
-        });
+        let observations = compare_node_command(
+            |command| {
+                command.args(["-pe", source]);
+            },
+            Duration::from_secs(5),
+        );
         for observation in &observations {
             assert!(!observation.timed_out);
             assert_eq!(
@@ -193,38 +196,8 @@ console.log(JSON.stringify(out));
     );
 }
 
-#[test]
-fn synchronous_esm_require_preserves_namespaces_live_bindings_errors_and_later_imports() {
-    let directory = tempfile::tempdir().unwrap();
-    for (name, source) in [
-        ("plain.mjs", "export let n=1;export function inc(){n++}"),
-        (
-            "default.mjs",
-            "export default function f(){return 42};export let n=1;export function inc(){n++}",
-        ),
-        (
-            "marker.mjs",
-            "export default 42;export const __esModule=false;",
-        ),
-        (
-            "special.mjs",
-            "const value={answer:42};export {value as 'module.exports'};export default 7;",
-        ),
-        (
-            "async.mjs",
-            "globalThis.asyncStarted=true;await 0;export const done=true;",
-        ),
-        (
-            "parent.mjs",
-            "import './async.mjs';globalThis.parentExecuted=true;export const done=true;",
-        ),
-        ("cycle.mjs", "import './cycle.cjs';export const n=1;"),
-        ("cycle.cjs", "module.exports=require('./cycle.mjs');"),
-    ] {
-        std::fs::write(directory.path().join(name), source).unwrap();
-    }
-    let entry = directory.path().join("entry.cjs");
-    std::fs::write(&entry,r#"
+const SYNCHRONOUS_ESM_REQUIRE_PRESERVES_NAMESPACES_LIVE_BINDINGS_ERRORS_AND_LATER_IMPORTS_SOURCE:
+    &str = r#"
 (async()=>{
 const out=[];
 for(const name of ['plain','default','marker','special']){
@@ -243,15 +216,50 @@ out.push(['not started',globalThis.asyncStarted===undefined,globalThis.parentExe
 const asyncNS=await import('./parent.mjs');out.push(['async imported',asyncNS.done,globalThis.asyncStarted,globalThis.parentExecuted]);
 console.log(JSON.stringify({complete:true,out}));
 })().catch(e=>{console.error(e.stack);process.exitCode=1});
-"#).unwrap();
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.arg(&entry);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(20)).unwrap()
-    });
+"#;
+
+const SYNCHRONOUS_ESM_FILES: &[(&str, &str)] = &[
+    ("plain.mjs", "export let n=1;export function inc(){n++}"),
+    (
+        "default.mjs",
+        "export default function f(){return 42};export let n=1;export function inc(){n++}",
+    ),
+    (
+        "marker.mjs",
+        "export default 42;export const __esModule=false;",
+    ),
+    (
+        "special.mjs",
+        "const value={answer:42};export {value as 'module.exports'};export default 7;",
+    ),
+    (
+        "async.mjs",
+        "globalThis.asyncStarted=true;await 0;export const done=true;",
+    ),
+    (
+        "parent.mjs",
+        "import './async.mjs';globalThis.parentExecuted=true;export const done=true;",
+    ),
+    ("cycle.mjs", "import './cycle.cjs';export const n=1;"),
+    ("cycle.cjs", "module.exports=require('./cycle.mjs');"),
+];
+
+#[test]
+fn synchronous_esm_require_preserves_namespaces_live_bindings_errors_and_later_imports() {
+    let directory = tempfile::tempdir().unwrap();
+    write_fixture_files(directory.path(), SYNCHRONOUS_ESM_FILES);
+    let entry = directory.path().join("entry.cjs");
+    std::fs::write(
+        &entry,
+        SYNCHRONOUS_ESM_REQUIRE_PRESERVES_NAMESPACES_LIVE_BINDINGS_ERRORS_AND_LATER_IMPORTS_SOURCE,
+    )
+    .unwrap();
+    let observations = compare_node_command(
+        |command| {
+            command.arg(&entry);
+        },
+        Duration::from_secs(20),
+    );
     for result in &observations {
         assert!(!result.timed_out);
         assert_eq!(
@@ -319,14 +327,12 @@ fn commonjs_cache_mutation_replacement_and_esm_reload_match_node() {
     }
     let entry = directory.path().join("entry.cjs");
     std::fs::write(&entry, COMMONJS_CACHE_SCRIPT).unwrap();
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.arg(&entry);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(20)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command.arg(&entry);
+        },
+        Duration::from_secs(20),
+    );
     for result in &observations {
         assert!(!result.timed_out);
         assert_eq!(
@@ -342,50 +348,7 @@ fn commonjs_cache_mutation_replacement_and_esm_reload_match_node() {
     assert_eq!(observations[0].stdout, observations[1].stdout);
 }
 
-#[test]
-fn ambiguous_commonjs_sources_detect_esm_syntax_await_and_wrapper_bindings() {
-    let directory = tempfile::tempdir().unwrap();
-    for (name, source) in [
-        ("esm.js", "export const n=42;"),
-        ("meta.js", "globalThis.detectedMeta=import.meta.url;"),
-        (
-            "lexical.js",
-            "const require=42;globalThis.detectedLexical=require;",
-        ),
-        (
-            "destructure.js",
-            "const {x:exports}={x:42};globalThis.detectedDestructure=exports;",
-        ),
-        ("script.js", "var require;module.exports=42;return;"),
-        ("string.js", "module.exports='export { imaginary }';"),
-        ("await-name.js", "var await=8;module.exports=await/2/2;"),
-        ("dynamic.js", "module.exports=()=>import('./esm.js');"),
-        (
-            "async.js",
-            "globalThis.detectedStarted=true;await 0;globalThis.detectedFinished=true;",
-        ),
-        ("hashbang.js", "#!/usr/bin/env node\nexport const n=42;"),
-        ("bom.js", "\u{feff}export const n=42;"),
-        ("common/package.json", "{\"type\":\"commonjs\"}"),
-        ("common/value.js", "module.exports=42;"),
-        ("common/explicit.mjs", "export const n=42;"),
-        ("common/no-extension", "module.exports=42;"),
-        ("module/package.json", "{\"type\":\"module\"}"),
-        ("module/value.js", "export const n=42;"),
-        ("module/explicit.cjs", "module.exports=42;"),
-        ("module/no-extension", "export const n=42;"),
-        ("module/unregistered.txt", "module.exports=42;"),
-        ("unknown/package.json", "{\"type\":\"other\"}"),
-        ("unknown/value.js", "export const n=42;"),
-        ("node_modules/pkg/package.json", "{}"),
-        ("node_modules/pkg/index.js", "export const n=42;"),
-    ] {
-        let path = directory.path().join(name);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, source).unwrap();
-    }
-    let entry = directory.path().join("entry.cjs");
-    std::fs::write(&entry, r#"
+const AMBIGUOUS_COMMONJS_SOURCES_DETECT_ESM_SYNTAX_AWAIT_AND_WRAPPER_BINDINGS_SOURCE: &str = r#"
 (async()=>{
 const out=[];
 for(const file of ['esm.js','meta.js','lexical.js','destructure.js','script.js','string.js','await-name.js','hashbang.js','bom.js','common/value.js','common/explicit.mjs','common/no-extension','module/value.js','module/explicit.cjs','module/no-extension','module/unregistered.txt','unknown/value.js','node_modules/pkg/index.js']){
@@ -397,15 +360,69 @@ try{require('./async.js');throw Error('unexpected success')}catch(e){out.push(['
 await import('./async.js');out.push(['later',detectedStarted,detectedFinished]);
 console.log(JSON.stringify({complete:true,out}));
 })().catch(e=>{console.error(e.stack);process.exitCode=1});
-"#).unwrap();
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.arg(&entry);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(20)).unwrap()
-    });
+"#;
+
+/// Writes each `(relative path, contents)` pair below `directory`, creating parent folders.
+fn write_fixture_files(directory: &std::path::Path, files: &[(&str, &str)]) {
+    for (name, source) in files {
+        let path = directory.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, source).unwrap();
+    }
+}
+
+const AMBIGUOUS_COMMONJS_FILES: &[(&str, &str)] = &[
+    ("esm.js", "export const n=42;"),
+    ("meta.js", "globalThis.detectedMeta=import.meta.url;"),
+    (
+        "lexical.js",
+        "const require=42;globalThis.detectedLexical=require;",
+    ),
+    (
+        "destructure.js",
+        "const {x:exports}={x:42};globalThis.detectedDestructure=exports;",
+    ),
+    ("script.js", "var require;module.exports=42;return;"),
+    ("string.js", "module.exports='export { imaginary }';"),
+    ("await-name.js", "var await=8;module.exports=await/2/2;"),
+    ("dynamic.js", "module.exports=()=>import('./esm.js');"),
+    (
+        "async.js",
+        "globalThis.detectedStarted=true;await 0;globalThis.detectedFinished=true;",
+    ),
+    ("hashbang.js", "#!/usr/bin/env node\nexport const n=42;"),
+    ("bom.js", "\u{feff}export const n=42;"),
+    ("common/package.json", "{\"type\":\"commonjs\"}"),
+    ("common/value.js", "module.exports=42;"),
+    ("common/explicit.mjs", "export const n=42;"),
+    ("common/no-extension", "module.exports=42;"),
+    ("module/package.json", "{\"type\":\"module\"}"),
+    ("module/value.js", "export const n=42;"),
+    ("module/explicit.cjs", "module.exports=42;"),
+    ("module/no-extension", "export const n=42;"),
+    ("module/unregistered.txt", "module.exports=42;"),
+    ("unknown/package.json", "{\"type\":\"other\"}"),
+    ("unknown/value.js", "export const n=42;"),
+    ("node_modules/pkg/package.json", "{}"),
+    ("node_modules/pkg/index.js", "export const n=42;"),
+];
+
+#[test]
+fn ambiguous_commonjs_sources_detect_esm_syntax_await_and_wrapper_bindings() {
+    let directory = tempfile::tempdir().unwrap();
+    write_fixture_files(directory.path(), AMBIGUOUS_COMMONJS_FILES);
+    let entry = directory.path().join("entry.cjs");
+    std::fs::write(
+        &entry,
+        AMBIGUOUS_COMMONJS_SOURCES_DETECT_ESM_SYNTAX_AWAIT_AND_WRAPPER_BINDINGS_SOURCE,
+    )
+    .unwrap();
+    let observations = compare_node_command(
+        |command| {
+            command.arg(&entry);
+        },
+        Duration::from_secs(20),
+    );
     for result in &observations {
         assert!(!result.timed_out);
         assert_eq!(

@@ -96,7 +96,7 @@ fn check_framework_fixture(
         graph.requirements.len()
     );
     let executable = link_framework_executable(manifest, directory, fixture);
-    let oracle = run_framework_image(Command::new(&node).arg(&entry), directory, fixture);
+    let oracle = run_framework_image(Command::new(node).arg(&entry), directory, fixture);
     fs::remove_dir_all(&source_directory).unwrap();
     assert!(!entry.exists());
     let native = run_framework_image(&mut Command::new(&executable), directory, fixture);
@@ -140,7 +140,7 @@ fn run_framework_image(
         .env("NODE_ENV", "release")
         .env("QUENCH_BENCH_ROUNDS", "20")
         .env("QUENCH_BENCH_WARMUPS", "5")
-        .current_dir(&directory)
+        .current_dir(directory)
         .output()
         .unwrap();
     assert!(

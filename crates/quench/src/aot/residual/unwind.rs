@@ -59,7 +59,10 @@ impl Table {
     /// A non-zero `address` must be a site table the build wrote, live for the run.
     pub(crate) unsafe fn at(address: usize) -> Self {
         if address == 0 {
-            return Self { spans: &[], sites: &[] };
+            return Self {
+                spans: &[],
+                sites: &[],
+            };
         }
         // SAFETY: the caller's contract: the counts, then the spans and the sites.
         unsafe {
@@ -67,7 +70,10 @@ impl Table {
             let first = (address + HEADER_BYTES) as *const Span;
             let spans = core::slice::from_raw_parts(first, spans as usize);
             let first_site = first.add(spans.len()) as *const Site;
-            Self { spans, sites: core::slice::from_raw_parts(first_site, sites as usize) }
+            Self {
+                spans,
+                sites: core::slice::from_raw_parts(first_site, sites as usize),
+            }
         }
     }
 
@@ -88,7 +94,11 @@ impl Table {
             .and_then(|before| self.spans.get(before))
             .map_or(0, |before| before.end as usize);
         let offset = (pc - span.function) as u32;
-        let site = self.sites.get(start..span.end as usize)?.iter().find(|site| site.ret == offset);
+        let site = self
+            .sites
+            .get(start..span.end as usize)?
+            .iter()
+            .find(|site| site.ret == offset);
         Some((site, span))
     }
 
@@ -111,7 +121,11 @@ impl Table {
     pub(crate) unsafe fn from_call(&self, mut pc: usize, mut fp: usize) -> Option<Resume> {
         while self.holds(pc) {
             if let Some((Some(site), span)) = self.site(pc) {
-                return Some(Resume { pc: span.function + site.handler as usize, sp: fp - site.frame as usize, fp });
+                return Some(Resume {
+                    pc: span.function + site.handler as usize,
+                    sp: fp - site.frame as usize,
+                    fp,
+                });
             }
             // SAFETY: a frame that calls keeps its frame record at its frame pointer: the caller's frame pointer,
             // then the return address into the caller.
@@ -139,7 +153,9 @@ impl Table {
         if !self.holds(pc) {
             return None;
         }
-        let framed = self.span(pc).is_none_or(|(_, span)| span.code & FRAMED != 0);
+        let framed = self
+            .span(pc)
+            .is_none_or(|(_, span)| span.code & FRAMED != 0);
         // SAFETY: the caller's contract; the frame record is live where the function keeps one.
         unsafe {
             if !framed {

@@ -2,7 +2,7 @@
 use super::udp_transport::{Endpoint, Pending, SendMode, Submission};
 use crate::host::shared_vm::marked_operation;
 use crate::host::{NodeHost, SharedNodeState};
-use crate::modules::js::{define, functions, get, node_state, Context};
+use crate::modules::js::{Context, define, functions, get, node_state};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime, Value};
 use std::{
     cell::{Cell, RefCell},
@@ -128,6 +128,53 @@ pub(crate) fn bind4(c: &mut Context<'_>, r: RootId, a: &[RootId]) -> Result<Root
 pub(crate) fn bind6(c: &mut Context<'_>, r: RootId, a: &[RootId]) -> Result<RootId, RootedError> {
     bind(c, r, a, true)
 }
+/// Destination and callback flag of a send request; `None` when the address is invalid.
+fn send_target(
+    c: &mut Context<'_>,
+    args: &[RootId],
+    ipv6: bool,
+) -> Result<Option<(Option<SocketAddr>, bool)>, RootedError> {
+    if args.len() != 6 {
+        let callback = args
+            .get(3)
+            .copied()
+            .is_some_and(|r| c.rooted_value(r).and_then(|v| v.as_bool()) == Some(true));
+        return Ok(Some((None, callback)));
+    }
+    let Some(address) = address(c, &[args[4], args[3]], ipv6)? else {
+        return Ok(None);
+    };
+    Ok(Some((Some(address), c.truthy_rooted(args[5])?)))
+}
+
+fn release_send_token(c: &mut Context<'_>, token: SendToken) {
+    c.release_root(token.request);
+    c.release_root(token.handle);
+}
+
+fn settle_send(
+    c: &mut Context<'_>,
+    shared: &Rc<RefCell<SharedNodeState>>,
+    id: u64,
+    request: RootId,
+    result: Result<Submission<SendToken>, (SendToken, std::io::Error)>,
+) -> Result<RootId, RootedError> {
+    match result {
+        Ok(Submission::Synchronous { token, sent }) => {
+            release_send_token(c, token);
+            Ok(c.number(sent as f64 + 1.0))
+        }
+        Err((token, error)) => {
+            release_send_token(c, token);
+            Ok(status(c, Err(error)))
+        }
+        Ok(Submission::Asynchronous) => {
+            admit_async_send(c, shared, id, request)?;
+            Ok(c.number(0.0))
+        }
+    }
+}
+
 fn send(
     c: &mut Context<'_>,
     receiver: RootId,
@@ -145,18 +192,8 @@ fn send(
     let count_input = args.get(2).copied().unwrap_or_else(|| c.undefined());
     let count = c.to_number(count_input)? as usize;
     let bytes = gather_chunks(c, chunks, count)?;
-    let (destination, callback) = if args.len() == 6 {
-        let Some(address) = address(c, &[args[4], args[3]], ipv6)? else {
-            return Ok(c.number(-f64::from(libc::EINVAL)));
-        };
-        (Some(address), c.truthy_rooted(args[5])?)
-    } else {
-        (
-            None,
-            args.get(3)
-                .copied()
-                .is_some_and(|r| c.rooted_value(r).and_then(|v| v.as_bool()) == Some(true)),
-        )
+    let Some((destination, callback)) = send_target(c, args, ipv6)? else {
+        return Ok(c.number(-f64::from(libc::EINVAL)));
     };
     let mode = send_mode(&shared);
     let token = SendToken {
@@ -170,22 +207,7 @@ fn send(
     } else {
         Err((token, std::io::Error::from_raw_os_error(libc::EBADF)))
     };
-    match result {
-        Ok(Submission::Synchronous { token, sent }) => {
-            c.release_root(token.request);
-            c.release_root(token.handle);
-            Ok(c.number(sent as f64 + 1.0))
-        }
-        Err((token, error)) => {
-            c.release_root(token.request);
-            c.release_root(token.handle);
-            Ok(status(c, Err(error)))
-        }
-        Ok(Submission::Asynchronous) => {
-            admit_async_send(c, &shared, id, request)?;
-            Ok(c.number(0.0))
-        }
-    }
+    settle_send(c, &shared, id, request, result)
 }
 pub(crate) fn send4(c: &mut Context<'_>, r: RootId, a: &[RootId]) -> Result<RootId, RootedError> {
     send(c, r, a, false)
@@ -218,6 +240,14 @@ pub(crate) fn deliver_message(
     c.call_rooted(callback, receiver, &[args[0], receiver, buffer, address])
 }
 
+/// The status and byte count a send callback receives.
+fn send_args(runtime: &mut Runtime<NodeHost>, status: i32, size: usize) -> Vec<RootId> {
+    vec![
+        runtime.root(Value::number(f64::from(status))),
+        runtime.root(Value::number(size as f64)),
+    ]
+}
+
 fn queued_send(
     runtime: &mut Runtime<NodeHost>,
     shared: &Rc<RefCell<SharedNodeState>>,
@@ -240,10 +270,7 @@ fn queued_send(
     let callback = runtime
         .host_function(crate::host::shared_vm::operation!("udpDeliverSend"))
         .map_err(|e| e.to_string())?;
-    let args = vec![
-        runtime.root(Value::number(f64::from(status))),
-        runtime.root(Value::number(size as f64)),
-    ];
+    let args = send_args(runtime, status, size);
     shared.borrow_mut().scheduler.queue_shared_next_tick(
         super::shared_event_loop::SharedCallback {
             execution: Some(super::shared_event_loop::CallbackExecution {
@@ -259,6 +286,13 @@ fn queued_send(
     );
     Ok(())
 }
+/// The errno-style status of a completed send: zero on success.
+fn send_status(result: std::io::Result<usize>) -> i32 {
+    result
+        .err()
+        .map_or(0, |e| -e.raw_os_error().unwrap_or(libc::EIO))
+}
+
 pub(crate) fn poll(
     runtime: &mut Runtime<NodeHost>,
     shared: &Rc<RefCell<SharedNodeState>>,
@@ -287,15 +321,7 @@ pub(crate) fn poll(
     }
     let progressed = !sends.is_empty() || !reads.is_empty();
     for (token, size, result) in sends {
-        queued_send(
-            runtime,
-            shared,
-            token,
-            size,
-            result
-                .err()
-                .map_or(0, |e| -e.raw_os_error().unwrap_or(libc::EIO)),
-        )?;
+        queued_send(runtime, shared, token, size, send_status(result))?;
     }
     for (id, handle, result) in reads {
         deliver_read(runtime, shared, id, handle, result)?;
@@ -325,6 +351,16 @@ pub(crate) fn queue_close(
         super::async_hooks_shared_vm::complete_runtime_context(runtime, id);
         return Ok(true);
     };
+    queue_handle_close(runtime, shared, id, receiver)?;
+    Ok(true)
+}
+
+fn queue_handle_close(
+    runtime: &mut Runtime<NodeHost>,
+    shared: &Rc<RefCell<SharedNodeState>>,
+    id: u64,
+    receiver: RootId,
+) -> Result<(), String> {
     let mut state = shared.borrow_mut();
     state.udp.closed.insert(id, Closed::Dispatching);
     let resource = copy_root(runtime, receiver)?;
@@ -348,7 +384,7 @@ pub(crate) fn queue_close(
             args: vec![],
         },
     );
-    Ok(true)
+    Ok(())
 }
 
 pub(crate) fn buffer_size(
@@ -376,24 +412,35 @@ pub(crate) fn buffer_size(
         Ok(size) => Ok(c.number(size as f64)),
         Err(error) => {
             let ctx = args.get(2).copied().unwrap_or(missing);
-            let errno = -error.raw_os_error().unwrap_or(libc::EIO);
-            let number = c.number(errno as f64);
-            define(c, ctx, "errno", number)?;
-            let code = c.string_rooted(&super::util_system_error_shared_vm::system_error_name(
-                errno as f64,
-            ));
-            define(c, ctx, "code", code)?;
-            let message = super::util_system_error_shared_vm::error_message(c, missing, &[number])?;
-            define(c, ctx, "message", message)?;
-            let syscall = c.string_rooted(if recv {
-                "uv_recv_buffer_size"
-            } else {
-                "uv_send_buffer_size"
-            });
-            define(c, ctx, "syscall", syscall)?;
-            Ok(c.undefined())
+            report_buffer_size_error(c, ctx, missing, error, recv)
         }
     }
+}
+
+/// Writes errno, code, message and syscall onto the caller's context object.
+fn report_buffer_size_error(
+    c: &mut Context<'_>,
+    ctx: RootId,
+    missing: RootId,
+    error: std::io::Error,
+    recv: bool,
+) -> Result<RootId, RootedError> {
+    let errno = -error.raw_os_error().unwrap_or(libc::EIO);
+    let number = c.number(errno as f64);
+    define(c, ctx, "errno", number)?;
+    let code = c.string_rooted(&super::util_system_error_shared_vm::system_error_name(
+        errno as f64,
+    ));
+    define(c, ctx, "code", code)?;
+    let message = super::util_system_error_shared_vm::error_message(c, missing, &[number])?;
+    define(c, ctx, "message", message)?;
+    let syscall = c.string_rooted(if recv {
+        "uv_recv_buffer_size"
+    } else {
+        "uv_send_buffer_size"
+    });
+    define(c, ctx, "syscall", syscall)?;
+    Ok(c.undefined())
 }
 
 /// Native handle constructors retain their wrapper until native close, matching
@@ -401,39 +448,58 @@ pub(crate) fn buffer_size(
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
     let state = std::mem::take(&mut shared.borrow_mut().udp);
-    let mut roots = Vec::new();
-    let mut contexts = Vec::new();
-    for (weak, id) in state.identities {
-        runtime.release_host_weak_root(weak);
-        contexts.push(id);
-    }
-    for brand in state.send_brands {
-        runtime.release_host_weak_root(brand.weak);
-        if let Some(id) = brand.resource.take() {
-            contexts.push(id);
-        }
-    }
-    for (_, mut socket) in state.endpoints {
-        roots.push(socket.owner);
-        roots.extend(socket.reader);
-        for pending in socket.io.pending.drain(..) {
-            roots.extend([pending.token.request, pending.token.handle]);
-        }
-    }
-    for (_, closed) in state.closed {
-        if let Closed::WaitingNativeClose { handle, pending } = closed {
-            roots.extend(handle);
-            for pending in pending {
-                roots.extend([pending.token.request, pending.token.handle]);
-            }
-        }
-    }
+    let contexts = release_weak_roots(runtime, state.identities, state.send_brands);
+    let roots = socket_roots(state.endpoints, state.closed);
     for root in roots {
         runtime.release_root(root);
     }
     for id in contexts {
         super::async_hooks_shared_vm::clear_context(runtime, &shared, id);
     }
+}
+
+/// Releases identity and send-brand weak roots; returns the async contexts they carried.
+fn release_weak_roots(
+    runtime: &mut Runtime<NodeHost>,
+    identities: Vec<(HostWeakRoot, u64)>,
+    send_brands: Vec<SendBrand>,
+) -> Vec<u64> {
+    let mut contexts = Vec::new();
+    for (weak, id) in identities {
+        runtime.release_host_weak_root(weak);
+        contexts.push(id);
+    }
+    for brand in send_brands {
+        runtime.release_host_weak_root(brand.weak);
+        if let Some(id) = brand.resource.take() {
+            contexts.push(id);
+        }
+    }
+    contexts
+}
+
+fn push_pending_roots(roots: &mut Vec<RootId>, pending: Pending<SendToken>) {
+    roots.extend([pending.token.request, pending.token.handle]);
+}
+
+fn socket_roots(endpoints: HashMap<u64, Socket>, closed: HashMap<u64, Closed>) -> Vec<RootId> {
+    let mut roots = Vec::new();
+    for (_, mut socket) in endpoints {
+        roots.push(socket.owner);
+        roots.extend(socket.reader);
+        for pending in socket.io.pending.drain(..) {
+            push_pending_roots(&mut roots, pending);
+        }
+    }
+    for (_, closed) in closed {
+        if let Closed::WaitingNativeClose { handle, pending } = closed {
+            roots.extend(handle);
+            for pending in pending {
+                push_pending_roots(&mut roots, pending);
+            }
+        }
+    }
+    roots
 }
 
 crate::host::startup_snapshot::host_snap_empty!(State { identities, send_brands, endpoints, closed } "a UDP socket");

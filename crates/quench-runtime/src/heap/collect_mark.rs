@@ -106,8 +106,8 @@ impl Heap {
             self.gc_profile.minor_collections += 1;
             #[cfg(feature = "profile-aggregate")]
             {
-                self.gc_profile.remembered_owner_scans += self.remembered.len() as u64;
-                self.gc_profile.young_cells_swept += self.young.count() as u64;
+                self.gc_profile.aggregate.remembered_owner_scans += self.remembered.len() as u64;
+                self.gc_profile.aggregate.young_cells_swept += self.young.count() as u64;
             }
         }
         if full && self.rc_active {
@@ -156,11 +156,11 @@ impl Heap {
     pub(super) fn carry_remembered(&mut self, cycle: &mut Cycle) {
         #[cfg(feature = "profile-aggregate")]
         {
-            self.gc_profile.remembered_owner_scans += self
-                .record_families()
-                .iter()
-                .map(|(family, _)| family.remembered_count())
-                .sum::<usize>() as u64;
+            self.gc_profile.aggregate.remembered_owner_scans +=
+                self.record_families()
+                    .iter()
+                    .map(|(family, _)| family.remembered_count())
+                    .sum::<usize>() as u64;
         }
         // What the barriers logged since the last collection is carried to the next one
         // (`carried_owners`); what the last one carried is traced, then dropped.
@@ -272,8 +272,12 @@ impl Heap {
         let work = &mut cycle.work;
         #[cfg(feature = "profile-aggregate")]
         {
-            self.gc_profile.roots += work.len() as u64;
-            self.gc_profile.max_worklist = self.gc_profile.max_worklist.max(work.len() as u64);
+            self.gc_profile.aggregate.roots += work.len() as u64;
+            self.gc_profile.aggregate.max_worklist = self
+                .gc_profile
+                .aggregate
+                .max_worklist
+                .max(work.len() as u64);
         }
         let mut ephemerons = weak::EphemeronWork::default();
         if !full {

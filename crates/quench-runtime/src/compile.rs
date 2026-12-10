@@ -148,7 +148,7 @@ mod static_module_analysis;
 mod string;
 mod template;
 mod typescript;
-use ast::{FunctionCompiler, StatementCompletion};
+use ast::{FunctionCompiler, FunctionFrame, StatementCompletion};
 use atoms::CompilerAtoms;
 pub(crate) use atoms::{AtomPrefix, NoAtomPrefix};
 pub use typescript::{CheckedParameters, ParameterSite};
@@ -347,16 +347,16 @@ impl StaticModuleTextKey {
 mod engine;
 pub use engine::*;
 mod state;
-pub(crate) use state::*;
 use state::FunctionBody;
+pub(crate) use state::*;
 mod lower_helpers;
 pub(crate) use lower_helpers::*;
-mod compiler_names;
-mod compiler_functions;
-mod compiler_replay;
-mod compiler_program;
-mod compiler_lowering;
 mod body_lexical;
+mod compiler_functions;
+mod compiler_lowering;
+mod compiler_names;
+mod compiler_program;
+mod compiler_replay;
 
 #[cfg(test)]
 mod tests;
@@ -373,4 +373,3 @@ fn capture_verdict(predicted: &[(u32, u16)], actual: &[(u32, u16)]) -> &'static 
         "missing"
     }
 }
-

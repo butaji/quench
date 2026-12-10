@@ -1,5 +1,5 @@
 //! The function's arguments: the saved parameters read by index, and forwarded calls of `apply`.
-use super::super::kinds::{Argc, Val, RANK_INT32};
+use super::super::kinds::{Argc, RANK_INT32, Val};
 use super::super::lower::Key;
 use super::{Emitter, Held};
 use quench_layers::engine::closed_code::{self as code, ir};

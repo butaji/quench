@@ -14,9 +14,9 @@ struct ProtectedBlock {
 
 impl FunctionCompiler<'_, '_> {
     pub(super) fn push_finally_context(&mut self, return_atom: Atom) {
-        self.finally_contexts.push(FinallyContext {
+        self.pending.finally_contexts.push(FinallyContext {
             control_depth: self.controls.len(),
-            iterator_depth: self.iterator_closures.len(),
+            iterator_depth: self.iterations.closures.len(),
             return_atom,
             return_edges: vec![],
             abrupt_edges: vec![],
@@ -68,6 +68,7 @@ impl FunctionCompiler<'_, '_> {
             "try finally exclusion scope",
         );
         let context = self
+            .pending
             .finally_contexts
             .pop()
             .expect("try body finally context");
@@ -106,6 +107,7 @@ impl FunctionCompiler<'_, '_> {
         let (body, body_handlers) = self.try_block_under_catch(item, catch_slot);
         let catch = self.catch_block(handler, binding);
         let context = self
+            .pending
             .finally_contexts
             .pop()
             .expect("try body finally context");
@@ -147,7 +149,7 @@ impl FunctionCompiler<'_, '_> {
         let end = self.code.len() as u32;
         let exit = self.emit(Op::Jump, 0, 0, 0, 0);
         let catch_target = self.code.len() as u32;
-        let handlers_start = self.handlers.len();
+        let handlers_start = self.records.handlers.len();
         self.push_catch_handlers(start, end, &close_exclusions, catch_target, catch_slot);
         let block = ProtectedBlock {
             start,
@@ -155,7 +157,7 @@ impl FunctionCompiler<'_, '_> {
             exit,
             close_exclusions,
         };
-        (block, handlers_start..self.handlers.len())
+        (block, handlers_start..self.records.handlers.len())
     }
 
     /// The `catch` clause of a `try ... catch ... finally`: its body is protected by the finalizer
@@ -188,7 +190,7 @@ impl FunctionCompiler<'_, '_> {
         handlers: Range<usize>,
         (return_target, return_slot): (Option<u32>, Option<u16>),
     ) {
-        for body_handler in &mut self.handlers[handlers] {
+        for body_handler in &mut self.records.handlers[handlers] {
             body_handler.return_target = return_target;
             body_handler.return_slot = return_slot;
         }
@@ -269,9 +271,9 @@ impl FunctionCompiler<'_, '_> {
 
     /// Runs `body` in a new iterator-close exclusion scope, returning the ranges it excluded.
     fn exclusion_scope(&mut self, body: impl FnOnce(&mut Self), scope: &str) -> Vec<(u32, u32)> {
-        self.iterator_close_exclusions.push(vec![]);
+        self.iterations.close_exclusions.push(vec![]);
         body(self);
-        self.iterator_close_exclusions.pop().expect(scope)
+        self.iterations.close_exclusions.pop().expect(scope)
     }
 
     /// Pushes the handler of a `catch` over `start..end`, which enters `target` with the thrown
@@ -318,7 +320,8 @@ impl FunctionCompiler<'_, '_> {
         self.scoped_finalizer_statements(&finalizer.body);
         let return_value = self.load_atom(return_atom);
         self.emit_return(return_value);
-        self.iterator_close_ranges
+        self.iterations
+            .close_ranges
             .push((return_target, self.code.len() as u32));
         self.patch_edges(&context.return_edges, return_target);
         Some(return_target)
@@ -353,7 +356,7 @@ impl FunctionCompiler<'_, '_> {
         self.emit(Op::Throw, error, 0, 0, 0);
         let end = self.code.len() as u32;
         self.patch_to(skip, end);
-        self.iterator_close_ranges.push((start, end));
+        self.iterations.close_ranges.push((start, end));
         (start, end)
     }
 
@@ -367,12 +370,14 @@ impl FunctionCompiler<'_, '_> {
         let mut range_start = start;
         for (excluded_start, excluded_end) in exclusions {
             if range_start < *excluded_start {
-                self.handlers.push(handler(range_start, *excluded_start));
+                self.records
+                    .handlers
+                    .push(handler(range_start, *excluded_start));
             }
             range_start = *excluded_end;
         }
         if range_start < end {
-            self.handlers.push(handler(range_start, end));
+            self.records.handlers.push(handler(range_start, end));
         }
     }
 
@@ -383,7 +388,7 @@ impl FunctionCompiler<'_, '_> {
         error_atom: Atom,
     ) {
         for (start, end) in exclusions {
-            self.handlers.push(crate::bytecode::Handler {
+            self.records.handlers.push(crate::bytecode::Handler {
                 start: *start,
                 end: *end,
                 target,
@@ -469,6 +474,6 @@ impl FunctionCompiler<'_, '_> {
     }
 
     pub(super) fn local_slot(&self, atom: Atom) -> Option<u16> {
-        self.local_slots.get(&atom).copied()
+        self.regs.local_slots.get(&atom).copied()
     }
 }

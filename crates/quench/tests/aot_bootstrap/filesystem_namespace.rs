@@ -71,19 +71,18 @@ fn assert_fs_final_state(data: &std::path::PathBuf) {
 }
 
 fn fs_guest_for(extension: &str, guest: &str) -> String {
-    let guest = if extension == "cts" {
+    if extension == "cts" {
         guest.replace("const fs = require('node:fs');", "const fs = (require('node:fs') as unknown as {globSync(pattern:string, options:unknown):number});")
     } else {
         guest.to_owned()
-    };
-    guest
+    }
 }
 
 fn run_fs_oracle(entry: &std::path::PathBuf, data: &std::path::PathBuf) -> std::process::Output {
     use std::process::Command;
     let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-        .arg(&entry)
-        .arg(&data)
+        .arg(entry)
+        .arg(data)
         .output()
         .unwrap();
     assert!(
@@ -107,7 +106,7 @@ fn assert_fs_jit_matches(
         if !jit {
             command.arg("--no-jit");
         }
-        let actual = command.arg(&entry).arg(&data).output().unwrap();
+        let actual = command.arg(entry).arg(data).output().unwrap();
         assert_eq!(
             actual.status.code(),
             oracle.status.code(),
@@ -127,10 +126,10 @@ fn assert_fs_native_matches(
     extension: &str,
 ) {
     use std::process::Command;
-    let actual = Command::new(&binary)
-        .arg(&data)
+    let actual = Command::new(binary)
+        .arg(data)
         .env_clear()
-        .current_dir(&directory)
+        .current_dir(directory)
         .output()
         .unwrap();
     assert_eq!(

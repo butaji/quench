@@ -44,7 +44,7 @@ fn compile_command_links_interpreter_and_jit_beside_native_code_for_eval_and_new
 fn run_auto_node(entry: &std::path::PathBuf) -> std::process::Output {
     use std::process::Command;
     let node = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-        .arg(&entry)
+        .arg(entry)
         .output()
         .unwrap();
     assert!(
@@ -74,13 +74,13 @@ fn compile_auto_dynamic(
     use std::process::Command;
     let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
-        .arg(&entry)
+        .arg(entry)
         .arg("-o")
-        .arg(&binary)
+        .arg(binary)
         .args(["--profile", "iteration", "--sdk-report"])
-        .arg(&sdk)
+        .arg(sdk)
         .arg("--report")
-        .arg(&report)
+        .arg(report)
         .output()
         .unwrap();
     assert!(
@@ -121,9 +121,9 @@ fn compile_base_field_reads(entry: &std::path::PathBuf, binary: &std::path::Path
     use std::process::Command;
     let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
-        .arg(&entry)
+        .arg(entry)
         .arg("-o")
-        .arg(&binary)
+        .arg(binary)
         .args(["--dynamic-source", "--profile", "experiment"])
         .output()
         .unwrap();

@@ -107,13 +107,19 @@ pub(in crate::aot::residual) enum Host {
 /// The kinds of `program`, or why it is not residual: solved over its own instructions, then again
 /// over them with every call of a small leaf closure the first solution names unfolded
 /// (`splice::unfolded`), where that solution holds, for the run `host` makes of its image.
-pub(in crate::aot::residual) fn analyze(program: &mut ResidualProgram, host: Host) -> Result<Analysis, String> {
+pub(in crate::aot::residual) fn analyze(
+    program: &mut ResidualProgram,
+    host: Host,
+) -> Result<Analysis, String> {
     crate::aot::residual::dynamic::admit(false);
     analyze_copies(program, host)
 }
 
 /// The kinds of `program`, each call site whose arguments clash with the callee's others given a copy of the callee.
-pub(super) fn analyze_copies(program: &mut ResidualProgram, host: Host) -> Result<Analysis, String> {
+pub(super) fn analyze_copies(
+    program: &mut ResidualProgram,
+    host: Host,
+) -> Result<Analysis, String> {
     crate::aot::residual::stdin_lines::begin(matches!(host, Host::Image { stdin_alone: true }));
     crate::aot::residual::heap::begin(matches!(host, Host::Engine));
     set_thresholds(program);
@@ -138,8 +144,10 @@ pub(super) fn analyze_copies(program: &mut ResidualProgram, host: Host) -> Resul
     let mut overwrites: Vec<crate::aot::residual::overwritten::Overwritten> = Vec::new();
     // The enumerations a retry over more copies kept (`enumerate::carried`), and the function count their classes
     // were counted past, until the next bodies renumber them.
-    let (mut carried, mut counted): (Vec<crate::aot::residual::enumerate::Enumeration>, Option<usize>) =
-        (Vec::new(), None);
+    let (mut carried, mut counted): (
+        Vec<crate::aot::residual::enumerate::Enumeration>,
+        Option<usize>,
+    ) = (Vec::new(), None);
     // Why the solve before boxing declined, once it boxes.
     let mut unboxed: Option<String> = None;
     let first = loop {
@@ -157,12 +165,16 @@ pub(super) fn analyze_copies(program: &mut ResidualProgram, host: Host) -> Resul
         crate::aot::residual::enumerate::take();
         crate::aot::residual::overwritten::take();
         match analyze_bodies(program, bodies.overwriting(&overwrites), &mut splits) {
-            Ok(analysis) if crate::aot::residual::enumerate::unrolled_as_proved(&analysis, &carried) => {
-                break analysis
+            Ok(analysis)
+                if crate::aot::residual::enumerate::unrolled_as_proved(&analysis, &carried) =>
+            {
+                break analysis;
             }
             // A carried unroll the solve did not hold proven is proved again over these copies.
             Ok(_) => (enumerations.clear(), carried.clear()).1,
-            Err(reason) if exhausted() && crate::aot::residual::dynamic::admitted() => return Err(reason),
+            Err(reason) if exhausted() && crate::aot::residual::dynamic::admitted() => {
+                return Err(reason);
+            }
             Err(_) if !exhausted() && proved(&mut enumerations, &mut overwrites) => {}
             Err(reason) => {
                 splits.retain(|split| !clones.contains(split));
@@ -206,7 +218,11 @@ pub(super) fn analyze_copies(program: &mut ResidualProgram, host: Host) -> Resul
     if !overwrites.iter().all(|o| reproved.contains(o)) {
         return Err("a literal default the solve held dead no callee overwrote".into());
     }
-    let mut solved = crate::aot::residual::refine::refined(program, (&clones, &enumerations, &overwrites), first);
+    let mut solved = crate::aot::residual::refine::refined(
+        program,
+        (&clones, &enumerations, &overwrites),
+        first,
+    );
     crate::aot::residual::loop_version::summarize_all(
         (program, &solved.bodies),
         &mut solved.functions,
@@ -227,7 +243,8 @@ pub(super) fn proved(
     let mut added = proved_enumerations(enumerations);
     for overwrite in crate::aot::residual::overwritten::take() {
         if !overwrites.contains(&overwrite) {
-            (overwrites.push(overwrite), added = true).1;
+            overwrites.push(overwrite);
+            added = true;
         }
     }
     added
@@ -235,7 +252,9 @@ pub(super) fn proved(
 
 /// Adds the enumerations the last solve proved (`enumerate::take`) to `enumerations`: whether it added one.
 /// A later proof of a loop replaces an earlier one.
-pub(super) fn proved_enumerations(enumerations: &mut Vec<crate::aot::residual::enumerate::Enumeration>) -> bool {
+pub(super) fn proved_enumerations(
+    enumerations: &mut Vec<crate::aot::residual::enumerate::Enumeration>,
+) -> bool {
     let mut added = false;
     for enumeration in crate::aot::residual::enumerate::take() {
         let held = enumerations
@@ -275,7 +294,11 @@ pub(in crate::aot::residual) fn lowered<T>(
 /// Unsets the parameters and `this` of each function but the entry that no call of the round targets: a call that a
 /// split moved to a copy no longer joins into it, so its join holds no stale kind. A function with calls keeps its
 /// joins (`enter`), which only grow.
-pub(super) fn reset_uncalled(functions: &mut [Option<FunctionKinds>], entry: u32, called: &[u32]) -> bool {
+pub(super) fn reset_uncalled(
+    functions: &mut [Option<FunctionKinds>],
+    entry: u32,
+    called: &[u32],
+) -> bool {
     let mut changed = false;
     for (index, slot) in functions.iter_mut().enumerate() {
         let uncalled = index != entry as usize && !called.contains(&(index as u32));
@@ -335,7 +358,10 @@ pub(in crate::aot::residual) fn analyze_bodies(
         )?;
         // Past the exact rounds, a clash that names a copy the bodies lack decides the retry over copies (`analyze`):
         // the rounds left would settle kinds it discards.
-        if round >= EXACT_ARGUMENT_ROUNDS && bodies.lacks_copy(splits) && !crate::aot::residual::dynamic::admitted() {
+        if round >= EXACT_ARGUMENT_ROUNDS
+            && bodies.lacks_copy(splits)
+            && !crate::aot::residual::dynamic::admitted()
+        {
             return Err("calls of a function clash: each site takes a copy".into());
         }
         let mut changed = solved || entered;
@@ -372,7 +398,10 @@ pub(in crate::aot::residual) fn analyze_bodies(
 /// Takes `values` from the analysis's work budget, or declines the compile once it is spent.
 pub(super) fn spend(values: usize) -> Result<(), String> {
     WORK_LEFT.with(|left| match left.get().checked_sub(values as u64) {
-        Some(rest) => Ok(left.set(rest)),
+        Some(rest) => {
+            let _: () = left.set(rest);
+            Ok(())
+        }
         None => {
             left.set(0);
             Err("the analysis spent its work budget".into())
@@ -382,7 +411,10 @@ pub(super) fn spend(values: usize) -> Result<(), String> {
 
 /// Sets the work budget of a solve over `instructions` bytecodes (`tier_policy::RESIDUAL_WORK_PER_INSTRUCTION`).
 pub(in crate::aot::residual) fn fund(instructions: usize) {
-    fund_at(instructions, quench_runtime::vm::tier_policy::RESIDUAL_WORK_PER_INSTRUCTION);
+    fund_at(
+        instructions,
+        quench_runtime::vm::tier_policy::RESIDUAL_WORK_PER_INSTRUCTION,
+    );
 }
 
 /// Sets the work budget of a solve over `instructions` bytecodes at `per_instruction` units each.

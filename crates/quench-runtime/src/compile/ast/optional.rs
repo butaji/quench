@@ -62,9 +62,9 @@ impl FunctionCompiler<'_, '_> {
         &mut self,
         expression: &Expression<'_>,
     ) -> Register {
-        let chain = self.optional_chain_end_edges.take();
+        let chain = self.pending.optional_chain_end_edges.take();
         let value = self.expression(expression);
-        self.optional_chain_end_edges = chain;
+        self.pending.optional_chain_end_edges = chain;
         value
     }
 
@@ -103,7 +103,7 @@ impl FunctionCompiler<'_, '_> {
         let undefined = self.literal(Constant::Undefined);
         self.emit(Op::Move, dst, undefined, 0, 0);
         let end = self.emit(Op::Jump, 0, 0, 0, 0);
-        let end = if let Some(edges) = &mut self.optional_chain_end_edges {
+        let end = if let Some(edges) = &mut self.pending.optional_chain_end_edges {
             edges.push(end);
             None
         } else {
@@ -113,26 +113,31 @@ impl FunctionCompiler<'_, '_> {
     }
 
     pub(super) fn chain_expression(&mut self, value: &ChainElement<'_>) -> Register {
-        let parent_chain = self.optional_chain_end_edges.take();
+        let parent_chain = self.pending.optional_chain_end_edges.take();
         let result = self.reg();
         let undefined = self.literal(Constant::Undefined);
         self.emit(Op::Move, result, undefined, 0, 0);
-        self.optional_chain_end_edges = Some(Vec::new());
+        self.pending.optional_chain_end_edges = Some(Vec::new());
         let value = self.chain_element_expression(value);
         self.emit(Op::Move, result, value, 0, 0);
         let end = self.code.len() as u32;
-        for edge in self.optional_chain_end_edges.take().unwrap_or_default() {
+        for edge in self
+            .pending
+            .optional_chain_end_edges
+            .take()
+            .unwrap_or_default()
+        {
             self.patch_instruction(edge, end);
         }
-        self.optional_chain_end_edges = parent_chain;
+        self.pending.optional_chain_end_edges = parent_chain;
         result
     }
 
     pub(super) fn chain_callee(&mut self, value: &ChainElement<'_>) -> (Register, Register) {
-        let parent_chain = self.optional_chain_end_edges.take();
+        let parent_chain = self.pending.optional_chain_end_edges.take();
         let callee = self.literal(Constant::Undefined);
         let receiver = self.literal(Constant::Undefined);
-        self.optional_chain_end_edges = Some(Vec::new());
+        self.pending.optional_chain_end_edges = Some(Vec::new());
         let (value, this) = match value {
             ChainElement::StaticMemberExpression(member) => self.static_member_callee(member),
             ChainElement::ComputedMemberExpression(member) => self.computed_member_callee(member),
@@ -146,10 +151,15 @@ impl FunctionCompiler<'_, '_> {
         self.emit(Op::Move, callee, value, 0, 0);
         self.emit(Op::Move, receiver, this, 0, 0);
         let end = self.code.len() as u32;
-        for edge in self.optional_chain_end_edges.take().unwrap_or_default() {
+        for edge in self
+            .pending
+            .optional_chain_end_edges
+            .take()
+            .unwrap_or_default()
+        {
             self.patch_instruction(edge, end);
         }
-        self.optional_chain_end_edges = parent_chain;
+        self.pending.optional_chain_end_edges = parent_chain;
         (callee, receiver)
     }
 
@@ -192,9 +202,9 @@ impl FunctionCompiler<'_, '_> {
     }
 
     pub(super) fn delete_chain(&mut self, value: &ChainElement<'_>) -> Register {
-        let parent_chain = self.optional_chain_end_edges.take();
+        let parent_chain = self.pending.optional_chain_end_edges.take();
         let result = self.literal(Constant::Boolean(true));
-        self.optional_chain_end_edges = Some(Vec::new());
+        self.pending.optional_chain_end_edges = Some(Vec::new());
         let reference = match value {
             ChainElement::StaticMemberExpression(member) => {
                 let receiver = self.expression(&member.object);
@@ -223,10 +233,15 @@ impl FunctionCompiler<'_, '_> {
             self.emit(Op::Delete, result, receiver, key, u32::from(self.strict));
         }
         let end = self.code.len() as u32;
-        for edge in self.optional_chain_end_edges.take().unwrap_or_default() {
+        for edge in self
+            .pending
+            .optional_chain_end_edges
+            .take()
+            .unwrap_or_default()
+        {
             self.patch_instruction(edge, end);
         }
-        self.optional_chain_end_edges = parent_chain;
+        self.pending.optional_chain_end_edges = parent_chain;
         result
     }
 
@@ -252,18 +267,18 @@ impl FunctionCompiler<'_, '_> {
             (self.reg(), None)
         };
         if Self::has_spread(&value.arguments) {
-            let chain = self.optional_chain_end_edges.take();
+            let chain = self.pending.optional_chain_end_edges.take();
             let result = self.spread_call(callee, this, &value.arguments);
-            self.optional_chain_end_edges = chain;
+            self.pending.optional_chain_end_edges = chain;
             self.emit(Op::Move, dst, result, 0, 0);
             if let Some(end) = end {
                 self.patch(end);
             }
             return dst;
         }
-        let chain = self.optional_chain_end_edges.take();
+        let chain = self.pending.optional_chain_end_edges.take();
         let (base, count) = self.arguments(&value.arguments);
-        self.optional_chain_end_edges = chain;
+        self.pending.optional_chain_end_edges = chain;
         self.emit(
             Op::Call,
             dst,

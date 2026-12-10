@@ -132,7 +132,7 @@ mod tests {
             assert_eq!(bytes, CLASS_BYTES[class], "class {class}");
             assert_eq!(usize::from(cut.cells), PAGE_BYTES / bytes, "class {class}");
             for offset in 0..PAGE_BYTES {
-                let cell = (offset as u64 * u64::from(cut.reciprocal) >> RECIPROCAL_SHIFT) as usize;
+                let cell = ((offset as u64 * u64::from(cut.reciprocal)) >> RECIPROCAL_SHIFT) as usize;
                 assert_eq!(cell, offset / bytes, "class {class} offset {offset}");
             }
         }

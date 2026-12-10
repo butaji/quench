@@ -28,9 +28,9 @@ impl FunctionCompiler<'_, '_> {
         let leading_prototype = self.start_literal(dst, value);
         let super_atom = self.object_home(dst, value);
         // Each property's temporaries are dead once it is defined on `dst`.
-        let temporaries = self.next_reg;
+        let temporaries = self.regs.next_reg;
         for property in &value.properties[usize::from(leading_prototype)..] {
-            self.next_reg = temporaries;
+            self.regs.next_reg = temporaries;
             match property {
                 ObjectPropertyKind::ObjectProperty(property) => {
                     self.define_literal_property(dst, property, super_atom);
@@ -40,7 +40,7 @@ impl FunctionCompiler<'_, '_> {
                 }
             }
         }
-        self.next_reg = temporaries;
+        self.regs.next_reg = temporaries;
         dst
     }
 
@@ -60,7 +60,7 @@ impl FunctionCompiler<'_, '_> {
             // whose methods cannot reference it shares the binding, rather than cloning the
             // environment, which every later closure of the scope would then capture.
             if Self::object_methods_may_reference_super(value) {
-                self.clone_environment_slots(vec![self.local_slots[&super_atom]]);
+                self.clone_environment_slots(vec![self.regs.local_slots[&super_atom]]);
             }
             self.store_atom(super_atom, dst);
         }
@@ -126,12 +126,12 @@ impl FunctionCompiler<'_, '_> {
             let count = properties.len() as u16;
             let value_registers = (0..count).map(|_| self.reg()).collect::<Vec<_>>();
             // Each value's temporaries are dead once it moves into its register.
-            let temporaries = self.next_reg;
+            let temporaries = self.regs.next_reg;
             for ((property, _), destination) in properties.into_iter().zip(value_registers.iter()) {
-                self.next_reg = temporaries;
+                self.regs.next_reg = temporaries;
                 self.expression_into(&property.value, *destination);
             }
-            self.next_reg = temporaries;
+            self.regs.next_reg = temporaries;
             self.emit(Op::MakeObjectLiteral, dst, value_registers[0], count, site);
             return true;
         }

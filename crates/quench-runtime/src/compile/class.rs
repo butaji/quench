@@ -90,7 +90,7 @@ impl FunctionCompiler<'_, '_> {
     }
 
     fn initialize_class_binding(&mut self, binding: Atom, value: Register) {
-        let slot = self.local_slots[&binding];
+        let slot = self.regs.local_slots[&binding];
         self.emit(
             LOCAL_BINDING_STORE,
             value,
@@ -148,7 +148,7 @@ impl FunctionCompiler<'_, '_> {
     fn set_prototype(&mut self, target: Register, prototype: Register) {
         // The intrinsic `Object.setPrototypeOf`, whatever `Object` names here.
         let setter = self.load_name(crate::bytecode::INTRINSIC_SET_PROTOTYPE_OF_BINDING);
-        let base = self.next_reg;
+        let base = self.regs.next_reg;
         let target_arg = self.reg();
         self.emit(REGISTER_MOVE, target_arg, target, 0, 0);
         let prototype_arg = self.reg();

@@ -315,16 +315,19 @@ impl Vm {
         s: &mut GeneralLoop<'_>,
         p: &ResidualProgram,
     ) -> Result<Flow, JsError> {
-        s.pc = self.run_fast_lane(
-            p,
-            s.cursor.program,
-            s.cursor.lane,
-            &mut s.frame,
-            s.pc,
-            s.pending_calls,
-            &mut s.executing,
-            s.allow_inline_calls,
-        );
+        // SAFETY: the cursor's lane view outlives the lane run (`run_fast_lane`).
+        s.pc = unsafe {
+            self.run_fast_lane(
+                p,
+                s.cursor.program,
+                s.cursor.lane,
+                &mut s.frame,
+                s.pc,
+                s.pending_calls,
+                &mut s.executing,
+                s.allow_inline_calls,
+            )
+        };
         s.returned_in_lane = self.lane.completion.take_returned();
         crate::clock::note_lane_run();
         s.after_lane_exit = self.heap.should_collect();

@@ -49,6 +49,31 @@ pub(super) const INVALID_MODIFIERS_MESSAGE: &str =
 
 /// Validate `(?flags-flags:...)` groups. A character class is atoms, never groups:
 /// `[(?-i)]` is a class of `(`, `?`-`i` and `)`. Classes nest only under the `v` flag.
+/// The class nesting depth after `byte`, where `depth` is the depth before it: a class opens outside
+/// any class and closes at `]`, and only nests inside one when `nested_classes` allows.
+fn class_depth_after(depth: usize, byte: u8, nested_classes: bool) -> usize {
+    match (depth, byte) {
+        (0, b'[') => 1,
+        (0, _) => 0,
+        (_, b']') => depth - 1,
+        (_, b'[') if nested_classes => depth + 1,
+        (_, _) => depth,
+    }
+}
+
+/// Where the group whose `(?` marker ends at `start` resumes scanning, or `None` at the pattern's end.
+fn group_resume(pattern: &str, start: usize) -> Result<Option<usize>, String> {
+    Ok(Some(match pattern.as_bytes().get(start).copied() {
+        Some(b'=' | b'!') => start + 1,
+        Some(b':' | b'>') => start,
+        Some(b'<') => pattern[start..]
+            .find('>')
+            .map_or(start + 1, |close| start + close + 1),
+        Some(_) => validate_modifier_group(pattern, start)?,
+        None => return Ok(None),
+    }))
+}
+
 pub(super) fn validate_modifier_groups(pattern: &str, nested_classes: bool) -> Result<(), String> {
     let bytes = pattern.as_bytes();
     let mut index = 0;
@@ -58,17 +83,8 @@ pub(super) fn validate_modifier_groups(pattern: &str, nested_classes: bool) -> R
             index += 2;
             continue;
         }
-        if class_depth > 0 {
-            match bytes[index] {
-                b']' => class_depth -= 1,
-                b'[' if nested_classes => class_depth += 1,
-                _ => {}
-            }
-            index += 1;
-            continue;
-        }
-        if bytes[index] == b'[' {
-            class_depth = 1;
+        if class_depth > 0 || bytes[index] == b'[' {
+            class_depth = class_depth_after(class_depth, bytes[index], nested_classes);
             index += 1;
             continue;
         }
@@ -76,18 +92,10 @@ pub(super) fn validate_modifier_groups(pattern: &str, nested_classes: bool) -> R
             index += 1;
             continue;
         }
-        let start = index + 2;
-        match bytes.get(start).copied() {
-            Some(b'=' | b'!') => index = start + 1,
-            Some(b':' | b'>') => index = start,
-            Some(b'<') => {
-                index = pattern[start..]
-                    .find('>')
-                    .map_or(start + 1, |close| start + close + 1);
-            }
-            Some(_) => index = validate_modifier_group(pattern, start)?,
+        index = match group_resume(pattern, index + 2)? {
+            Some(next) => next,
             None => return Ok(()),
-        }
+        };
     }
     Ok(())
 }

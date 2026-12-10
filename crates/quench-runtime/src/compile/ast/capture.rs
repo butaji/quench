@@ -56,7 +56,7 @@ impl FunctionCompiler<'_, '_> {
         let mut scopes = vec![scope];
         // Eval can introduce vars that shadow inherited bindings. Current lexical
         // bindings cannot be replaced by those declarations and remain capturable.
-        if !self.dynamic_eval {
+        if !self.modes.dynamic_eval {
             scopes.extend(self.scopes.levels().iter().cloned());
         } else {
             // Source eval cannot introduce compiler bindings. Keep their scope
@@ -85,10 +85,10 @@ impl FunctionCompiler<'_, '_> {
     /// What the capture scope at this position derives from.
     fn capture_scope_state(&self) -> CaptureScopeState {
         CaptureScopeState {
-            local_count: self.local_slots.len(),
-            lexical_depth: self.lexical_scopes.len(),
-            lexical_pushes: self.lexical_scope_pushes,
-            parameter_context: self.parameter_context,
+            local_count: self.regs.local_slots.len(),
+            lexical_depth: self.lexical.scopes.len(),
+            lexical_pushes: self.lexical.pushes,
+            parameter_context: self.parameters.context,
             folds: self.capture_folds.len(),
         }
     }
@@ -98,9 +98,10 @@ impl FunctionCompiler<'_, '_> {
     /// only appended (`hidden_local`), so a later base is an earlier one plus the locals added
     /// since, under the same parameter context.
     fn capture_base(&mut self) -> CaptureBase {
-        let (count, parameter_context) = (self.locals.len(), self.parameter_context);
+        let (count, parameter_context) = (self.locals.len(), self.parameters.context);
         let arguments = self
-            .parameter_arguments_slot
+            .parameters
+            .arguments_slot
             .filter(|_| parameter_context)
             .map(|slot| (self.owner.atom("arguments"), slot));
         let (bindings, first_new): (Rc<BaseBindings>, _) = match self.capture_memo.base.take() {
@@ -135,13 +136,13 @@ impl FunctionCompiler<'_, '_> {
     ) -> bool {
         for index in first_new..count {
             let atom = self.locals[index];
-            let Some(&slot) = self.local_slots.get(&atom) else {
+            let Some(&slot) = self.regs.local_slots.get(&atom) else {
                 continue;
             };
-            let declared = !self.dynamic_eval && self.function_scope.contains(&atom);
-            let visible = !self.parameter_context
-                || usize::from(slot) < self.parameter_local_count
-                || Some(slot) == self.parameter_arguments_slot;
+            let declared = !self.modes.dynamic_eval && self.function_scope.contains(&atom);
+            let visible = !self.parameters.context
+                || usize::from(slot) < self.parameters.local_count
+                || Some(slot) == self.parameters.arguments_slot;
             // The parameter context's `arguments` binding is its own, whatever local shares
             // the name.
             let shadowed = arguments.is_some_and(|(name, _)| name == atom);
@@ -161,8 +162,8 @@ impl FunctionCompiler<'_, '_> {
     fn current_capture_scope(&mut self) -> CaptureScope {
         let mut scope = CaptureScope::new(self.capture_base());
         scope.folds = Rc::clone(&self.capture_folds);
-        for index in 0..self.lexical_scopes.len() {
-            let layer = match &self.lexical_scopes[index].capture_layer {
+        for index in 0..self.lexical.scopes.len() {
+            let layer = match &self.lexical.scopes[index].capture_layer {
                 Some((epoch, layer)) if *epoch == self.capture_memo.unslotted_epoch => {
                     Rc::clone(layer)
                 }
@@ -197,15 +198,15 @@ impl FunctionCompiler<'_, '_> {
     fn capture_layer(&mut self, index: usize, outer: &CaptureScope) -> Rc<CaptureLayer> {
         let mut layer = CaptureLayer::default();
         let private = self.hide_stale_private_names(index, outer, &mut layer);
-        let catch_parameter = self.lexical_scopes[index].catch_parameter;
-        for at in self.lexical_scopes[index].bindings.clone() {
+        let catch_parameter = self.lexical.scopes[index].catch_parameter;
+        for at in self.lexical.scopes[index].bindings.clone() {
             let &LexicalBinding {
                 source,
                 target,
                 kind,
                 ..
             } = self.lexical_binding(at);
-            let Some(slot) = self.local_slots.get(&target).copied() else {
+            let Some(slot) = self.regs.local_slots.get(&target).copied() else {
                 self.capture_memo
                     .unslotted_targets
                     .insert_growing(target as usize);
@@ -221,7 +222,7 @@ impl FunctionCompiler<'_, '_> {
         }
         let layer = Rc::new(layer);
         if !private {
-            self.lexical_scopes[index].capture_layer =
+            self.lexical.scopes[index].capture_layer =
                 Some((self.capture_memo.unslotted_epoch, Rc::clone(&layer)));
         }
         layer

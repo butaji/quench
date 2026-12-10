@@ -5,17 +5,17 @@
 //! makes the program not residual, and the compile keeps its engine image.
 use super::held::{Held, Ids};
 use super::trails::{self, LeTable};
+use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{
     Constant, Operand, OperandKind, Traits, ValueStep, WideInstruction,
 };
+use quench_runtime::staged::Operation;
 use quench_runtime::staged::meaning_residual::{
     is_call_opcode, is_construct_opcode, is_define_array_element_opcode, is_forwarding_call_opcode,
     is_jump_opcode, is_load_const_opcode, is_make_closure_opcode, is_return_opcode,
 };
-use quench_runtime::staged::Operation;
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
-use quench_runtime::ResidualProgram;
 use std::rc::Rc;
 
 #[path = "kinds/analyze.rs"]
@@ -95,7 +95,12 @@ pub(super) fn note_holder(slot: u16) {
 fn holds_bounds(slot: usize) -> bool {
     let (word, mask) = bit(slot);
     slot == usize::from(UNHELD)
-        || HOLDERS.with(|holders| holders.borrow().get(word).is_some_and(|bits| bits & mask != 0))
+        || HOLDERS.with(|holders| {
+            holders
+                .borrow()
+                .get(word)
+                .is_some_and(|bits| bits & mask != 0)
+        })
 }
 
 /// An element key's kind as a read of an array the key may not bound reads it: a `Below` index proves its own array's

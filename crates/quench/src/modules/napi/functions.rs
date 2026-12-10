@@ -1,10 +1,10 @@
 //! Native functions, classes, calls and property definition.
 
 use super::abi::{
-    node_api, Callback, PropertyDescriptor, CONFIGURABLE, ENUMERABLE, STATIC, WRITABLE,
+    CONFIGURABLE, Callback, ENUMERABLE, PropertyDescriptor, STATIC, WRITABLE, node_api,
 };
 use super::values::value_type;
-use super::{api, c_text, enter, js_api, out, Context, Env, NapiValue, Status, Thrown};
+use super::{Context, Env, NapiValue, Status, Thrown, api, c_text, enter, js_api, out};
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::ffi::{c_char, c_void};
 
@@ -155,50 +155,77 @@ fn define_member(
 ) -> Result<(), Status> {
     let key = property_key(env, c, property)?;
     let descriptor = c.null_object_rooted().napi(env, c)?;
-    let put = |c: &mut Context<'_>, field: &str, value: RootId| {
-        let field = c.string_rooted(field);
-        c.define_data_property_rooted(descriptor, field, value, true, true, true)
-            .napi(env, c)
-            .map(drop)
-    };
-    let flag = |c: &mut Context<'_>, bit: i32| c.boolean(property.attributes & bit != 0);
     if property.getter.is_some() || property.setter.is_some() {
-        for (field, callback) in [("get", property.getter), ("set", property.setter)] {
-            if callback.is_some() {
-                let accessor = function(env, c, "", callback, property.data)?;
-                put(c, field, accessor)?;
-            }
-        }
+        define_accessors(env, c, descriptor, property)?;
     } else {
-        let value = if property.method.is_some() {
-            let (name, signature) = match class {
-                Some(class) => (c.string_text(key).ok().flatten().unwrap_or_default(), class),
-                None => (String::new(), std::ptr::null()),
-            };
-            native_function(
-                env,
-                c,
-                &name,
-                property.method,
-                property.data,
-                signature,
-                false,
-            )?
-            .0
-        } else {
-            env.value(property.value)?
-        };
-        put(c, "value", value)?;
-        let writable = flag(c, WRITABLE);
-        put(c, "writable", writable)?;
+        define_data(env, c, descriptor, key, property, class)?;
     }
-    let enumerable = flag(c, ENUMERABLE);
-    put(c, "enumerable", enumerable)?;
-    let configurable = flag(c, CONFIGURABLE);
-    put(c, "configurable", configurable)?;
+    let enumerable = c.boolean(property.attributes & ENUMERABLE != 0);
+    put_field(env, c, descriptor, "enumerable", enumerable)?;
+    let configurable = c.boolean(property.attributes & CONFIGURABLE != 0);
+    put_field(env, c, descriptor, "configurable", configurable)?;
     c.define_property_descriptor_rooted(target, key, descriptor)
         .napi(env, c)
         .map(drop)
+}
+
+fn put_field(
+    env: &Env,
+    c: &mut Context<'_>,
+    descriptor: RootId,
+    field: &str,
+    value: RootId,
+) -> Result<(), Status> {
+    let field = c.string_rooted(field);
+    c.define_data_property_rooted(descriptor, field, value, true, true, true)
+        .napi(env, c)
+        .map(drop)
+}
+
+fn define_accessors(
+    env: &Env,
+    c: &mut Context<'_>,
+    descriptor: RootId,
+    property: &PropertyDescriptor,
+) -> Result<(), Status> {
+    for (field, callback) in [("get", property.getter), ("set", property.setter)] {
+        if callback.is_some() {
+            let accessor = function(env, c, "", callback, property.data)?;
+            put_field(env, c, descriptor, field, accessor)?;
+        }
+    }
+    Ok(())
+}
+
+fn define_data(
+    env: &Env,
+    c: &mut Context<'_>,
+    descriptor: RootId,
+    key: RootId,
+    property: &PropertyDescriptor,
+    class: Option<*const CallbackRecord>,
+) -> Result<(), Status> {
+    let value = if property.method.is_some() {
+        let (name, signature) = match class {
+            Some(class) => (c.string_text(key).ok().flatten().unwrap_or_default(), class),
+            None => (String::new(), std::ptr::null()),
+        };
+        native_function(
+            env,
+            c,
+            &name,
+            property.method,
+            property.data,
+            signature,
+            false,
+        )?
+        .0
+    } else {
+        env.value(property.value)?
+    };
+    put_field(env, c, descriptor, "value", value)?;
+    let writable = c.boolean(property.attributes & WRITABLE != 0);
+    put_field(env, c, descriptor, "writable", writable)
 }
 
 fn info<'a>(info: *mut c_void) -> Result<&'a CallbackInfo, Status> {

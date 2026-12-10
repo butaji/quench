@@ -16,13 +16,13 @@ use super::kinds::{self, Context, Val};
 use super::lower::Edge;
 use quench_layers::engine::closed::{self, FieldAt, Rep};
 use quench_layers::engine::closed_code as code;
+use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{
     ControlFlowLayout, FieldLookup, Function, ModuleImportName, WideInstruction,
 };
-use quench_runtime::staged::meaning;
 use quench_runtime::staged::Operation;
+use quench_runtime::staged::meaning;
 use quench_runtime::typed_ir::IntRange;
-use quench_runtime::ResidualProgram;
 
 /// The exports of Node's built-in modules the residual gives a meaning (`Val::Export`): module, then export.
 pub(super) const EXPORTS: [(&str, &str); 1] = [("readline", "createInterface")];
@@ -199,7 +199,7 @@ pub(super) fn confined(
     let mut escaped = None;
     facts.each_kind(&mut |kind| {
         if kind.borrowed() || reads_input(kind) {
-            escaped.get_or_insert_with(|| kind.clone());
+            escaped.get_or_insert(*kind);
         }
     });
     match escaped {

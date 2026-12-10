@@ -474,8 +474,6 @@ fn deferred_run_completes(runs: &std::cell::Cell<u8>) -> bool {
     false
 }
 
-/// A program's lane views by function, derived on first use (`ProgramStore::entry_lane_view`).
-
 #[cfg(test)]
 mod jit_code_cache_tests;
 

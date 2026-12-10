@@ -1,11 +1,11 @@
 //! Values in registers: reads and writes of a slot's word, operands, the kinds a value instruction defines, and the widening of numbers.
-use super::super::kinds::{Argc, Val, RANK_INT32, RANK_NUMBER};
+use super::super::kinds::{Argc, RANK_INT32, RANK_NUMBER, Val};
 use super::super::{kinds, ops};
 use super::{Emitter, Held};
 use quench_layers::engine::closed_code::ir::types;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Operand, OperandKind, WideInstruction};
-use quench_runtime::staged::{meaning, meaning_residual, Operation};
+use quench_runtime::staged::{Operation, meaning, meaning_residual};
 
 impl<'a, 'f> Emitter<'a, 'f> {
     /// `value` of rank `from` as rank `to` (never narrower).
@@ -122,7 +122,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
     pub(super) fn unreached(&self, state: &[Val], instruction: WideInstruction) -> bool {
         let cx = self.context();
         let unset = |operand| matches!(kinds::operand(&cx, state, operand), Ok(Val::Unset));
-        (Operation::<u64, ()>::number_of(instruction).is_some() || meaning::is_jump_binary_false(instruction))
+        (Operation::<u64, ()>::number_of(instruction).is_some()
+            || meaning::is_jump_binary_false(instruction))
             && (unset(instruction.operand_b()) || unset(instruction.operand_c()))
     }
 

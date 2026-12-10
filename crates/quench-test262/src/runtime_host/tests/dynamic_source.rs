@@ -46,9 +46,11 @@ fn run_linked_dynamic_case(host: &mut Test262RuntimeHost, mode: ExecutionMode) {
         assert_eq!(host.native_compilation.rejections, 0);
         assert!(host.native_compilation.dynamic_source);
     } else {
-        assert!(result
-            .unwrap_err()
-            .starts_with("quench AOT capability rejection:"));
+        assert!(
+            result
+                .unwrap_err()
+                .starts_with("quench AOT capability rejection:")
+        );
         assert!(host.native_compilation.rejections > 0);
     }
     assert!(host.native_module_sources.is_empty());
