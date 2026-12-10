@@ -11,13 +11,14 @@ use super::readable::{
 };
 use super::readable::{request, tee};
 use super::{
-    algorithm, arg, buffer_length, callback, class, construct_view, copy_bytes, create_error,
-    custom_inspect, deferred, dictionary, flag, get, install, instance, is_detached, is_undefined,
-    key, list, literal, num, optional, put, put_flag, put_num, record, resolved_undefined,
+    algorithm, arg, buffer_length, callback, construct_view, copy_bytes, create_error,
+    custom_inspect, deferred, dictionary, flag, get, instance, is_detached, is_undefined, key,
+    list, literal, num, optional, put, put_flag, put_num, record, resolved_undefined,
     run_algorithm, slice, slots, this_state, throw, transfer, uint8_view, upon, view_parts, Brand,
     ClassMember, Context, Dictionary, Done, Outcome, WebError,
 };
 use crate::modules::host_members::{captured, current, function, members};
+use crate::modules::webstreams_shared_vm::publish_class;
 use quench_runtime::{RootId, RootedError};
 
 #[path = "byte/byob_read.rs"]
@@ -188,10 +189,7 @@ pub(super) fn build(c: &mut Context<'_>, table: RootId) -> Done {
             &READER_MEMBERS[..],
         ),
     ] {
-        let constructor = class(c, brand, construct, length, inspect)?;
-        let prototype = get(c, constructor, "prototype")?;
-        install(c, prototype, members)?;
-        put(c, table, brand.name(), constructor)?;
+        publish_class(c, table, brand, (construct, length, inspect), members)?;
     }
     Ok(())
 }
