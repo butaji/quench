@@ -12,6 +12,7 @@
 //! (`dataflow.rs`), its successor table and its register uses. Owner: AOT facts.
 
 mod blocks;
+pub(crate) use blocks::Blocks;
 mod census;
 mod effects;
 mod flow;

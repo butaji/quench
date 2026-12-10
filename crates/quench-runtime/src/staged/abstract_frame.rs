@@ -1,0 +1,370 @@
+//! The abstract frame: the register file every row runs on in the analysis (`abstract_stage`),
+//! each register an abstract word with the type the rows proved of it. A Number register holds its
+//! machine word (an int32's low 32 bits, a binary64's IEEE bits), as the closed projection's
+//! frame does, so a row reads the representation its type names and the facts this frame derives
+//! are the facts that frame is given. The frame only records: the control a row ends in and the
+//! refinements it proves for each edge are the driver's to apply.
+
+use super::abstract_stage::{Abstract, AbstractValue};
+use super::abstract_word::{AbstractCond, AbstractWord};
+use super::{Constant, Edge, Float64, Frame, Int32, IntFact, IntOf, NumberFact, NumberOf};
+use crate::bytecode::{Operand, OperandKind, Register};
+use crate::typed_ir::{IntRange, Type};
+use std::rc::Rc;
+
+/// A register: its word and the type the rows proved of its value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Slot {
+    pub value: AbstractValue,
+    pub ty: Type,
+}
+
+impl Slot {
+    /// A register no path has defined: what the solve starts from.
+    pub const UNSET: Self = Self {
+        value: AbstractValue::BOTTOM,
+        ty: Type::NEVER,
+    };
+
+    /// A register of any value.
+    pub const ANY: Self = Self {
+        value: AbstractValue::TOP,
+        ty: Type::ANY,
+    };
+}
+
+/// Where a row sends control: on along a branch whose outcome the stage may know, to the jump
+/// target, out of the frame, or through a table.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AbstractControl {
+    Branch(AbstractCond),
+    Jump,
+    Table,
+    Return(Register),
+    Raise(Register),
+}
+
+/// The abstract register file of one activation, and what the running row proved for its edges.
+#[derive(Clone, Debug)]
+pub struct AbstractFrame {
+    pub slots: Vec<Slot>,
+    pub this: Slot,
+    /// The types rows proved of registers along the edges of the jump they end in (`Frame::refine`).
+    pub refinements: Vec<(Register, Type, Edge)>,
+    /// How many joins grew this frame where it enters its block (the driver's widening count).
+    pub rounds: u32,
+    /// The program constants the function's operands name, as the decode context types them.
+    pub constants: Constants,
+}
+
+/// A function's constant operands, indexed by pool index, shared by every frame of its solve.
+#[derive(Clone, Default)]
+pub struct Constants(pub Rc<[Option<Constant>]>);
+
+impl std::fmt::Debug for Constants {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{} constants", self.0.iter().flatten().count())
+    }
+}
+
+/// Two frames are equal where their registers are: the refinements and the widening count are
+/// the driver's bookkeeping, not facts.
+impl PartialEq for AbstractFrame {
+    fn eq(&self, other: &Self) -> bool {
+        self.slots == other.slots && self.this == other.this
+    }
+}
+
+impl AbstractFrame {
+    #[cold]
+    pub fn new(registers: usize, this: Slot) -> Self {
+        Self {
+            slots: vec![Slot::UNSET; registers],
+            this,
+            refinements: Vec::new(),
+            rounds: 0,
+            constants: Constants::default(),
+        }
+    }
+
+    fn slot(&self, register: Register) -> Slot {
+        self.slots
+            .get(usize::from(register))
+            .copied()
+            .unwrap_or(Slot::ANY)
+    }
+
+    /// A register's slot, or a constant operand's as the stage resolved it (`Abstract::constant_operand`).
+    fn operand_slot(&self, operand: Operand) -> Option<Slot> {
+        match operand.kind()? {
+            OperandKind::Register => Some(self.slot(operand.payload())),
+            OperandKind::Constant => self.pooled(operand).map(|constant| {
+                let (value, ty) = constant_word(constant);
+                Slot { value, ty }
+            }),
+            OperandKind::Field | OperandKind::Local => None,
+        }
+    }
+
+    /// The program constant `operand` names, where it names one the solve typed.
+    fn pooled(&self, operand: Operand) -> Option<Constant> {
+        (operand.kind() == Some(OperandKind::Constant))
+            .then(|| {
+                self.constants
+                    .0
+                    .get(usize::from(operand.payload()))
+                    .copied()
+                    .flatten()
+            })
+            .flatten()
+    }
+
+    /// The pointwise join with `other`: the registers either path reaches.
+    pub fn join(&mut self, stage: &mut Abstract, other: &Self) -> bool {
+        let mut grew = false;
+        for (slot, incoming) in self.slots.iter_mut().zip(&other.slots) {
+            let joined = Slot {
+                value: stage.join(slot.value, incoming.value),
+                ty: slot.ty.widen(incoming.ty),
+            };
+            grew |= joined != *slot;
+            *slot = joined;
+        }
+        grew
+    }
+
+    /// Widens every word that grew since `before` to any word (its type widens in `join`).
+    pub fn widen(&mut self, before: &Self) {
+        for (slot, old) in self.slots.iter_mut().zip(&before.slots) {
+            if slot.value != old.value {
+                slot.value.word = AbstractWord::TOP;
+            }
+        }
+    }
+
+    /// Narrows `register` to `ty` for the successor of `edge` (a row's refinement).
+    pub fn narrow(&mut self, register: Register, ty: Type) {
+        if let Some(slot) = self.slots.get_mut(usize::from(register)) {
+            slot.ty = match ty.is_subtype(slot.ty) {
+                true => ty,
+                false => slot.ty,
+            };
+        }
+    }
+}
+
+/// A Number constant as its machine word (an int32's low bits, else its binary64), as the closed
+/// frame holds it; any other constant as its value's bits.
+pub fn constant_word(constant: Constant) -> (AbstractValue, Type) {
+    match constant.value.as_number() {
+        Some(number)
+            if number == f64::from(number as i32)
+                && !(number == 0.0 && number.is_sign_negative()) =>
+        {
+            (
+                AbstractValue::constant(u64::from(number as i32 as u32)),
+                Type::int(IntRange::singleton(number as i32)),
+            )
+        }
+        Some(number) => (AbstractValue::constant(number.to_bits()), Type::NUMBER),
+        None => (
+            AbstractValue::constant(constant.value.to_bits()),
+            constant.ty,
+        ),
+    }
+}
+
+/// The int32 an int32 word may hold.
+fn int_type(word: AbstractWord) -> Type {
+    let low = word.low32();
+    let sign = u64::from(u32::MAX >> 1);
+    let range = match (low.low(), low.high()) {
+        (from, to) if to <= sign => IntRange {
+            min: from as i64,
+            max: to as i64,
+        },
+        (from, to) if from > sign => IntRange {
+            min: i64::from(from as u32 as i32),
+            max: i64::from(to as u32 as i32),
+        },
+        _ => IntRange::FULL,
+    };
+    Type::int(range)
+}
+
+impl Frame<Abstract> for AbstractFrame {
+    type Fact = Type;
+    type Control = AbstractControl;
+
+    fn fact(&self, register: Register) -> Type {
+        self.slot(register).ty
+    }
+    fn register_type(&self, register: Register) -> Option<Type> {
+        Some(self.slot(register).ty)
+    }
+    fn refine(&mut self, register: Register, ty: Type, edge: Edge) {
+        self.refinements.push((register, ty, edge));
+    }
+    fn read(&mut self, _stage: &mut Abstract, register: Register) -> AbstractValue {
+        self.slot(register).value
+    }
+    /// A write inside an arm the stage did not decide may not happen: it joins the old value.
+    fn write(
+        &mut self,
+        stage: &mut Abstract,
+        register: Register,
+        value: AbstractValue,
+        fact: Type,
+    ) {
+        let ty = match fact.int_range() {
+            Some(_) => int_type(value.word),
+            None => fact,
+        };
+        let Some(slot) = self.slots.get_mut(usize::from(register)) else {
+            return;
+        };
+        *slot = match stage.undecided() {
+            false => Slot { value, ty },
+            true => Slot {
+                value: stage.join(slot.value, value),
+                ty: slot.ty.join(ty),
+            },
+        };
+    }
+    fn this(&mut self, _stage: &mut Abstract) -> AbstractValue {
+        self.this.value
+    }
+    fn define_this(&mut self, stage: &mut Abstract, destination: Register, this: AbstractValue) {
+        let ty = self.this.ty;
+        self.write(stage, destination, this, ty);
+    }
+    fn constant(&mut self, _stage: &mut Abstract, constant: Constant) -> (AbstractValue, Type) {
+        constant_word(constant)
+    }
+    /// An int32's truthiness is whether it is not 0; a binary64's whether it is neither 0 nor NaN; any
+    /// other register's is the VM's cell, which no word decides here.
+    fn truthiness(&mut self, stage: &mut Abstract, register: Register) -> Option<AbstractCond> {
+        let slot = self.slot(register);
+        if slot.ty.is_int32() {
+            return Some(slot.value.word.low32().eq(AbstractWord::constant(0)).not());
+        }
+        if slot.ty.is_subtype(Type::NUMBER) {
+            return Some(super::Stage::number_truthy(stage, slot.value));
+        }
+        None
+    }
+    fn branch(&mut self, _stage: &mut Abstract, condition: AbstractCond) -> AbstractControl {
+        AbstractControl::Branch(condition)
+    }
+    fn jump(&mut self, _stage: &mut Abstract) -> AbstractControl {
+        AbstractControl::Jump
+    }
+    fn branch_table(
+        &mut self,
+        _stage: &mut Abstract,
+        _index: AbstractValue,
+        _entries: u32,
+    ) -> Option<AbstractControl> {
+        Some(AbstractControl::Table)
+    }
+    fn boolean(&mut self, stage: &mut Abstract, condition: AbstractCond) -> (AbstractValue, Type) {
+        let word = super::NumericStage::cond_word(stage, condition);
+        (word, Type::language(crate::ValueType::Boolean))
+    }
+    fn ret(&mut self, _stage: &mut Abstract, register: Register) -> Option<AbstractControl> {
+        Some(AbstractControl::Return(register))
+    }
+    fn raise(&mut self, _stage: &mut Abstract, source: Register) -> Option<AbstractControl> {
+        Some(AbstractControl::Raise(source))
+    }
+}
+
+impl super::ArithFrame<Abstract> for AbstractFrame {
+    fn int_operand(
+        &mut self,
+        _stage: &mut Abstract,
+        operand: Operand,
+        _miss: (),
+    ) -> Option<IntOf<Abstract>> {
+        let slot = self.operand_slot(operand)?;
+        Some(Int32::by_fact(
+            slot.value,
+            IntFact::of_type(slot.ty.machine())?,
+        ))
+    }
+    fn number_operand(
+        &mut self,
+        stage: &mut Abstract,
+        operand: Operand,
+        _miss: (),
+    ) -> Option<NumberOf<Abstract>> {
+        let slot = self.operand_slot(operand)?;
+        if slot.ty.is_int32() {
+            let int = Int32::by_fact(slot.value, IntFact::of_type(Type::INT32)?);
+            return Some(Float64::of_int(stage, int));
+        }
+        Some(Float64::by_fact(slot.value, NumberFact::of_type(slot.ty)?))
+    }
+    fn constant_operand(&mut self, operand: Operand) -> Option<crate::Value> {
+        self.pooled(operand).map(|constant| constant.value)
+    }
+    /// ToInt32 of a Number operand: an int32 as it is, a binary64 by the stage's truncation.
+    fn int32_operand(
+        &mut self,
+        stage: &mut Abstract,
+        operand: Operand,
+        miss: (),
+    ) -> Option<IntOf<Abstract>> {
+        let slot = self.operand_slot(operand)?;
+        if slot.ty.is_int32() {
+            return self.int_operand(stage, operand, miss);
+        }
+        let number = slot.ty.is_subtype(Type::NUMBER).then_some(slot.value)?;
+        let word = super::NumericStage::to_int32(stage, number, miss)?;
+        Some(Int32::by_fact(word, IntFact::int32_home()))
+    }
+    fn prove_number(&mut self, _stage: &mut Abstract, register: Register, _miss: ()) -> Option<()> {
+        self.slot(register)
+            .ty
+            .is_subtype(Type::NUMBER)
+            .then_some(())
+    }
+    fn miss(&self) {}
+    fn int_fact(&self) -> Type {
+        Type::INT32
+    }
+    fn number_fact(&self) -> Type {
+        Type::NUMBER
+    }
+    /// Two numbers compare in int32 where both are, else in binary64.
+    fn static_operands(
+        &mut self,
+        _stage: &mut Abstract,
+        [left, right]: [Operand; 2],
+    ) -> Option<super::compare::PairFact> {
+        let (left, right) = (self.operand_slot(left)?.ty, self.operand_slot(right)?.ty);
+        match (
+            left.is_int32() && right.is_int32(),
+            left.is_subtype(Type::NUMBER) && right.is_subtype(Type::NUMBER),
+        ) {
+            (true, _) => Some(super::compare::PairFact::Number(super::Domain::Int32)),
+            (_, true) => Some(super::compare::PairFact::Number(super::Domain::Float64)),
+            _ => None,
+        }
+    }
+}
+
+impl super::PropertyFrame<Abstract> for AbstractFrame {
+    type Plans = super::NoPlans;
+    fn plans(&self) -> super::NoPlans {
+        super::NoPlans
+    }
+}
+
+impl super::ElementFrame<Abstract> for AbstractFrame {}
+impl super::AllocationFrame<Abstract> for AbstractFrame {}
+impl super::GlobalFrame<Abstract> for AbstractFrame {}
+impl super::CallFrame<Abstract> for AbstractFrame {}
+impl super::EnvironmentFrame<Abstract> for AbstractFrame {}
+impl super::HostStepFrame<Abstract> for AbstractFrame {}
+impl super::NumericFrame<Abstract> for AbstractFrame {}

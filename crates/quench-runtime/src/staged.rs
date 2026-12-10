@@ -20,6 +20,15 @@ use crate::bytecode::{FieldBase, FieldLookup, Operand};
 #[allow(unused_imports)]
 use crate::typed_ir::Type;
 
+/// The analysis half of the Emit projection: every row run on abstract words (`abstract_stage`).
+#[cfg(not(stencil_build))]
+pub mod abstract_frame;
+#[cfg(not(stencil_build))]
+pub mod abstract_flow;
+#[cfg(not(stencil_build))]
+pub mod abstract_stage;
+#[cfg(not(stencil_build))]
+pub mod abstract_word;
 mod concrete;
 pub mod numeric;
 pub mod proof;

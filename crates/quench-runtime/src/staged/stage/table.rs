@@ -2,7 +2,7 @@
 //! resolves for them.
 
 /// The process tables an operation addresses from a base.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Table {
     /// The property arena's values, where a flat object's run starts at its position.
     PropertyValues,
