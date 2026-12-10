@@ -200,7 +200,7 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
         let step = if const { operator_frame_row(LaneFields::<OP>::OPCODE) } {
             let mut operator = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
             compare_form!(operator);
-            operator.step(operation)
+            operator.step::<OP>(operation)
         } else {
             let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
             compare_form!(frame);

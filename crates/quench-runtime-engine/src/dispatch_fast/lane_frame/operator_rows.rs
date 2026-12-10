@@ -38,8 +38,8 @@ script_handler! {
             sibling!(const { protocol_miss(MISS) }, r, ip, view)
         };
         let mut stage = Concrete::new(std::ptr::null());
-        let mut frame = LaneFrame::<ACC_NONE> { reads: Reads::of_jump(cx, Some(i.constant())),
-            ..row_frame::<OP, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view) };
+        let mut frame = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
+        frame.reads = Reads::of_jump(cx, Some(i.constant()));
         match step_binary_number::<OPERATOR, _, _>(&mut stage, &mut frame, number) {
             Step::Value(value) => {
                 // An int32 row's result is an integer already; a Float64 one is made as its canonical Value
@@ -78,12 +78,9 @@ script_handler! {
             return exit(ip);
         };
         let mut stage = Concrete::new(std::ptr::null());
-        let mut frame = LaneFrame::<ACC_NONE> {
-            reads: Reads::of_jump(cx, Some(i.constant())),
-            operators: Some(cx),
-            ..row_frame::<{ quench_runtime::bytecode::BINARY_ROW as u16 }, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view)
-        };
-        match quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::NUMBER }, _, _>(&mut stage, &mut frame, number.into()) {
+        let mut frame = operator_frame::<{ quench_runtime::bytecode::BINARY_ROW as u16 }, ACC_NONE>(cx, r, ip, view, false);
+        frame.reads = Reads::of_jump(cx, Some(i.constant()));
+        match quench_runtime::staged::numeric::step_of::<{ quench_runtime::staged::numeric::kind::ANY }, _, _>(&mut stage, &mut frame, number) {
             Step::Value(value) => {
                 let value = Value::from_bits(value);
                 resume!(cx, returned_in_lane::<LEAF>(cx, ip, value.as_number().map_or(value, Value::number)))
@@ -165,13 +162,13 @@ script_handler! {
         };
         let Some(number) = number else { sibling!(full, r, ip, view) };
         let mut stage = Concrete::new(std::ptr::null());
-        let mut frame = row_frame::<OP, ACC, FLAG_UNREAD>(cx, r, ip, i, view);
-        frame.operators = None;
+        let mut frame = operator_frame::<OP, ACC>(cx, r, ip, view, false);
+        frame.general = false;
         if !proven {
             frame.reads = frame.reads.with_immediate(Value::integer(i.mode as u32 as i32));
         }
         frame.operands_int = true;
-        match quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::NUMBER }, _, _>(&mut stage, &mut frame, number.into()) {
+        match step_binary_number::<OPERATOR, _, _>(&mut stage, &mut frame, number) {
             Step::Value(value) => next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view }),
             Step::Control(_) | Step::Unresolved => sibling!(full, r, ip, view),
         }
@@ -229,12 +226,12 @@ script_handler! {
             sibling!(generic, r, ip, view)
         };
         let mut stage = Concrete::new(std::ptr::null());
-        let mut frame = row_frame::<OP, ACC, FLAG_UNREAD>(cx, r, ip, i, view);
+        let mut frame = operator_frame::<OP, ACC>(cx, r, ip, view, false);
         // A Number form's refused operands (an int32 overflow, `a * k` past int32) widen to the next form
         // below, not to the VM's binary call-out: the frame's `binary` makes `step_number` answer every
         // refusal through the call-out inside the step (`general_operators`), before the widening runs.
         // The `ANY` form keeps it, as it has no widening of its own.
-        if const { FORM != OPERANDS_ANY } { frame.operators = None; }
+        if const { FORM != OPERANDS_ANY } { frame.general = false; }
         // The int32 constant the view folded into the record's `mode` (`specialize_plain_operators`, which
         // installs this form only with it): an int32 the row knows as one, so its constant's load, bounds
         // test and tag test fold away.
@@ -250,7 +247,7 @@ script_handler! {
         let notes = const { FORM == OPERANDS_REGISTERS || FORM == OPERANDS_REGISTER_CONSTANT || FORM == OPERANDS_ANY }
             && crate::dispatch_fast::operand_feedback::recorded(cx);
         let operands = if notes { crate::dispatch_fast::operand_feedback::row_operands(cx, r, i) } else { (Value::integer(0), Value::integer(0)) };
-        match quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::NUMBER }, _, _>(&mut stage, &mut frame, number.into()) {
+        match step_binary_number::<OPERATOR, _, _>(&mut stage, &mut frame, number) {
             Step::Value(value) => {
                 if notes {
                     // A relation's result is a Boolean, which only its operands' tags decide.
@@ -321,7 +318,7 @@ pub(crate) const fn binary_number_kind(operator: u32) -> u8 {
 pub(super) fn step_binary_number<
     const OPERATOR: u8,
     S: quench_runtime::staged::NumericStage,
-    F: NumericFrame<S>,
+    F: quench_runtime::staged::ArithFrame<S>,
 >(
     stage: &mut S,
     frame: &mut F,

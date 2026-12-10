@@ -245,11 +245,18 @@ script_handler! {
         }
         let fields = LaneFields::<OP, FLAG_REGISTERS>(i);
         let Some(operation) = row_decode!(OP, FLAG_REGISTERS, fields) else { sibling!(general, r, ip, view) };
-        let mut stage = Concrete::new(std::ptr::null());
-        let mut frame = row_frame::<OP, ACC_NONE, FLAG_REGISTERS>(cx, r, ip, i, view);
-        frame.operators = None;
-        frame.operands_int = true;
-        match row_step!(LaneFields::<OP, FLAG_REGISTERS>::OPCODE, &mut stage, &mut frame, operation) {
+        let step = if const { operator_frame_row(LaneFields::<OP, FLAG_REGISTERS>::OPCODE) } {
+            let mut frame = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
+            frame.general = false;
+            frame.operands_int = true;
+            frame.step::<OP>(operation)
+        } else {
+            let mut frame = row_frame::<OP, ACC_NONE, FLAG_REGISTERS>(cx, r, ip, i, view);
+            frame.operators = None;
+            frame.operands_int = true;
+            row_step!(LaneFields::<OP, FLAG_REGISTERS>::OPCODE, &mut Concrete::new(std::ptr::null()), &mut frame, operation)
+        };
+        match step {
             Step::Value(value) => {
                 if const { !quench_runtime::staged::row_writes_result(LaneFields::<OP, FLAG_REGISTERS>::OPCODE) } {
                     r.set(i.a, Value::from_bits(value));

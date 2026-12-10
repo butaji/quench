@@ -15,13 +15,13 @@ script_handler! {
         if let Some(operation) = NumberUnary::from_operator(OPERATOR as u32) {
             let number = NumberOperation::Unary(UnaryOperation {
                 destination: i.a,
-                source: Operand::register(i.b),
+                source: Operand::register(i.b & Operand::PAYLOAD_MASK),
                 operation,
                 domain: quench_runtime::staged::Domain::Int32,
             });
             let mut stage = Concrete::new(std::ptr::null());
-            let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
-            frame.operators = None;
+            let mut frame = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
+            frame.general = false;
             let step = quench_runtime::staged::numeric::step_of::<{ quench_runtime::staged::numeric::kind::UNARY }, _, _>(&mut stage, &mut frame, number);
             if let Step::Value(value) = step {
                 next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view })

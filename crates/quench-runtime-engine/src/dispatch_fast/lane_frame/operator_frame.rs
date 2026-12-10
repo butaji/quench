@@ -1,6 +1,6 @@
-//! The frame of an operator row (`RowStep::Arith`, a comparison jump) and of an element read: the register file, the
-//! carried accumulator, the record's operand reads and the lane context its pure operators, steady decisions,
-//! `typeof` names and array records are answered in, and nothing else of the lane frame.
+//! The frame of an operator row (`RowStep::Arith`, `RowStep::Number`, a comparison jump) and of an element read:
+//! the register file, the carried accumulator, the record's operand reads and the lane context its pure operators,
+//! steady decisions, `typeof` names and array records are answered in, and nothing else of the lane frame.
 
 use super::*;
 
@@ -11,21 +11,25 @@ pub(super) struct OperatorFrame<const ACC: u8> {
     view: Carried,
     /// The register the carried accumulator stands for (`accumulated_register`).
     accumulated: u16,
-    /// The constants and plain locals the record's operands name (`Reads::of_jump`).
+    /// The constants and plain locals the record's operands name (`operand_reads`).
     pub(super) reads: Reads,
     /// The record whose feedback byte an arithmetic row notes where it leaves int32 (`notes_number_operands`).
     feedback: Option<(*mut LaneContext, super::super::Ip)>,
     /// Every register operand the record reads is an int32 its view proved (a proven comparison's form).
     pub(super) operands_int: bool,
+    /// The lane's pure operators answer what the words refuse (`operators`); a steady form that widens to its
+    /// next form on a refusal leaves them out.
+    pub(super) general: bool,
     /// The lane context the row's pure operators, steady decisions and `typeof` names are answered in.
     cx: *mut LaneContext,
 }
 
 /// Whether opcode `op`'s row is an operator row, which steps over its own frame (`operator_frame`): a `Binary` or
-/// `Unary` (`RowStep::Arith`), or a comparison jump, whose `CompareJump` the same step runs.
+/// `Unary` (`RowStep::Arith`), a number row (`RowStep::Number`), or a comparison jump, whose `CompareJump` the
+/// arithmetic step runs.
 pub(crate) const fn operator_frame_row(op: Op) -> bool {
-    matches!(quench_runtime::staged::row_step(op), quench_runtime::staged::RowStep::Arith)
-        || quench_runtime::staged::compare_jump(op)
+    use quench_runtime::staged::RowStep as R;
+    matches!(quench_runtime::staged::row_step(op), R::Arith | R::Number) || quench_runtime::staged::compare_jump(op)
 }
 
 /// Whether opcode `op`'s row is an element read (`Decoder::Element` into a result register), which steps over the
@@ -53,18 +57,36 @@ pub(super) fn operator_frame<const OP: u16, const ACC: u8>(
         view,
         // SAFETY: `ip` is the running record.
         accumulated: accumulated_register::<OP, ACC>(unsafe { &*ip }),
-        reads: Reads::of_jump(cx, None),
+        reads: operand_reads::<OP>(cx),
         feedback: notes.then_some((cx, ip)),
         operands_int: false,
+        general: true,
         cx,
     }
 }
 
+/// The constants and plain locals opcode `OP`'s operands may name (`Reads::of_jump`): none for a value row (`Unary`,
+/// `IncDec`, `ToNumeric`), whose operands are registers, as the lane frame's value rows read them.
+#[inline(always)]
+fn operand_reads<const OP: u16>(cx: *mut LaneContext) -> Reads {
+    if const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Value)) } {
+        Reads::NONE
+    } else {
+        Reads::of_jump(cx, None)
+    }
+}
+
 impl<const ACC: u8> OperatorFrame<ACC> {
-    /// The operator row's step over this frame (`step_arith`).
+    /// Opcode `OP`'s operator row stepped over this frame: `step_number` for a number row, else `step_arith`.
     #[inline(always)]
-    pub(super) fn step(&mut self, operation: Operation<u64, ()>) -> Step<u64, LaneControl> {
-        quench_runtime::staged::step_arith(&mut Concrete::new(std::ptr::null()), self, operation)
+    pub(super) fn step<const OP: u16>(&mut self, operation: Operation<u64, ()>) -> Step<u64, LaneControl> {
+        use quench_runtime::staged::RowStep as R;
+        let stage = &mut Concrete::new(std::ptr::null());
+        if const { matches!(quench_runtime::staged::row_step(LaneFields::<OP>::OPCODE), R::Number) } {
+            quench_runtime::staged::step_number(stage, self, operation)
+        } else {
+            quench_runtime::staged::step_arith(stage, self, operation)
+        }
     }
 
     /// The element read's step over this frame (`step_element`).
@@ -83,10 +105,10 @@ impl<const ACC: u8> OperatorFrame<ACC> {
         carried_value::<ACC>(self.registers, self.view, self.accumulated, register)
     }
 
-    /// An operator row always takes the lane's pure operators.
+    /// The lane's pure operators, unless the row widens instead (`general`).
     #[inline(always)]
     fn operators(&self) -> Option<*mut LaneContext> {
-        Some(self.cx)
+        self.general.then_some(self.cx)
     }
 
     /// An operator row always carries the lane's steady decisions.
