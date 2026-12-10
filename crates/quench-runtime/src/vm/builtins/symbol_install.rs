@@ -38,49 +38,8 @@ impl Vm {
             .intrinsics
             .builtin_prototypes
             .insert((self.realm.globals, Native::Symbol), symbol_prototype);
-        self.install_symbol_to_primitive(symbol_prototype)?;
-        self.install_symbol_to_string_tag(symbol_prototype)
-    }
-
-    /// `Symbol.prototype[@@toPrimitive]`.
-    fn install_symbol_to_primitive(&mut self, symbol_prototype: Value) -> Result<(), JsError> {
-        let symbol_to_primitive = self.native_value(Native::SymbolToPrimitive);
-        self.set_builtin_function_name(symbol_to_primitive, "[Symbol.toPrimitive]")?;
-        let to_primitive = self.well_known_symbols[WellKnownSymbol::ToPrimitive];
-        self.set_symbol_property(symbol_prototype, to_primitive, symbol_to_primitive)?;
-        self.set_property_attributes(
-            symbol_prototype,
-            PropertyKey::symbol(to_primitive),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
-        Ok(())
-    }
-
-    /// `Symbol.prototype[@@toStringTag]`, the text `"Symbol"`.
-    fn install_symbol_to_string_tag(&mut self, symbol_prototype: Value) -> Result<(), JsError> {
-        let to_string_tag = self.well_known_symbols[WellKnownSymbol::ToStringTag];
-        let symbol_tag = self.heap.alloc_string(JsString::from_str("Symbol"));
-        self.set_symbol_property(symbol_prototype, to_string_tag, symbol_tag)?;
-        self.set_property_attributes(
-            symbol_prototype,
-            PropertyKey::symbol(to_string_tag),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
-        Ok(())
+        self.install_to_primitive(symbol_prototype, Native::SymbolToPrimitive, None)?;
+        self.install_builtin_to_string_tag(symbol_prototype, "Symbol")
     }
 
     pub(super) fn install_function_prototype_has_instance(&mut self) -> Result<(), JsError> {

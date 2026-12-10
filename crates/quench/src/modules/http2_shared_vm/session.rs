@@ -45,8 +45,8 @@ use super::stream::{self, stream_flags};
 use super::{
     assert_is_object, assign, bound, buffer, class, class_methods, closure, emit_next_tick,
     get_slot, handle_of, has_flag, headers, inspect_as, install_inspect, latin1, latin1_string,
-    number_text, proxy, proxy_handler, put_slot, put_slot_bool, put_slot_number, set_class,
-    set_flag, set_immediate, slot_number, slot_truthy, spread, throw, types_expectation, url,
+    number_text, proxy_handler, put_slot, put_slot_bool, put_slot_number, set_class, set_flag,
+    set_immediate, slot_number, slot_truthy, spread, throw, types_expectation, url,
     validate_boolean, validate_function, validate_integer, validate_number, with_state, Class,
     SessionHandle, Slot,
 };

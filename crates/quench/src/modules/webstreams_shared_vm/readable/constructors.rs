@@ -1,6 +1,7 @@
 //! The classes of ReadableStream, its reader and its controller, installed on the module table.
 
 use super::*;
+use crate::modules::webstreams_shared_vm::{member_class, publish_class};
 
 const STREAM_MEMBERS: [ClassMember<Member>; 7] = [
     ClassMember::Getter("locked", Member::Locked),
@@ -27,19 +28,28 @@ const CONTROLLER_MEMBERS: [ClassMember<Member>; 4] = [
 ];
 pub(crate) fn build(c: &mut Context<'_>, table: RootId) -> Done {
     build_stream_class(c, table)?;
-    build_reader_class(c, table)?;
-    build_controller_class(c, table)
+    publish_class(
+        c,
+        table,
+        Brand::DefaultReader,
+        (Member::ReaderConstruct, 1, Member::ReaderInspect),
+        &READER_MEMBERS,
+    )?;
+    publish_class(
+        c,
+        table,
+        Brand::DefaultController,
+        (Member::ControllerConstruct, 0, Member::ControllerInspect),
+        &CONTROLLER_MEMBERS,
+    )
 }
 fn build_stream_class(c: &mut Context<'_>, table: RootId) -> Done {
-    let stream = class(
+    let (stream, prototype) = member_class(
         c,
         Brand::ReadableStream,
-        Member::Construct,
-        0,
-        Member::Inspect,
+        (Member::Construct, 0, Member::Inspect),
+        &STREAM_MEMBERS,
     )?;
-    let prototype = get(c, stream, "prototype")?;
-    install(c, prototype, &STREAM_MEMBERS)?;
     let values = get(c, prototype, "values")?;
     let key = intrinsic(c, key::ASYNC_ITERATOR_KEY)?;
     c.define_data_property_rooted(prototype, key, values, true, false, true)?;
@@ -72,28 +82,4 @@ fn install_stream_symbols(c: &mut Context<'_>, prototype: RootId) -> Done {
         install_symbol_getter(c, prototype, symbol, member, name)?;
     }
     Ok(())
-}
-fn build_reader_class(c: &mut Context<'_>, table: RootId) -> Done {
-    let reader = class(
-        c,
-        Brand::DefaultReader,
-        Member::ReaderConstruct,
-        1,
-        Member::ReaderInspect,
-    )?;
-    let prototype = get(c, reader, "prototype")?;
-    install(c, prototype, &READER_MEMBERS)?;
-    put(c, table, Brand::DefaultReader.name(), reader)
-}
-fn build_controller_class(c: &mut Context<'_>, table: RootId) -> Done {
-    let controller = class(
-        c,
-        Brand::DefaultController,
-        Member::ControllerConstruct,
-        0,
-        Member::ControllerInspect,
-    )?;
-    let prototype = get(c, controller, "prototype")?;
-    install(c, prototype, &CONTROLLER_MEMBERS)?;
-    put(c, table, Brand::DefaultController.name(), controller)
 }
