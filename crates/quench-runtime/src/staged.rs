@@ -112,6 +112,8 @@ mod operator_plan;
 pub use operator_plan::{BinaryProbe, RelationProbe, binary_probes, is_relation, relation_probes};
 mod edge;
 pub use edge::Edge;
+mod fact_edge;
+pub use fact_edge::{EdgeEvent, FactEdge};
 
 mod captures;
 pub mod compare;

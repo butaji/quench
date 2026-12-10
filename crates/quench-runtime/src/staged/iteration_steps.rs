@@ -67,8 +67,9 @@ pub(crate) fn array_values_next<S: Stage>(
     let position = values_position(stage, record, miss)?;
     let at = Region::Records.mutable();
     let source = stage.load_u64(at, record, ITERATOR.source_offset as i32);
-    let header =
-        super::proof::ArrayRecord::guard(stage, arrays, source, miss)?.plain_header(stage, miss)?;
+    let edge = super::FactEdge::core_check_debt();
+    let header = super::proof::ArrayRecord::guard(stage, arrays, source, miss, &edge)?
+        .plain_header(stage, miss, &edge)?;
     let length = stage.load_u32(
         Region::Elements.mutable(),
         header,

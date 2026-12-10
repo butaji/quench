@@ -312,3 +312,8 @@ mod wasm_simd;
 mod edge;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) use edge::Edge;
+#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
+#[path = "../../quench-runtime/src/staged/fact_edge.rs"]
+mod fact_edge;
+#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
+pub(crate) use fact_edge::{EdgeEvent, FactEdge};

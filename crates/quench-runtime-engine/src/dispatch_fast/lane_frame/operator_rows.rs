@@ -150,10 +150,11 @@ script_handler! {
         };
         let (left, right) = (Operand(i.b).payload(), Operand(i.c).payload());
         // A guarded pair of int32s runs the proven body here, its operands already decoded.
-        if const { FORM == OPERANDS_GUARDED } && (r.int(left).is_none() || r.int(right).is_none()) {
+        let edge = quench_runtime::staged::FactEdge::at(quench_runtime::staged::EdgeEvent::Miss);
+        if const { FORM == OPERANDS_GUARDED } && (r.int(left, &edge).is_none() || r.int(right, &edge).is_none()) {
             sibling!(full, r, ip, view)
         }
-        if const { FORM == OPERANDS_REGISTER_INT32 } && r.int(left).is_none() {
+        if const { FORM == OPERANDS_REGISTER_INT32 } && r.int(left, &edge).is_none() {
             sibling!(full, r, ip, view)
         }
         let (left, right) = (Operand::new(OperandKind::Register, left), Operand::new(right_kind, right));
@@ -210,7 +211,8 @@ script_handler! {
         if const { FORM == OPERANDS_GUARDED } {
             // SAFETY: both operands are registers (asserted above).
             let (left, right) = unsafe { (Operand(i.b).register_index().unwrap_unchecked(), Operand(i.c).register_index().unwrap_unchecked()) };
-            if r.int(left).is_some() && r.int(right).is_some() {
+            let edge = quench_runtime::staged::FactEdge::at(quench_runtime::staged::EdgeEvent::Miss);
+            if r.int(left, &edge).is_some() && r.int(right, &edge).is_some() {
                 sibling!(operator_row::<OP, ACC, OPERATOR, OPERANDS_PROVEN> as Handler, r, ip, view)
             }
             let general: Handler = operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTERS>;

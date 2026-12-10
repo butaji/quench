@@ -9,7 +9,9 @@ use super::*;
 /// low 32 bits, float64 words hold their IEEE bits.
 ///
 /// A frame whose operands a numeric operation proves in its representation and whose result
-/// it defines with that representation's fact.
+/// it defines with that representation's fact. The frame is the imperative edge: its operand reads
+/// are where an unproved word is first consumed (`EdgeEvent::Miss`), the only place a row's operand
+/// fact is tested; the row's body takes the `Int32`/`Float64` it hands back and holds no `FactEdge`.
 pub trait NumericFrame<S: Stage>:
     Frame<S>
     + AllocationFrame<S>

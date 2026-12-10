@@ -239,7 +239,8 @@ script_handler! {
             std::hint::assert_unchecked(register_operands(i));
             std::hint::assert_unchecked(i.a <= quench_runtime::bytecode::REGISTER_MASK);
         }
-        if r.int(i.b).is_none() || r.int(i.c).is_none() {
+        let edge = quench_runtime::staged::FactEdge::at(quench_runtime::staged::EdgeEvent::Miss);
+        if r.int(i.b, &edge).is_none() || r.int(i.c, &edge).is_none() {
             sibling!(general, r, ip, view)
         }
         let fields = LaneFields::<OP, FLAG_REGISTERS>(i);

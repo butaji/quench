@@ -3,13 +3,14 @@
 //! A numeric row computes only on an `Int32` or a `Float64`, never on a bare word. Each has a
 //! private field, so a word becomes one in only these ways:
 //! - `guard`: the single staged guard, the same in every projection: the tag test of a tagged
-//!   word, leaving at the frame's miss edge (`checked` is its concrete form).
+//!   word, leaving at the frame's miss edge (`checked` is its concrete form). Every constructor that
+//!   tests takes a `&FactEdge` (`fact_edge`), which only an edge event holds: the core cannot test.
 //! - `by_fact`: a fact token (`IntFact`, `NumberFact`) that only a fact makes: a type the
 //!   analysis proved (`of_type`) or a representation the specializer fixed (`of_representation`).
 //!   No test runs, and none is needed: the fact is the proof.
 //! - a row's own result (`pub(crate)` constructors), and a constant the row folds (`constant`).
 
-use super::{NumericStage, Stage};
+use super::{FactEdge, NumericStage, Stage};
 use crate::typed_ir::{Representation, Type};
 
 #[path = "proof/arrays.rs"]
@@ -98,6 +99,7 @@ impl<W: Copy> Int32<W> {
         stage: &mut S,
         tagged: W,
         miss: S::Miss,
+        _edge: &FactEdge<'_>,
     ) -> Option<Self> {
         let int = super::value::is_int(stage, tagged);
         stage.guard(int, miss)?;
@@ -114,6 +116,7 @@ impl<W: Copy> Int32<W> {
         stage: &mut S,
         number: Float64<W>,
         miss: S::Miss,
+        _edge: &FactEdge<'_>,
     ) -> Option<Self> {
         stage.to_int32(number.0, miss).map(Int32)
     }
@@ -144,6 +147,7 @@ impl<W: Copy> Float64<W> {
         stage: &mut S,
         tagged: W,
         miss: S::Miss,
+        _edge: &FactEdge<'_>,
     ) -> Option<Self> {
         if S::ORDERED_FIRST {
             return Self::guard_ordered_first(stage, tagged, miss);
@@ -179,6 +183,7 @@ impl<W: Copy> Int32<W> {
         stage: &mut S,
         tagged: W,
         miss: S::Miss,
+        edge: &FactEdge<'_>,
     ) -> Option<Self>
     where
         S::Miss: Copy,
@@ -203,7 +208,7 @@ impl<W: Copy> Int32<W> {
                                 super::value::is_null(stage, tagged),
                             );
                             let nullish = stage.any(undefined, null);
-                            Self::truncating_nullish(stage, tagged, nullish, miss)
+                            Self::truncating_nullish(stage, tagged, nullish, miss, edge)
                         },
                     )
                 },

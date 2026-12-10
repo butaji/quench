@@ -1,6 +1,7 @@
 //! The lane frame's numeric hosts: `NumericFrame` over its operands.
 
 use super::*;
+use quench_runtime::staged::{EdgeEvent, FactEdge};
 
 impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
     /// In place: the call-out takes the operand's value, not the frame (`frame_general_unary`).
@@ -62,6 +63,7 @@ impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
         operand: Operand,
         _miss: (),
     ) -> Option<Int32<u64>> {
+        let edge = FactEdge::at(EdgeEvent::Miss);
         // A register no accumulator stands for: its tag half-word tested in memory
         // (`Registers::int`), not the whole word loaded and masked.
         if ACC == ACC_NONE
@@ -73,10 +75,10 @@ impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
                     IntFact::int32_home(),
                 )); // The operand form fixed int32 homes.
             }
-            return self.registers.int(register); // The staged guard, lowered to the register's two dwords.
+            return self.registers.int(register, &edge); // The staged guard, lowered to the register's two dwords.
         }
         let word = self.operand_word(stage, operand)?;
-        Int32::checked(Value::from_bits(word))
+        Int32::checked(Value::from_bits(word), &edge)
     }
 
     /// The program constant a constant operand names (`Reads::word`), which the numeric stage folds.
@@ -97,7 +99,7 @@ impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
         _miss: (),
     ) -> Option<Float64<u64>> {
         let word = self.operand_word(stage, operand)?;
-        Float64::checked(Value::from_bits(word))
+        Float64::checked(Value::from_bits(word), &FactEdge::at(EdgeEvent::Miss))
     }
 
     /// The constructor's live `prototype` link, where the VM proved its `instanceof` steady: the
@@ -120,7 +122,7 @@ impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
         miss: (),
     ) -> Option<Int32<u64>> {
         let word = self.operand_word(stage, operand)?;
-        Int32::guard_truncating(stage, word, miss)
+        Int32::guard_truncating(stage, word, miss, &FactEdge::at(EdgeEvent::Miss))
     }
 
     #[inline(always)]

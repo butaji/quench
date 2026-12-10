@@ -1,6 +1,6 @@
 use super::*;
 use crate::bytecode::FieldLookup;
-use crate::staged::{GeneralBinary, KeyedStore, NamedStore, NumericFrame};
+use crate::staged::{EdgeEvent, FactEdge, GeneralBinary, KeyedStore, NamedStore, NumericFrame};
 
 impl NumericFrame<Concrete> for InterpreterFrame<'_> {
     /// The VM's unary operator of the register `source` at the frame's site. A raise is stashed for the runner.
@@ -63,7 +63,7 @@ impl NumericFrame<Concrete> for InterpreterFrame<'_> {
         _miss: (),
     ) -> Option<crate::staged::Int32<u64>> {
         let word = self.operand_word(stage, operand)?;
-        crate::staged::Int32::checked(Value::from_bits(word))
+        crate::staged::Int32::checked(Value::from_bits(word), &FactEdge::at(EdgeEvent::Miss))
     }
 
     #[inline(always)]
@@ -74,7 +74,7 @@ impl NumericFrame<Concrete> for InterpreterFrame<'_> {
         _miss: (),
     ) -> Option<crate::staged::Float64<u64>> {
         let word = self.operand_word(stage, operand)?;
-        crate::staged::Float64::checked(Value::from_bits(word))
+        crate::staged::Float64::checked(Value::from_bits(word), &FactEdge::at(EdgeEvent::Miss))
     }
 
     #[inline(always)]

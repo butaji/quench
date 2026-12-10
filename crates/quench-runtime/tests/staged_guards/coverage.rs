@@ -1,8 +1,8 @@
 //! The coverage tests: which opcodes the staged layer decodes, and that tiers derive from it.
 //!
 //! Each concern is a child module of `coverage/`: the layout decodes, the derivation debt's scan
-//! (its files, its opcode lists, its decisions, its stencil rows), the derivation ledger itself, and
-//! the staged rows' encoders, row selectors and aliases.
+//! (its files, its opcode lists, its decisions, its stencil rows), the derivation ledger itself, the
+//! fact edges and the core's fact checks, and the staged rows' encoders, row selectors and aliases.
 
 use quench_runtime::staged::Operation;
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,6 +17,8 @@ mod decisions;
 mod derivation;
 #[path = "coverage/encoders.rs"]
 mod encoders;
+#[path = "coverage/fact_edges.rs"]
+mod fact_edges;
 #[path = "coverage/layout.rs"]
 mod layout;
 #[path = "coverage/meaning.rs"]

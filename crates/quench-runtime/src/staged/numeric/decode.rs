@@ -87,9 +87,10 @@ pub(crate) fn binary64_value<S: NumericStage>(
         }
         Some(NumberOperation::Remainder(_)) => stage.float_remainder(left.word(), right.word()),
         Some(NumberOperation::Bitwise(BitwiseOperation { operation, .. })) => {
+            let edge = super::super::FactEdge::core_check_debt();
             let (left, right) = (
-                Int32::truncating(stage, left, miss)?,
-                Int32::truncating(stage, right, miss)?,
+                Int32::truncating(stage, left, miss, &edge)?,
+                Int32::truncating(stage, right, miss, &edge)?,
             );
             let bits = stage.int_bitwise(operation, left.word(), right.word());
             // A zero-fill shift's result is a uint32; every other bitwise result an int32.

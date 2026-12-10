@@ -112,7 +112,10 @@ impl NumericFrame<Concrete> for ConcreteFrame<'_> {
             .register_index()
             .expect("a numeric operand is a register");
         Some(
-            crate::staged::Int32::checked(Value::from_bits(self.read(stage, register)))
+            crate::staged::Int32::checked(
+                Value::from_bits(self.read(stage, register)),
+                &crate::staged::FactEdge::at(crate::staged::EdgeEvent::Miss),
+            )
                 .expect("a proved int"),
         )
     }
@@ -126,7 +129,10 @@ impl NumericFrame<Concrete> for ConcreteFrame<'_> {
             .register_index()
             .expect("a numeric operand is a register");
         Some(
-            crate::staged::Float64::checked(Value::from_bits(self.read(stage, register)))
+            crate::staged::Float64::checked(
+                Value::from_bits(self.read(stage, register)),
+                &crate::staged::FactEdge::at(crate::staged::EdgeEvent::Miss),
+            )
                 .expect("a proved Number"),
         )
     }
