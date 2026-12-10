@@ -14,32 +14,8 @@ mod realm_scripts;
 mod strings;
 mod type_checks;
 
-const TYPED_BRANDS: &[(crate::BuiltinBrand, TypedArrayKind)] = &[
-    (crate::BuiltinBrand::Uint8Array, TypedArrayKind::Uint8),
-    (
-        crate::BuiltinBrand::Uint8ClampedArray,
-        TypedArrayKind::Uint8Clamped,
-    ),
-    (crate::BuiltinBrand::Uint16Array, TypedArrayKind::Uint16),
-    (crate::BuiltinBrand::Uint32Array, TypedArrayKind::Uint32),
-    (crate::BuiltinBrand::Int8Array, TypedArrayKind::Int8),
-    (crate::BuiltinBrand::Int16Array, TypedArrayKind::Int16),
-    (crate::BuiltinBrand::Int32Array, TypedArrayKind::Int32),
-    (crate::BuiltinBrand::BigInt64Array, TypedArrayKind::BigInt64),
-    (
-        crate::BuiltinBrand::BigUint64Array,
-        TypedArrayKind::BigUint64,
-    ),
-    (crate::BuiltinBrand::Float16Array, TypedArrayKind::Float16),
-    (crate::BuiltinBrand::Float32Array, TypedArrayKind::Float32),
-    (crate::BuiltinBrand::Float64Array, TypedArrayKind::Float64),
-];
 pub(super) fn typed_array_brand(kind: TypedArrayKind) -> crate::BuiltinBrand {
-    TYPED_BRANDS
-        .iter()
-        .find(|(_, candidate)| *candidate == kind)
-        .expect("typed kind")
-        .0
+    crate::heap::TYPED_ARRAYS[kind as usize].brand
 }
 
 impl Vm {

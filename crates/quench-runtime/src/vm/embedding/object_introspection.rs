@@ -473,10 +473,10 @@ fn view_brand_matches(cell: Option<&Cell>, brand: crate::BuiltinBrand) -> bool {
 
 /// Whether a typed array cell is of the element kind the typed brand names.
 fn typed_brand_matches(cell: Option<&Cell>, typed: crate::BuiltinBrand) -> bool {
-    let kind = TYPED_BRANDS
+    let kind = crate::heap::TYPED_ARRAYS
         .iter()
-        .find(|(brand, _)| *brand == typed)
+        .find(|row| row.brand == typed)
         .expect("typed brand")
-        .1;
+        .kind;
     matches!(cell, Some(Cell::TypedArray { object, .. }) if object.native.kind() == kind)
 }

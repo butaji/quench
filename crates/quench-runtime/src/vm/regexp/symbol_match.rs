@@ -20,7 +20,7 @@ impl Vm {
                 }
                 let argument = args.first().copied().unwrap_or(Value::UNDEFINED);
                 let input = vm.coerce_js_string(p, argument)?;
-                let atom = vm.intern_atom("lastIndex");
+                let atom = vm.atom.runtime.last_index;
                 let previous = vm.get_property(p, receiver, atom)?;
                 vm.with_call_roots([previous], |vm| {
                     if !vm.same_value(previous, Value::number(0.0)) {
@@ -119,7 +119,7 @@ impl Vm {
         input: Value,
         flags: &JsString,
     ) -> Result<Value, JsError> {
-        let atom = self.intern_atom("lastIndex");
+        let atom = self.atom.runtime.last_index;
         let value = self.get_property(p, receiver, atom)?;
         let index = self.regexp_to_length_value(p, value)?;
         self.set_property_with_program_mode(p, matcher, atom, Value::number(index as f64), true)?;
@@ -231,7 +231,7 @@ impl Vm {
         flags: &JsString,
     ) -> Result<Value, JsError> {
         let unicode = flags.host_string().contains('u') || flags.host_string().contains('v');
-        let last_index = self.intern_atom("lastIndex");
+        let last_index = self.atom.runtime.last_index;
         self.set_property_with_program_mode(p, receiver, last_index, Value::number(0.0), true)?;
         let array = self.new_array(Vec::new());
         let input_value = self.string_value_from(argument, input);
@@ -376,7 +376,7 @@ impl Vm {
         input: Value,
     ) -> Result<Value, JsError> {
         self.with_call_roots([receiver, input], |vm| {
-            let exec = vm.intern_atom("exec");
+            let exec = vm.atom.runtime.regexp_exec;
             let method = vm.get_property(p, receiver, exec)?;
             if vm.is_function(method) {
                 let result = vm.call_value(p, method, receiver, &[input])?;

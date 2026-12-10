@@ -28,76 +28,40 @@ macro_rules! for_each_typed_array {
 pub(crate) use for_each_typed_array;
 
 #[quench_macros::test_visible]
-/// What one typed-array kind is: its constructor intrinsic and that constructor's name.
+/// What one typed-array kind is: its constructor intrinsic, its embedder brand, that
+/// constructor's name and the element width in bytes.
 pub struct TypedArrayRow {
     pub(crate) kind: TypedArrayKind,
     pub(crate) native: Native,
+    pub(crate) brand: crate::BuiltinBrand,
     pub(crate) name: &'static str,
+    pub(crate) width: usize,
 }
 
-/// The typed-array kinds, one row each, in [`TypedArrayKind`] order.
-pub const TYPED_ARRAYS: [TypedArrayRow; TypedArrayKind::COUNT] = [
-    TypedArrayRow {
-        kind: TypedArrayKind::Uint8,
-        native: Native::Uint8Array,
-        name: "Uint8Array",
-    },
-    TypedArrayRow {
-        kind: TypedArrayKind::Uint8Clamped,
-        native: Native::Uint8ClampedArray,
-        name: "Uint8ClampedArray",
-    },
-    TypedArrayRow {
-        kind: TypedArrayKind::Uint16,
-        native: Native::Uint16Array,
-        name: "Uint16Array",
-    },
-    TypedArrayRow {
-        kind: TypedArrayKind::Uint32,
-        native: Native::Uint32Array,
-        name: "Uint32Array",
-    },
-    TypedArrayRow {
-        kind: TypedArrayKind::Int8,
-        native: Native::Int8Array,
-        name: "Int8Array",
-    },
-    TypedArrayRow {
-        kind: TypedArrayKind::Int16,
-        native: Native::Int16Array,
-        name: "Int16Array",
-    },
-    TypedArrayRow {
-        kind: TypedArrayKind::Int32,
-        native: Native::Int32Array,
-        name: "Int32Array",
-    },
-    TypedArrayRow {
-        kind: TypedArrayKind::BigInt64,
-        native: Native::BigInt64Array,
-        name: "BigInt64Array",
-    },
-    TypedArrayRow {
-        kind: TypedArrayKind::BigUint64,
-        native: Native::BigUint64Array,
-        name: "BigUint64Array",
-    },
-    TypedArrayRow {
-        kind: TypedArrayKind::Float16,
-        native: Native::Float16Array,
-        name: "Float16Array",
-    },
-    TypedArrayRow {
-        kind: TypedArrayKind::Float32,
-        native: Native::Float32Array,
-        name: "Float32Array",
-    },
-    TypedArrayRow {
-        kind: TypedArrayKind::Float64,
-        native: Native::Float64Array,
-        name: "Float64Array",
-    },
-];
+/// `TYPED_ARRAYS` and the constructor predicate, generated from [`for_each_typed_array`].
+macro_rules! typed_array_rows {
+    ($(($kind:ident, $native:ident, $name:literal, $width:literal)),* $(,)?) => {
+        /// The typed-array kinds, one row each, in [`TypedArrayKind`] order.
+        pub const TYPED_ARRAYS: [TypedArrayRow; TypedArrayKind::COUNT] = [$(
+            TypedArrayRow {
+                kind: TypedArrayKind::$kind,
+                native: Native::$native,
+                brand: crate::BuiltinBrand::$native,
+                name: $name,
+                width: $width,
+            },
+        )*];
+
+        impl Native {
+            /// Whether this is the constructor of one typed-array kind (not `%TypedArray%`).
+            #[inline]
+            pub(crate) const fn is_typed_array_kind_constructor(self) -> bool {
+                matches!(self, $(Self::$native)|*)
+            }
+        }
+    };
+}
+for_each_typed_array!(typed_array_rows);
 
 const _: () = {
     let mut index = 0;
@@ -105,6 +69,10 @@ const _: () = {
         assert!(
             TYPED_ARRAYS[index].kind as usize == index,
             "typed-array rows follow kind order"
+        );
+        assert!(
+            TYPED_ARRAYS[index].width == TYPED_ARRAYS[index].kind.width(),
+            "typed-array row widths match the kind's"
         );
         index += 1;
     }

@@ -65,7 +65,7 @@ impl Vm {
         output: &WireOutput,
         error_root: RootId,
     ) -> Result<(), JsError> {
-        let name_atom = self.intern_atom("name");
+        let name_atom = self.atom.runtime.name;
         let error = self.heap.root_value(error_root).unwrap();
         let name = self.get_property(program, error, name_atom)?;
         let name = self.to_string(program, name)?;

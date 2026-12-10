@@ -167,9 +167,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
         if self.index == self.module.analysis.entry {
             self.entry_edges();
         }
-        if self.kinds.region {
+        if self.kinds.regions.function {
             let mark = self.edge_call(Edge::ArenaMark, &[])[0];
-            let var = self.vars.get(self.b, Key::Mark);
+            let var = self.vars.get(self.b, Key::Mark(None));
             self.b.def_var(var, mark);
         }
         self.environment_record()?;
@@ -202,7 +202,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             .states
             .get(pc)
             .map(std::borrow::Cow::into_owned)
-            .ok_or_else(|| "an unreached instruction".into())
+            .ok_or_else(|| format!("the unreached instruction {pc} of function {}", self.index))
     }
 
     /// What `kinds` reads beside an instruction of this function.

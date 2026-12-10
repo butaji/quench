@@ -71,7 +71,7 @@ impl Vm {
                 self.function_realm(p, target)
             }
             Origin::Own(realm) => Ok(realm),
-            Origin::Revoked => Err(self.type_error(p, "cannot access a revoked proxy".into())),
+            Origin::Revoked => Err(self.revoked_proxy_error(p)),
             Origin::Proxied(target) => self.function_realm(p, target),
             Origin::Current => Ok(self.realm.globals),
         }

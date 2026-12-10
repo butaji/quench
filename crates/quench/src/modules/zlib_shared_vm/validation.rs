@@ -45,18 +45,7 @@ pub(super) fn out_of_range(
     thrown(c, built)
 }
 
-pub(super) fn invalid_type(
-    c: &mut Context<'_>,
-    value: RootId,
-    name: &str,
-    expected: &str,
-) -> RootedError {
-    match crate::modules::util_shared_vm::argument_type_error_with_expected(
-        c, value, name, expected,
-    ) {
-        Ok(error) | Err(error) => error,
-    }
-}
+pub(super) use crate::modules::util_shared_vm::invalid_type;
 
 /// `assert(value, message)` from internal/assert: `ERR_INTERNAL_ASSERTION`.
 pub(super) fn internal_assertion(c: &mut Context<'_>, message: Option<&str>) -> RootedError {

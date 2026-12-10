@@ -224,6 +224,19 @@ pub(crate) fn require_new(c: &mut Context<'_>, name: &str) -> Done {
     Err(c.throw(error))
 }
 
+/// A captured-class constructor called without `new` on a receiver that is not its instance:
+/// the class, for the caller to construct (`if (!(this instanceof C)) return new C(...)`).
+pub(crate) fn needs_new(c: &mut Context<'_>, this: RootId) -> Result<Option<RootId>, RootedError> {
+    if c.new_target_rooted().is_some() {
+        return Ok(None);
+    }
+    let [class] = captures(c)?;
+    if c.is_object_rooted(this)? && c.instance_of_rooted(this, class)? {
+        return Ok(None);
+    }
+    Ok(Some(class))
+}
+
 /// A thrown `TypeError` of `message`, or the error building it raised.
 pub(crate) fn type_error(c: &mut Context<'_>, message: &str) -> RootedError {
     match c.type_error_rooted(message) {

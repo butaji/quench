@@ -4,7 +4,7 @@
 
 use super::stream_shared_vm::{inherit, put_bool};
 use crate::modules::js::node_state;
-use crate::modules::js::{arg, call_method, captures, get, is_undefined, put, Context, Outcome};
+use crate::modules::js::{arg, call_method, get, is_undefined, put, Context, Outcome};
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
 
 const MODULE_CACHE: &str = "\0builtin:tty";
@@ -209,16 +209,7 @@ fn initialize_duplex(
     Ok(())
 }
 
-fn needs_new(c: &mut Context<'_>, this: RootId) -> Result<Option<RootId>, RootedError> {
-    if c.new_target_rooted().is_some() {
-        return Ok(None);
-    }
-    let [class] = captures(c)?;
-    if c.is_object_rooted(this)? && c.instance_of_rooted(this, class)? {
-        return Ok(None);
-    }
-    Ok(Some(class))
-}
+use crate::modules::js::needs_new;
 
 /// `new ReadStream(fd[, options])`.
 pub(crate) fn read_stream(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {

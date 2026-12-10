@@ -57,8 +57,11 @@ impl Emitter<'_, '_> {
                 self.site(self.at)
             );
         }
-        let site = code::constant(self.b, ir::types::I64, restart_site(self.index, self.at));
-        self.edge_call(Edge::Restart, &[site]);
+        // An image with no exact fallback links no restart: a point it traps at is one its solve proved unreached.
+        if super::heap::fallback() {
+            let site = code::constant(self.b, ir::types::I64, restart_site(self.index, self.at));
+            self.edge_call(Edge::Restart, &[site]);
+        }
         code::unreachable(self.b);
     }
 

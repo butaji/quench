@@ -3,53 +3,25 @@
 use super::*;
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, throw_with_code, Plain};
 
-pub(crate) fn getuid(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    #[cfg(unix)]
-    let id = unsafe { libc::getuid() };
-    #[cfg(not(unix))]
-    let id = 0u32;
-    Ok(context.number(id as f64))
+/// `process.getuid()`, `geteuid()`, `getgid()` and `getegid()`: the libc call of the same
+/// name, `0` off Unix.
+macro_rules! id_getter {
+    ($($name:ident),*) => {$(
+        pub(crate) fn $name(
+            context: &mut NativeContext<'_>,
+            _: RootId,
+            _: &[RootId],
+        ) -> Result<RootId, RootedError> {
+            #[cfg(unix)]
+            let id = unsafe { libc::$name() };
+            #[cfg(not(unix))]
+            let id = 0u32;
+            Ok(context.number(id as f64))
+        }
+    )*};
 }
 
-pub(crate) fn geteuid(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    #[cfg(unix)]
-    let id = unsafe { libc::geteuid() };
-    #[cfg(not(unix))]
-    let id = 0u32;
-    Ok(context.number(id as f64))
-}
-
-pub(crate) fn getgid(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    #[cfg(unix)]
-    let id = unsafe { libc::getgid() };
-    #[cfg(not(unix))]
-    let id = 0u32;
-    Ok(context.number(id as f64))
-}
-
-pub(crate) fn getegid(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    #[cfg(unix)]
-    let id = unsafe { libc::getegid() };
-    #[cfg(not(unix))]
-    let id = 0u32;
-    Ok(context.number(id as f64))
-}
+id_getter!(getuid, geteuid, getgid, getegid);
 
 #[derive(Clone, Copy)]
 pub(super) enum CredentialKind {

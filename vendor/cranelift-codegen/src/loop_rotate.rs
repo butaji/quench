@@ -1,4 +1,4 @@
-//! Rotate a comparison-only loop header, retaining its original entry guard.
+//! Rotate a loop header that only compares and branches (or only branches), retaining its original entry guard.
 //! Header values join separately at the body and exit; effects are never copied.
 use crate::{bitset::CompoundBitSet, dominator_tree::DominatorTree,
     flowgraph::ControlFlowGraph, ir::{Block, Function, Inst, InstructionData, Opcode, Value},
@@ -20,12 +20,22 @@ impl Plan {
         // are total and can be copied with the test without moving effects.
         let mut instructions = f.layout.block_insts(header)
             .skip_while(|inst| f.dfg.insts[*inst].opcode() == Opcode::Iconst);
-        let comparison = instructions.next()?;
-        let branch = instructions.next()?;
-        if instructions.next().is_some() || !matches!(f.dfg.insts[comparison], InstructionData::IntCompare { .. }) { return None; }
+        // A header that branches on a value it does not compute (a pointer's
+        // nullness, a flag) has no comparison: its branch alone is copied.
+        let first = instructions.next()?;
+        let comparison = (!matches!(f.dfg.insts[first], InstructionData::Brif { .. })).then_some(first);
+        let branch = match comparison { Some(_) => instructions.next()?, None => first };
+        if instructions.next().is_some() { return None; }
         let InstructionData::Brif { arg, blocks: targets, .. } = f.dfg.insts[branch] else { return None; };
-        let predicate = f.dfg.first_result(comparison);
-        if f.dfg.resolve_aliases(arg) != predicate { return None; }
+        let predicate = match comparison {
+            Some(comparison) => {
+                if !matches!(f.dfg.insts[comparison], InstructionData::IntCompare { .. }) { return None; }
+                let predicate = f.dfg.first_result(comparison);
+                if f.dfg.resolve_aliases(arg) != predicate { return None; }
+                Some(predicate)
+            }
+            None => None,
+        };
         let destinations = targets.map(|target| target.block(&f.dfg.value_lists));
         let body_index = destinations.iter().position(|&block| loops.is_in_loop(block, lp))?;
         let body = destinations[body_index];
@@ -46,7 +56,7 @@ impl Plan {
         let mut escaping = CompoundBitSet::<usize>::with_capacity(f.dfg.num_values());
         for block in f.layout.blocks() { for inst in f.layout.block_insts(block) {
             for value in f.dfg.inst_values(inst).map(|value| f.dfg.resolve_aliases(value)) {
-                if value == predicate && inst != branch { return None; }
+                if Some(value) == predicate && inst != branch { return None; }
                 if !inside.contains(block.index()) && parameters.contains(value.index()) {
                     if !dom.block_dominates(exit, block) { return None; }
                     escaping.insert(value.index());
