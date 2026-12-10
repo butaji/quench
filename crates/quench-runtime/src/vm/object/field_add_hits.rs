@@ -1,6 +1,7 @@
 //! Field add hits: proved adds, transitions into a new shape and wide run layouts.
 
 use super::*;
+use crate::staged::Form;
 
 impl Vm {
     /// The add `cached_field_add_hit` makes for a lane: an ordinary record's cached add,
@@ -129,6 +130,11 @@ impl Vm {
         transition: Transition,
         value: Value,
     ) {
+        // A learned receiver's first add: its values are in its reserved run, not the inline
+        // slots the slot's form names.
+        if self.add_by_reserved_row(record_id, transition, value) {
+            return;
+        }
         // Where slot observation closed the gate but the after-shape's slot already holds the value's
         // type, the observation sees nothing: the same row, gated by the barrier's log alone.
         if self.heap.add_observation_holds(transition.after, usize::from(transition.slot), value)
@@ -165,9 +171,25 @@ impl Vm {
         self.add_by_reserve_or_move(object, record_id, transition, value);
     }
 
-    /// The append into a learned receiver's reserved run, else the add that moves the run
-    /// (`Heap::record_property_add_moving`) and reserves the size the shape tree predicts for it,
-    /// so the object's next adds append in place rather than move it again.
+    /// The staged add row (`concrete_add_property`) into the run reserved for a learned receiver
+    /// (`Heap::reserve_receiver_run`), whose reservation has the room the slot's own form
+    /// (`Transition::form`) cannot promise: a flat store and the after-layout's id, as every row
+    /// add makes, where the append would derive the record's layout again. `false` changes
+    /// nothing: no reservation's room, or a row that declines.
+    #[inline(always)]
+    fn add_by_reserved_row(&mut self, record_id: u32, transition: Transition, value: Value) -> bool {
+        self.heap
+            .record_admits_reserved_append(record_id, usize::from(transition.slot))
+            // SAFETY: `record_id` names the live record the caller admitted; the row proves the rest.
+            && unsafe {
+                concrete_add_property(&mut self.heap, record_id, transition, Form::Arena, value)
+            }
+    }
+
+    /// The append into a learned receiver's reserved run, by the row where it admits the add,
+    /// else the add that moves the run (`Heap::record_property_add_moving`) and reserves the size
+    /// the shape tree predicts for it, so the object's next adds append in place rather than move
+    /// it again.
     fn add_by_reserve_or_move(
         &mut self,
         object: Value,
@@ -176,9 +198,10 @@ impl Vm {
         value: Value,
     ) {
         let (slot, shape) = (usize::from(transition.slot), transition.after);
-        if self
-            .heap
-            .record_property_append_reserved(record_id, slot, value, shape)
+        if self.add_by_reserved_row(record_id, transition, value)
+            || self
+                .heap
+                .record_property_append_reserved(record_id, slot, value, shape)
         {
             return;
         }

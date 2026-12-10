@@ -189,6 +189,14 @@ impl Heap {
         true
     }
 
+    /// Whether object record `record_id`, which admits a cached add, keeps its values in the run
+    /// reserved for it with room for one at `slot` (`Object::admits_reserved_append`).
+    #[inline(always)]
+    pub(crate) fn record_admits_reserved_append(&self, record_id: u32, slot: usize) -> bool {
+        self.object_record_by_id(record_id)
+            .admits_reserved_append(&self.properties, slot)
+    }
+
     /// The cached add of `value` at `slot` to object record `record_id`, moving to `shape`, into
     /// the run reserved for it (`reserve_receiver_run`, `Object::admits_reserved_append`): the
     /// store alone, where `record_property_append_plain` would find no room. A store the write

@@ -128,9 +128,6 @@ pub(super) const LEARNED_RECEIVER_ENTRIES: usize = 64;
 /// The most values a learned receiver's run is reserved for; a constructor that adds more grows
 /// past it as before.
 const LEARNED_SLOTS_MAX: usize = 32;
-/// The receivers each young cycle samples per `new.target` before its count holds for the rest
-/// of the cycle.
-const LEARNED_SAMPLES: u8 = 4;
 
 /// What the receivers of constructions with `new_target` reached (the module's slack tracking):
 /// the storage length `slots` they reach, sampled `samples` times this young cycle from the
@@ -276,7 +273,7 @@ impl Vm {
     ) -> bool {
         let index = LearnedReceiver::index(new_target);
         let mut entry = self.call.learned_receivers[index];
-        if entry.new_target != new_target || entry.samples < LEARNED_SAMPLES {
+        if entry.new_target != new_target || entry.samples < super::tier_policy::LEARNED_RECEIVER_SAMPLES {
             entry = self.sample_learned_receiver(index, this, new_target);
         }
         let slots = usize::from(entry.slots);

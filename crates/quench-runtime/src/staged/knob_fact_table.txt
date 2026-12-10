@@ -110,6 +110,7 @@ tier LANE_ENTRY_MIN_CALL_RUN readers=crates/quench-runtime-engine/src/dispatch_f
 tier LANE_ENTRY_MIN_RUN readers=crates/quench-runtime-engine/src/dispatch_fast.rs,crates/quench-runtime-engine/src/dispatch_fast/lane_view_derivation/passes.rs writers=crates/quench-runtime/src/vm/tier_policy.rs
 tier LANE_VIEW_DEFERRED_RUNS readers=crates/quench-runtime/src/vm/program_store.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier LANE_VIEW_LOOP_PAYBACK readers=crates/quench-runtime/src/vm/dispatch_frame.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
+tier LEARNED_RECEIVER_SAMPLES readers=crates/quench-runtime/src/vm/preshaped_receiver.rs writers=crates/quench-runtime/src/vm/tier_policy.rs
 tier LOOP_BODY_ATTEMPTS readers=crates/quench-runtime-engine/src/dispatch_fast/loop_body.rs writers=crates/quench-runtime/src/vm/tier_policy.rs
 tier LOOP_BODY_KEEP_SHARE readers=crates/quench-runtime-engine/src/dispatch_fast/loop_body.rs writers=crates/quench-runtime/src/vm/tier_policy.rs
 tier LOOP_BODY_REOPTIMIZE readers=crates/quench-runtime-engine/src/dispatch_fast/loop_body.rs writers=crates/quench-runtime/src/vm/tier_policy.rs
