@@ -141,11 +141,8 @@ fn mark_dead(nodes: &mut [Node], phis: &[(u16, Arg)], temps: &[(u16, Arg)], stor
         );
     }
     for (index, node) in nodes.iter_mut().enumerate() {
-        node.dead = !live.contains(index)
-            && matches!(
-                node.op,
-                NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_) | NodeOp::Iota { .. }
-            );
+        node.dead =
+            !live.contains(index) && matches!(node.op, NodeOp::Number(_) | NodeOp::Iota { .. });
     }
 }
 

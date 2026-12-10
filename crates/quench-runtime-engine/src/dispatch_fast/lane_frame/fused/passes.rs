@@ -19,8 +19,6 @@ pub(crate) use pairs::fuse_rows;
 /// The offset from a pair's (or a chain link's) first record to the record after its second one: the
 /// record whose liveness (`masks.get`) proves the pair's register dead.
 const AFTER_PAIR: usize = 2;
-/// The `EQUALITY_FORMS` form of a fixed equality whose right operand is a constant that is no int32.
-const EQUALITY_CONSTANT_FORM: u8 = 2;
 /// A window pair's install entry: its two row tests, the direction test of its second row, and its two window records.
 type WindowPair = (
     fn(*const ()) -> bool,
@@ -42,12 +40,3 @@ type FusedPair = (
 /// A chain's install entry: its link row tests, its length, its record handler, its raw-eligible and keyed link masks,
 /// and its last row.
 type ChainRow = ([fn(*const ()) -> bool; 4], usize, Handler, u8, u8, u16);
-
-/// `chains!` index `chain` within `staged::FUSED_CHAINS` (past its end, entry 0 again).
-const fn chain_index(chain: usize) -> usize {
-    if chain < quench_runtime::staged::FUSED_CHAINS.len() {
-        chain
-    } else {
-        0
-    }
-}

@@ -1,8 +1,52 @@
-//! The staged row macros: `row_step`, the target run macros and `row_decode`.
+//! The staged row macros: `row_step` and the target run macros.
 
-/// `staged::step` of opcode `$op`'s row, compiled as only the part the row reaches
-/// (`staged::row_step`): each family is an `if const` branch, which rustc compiles only when taken.  // AUDIT(TOD-2539 #22) open work order (do it, then delete this comment; never delete it unfixed): Merge row_step and row_decode into one staged-row macro that reads Decoder once; delete the duplicate Decoder matches.
+/// `staged::step` of opcode `$op`'s row (`staged::row_step`), and decoder dispatch from the same
+/// `Decoder` table: each family is an `if const` branch, which rustc compiles only when taken.
+/// - `row_step!(decode $op, $flag, $fields)` decodes `$fields` via the opcode's staged `Decoder`;
+/// - `row_step!($op, $stage, $frame, $operation)` steps a decoded operation.
 macro_rules! row_step {
+    (decode $op:ident, $flag:expr, $fields:ident) => {{
+        use quench_runtime::bytecode::Decoder as D;
+        if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(D::Flow)) } {
+            Operation::decode_flow($fields, quench_runtime::staged::DecodeContext::EMPTY)
+        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(D::Local)) } {
+            Operation::decode_local(quench_runtime::staged::Fields::wide($fields))
+        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(D::Value)) } {
+            Operation::decode_value(quench_runtime::staged::Fields::wide($fields))
+        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(D::Generic)) } {
+            Operation::decode_generic(quench_runtime::staged::Fields::wide($fields))
+        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(D::WasmInt)) } {
+            Operation::decode_wasm_int(quench_runtime::staged::Fields::wide($fields))
+        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(D::WasmJump)) } {
+            Operation::decode_wasm_jump(quench_runtime::staged::Fields::wide($fields))
+        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(D::Names)) } {
+            Operation::decode_names(quench_runtime::staged::Fields::wide($fields))
+        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(D::Element)) } {
+            Operation::decode_element(quench_runtime::staged::Fields::wide($fields))
+        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(D::WasmFloat)) } {
+            Operation::decode_wasm_float(quench_runtime::staged::Fields::wide($fields))
+        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(D::WasmState)) } {
+            Operation::decode_wasm_state($fields, quench_runtime::staged::DecodeContext::EMPTY)
+        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(D::WasmMemory)) } {
+            Operation::decode_wasm_access($fields, quench_runtime::staged::DecodeContext::EMPTY)
+        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(D::WasmVector)) } {
+            Operation::decode_wasm_vector($fields, quench_runtime::staged::DecodeContext::EMPTY)
+        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(D::Property)) } {
+            // A named read, a named store or `delete` (`f5df21c6c1`): without it every GetField row
+            // decoded to nothing and left for the general step.
+            Operation::decode_property(quench_runtime::staged::Fields::wide($fields))
+        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(D::Literal)) } {
+            Operation::decode_literal(quench_runtime::staged::Fields::wide($fields), ())
+        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(D::Lane)) } {
+            Operation::decode_lane(quench_runtime::staged::Fields::wide($fields))
+        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(D::Proved)) } {
+            // A by-name load's proof of its global is the lane's own binding (`row_frame`), so the
+            // proof is the unit.
+            Operation::decode_load_name(quench_runtime::staged::Fields::wide($fields), ())
+        } else {
+            None
+        }
+    }};
     ($op:expr, $stage:expr, $frame:expr, $operation:expr) => {{
         use quench_runtime::staged::RowStep as R;
         if const { matches!(quench_runtime::staged::row_step($op), R::Flow) } { quench_runtime::staged::step_flow($stage, $frame, $operation) }
@@ -36,45 +80,45 @@ macro_rules! target_prefix_row {
         let prefix_i = unsafe { &*$at };
         // The prefix at flag `$flag`.
         macro_rules! prefix_at {
-            ($flag:expr) => {{
-                let fields = LaneFields::<$prefix, { $flag }>(prefix_i);
-                let Some(operation) = row_decode!($prefix, { $flag }, fields) else {
-                    sibling!(general_step_in_lane, $r, $at, $carried)
-                };
-                let mut stage = Concrete::new(std::ptr::null());
-                let mut frame =
-                    row_frame::<$prefix, ACC_NONE, { $flag }>($cx, $r, $at, prefix_i, $carried);
-                match row_step!(
-                    LaneFields::<$prefix>::OPCODE,
-                    &mut stage,
-                    &mut frame,
-                    operation
-                ) {
-                    Step::Value(value) => {
-                        if const {
-                            !quench_runtime::staged::row_writes_result(
-                                LaneFields::<$prefix>::OPCODE,
-                            )
-                        } {
-                            $r.set(prefix_i.a, Value::from_bits(value));
+                ($flag:expr) => {{
+                    let fields = LaneFields::<$prefix, { $flag }>(prefix_i);
+                    let Some(operation) = row_step!(decode $prefix, { $flag }, fields) else {
+                        sibling!(general_step_in_lane, $r, $at, $carried)
+                    };
+                    let mut stage = Concrete::new(std::ptr::null());
+                    let mut frame =
+                        row_frame::<$prefix, ACC_NONE, { $flag }>($cx, $r, $at, prefix_i, $carried);
+                    match row_step!(
+                        LaneFields::<$prefix>::OPCODE,
+                        &mut stage,
+                        &mut frame,
+                        operation
+                    ) {
+                        Step::Value(value) => {
+                            if const {
+                                !quench_runtime::staged::row_writes_result(
+                                    LaneFields::<$prefix>::OPCODE,
+                                )
+                            } {
+                                $r.set(prefix_i.a, Value::from_bits(value));
+                            }
+                            if const { row_produces(LaneFields::<$prefix>::OPCODE) } {
+                                $carried = Carried {
+                                    acc: Slot::of(Value::from_bits(value)),
+                                    ..$carried
+                                };
+                            }
+                            $at = following($at);
                         }
-                        if const { row_produces(LaneFields::<$prefix>::OPCODE) } {
-                            $carried = Carried {
-                                acc: Slot::of(Value::from_bits(value)),
-                                ..$carried
-                            };
-                        }
-                        $at = following($at);
+                        Step::Control(_) | Step::Unresolved => sibling!(
+                            const { row_miss::<{ $flag }>(LaneFields::<$prefix>::OPCODE) },
+                            $r,
+                            $at,
+                            $carried
+                        ),
                     }
-                    Step::Control(_) | Step::Unresolved => sibling!(
-                        const { row_miss::<{ $flag }>(LaneFields::<$prefix>::OPCODE) },
-                        $r,
-                        $at,
-                        $carried
-                    ),
-                }
-            }};
-        }
+                }};
+            }
         if const { LaneFields::<$prefix>::FLAG_ROLE } {
             if prefix_i.imm() != 0 {
                 prefix_at!(FLAG_SET)
@@ -109,7 +153,7 @@ macro_rules! target_test {
         }
         let fields = LaneFields::<$test, { FLAG_UNREAD }>($test_i);
         let held: Option<u64> = $held;
-        let decoded = match ($comparison, row_decode!($test, { FLAG_UNREAD }, fields)) {
+        let decoded = match ($comparison, row_step!(decode $test, { FLAG_UNREAD }, fields)) {
             // A held value reads as the constant zero for the left operand of the comparison.
             (Some(comparison), decoded) => quench_runtime::staged::meaning_fast::compare_jump_with(
                 decoded,
@@ -176,7 +220,7 @@ macro_rules! target_run {
     (@rare dispatch, $cx:ident, $r:ident, $at:ident, $c:ident) => { { std::hint::cold_path(); next!($cx, $r, $at, $c) } };
     ($cx:ident, $r:ident, $ip:ident, $carried:ident, $prefix:ident, $copy:ident, $test:ident) => { target_run!($cx, $r, $ip, $carried, $prefix, $copy, $test, 0, none, inline) };
     // `$cmp`, where not 0, is the test's comparison and operand form fixed at install
-    // (`target_comparison`): the arm runs that test alone, with no switch on the record's operator.
+    // (`ComparisonCode::target`): the arm runs that test alone, with no switch on the record's operator.
     ($cx:ident, $r:ident, $ip:ident, $carried:ident, $prefix:ident, $copy:ident, $test:ident, $cmp:expr) => { target_run!($cx, $r, $ip, $carried, $prefix, $copy, $test, $cmp, none) };
     // `$held`, where given, is the int32 the test's left register holds, which the run just wrote
     // (`PROVEN_STEP`): with no load or tag test, a register-register test reads it as its record's
@@ -202,11 +246,11 @@ macro_rules! target_run {
         let test_i = unsafe { &*at };
         // The test at comparison `$comparison` (`Some`, a constant of the arm), or `None`, the record's own comparison (`target_test`).
         macro_rules! test_run { ($comparison:expr, $constant:expr) => { target_test!($cx, $r, at, test_i, carried, $test, $comparison, $constant, target_run!(@held $held)) }; }
-        if const { $test == quench_runtime::staged::COMPARE_JUMP_ROW && $cmp != 0 && target_comparison_of($cmp).1 } {
+        if const { $test == quench_runtime::staged::COMPARE_JUMP_ROW && $cmp != 0 && ComparisonCode::from_target_code($cmp).is_constant() } {
             let held: Option<u64> = target_run!(@held $held);
             if let Some(word) = held {
                 // The test jumps where its comparison fails (`Operation::decode_compare`).
-                if int32_comparison_holds(const { target_comparison_of($cmp).0 }, word as u32 as i32, (word >> EQUALITY_IMMEDIATE_SHIFT) as u32 as i32) {
+                if int32_comparison_holds(const { ComparisonCode::from_target_code($cmp).operator }, word as u32 as i32, (word >> EQUALITY_IMMEDIATE_SHIFT) as u32 as i32) {
                     next!($cx, $r, following(at), carried)
                 }
                 // SAFETY: `at` is the test's record, a validated record of the view.
@@ -215,8 +259,8 @@ macro_rules! target_run {
             }
         }
         if const { $test == quench_runtime::staged::COMPARE_JUMP_ROW && $cmp != 0 } {
-            let (operator, constant) = const { target_comparison_of($cmp) };
-            test_run!(Some(Comparison::of_operator(operator)), Some(constant))
+            let cmp = const { ComparisonCode::from_target_code($cmp) };
+            test_run!(Some(Comparison::of_operator(cmp.operator)), Some(cmp.is_constant()))
         }
         if const { $test == quench_runtime::staged::COMPARE_JUMP_ROW } {
             // A loop's test is almost always a relation or a strict equality over a register and a register or a constant: its
@@ -228,123 +272,4 @@ macro_rules! target_run {
         }
         test_run!(None::<Comparison>, None::<bool>)
     }};
-}
-/// Opcode `$op`'s staged operation decoded from `$fields` by its row family's one decoder. Each
-/// decoder is an `if const` branch: rustc compiles only the taken one (it compiles every arm of a
-/// `match` on a constant).  // AUDIT(TOD-2539 #22) open work order (do it, then delete this comment; never delete it unfixed): Fold this into row_step as one macro keyed on the staged Decoder; delete the separate decode arm list.
-macro_rules! row_decode {
-    ($op:ident, $flag:expr, $fields:ident) => {
-        if const {
-            matches!(
-                LaneFields::<$op, $flag>::OPCODE.staged(),
-                Some(quench_runtime::bytecode::Decoder::Flow)
-            )
-        } {
-            Operation::decode_flow($fields, quench_runtime::staged::DecodeContext::EMPTY)
-        } else if const {
-            matches!(
-                LaneFields::<$op, $flag>::OPCODE.staged(),
-                Some(quench_runtime::bytecode::Decoder::Local)
-            )
-        } {
-            Operation::decode_local(quench_runtime::staged::Fields::wide($fields))
-        } else if const {
-            matches!(
-                LaneFields::<$op, $flag>::OPCODE.staged(),
-                Some(quench_runtime::bytecode::Decoder::Value)
-            )
-        } {
-            Operation::decode_value(quench_runtime::staged::Fields::wide($fields))
-        } else if const {
-            matches!(
-                LaneFields::<$op, $flag>::OPCODE.staged(),
-                Some(quench_runtime::bytecode::Decoder::Generic)
-            )
-        } {
-            Operation::decode_generic(quench_runtime::staged::Fields::wide($fields))
-        } else if const {
-            matches!(
-                LaneFields::<$op, $flag>::OPCODE.staged(),
-                Some(quench_runtime::bytecode::Decoder::WasmInt)
-            )
-        } {
-            Operation::decode_wasm_int(quench_runtime::staged::Fields::wide($fields))
-        } else if const {
-            matches!(
-                LaneFields::<$op, $flag>::OPCODE.staged(),
-                Some(quench_runtime::bytecode::Decoder::Names)
-            )
-        } {
-            Operation::decode_names(quench_runtime::staged::Fields::wide($fields))
-        } else if const {
-            matches!(
-                LaneFields::<$op, $flag>::OPCODE.staged(),
-                Some(quench_runtime::bytecode::Decoder::Element)
-            )
-        } {
-            Operation::decode_element(quench_runtime::staged::Fields::wide($fields))
-        } else if const {
-            matches!(
-                LaneFields::<$op, $flag>::OPCODE.staged(),
-                Some(quench_runtime::bytecode::Decoder::WasmFloat)
-            )
-        } {
-            Operation::decode_wasm_float(quench_runtime::staged::Fields::wide($fields))
-        } else if const {
-            matches!(
-                LaneFields::<$op, $flag>::OPCODE.staged(),
-                Some(quench_runtime::bytecode::Decoder::WasmState)
-            )
-        } {
-            Operation::decode_wasm_state($fields, quench_runtime::staged::DecodeContext::EMPTY)
-        } else if const {
-            matches!(
-                LaneFields::<$op, $flag>::OPCODE.staged(),
-                Some(quench_runtime::bytecode::Decoder::WasmMemory)
-            )
-        } {
-            Operation::decode_wasm_access($fields, quench_runtime::staged::DecodeContext::EMPTY)
-        } else if const {
-            matches!(
-                LaneFields::<$op, $flag>::OPCODE.staged(),
-                Some(quench_runtime::bytecode::Decoder::WasmVector)
-            )
-        } {
-            Operation::decode_wasm_vector($fields, quench_runtime::staged::DecodeContext::EMPTY)
-        } else if const {
-            matches!(
-                LaneFields::<$op, $flag>::OPCODE.staged(),
-                Some(quench_runtime::bytecode::Decoder::Property)
-            )
-        } {
-            // A named read, a named store or `delete` (`f5df21c6c1`): without it every GetField row
-            // decoded to nothing and left for the general step.
-            Operation::decode_property(quench_runtime::staged::Fields::wide($fields))
-        } else if const {
-            matches!(
-                LaneFields::<$op, $flag>::OPCODE.staged(),
-                Some(quench_runtime::bytecode::Decoder::Literal)
-            )
-        } {
-            Operation::decode_literal(quench_runtime::staged::Fields::wide($fields), ())
-        } else if const {
-            matches!(
-                LaneFields::<$op, $flag>::OPCODE.staged(),
-                Some(quench_runtime::bytecode::Decoder::Lane)
-            )
-        } {
-            Operation::decode_lane(quench_runtime::staged::Fields::wide($fields))
-        } else if const {
-            matches!(
-                LaneFields::<$op, $flag>::OPCODE.staged(),
-                Some(quench_runtime::bytecode::Decoder::Proved)
-            )
-        } {
-            // A by-name load's proof of its global is the lane's own binding (`row_frame`), so the
-            // proof is the unit.
-            Operation::decode_load_name(quench_runtime::staged::Fields::wide($fields), ())
-        } else {
-            None
-        }
-    };
 }

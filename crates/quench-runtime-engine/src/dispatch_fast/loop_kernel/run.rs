@@ -142,7 +142,7 @@ impl LoopKernel {
                     .iter_mut()
                     .enumerate()
                     .for_each(|(k, o)| *o = self.index(state, index, done + k as u64) as f64),
-                NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_) => {}
+                NodeOp::Number(_) => {}
             }
         }
         self.operators(state, scratch, len);

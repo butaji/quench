@@ -163,7 +163,7 @@ pub(super) fn fuse(
             iotas.push((n, index));
             true
         }
-        NodeOp::Bits(op) if !node.hoisted => {
+        NodeOp::Number(quench_runtime::staged::BinaryClass::Bitwise(op)) if !node.hoisted => {
             fuse_bitwise(shape, side, n, op, (node.a, node.b), iotas, fused)
         }
         _ => false,
