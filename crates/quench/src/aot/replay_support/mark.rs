@@ -2,10 +2,10 @@
 //! the heap's pages to every object they reach. A word marks the object it points at or into, once, and pushes an
 //! object that may hold pointers onto the mark stack, so each object is read once.
 
-use super::cells::{cut, RECIPROCAL_SHIFT};
+use super::cells::{RECIPROCAL_SHIFT, cut};
 use super::{
-    Heap, BITMAP_WORD_BITS, CLASSES, ENTRY_WORDS, PAGE_LARGE, PAGE_LARGE_BYTES, PAGE_SHIFT, PAGE_SPANNED, WORD_BYTES,
-    WORD_SHIFT,
+    BITMAP_WORD_BITS, CLASSES, ENTRY_WORDS, Heap, PAGE_LARGE, PAGE_LARGE_BYTES, PAGE_SHIFT,
+    PAGE_SPANNED, WORD_BYTES, WORD_SHIFT,
 };
 
 impl Heap {

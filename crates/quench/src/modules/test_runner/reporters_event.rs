@@ -4,7 +4,7 @@ use super::*;
 
 /// One test event, as the reporter consumes it.
 pub(super) enum Event {
-    Report(TestReport),
+    Report(Box<TestReport>),
     Subtest { nesting: usize, name: String },
     Plan { nesting: usize, count: f64 },
     Diagnostic { nesting: usize, message: String },
@@ -23,8 +23,8 @@ pub(super) fn parse(c: &mut Context<'_>, event: RootId) -> Result<Event, RootedE
     }
     let nesting = number_of(c, data, "nesting")?.unwrap_or(0.0) as usize;
     Ok(match kind.as_str() {
-        "test:pass" => Event::Report(report(c, data, true, nesting)?),
-        "test:fail" => Event::Report(report(c, data, false, nesting)?),
+        "test:pass" => Event::Report(Box::new(report(c, data, true, nesting)?)),
+        "test:fail" => Event::Report(Box::new(report(c, data, false, nesting)?)),
         "test:start" => Event::Subtest {
             nesting,
             name: text_of(c, data, "name")?.unwrap_or_default(),

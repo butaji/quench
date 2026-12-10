@@ -207,8 +207,7 @@ pub(in crate::aot::residual) fn numeric_pair(operator: u32, left: &Val, right: &
         };
         return (convert(left), convert(right));
     }
-    let present =
-        |kind: &Val, other: &Val| checked_present(operator, kind, other).unwrap_or(*kind);
+    let present = |kind: &Val, other: &Val| checked_present(operator, kind, other).unwrap_or(*kind);
     let (left, right) = (present(left, right), present(right, left));
     let (left, right) = (numeric(operator, &left), numeric(operator, &right));
     (

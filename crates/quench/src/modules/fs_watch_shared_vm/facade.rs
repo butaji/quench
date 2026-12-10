@@ -2,7 +2,7 @@
 //! `FSWatcher`) and the adapters that route their methods to the host operations, which
 //! take the receiver as their first argument.
 
-use crate::modules::js::{get, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, get, put};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "facade/recursive_class.rs"]
@@ -264,7 +264,6 @@ fn make_iterator_function(
 }
 
 /// The `Map` methods and the `path` functions the recursive watcher reads from the API.
-
 fn promise_api(c: &mut Context<'_>) -> Outcome {
     let api = c.object_rooted()?;
     let global = c.global_root()?;

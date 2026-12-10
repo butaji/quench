@@ -206,7 +206,7 @@ fn unbound_atoms(program: &quench_runtime::ResidualProgram) -> Vec<u32> {
     read.dedup();
     let names: Vec<&str> = read
         .iter()
-        .filter_map(|atom| program.atoms.get(*atom as usize).map(|name| name))
+        .filter_map(|atom| program.atoms.get(*atom as usize))
         .collect();
     let unbound = unbound(&names);
     read.iter()

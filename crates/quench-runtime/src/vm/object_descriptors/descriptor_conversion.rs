@@ -18,7 +18,7 @@ impl Vm {
     }
 
     #[quench_macros::test_visible]
-    pub(in crate::vm) fn to_property_descriptor(
+    pub(in crate::vm) fn property_descriptor_fields(
         &mut self,
         p: &ResidualProgram,
         descriptor: Value,
@@ -184,7 +184,7 @@ impl Vm {
         descriptor: DescriptorFields<Value>,
     ) -> Result<Value, JsError> {
         let accessor = descriptor.has_accessor_fields();
-        self.from_property_descriptor(DescriptorFields::<Value> {
+        self.descriptor_object_of(DescriptorFields::<Value> {
             value: (!accessor).then_some(descriptor.value.unwrap_or(Value::UNDEFINED)),
             writable: (!accessor).then_some(descriptor.writable.unwrap_or(false)),
             enumerable: Some(descriptor.enumerable.unwrap_or(false)),
@@ -195,7 +195,7 @@ impl Vm {
     }
 
     #[quench_macros::test_visible]
-    pub(in crate::vm) fn from_property_descriptor(
+    pub(in crate::vm) fn descriptor_object_of(
         &mut self,
         record: DescriptorFields<Value>,
     ) -> Result<Value, JsError> {
@@ -216,7 +216,7 @@ impl Vm {
     }
 
     /// Sets each present field of the rooted `record` as a property of the object rooted
-    /// `descriptor`, in `from_property_descriptor`'s order, and returns that object.
+    /// `descriptor`, in `descriptor_object_of`'s order, and returns that object.
     fn write_descriptor_fields(
         &mut self,
         record: &DescriptorFields<RootId>,
@@ -243,7 +243,7 @@ impl Vm {
         Ok(self.heap.root_value(descriptor).unwrap())
     }
 
-    /// The keys and values of a complete descriptor's literal, in `from_property_descriptor`'s
+    /// The keys and values of a complete descriptor's literal, in `descriptor_object_of`'s
     /// order: an accessor's `get` and `set`, or a data descriptor's `value` and `writable`, then
     /// `enumerable` and `configurable`.
     fn property_descriptor_literal(
@@ -283,7 +283,7 @@ impl Vm {
     }
 
     /// FromPropertyDescriptor of a property's complete descriptor: a data or an accessor
-    /// descriptor's four fields, in `from_property_descriptor`'s order, made in one allocation
+    /// descriptor's four fields, in `descriptor_object_of`'s order, made in one allocation
     /// of their literal shape, as every one of them has the same keys.
     pub(super) fn property_descriptor_object(
         &mut self,

@@ -414,6 +414,20 @@ fn convert_through_icu(to: &Converter, from_name: &str, bytes: &[u8]) -> Result<
         .checked_mul(maximum as usize)
         .ok_or(ILLEGAL_ARGUMENT)?;
     let mut output = vec![0_u8; capacity.max(1)];
+    let written = convert_into(to, &source_converter, bytes, &mut output, capacity)?;
+    output.truncate(written);
+    Ok(output)
+}
+
+/// Runs one ICU `convert_ex` into `output`, whose first `capacity` bytes are the target bound.
+/// Returns the number of bytes written.
+fn convert_into(
+    to: &Converter,
+    source_converter: &Handle,
+    bytes: &[u8],
+    output: &mut [u8],
+    capacity: usize,
+) -> Result<usize, i32> {
     let begin = output.as_mut_ptr().cast::<c_char>();
     let mut target = begin;
     let mut source = bytes.as_ptr().cast();
@@ -441,9 +455,7 @@ fn convert_through_icu(to: &Converter, from_name: &str, bytes: &[u8]) -> Result<
         return Err(status);
     }
     // SAFETY: successful ICU conversion leaves target within this allocation.
-    let written = unsafe { target.offset_from(begin) } as usize;
-    output.truncate(written);
-    Ok(output)
+    Ok(unsafe { target.offset_from(begin) } as usize)
 }
 
 /// Conversions Node performs without ICU; `None` when ICU is needed.

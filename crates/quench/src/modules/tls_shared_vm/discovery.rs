@@ -85,6 +85,35 @@ pub(crate) fn ca_certificates(
     if is_set_default {
         return set_default_ca_certificates(context, args.get(1).copied());
     }
+    let kind = requested_kind(context, args)?;
+    let use_system = args
+        .get(1)
+        .and_then(|value| context.rooted_value(*value))
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
+    if kind == "default" {
+        if let Some(certificates) = configured_defaults(context) {
+            return certificate_array(context, &certificates);
+        }
+    }
+    let mut certificates = Vec::new();
+    if matches!(kind.as_str(), "default" | "bundled") {
+        certificates.extend(bundled_certificates());
+    }
+    if kind == "system" || (kind == "default" && use_system) {
+        certificates.extend(system_certificates());
+    }
+    if matches!(kind.as_str(), "default" | "extra") {
+        certificates.extend(extra_certificates_pem());
+    }
+    certificate_array(context, &certificates)
+}
+
+/// The `type` argument of `getCACertificates`, which must name one of the four stores.
+fn requested_kind(
+    context: &mut quench_runtime::NativeContext<'_>,
+    args: &[quench_runtime::RootId],
+) -> Result<String, quench_runtime::RootedError> {
     let kind = if let Some(value) = args.first() {
         context.string_text(*value)?
     } else {
@@ -110,66 +139,56 @@ pub(crate) fn ca_certificates(
         )?;
         return Err(context.throw(error));
     }
+    Ok(kind)
+}
 
-    let use_system = args
-        .get(1)
-        .and_then(|value| context.rooted_value(*value))
-        .and_then(|value| value.as_bool())
-        .unwrap_or(false);
-    if kind == "default" {
-        let defaults = node_state(context)
-            .borrow()
-            .tls_contexts
-            .default_ca_certificates
-            .clone();
-        if let Some(certificates) = defaults {
-            let values = certificates
-                .iter()
-                .map(|certificate| context.string_rooted(certificate))
-                .collect::<Vec<_>>();
-            return context.array_rooted(&values);
-        }
-    }
-    let system_certificates = || -> Vec<String> {
-        for path in [
-            "/etc/ssl/cert.pem",
-            "/etc/ssl/certs/ca-certificates.crt",
-            "/etc/pki/tls/certs/ca-bundle.crt",
-        ] {
-            let Ok(bytes) = std::fs::read(path) else {
-                continue;
-            };
-            if let Ok(certificates) = openssl::x509::X509::stack_from_pem(&bytes) {
-                return certificates
-                    .iter()
-                    .filter_map(|certificate| certificate.to_pem().ok())
-                    .filter_map(|pem| String::from_utf8(pem).ok())
-                    .collect();
-            }
-        }
-        Vec::new()
-    };
-    let mut certificates = Vec::new();
-    if matches!(kind.as_str(), "default" | "bundled") {
-        certificates.extend(
-            include_str!("bundled-roots.pem")
-                .split_inclusive("-----END CERTIFICATE-----")
-                .map(str::trim)
-                .filter(|pem| !pem.is_empty())
-                .map(str::to_owned),
-        );
-    }
-    if kind == "system" || (kind == "default" && use_system) {
-        certificates.extend(system_certificates());
-    }
-    if matches!(kind.as_str(), "default" | "extra") {
-        certificates.extend(extra_certificates_pem());
-    }
+/// The CA set installed with `setDefaultCACertificates`, if any.
+fn configured_defaults(context: &mut quench_runtime::NativeContext<'_>) -> Option<Vec<String>> {
+    node_state(context)
+        .borrow()
+        .tls_contexts
+        .default_ca_certificates
+        .clone()
+}
+
+fn certificate_array(
+    context: &mut quench_runtime::NativeContext<'_>,
+    certificates: &[String],
+) -> Result<quench_runtime::RootId, quench_runtime::RootedError> {
     let values = certificates
         .iter()
         .map(|certificate| context.string_rooted(certificate))
         .collect::<Vec<_>>();
     context.array_rooted(&values)
+}
+
+fn bundled_certificates() -> impl Iterator<Item = String> {
+    include_str!("bundled-roots.pem")
+        .split_inclusive("-----END CERTIFICATE-----")
+        .map(str::trim)
+        .filter(|pem| !pem.is_empty())
+        .map(str::to_owned)
+}
+
+/// The first readable system bundle, as PEM certificates.
+fn system_certificates() -> Vec<String> {
+    for path in [
+        "/etc/ssl/cert.pem",
+        "/etc/ssl/certs/ca-certificates.crt",
+        "/etc/pki/tls/certs/ca-bundle.crt",
+    ] {
+        let Ok(bytes) = std::fs::read(path) else {
+            continue;
+        };
+        if let Ok(certificates) = openssl::x509::X509::stack_from_pem(&bytes) {
+            return certificates
+                .iter()
+                .filter_map(|certificate| certificate.to_pem().ok())
+                .filter_map(|pem| String::from_utf8(pem).ok())
+                .collect();
+        }
+    }
+    Vec::new()
 }
 
 fn set_default_ca_certificates(

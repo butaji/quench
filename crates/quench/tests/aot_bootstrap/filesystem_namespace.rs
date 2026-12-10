@@ -60,7 +60,7 @@ fn compile_command_freezes_fs_namespace_directory_and_glob_policies() {
     assert_fs_final_state(&data);
 }
 
-fn assert_fs_final_state(data: &std::path::PathBuf) {
+fn assert_fs_final_state(data: &std::path::Path) {
     use std::fs;
     assert_eq!(fs::read_to_string(data.join("héllo.txt")).unwrap(), "one");
     assert_eq!(

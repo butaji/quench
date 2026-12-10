@@ -103,6 +103,25 @@ impl Vm {
             executing,
             inline_calls,
         );
+        // SAFETY: as `drive_frame_lane`, the view outlives the run.
+        unsafe { self.drive_frame_lane(start, entered, frame, view, registers, pc) }
+    }
+
+    /// Drives the lane run `start` of `frame` from `pc`, and returns the PC it stops at in `view`.
+    ///
+    /// # Safety
+    ///
+    /// `view` must be the live lane view of `start`, which outlives the run.
+    #[inline(always)]
+    unsafe fn drive_frame_lane(
+        &mut self,
+        start: LaneStart<'_>,
+        entered: LaneFloor,
+        frame: &mut usize,
+        view: &LaneView,
+        registers: Registers,
+        pc: usize,
+    ) -> usize {
         let mut context = self.context_for_start(start);
         let function = self.frames[*frame].function;
         let ip = self.drive_lane(&mut context, entered, |cx| {

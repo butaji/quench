@@ -83,10 +83,9 @@ fn fold_unread_params(program: &ResidualProgram, analysis: &mut Analysis) {
             .collect();
         if let Some(kinds) = &mut analysis.functions[function] {
             for argument in unread {
-                kinds
-                    .params
-                    .get_mut(usize::from(argument))
-                    .map(|param| *param = Val::Undefined);
+                if let Some(param) = kinds.params.get_mut(usize::from(argument)) {
+                    *param = Val::Undefined;
+                }
             }
         }
     }

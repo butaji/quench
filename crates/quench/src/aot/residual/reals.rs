@@ -228,8 +228,8 @@ pub(super) fn bitwise_range(
         return None;
     }
     let other = match constants {
-        [Some(zero), None] if zero == 0.0 => right,
-        [None, Some(zero)] if zero == 0.0 => left,
+        [Some(0.0), None] => right,
+        [None, Some(0.0)] => left,
         _ => return None,
     };
     match other {

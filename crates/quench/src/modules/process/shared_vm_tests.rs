@@ -1,8 +1,19 @@
 use super::*;
-use quench_runtime::{Engine, Runtime};
+use quench_runtime::{Engine, RootId, Runtime};
 
-#[test]
-fn shared_module_cache_roots_survive_collection_and_expire_on_fresh_execution() {
+/// Reads `object[name]`, returning the key root and the value root.
+fn rooted_property(
+    runtime: &mut Runtime<NodeHost>,
+    object: RootId,
+    name: &str,
+) -> (RootId, RootId) {
+    let key = runtime.string_rooted(name);
+    let value = runtime.get_property_rooted(object, key).unwrap();
+    (key, value)
+}
+
+/// Writes a CommonJS entry module into a fresh temporary directory.
+fn write_entry_module() -> (std::path::PathBuf, std::path::PathBuf) {
     let directory =
         std::env::temp_dir().join(format!("quench-module-root-test-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
@@ -13,6 +24,12 @@ fn shared_module_cache_roots_survive_collection_and_expire_on_fresh_execution() 
     )
     .unwrap();
     let filename = std::fs::canonicalize(filename).unwrap();
+    (directory, filename)
+}
+
+#[test]
+fn shared_module_cache_roots_survive_collection_and_expire_on_fresh_execution() {
+    let (directory, filename) = write_entry_module();
     let module_key = filename.to_string_lossy().into_owned();
     let host = NodeHost::new(vec!["quench".into()]).with_commonjs_entry(filename);
     let roots = host.shared_state();
@@ -27,17 +44,13 @@ fn shared_module_cache_roots_survive_collection_and_expire_on_fresh_execution() 
         let cache = match roots.borrow().commonjs_cache.unwrap() {
             crate::host::node_host::CommonJsCache::Bootstrap(cache) => cache,
             crate::host::node_host::CommonJsCache::Module(module) => {
-                let key = runtime.string_rooted("_cache");
-                runtime.get_property_rooted(module, key).unwrap()
+                rooted_property(&mut runtime, module, "_cache").1
             }
         };
-        let key = runtime.string_rooted(&module_key);
-        let cached = runtime.get_property_rooted(cache, key).unwrap();
+        let cached = rooted_property(&mut runtime, cache, &module_key).1;
         runtime.collect(&program).unwrap();
-        let key = runtime.string_rooted("exports");
-        let exports = runtime.get_property_rooted(cached, key).unwrap();
-        let key = runtime.string_rooted("answer");
-        let answer = runtime.get_property_rooted(exports, key).unwrap();
+        let exports = rooted_property(&mut runtime, cached, "exports").1;
+        let answer = rooted_property(&mut runtime, exports, "answer").1;
         assert_eq!(
             runtime.rooted_value(answer).unwrap().as_number(),
             Some(42.0)
@@ -75,10 +88,8 @@ fn canonical_process_root_survives_global_replacement_and_refreshes_with_the_vm(
         assert!(runtime.root_is_live(cached));
         assert!(runtime.root_is_live(capture));
         let global = runtime.global_root().unwrap();
-        let original_key = runtime.string_rooted("original");
-        let original = runtime.get_property_rooted(global, original_key).unwrap();
-        let process_key = runtime.string_rooted("process");
-        let replacement = runtime.get_property_rooted(global, process_key).unwrap();
+        let (original_key, original) = rooted_property(&mut runtime, global, "original");
+        let (process_key, replacement) = rooted_property(&mut runtime, global, "process");
         assert_eq!(runtime.rooted_value(cached), runtime.rooted_value(original));
         assert_ne!(
             runtime.rooted_value(cached),

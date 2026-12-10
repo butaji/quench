@@ -143,7 +143,7 @@ fn prepare_framework_directory(
     (directory, sdk_report)
 }
 
-fn report_framework_parity(fixture: &str, executable: &std::path::PathBuf) {
+fn report_framework_parity(fixture: &str, executable: &std::path::Path) {
     eprintln!(
         "compile command {fixture}: Node parity after source removal; executable={}",
         executable.display()
@@ -151,9 +151,9 @@ fn report_framework_parity(fixture: &str, executable: &std::path::PathBuf) {
 }
 
 fn copy_framework_fixture(
-    original: &std::path::PathBuf,
-    app_root: &std::path::PathBuf,
-    sources: &std::path::PathBuf,
+    original: &std::path::Path,
+    app_root: &std::path::Path,
+    sources: &std::path::Path,
 ) {
     let mut manifest = SourceManifest::default();
     let graph = manifest.add_module_graph(original).unwrap();
@@ -194,7 +194,7 @@ fn compile_framework_entry(
 
 fn assert_framework_report(
     report: &serde_json::Value,
-    executable: &std::path::PathBuf,
+    executable: &std::path::Path,
     profile: &str,
 ) {
     assert_reduced_payload(report, executable);

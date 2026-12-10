@@ -118,7 +118,7 @@ impl Table {
     ///
     /// # Safety
     /// `pc` and `fp` must be a live call's return address and frame pointer in the image's code.
-    pub(crate) unsafe fn from_call(&self, mut pc: usize, mut fp: usize) -> Option<Resume> {
+    pub(crate) unsafe fn resume_call(&self, mut pc: usize, mut fp: usize) -> Option<Resume> {
         while self.holds(pc) {
             if let Some((Some(site), span)) = self.site(pc) {
                 return Some(Resume {
@@ -144,7 +144,7 @@ impl Table {
     ///
     /// # Safety
     /// `pc`, `leaf_return` and `fp` must be a faulting instruction's in the image's code.
-    pub(crate) unsafe fn from_fault(
+    pub(crate) unsafe fn resume_fault(
         &self,
         pc: usize,
         leaf_return: usize,
@@ -159,9 +159,9 @@ impl Table {
         // SAFETY: the caller's contract; the frame record is live where the function keeps one.
         unsafe {
             if !framed {
-                self.from_call(leaf_return, fp)
+                self.resume_call(leaf_return, fp)
             } else {
-                self.from_call(*(fp as *const usize).add(1), *(fp as *const usize))
+                self.resume_call(*(fp as *const usize).add(1), *(fp as *const usize))
             }
         }
     }
@@ -207,7 +207,7 @@ pub(crate) unsafe extern "C" fn quench_throw(_error: usize) -> ! {
 /// run ends with the uncaught error (`super::uncaught`).
 extern "C" fn throw_from(error: usize, pc: usize, fp: usize) -> ! {
     // SAFETY: the throw edge passes its own call's return address and frame pointer.
-    match unsafe { table().from_call(pc, fp) } {
+    match unsafe { table().resume_call(pc, fp) } {
         // SAFETY: the handler's frame is live: every frame above it is abandoned.
         Some(resume) => unsafe { resume_at(&resume, error) },
         None => super::uncaught(error),
@@ -300,7 +300,7 @@ pub(crate) unsafe fn resume_fault(context: *mut u8, error: usize) -> bool {
             Some(link) => *word(link),
             None => *(sp as *const usize),
         };
-        let Some(resume) = table().from_fault(pc, leaf_return, fp) else {
+        let Some(resume) = table().resume_fault(pc, leaf_return, fp) else {
             return false;
         };
         *word(context::PC) = resume.pc;

@@ -120,16 +120,7 @@ impl FunctionCompiler<'_, '_> {
         self.pending.optional_chain_end_edges = Some(Vec::new());
         let value = self.chain_element_expression(value);
         self.emit(Op::Move, result, value, 0, 0);
-        let end = self.code.len() as u32;
-        for edge in self
-            .pending
-            .optional_chain_end_edges
-            .take()
-            .unwrap_or_default()
-        {
-            self.patch_instruction(edge, end);
-        }
-        self.pending.optional_chain_end_edges = parent_chain;
+        self.close_optional_chain(parent_chain);
         result
     }
 
@@ -150,6 +141,13 @@ impl FunctionCompiler<'_, '_> {
         };
         self.emit(Op::Move, callee, value, 0, 0);
         self.emit(Op::Move, receiver, this, 0, 0);
+        self.close_optional_chain(parent_chain);
+        (callee, receiver)
+    }
+
+    /// Patches the pending short-circuit edges of the chain just compiled to here, and restores
+    /// the enclosing chain's edges.
+    fn close_optional_chain(&mut self, parent_chain: Option<Vec<usize>>) {
         let end = self.code.len() as u32;
         for edge in self
             .pending
@@ -160,7 +158,6 @@ impl FunctionCompiler<'_, '_> {
             self.patch_instruction(edge, end);
         }
         self.pending.optional_chain_end_edges = parent_chain;
-        (callee, receiver)
     }
 
     fn chain_element_expression(&mut self, value: &ChainElement<'_>) -> Register {
@@ -232,16 +229,7 @@ impl FunctionCompiler<'_, '_> {
         if let Some((receiver, key)) = reference {
             self.emit(Op::Delete, result, receiver, key, u32::from(self.strict));
         }
-        let end = self.code.len() as u32;
-        for edge in self
-            .pending
-            .optional_chain_end_edges
-            .take()
-            .unwrap_or_default()
-        {
-            self.patch_instruction(edge, end);
-        }
-        self.pending.optional_chain_end_edges = parent_chain;
+        self.close_optional_chain(parent_chain);
         result
     }
 

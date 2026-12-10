@@ -15,40 +15,41 @@ fn check_pqc_raw(
     data: &[u8],
     format: RawFormat,
 ) -> Result<(), KeyError> {
-    if format == RawFormat::Public {
-        let expected_len = descriptor.raw_public_len;
-        if expected_len.is_some_and(|expected| data.len() != expected) {
-            return Err(KeyError::InvalidRawKey);
+    match format {
+        RawFormat::Public => check_raw_len(descriptor.raw_public_len, data),
+        RawFormat::Private if descriptor.family == KeyFamily::SlhDsa => {
+            check_raw_len(slh_dsa_raw_private_len(descriptor.name()), data)
         }
-    }
-    if format == RawFormat::Private && descriptor.family == KeyFamily::SlhDsa {
-        // The raw SLH-DSA private representation contains four n-byte
-        // values. Reject a mismatched parameter set before asking the
-        // provider to import it, which can otherwise accept the
-        // differently-sized octet string under another algorithm.
-        let expected_len = match descriptor.name() {
-            name if name.contains("128") => Some(64),
-            name if name.contains("192") => Some(96),
-            name if name.contains("256") => Some(128),
-            _ => None,
-        };
-        if expected_len.is_some_and(|expected| data.len() != expected) {
-            return Err(KeyError::InvalidRawKey);
+        RawFormat::Private if matches!(descriptor.family, KeyFamily::MlDsa | KeyFamily::MlKem) => {
+            Err(KeyError::Unsupported(
+                "raw private format is not supported for this key family",
+            ))
         }
-    }
-    if format == RawFormat::Private
-        && matches!(descriptor.family, KeyFamily::MlDsa | KeyFamily::MlKem)
-    {
-        return Err(KeyError::Unsupported(
-            "raw private format is not supported for this key family",
-        ));
-    }
-    if format == RawFormat::Seed && descriptor.family == KeyFamily::SlhDsa {
-        return Err(KeyError::Unsupported(
+        RawFormat::Seed if descriptor.family == KeyFamily::SlhDsa => Err(KeyError::Unsupported(
             "raw seed is not supported for this key family",
-        ));
+        )),
+        _ => Ok(()),
+    }
+}
+
+fn check_raw_len(expected_len: Option<usize>, data: &[u8]) -> Result<(), KeyError> {
+    if expected_len.is_some_and(|expected| data.len() != expected) {
+        return Err(KeyError::InvalidRawKey);
     }
     Ok(())
+}
+
+/// The raw SLH-DSA private representation contains four n-byte values. Reject
+/// a mismatched parameter set before asking the provider to import it, which
+/// can otherwise accept the differently-sized octet string under another
+/// algorithm.
+fn slh_dsa_raw_private_len(name: &str) -> Option<usize> {
+    match name {
+        name if name.contains("128") => Some(64),
+        name if name.contains("192") => Some(96),
+        name if name.contains("256") => Some(128),
+        _ => None,
+    }
 }
 
 fn import_raw_ec_public(

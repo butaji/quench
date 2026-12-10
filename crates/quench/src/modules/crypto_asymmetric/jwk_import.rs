@@ -44,26 +44,25 @@ fn jwk_bn(jwk: &Jwk, name: &'static str) -> Result<BigNum, KeyError> {
     secure_bn(jwk_field(jwk, name)?).map_err(KeyError::OpenSsl)
 }
 
+fn multi_prime_column(oth: &[[Vec<u8>; 3]], index: usize) -> Result<Vec<BigNum>, KeyError> {
+    oth.iter()
+        .map(|entry| secure_bn(&entry[index]).map_err(|_| KeyError::InvalidJwk))
+        .collect()
+}
+
+fn bn_pointers(values: &[BigNum]) -> Vec<*mut openssl_sys::BIGNUM> {
+    values.iter().map(|value| value.as_ptr()).collect()
+}
+
 /// Hands the additional RSA primes to OpenSSL, which takes ownership of the
 /// BIGNUMs on success.
 fn attach_multi_prime(rsa: &Rsa<Private>, oth: &[[Vec<u8>; 3]]) -> Result<(), KeyError> {
-    let column = |index: usize| -> Result<Vec<BigNum>, KeyError> {
-        oth.iter()
-            .map(|entry| secure_bn(&entry[index]).map_err(|_| KeyError::InvalidJwk))
-            .collect()
-    };
-    let mut primes = column(0)?;
-    let mut exps = column(1)?;
-    let mut coeffs = column(2)?;
-    let mut prime_ptrs = primes
-        .iter()
-        .map(|value| value.as_ptr())
-        .collect::<Vec<_>>();
-    let mut exp_ptrs = exps.iter().map(|value| value.as_ptr()).collect::<Vec<_>>();
-    let mut coeff_ptrs = coeffs
-        .iter()
-        .map(|value| value.as_ptr())
-        .collect::<Vec<_>>();
+    let mut primes = multi_prime_column(oth, 0)?;
+    let mut exps = multi_prime_column(oth, 1)?;
+    let mut coeffs = multi_prime_column(oth, 2)?;
+    let mut prime_ptrs = bn_pointers(&primes);
+    let mut exp_ptrs = bn_pointers(&exps);
+    let mut coeff_ptrs = bn_pointers(&coeffs);
     let count = c_int::try_from(prime_ptrs.len()).map_err(|_| KeyError::InvalidJwk)?;
     if unsafe {
         RSA_set0_multi_prime_params(

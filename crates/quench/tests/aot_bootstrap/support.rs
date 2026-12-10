@@ -109,7 +109,7 @@ pub(super) fn assert_native_matches(native: &std::process::Output, oracle: &std:
 }
 
 /// The compile report at `report` shows the reduced payload of `binary`.
-pub(super) fn assert_report_payload(report: std::path::PathBuf, binary: &std::path::PathBuf) {
+pub(super) fn assert_report_payload(report: std::path::PathBuf, binary: &std::path::Path) {
     let report: serde_json::Value =
         serde_json::from_slice(&std::fs::read(report).unwrap()).unwrap();
     super::assert_reduced_payload(&report, binary);

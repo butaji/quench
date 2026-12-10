@@ -68,7 +68,7 @@ fn framework_images_execute_original_js_and_ts_and_match_node() {
 
 fn check_framework_fixture(
     fixtures: &std::path::Path,
-    directory: &std::path::PathBuf,
+    directory: &std::path::Path,
     node: &str,
     fixture: &str,
 ) {
@@ -106,7 +106,7 @@ fn check_framework_fixture(
 
 fn link_framework_executable(
     manifest: SourceManifest,
-    directory: &std::path::PathBuf,
+    directory: &std::path::Path,
     fixture: &str,
 ) -> std::path::PathBuf {
     let inputs = manifest
@@ -123,7 +123,7 @@ fn link_framework_executable(
     executable
 }
 
-fn report_framework_parity(fixture: &str, executable: &std::path::PathBuf) {
+fn report_framework_parity(fixture: &str, executable: &std::path::Path) {
     eprintln!(
         "native {fixture}: Node parity passed; executable={}",
         executable.display()

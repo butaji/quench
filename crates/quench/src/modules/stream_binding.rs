@@ -2,7 +2,7 @@
 use super::native_async_wrap::{Provider, Resource, View};
 use super::net_shared_vm as net;
 use crate::host::NodeHost;
-use crate::modules::js::{get, node_state, set, Context};
+use crate::modules::js::{Context, get, node_state, set};
 use quench_runtime::{HostWeakRoot, RootId, RootedError};
 use std::{
     cell::Cell,
@@ -14,7 +14,7 @@ mod requests;
 
 pub(crate) use requests::{activate_request, retire_unqueued_request};
 use requests::{active_parent, request_lease, retain_request};
-pub(crate) use requests::{connect4, connect6, connect_wrap, shutdown, shutdown_wrap};
+pub(crate) use requests::{connect_wrap, connect4, connect6, shutdown, shutdown_wrap};
 
 #[derive(Default)]
 pub(crate) struct State {
@@ -70,19 +70,7 @@ fn field(c: &mut Context<'_>, index: usize, value: i32) -> Result<(), RootedErro
 }
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:stream_wrap", |c| {
-        let (array, buffer_getter) = c.with_startup_intrinsics(|c| {
-            let g = c.global_root()?;
-            let ctor = get(c, g, "Int32Array")?;
-            let count = c.number(FIELDS as f64);
-            let array = c.construct_rooted(ctor, ctor, &[count])?;
-            let u8 = get(c, g, "Uint8Array")?;
-            let p = get(c, u8, "prototype")?;
-            let p = c.prototype_rooted(p)?;
-            let k = c.string_rooted("buffer");
-            let d = c.own_property_descriptor_rooted(p, k)?;
-            let getter = get(c, d, "get")?;
-            Ok((array, getter))
-        })?;
+        let (array, buffer_getter) = startup_array_and_getter(c)?;
         let a = c.retain(array)?;
         let getter = c.retain(buffer_getter)?;
         let shared = node_state(c);
@@ -104,20 +92,42 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             crate::host::shared_vm::operation!("nativeStreamWriteWrap"),
             "WriteWrap",
         )?;
-        let prototype = get(c, w, "prototype")?;
-        let base = super::native_async_wrap::prototype(c)?;
-        c.set_prototype_rooted(prototype, base)?;
-        set(c, b, "WriteWrap", w)?;
+        attach_wrap_class(c, b, "WriteWrap", w)?;
         let shutdown = c.host_constructor_named(
             crate::host::shared_vm::operation!("nativeStreamShutdownWrap"),
             "ShutdownWrap",
         )?;
-        let prototype = get(c, shutdown, "prototype")?;
-        let base = super::native_async_wrap::prototype(c)?;
-        c.set_prototype_rooted(prototype, base)?;
-        set(c, b, "ShutdownWrap", shutdown)?;
+        attach_wrap_class(c, b, "ShutdownWrap", shutdown)?;
         Ok(b)
     })
+}
+/// The streamBaseState Int32Array and the intrinsic ArrayBuffer `buffer` getter.
+fn startup_array_and_getter(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
+    c.with_startup_intrinsics(|c| {
+        let g = c.global_root()?;
+        let ctor = get(c, g, "Int32Array")?;
+        let count = c.number(FIELDS as f64);
+        let array = c.construct_rooted(ctor, ctor, &[count])?;
+        let u8 = get(c, g, "Uint8Array")?;
+        let p = get(c, u8, "prototype")?;
+        let p = c.prototype_rooted(p)?;
+        let k = c.string_rooted("buffer");
+        let d = c.own_property_descriptor_rooted(p, k)?;
+        let getter = get(c, d, "get")?;
+        Ok((array, getter))
+    })
+}
+/// Exposes a wrap constructor on the binding and chains its prototype to the async wrap base.
+fn attach_wrap_class(
+    c: &mut Context<'_>,
+    binding: RootId,
+    name: &str,
+    constructor: RootId,
+) -> Result<(), RootedError> {
+    let prototype = get(c, constructor, "prototype")?;
+    let base = super::native_async_wrap::prototype(c)?;
+    c.set_prototype_rooted(prototype, base)?;
+    set(c, binding, name, constructor)
 }
 pub(crate) fn write_wrap(
     c: &mut Context<'_>,
@@ -193,49 +203,60 @@ pub(crate) fn write_buffer(
     let admission = net::try_native_write(&mut shared.borrow_mut().tcp, socket, &bytes);
     let (asynchronous, error) = match admission {
         Ok(net::NativeWriteAdmission::Synchronous) => (false, 0),
-        Err(error) => (false, -error.raw_os_error().unwrap_or(libc::EIO)),
+        Err(error) => (false, write_errno(&error)),
         Ok(net::NativeWriteAdmission::Queued { written }) => {
-            let parent = active_parent(c, receiver)?;
-            let (request, handle) = retain_request(c, receiver, request, RequestKind::Write)?;
-            let lease = match activate_request(c, request, RequestKind::Write, parent) {
-                Ok(lease) => lease,
-                Err(error) => {
-                    c.release_root(request);
-                    c.release_root(handle);
-                    return Err(error);
-                }
-            };
-            let result = net::queue_native_write(
-                &mut shared.borrow_mut().tcp,
-                socket,
-                request,
-                &bytes[written..],
-            );
-            match result {
-                Ok(()) => {
-                    shared.borrow_mut().native.stream.requests.push_back((
-                        request,
-                        PendingRequest {
-                            socket,
-                            handle,
-                            kind: RequestKind::Write,
-                            lease,
-                        },
-                    ));
-                    (true, 0)
-                }
-                Err(error) => {
-                    let retired = retire_unqueued_request(c, lease);
-                    c.release_root(request);
-                    c.release_root(handle);
-                    retired?;
-                    (false, -error.raw_os_error().unwrap_or(libc::EIO))
-                }
-            }
+            queue_write(c, receiver, socket, request, &bytes[written..])?
         }
     };
     publish_write_result(c, bytes.len(), asynchronous, error)?;
     Ok(c.number(f64::from(error)))
+}
+fn write_errno(error: &std::io::Error) -> i32 {
+    -error.raw_os_error().unwrap_or(libc::EIO)
+}
+fn release_roots(c: &mut Context<'_>, request: RootId, handle: RootId) {
+    c.release_root(request);
+    c.release_root(handle);
+}
+/// Queues the unwritten tail of a write behind its request; returns (asynchronous, error).
+fn queue_write(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    socket: u64,
+    request: RootId,
+    pending: &[u8],
+) -> Result<(bool, i32), RootedError> {
+    let shared = node_state(c);
+    let parent = active_parent(c, receiver)?;
+    let (request, handle) = retain_request(c, receiver, request, RequestKind::Write)?;
+    let lease = match activate_request(c, request, RequestKind::Write, parent) {
+        Ok(lease) => lease,
+        Err(error) => {
+            release_roots(c, request, handle);
+            return Err(error);
+        }
+    };
+    let result = net::queue_native_write(&mut shared.borrow_mut().tcp, socket, request, pending);
+    match result {
+        Ok(()) => {
+            shared.borrow_mut().native.stream.requests.push_back((
+                request,
+                PendingRequest {
+                    socket,
+                    handle,
+                    kind: RequestKind::Write,
+                    lease,
+                },
+            ));
+            Ok((true, 0))
+        }
+        Err(error) => {
+            let retired = retire_unqueued_request(c, lease);
+            release_roots(c, request, handle);
+            retired?;
+            Ok((false, write_errno(&error)))
+        }
+    }
 }
 /// Retain a raw native handle for the duration of its actual read request.
 pub(crate) fn retain_reader(
@@ -430,7 +451,7 @@ impl State {
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
+        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
         let Self {
             readers,
             requests,

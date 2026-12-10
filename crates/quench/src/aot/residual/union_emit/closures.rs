@@ -15,14 +15,7 @@ impl Emitter<'_, '_> {
         let Held::Pointer(word) = self.read(usize::from(callee), &kind) else {
             return Err("a closure set in no word".into());
         };
-        let receiver = instruction.register_c();
-        let this = match kinds::register(state, receiver)? {
-            kind if kind.is_pointer() => match self.read(usize::from(receiver), &kind) {
-                Held::Pointer(value) => Some(value),
-                _ => None,
-            },
-            _ => None,
-        };
+        let this = self.this_word(state, instruction.register_c())?;
         let returns = functions.iter().fold(Val::Unset, |kind, function| {
             kind.join(&self.returns_of(*function))
         });
@@ -48,6 +41,18 @@ impl Emitter<'_, '_> {
             self.join_arm(held, &self.returns_of(*function), &returns, merge)?;
         }
         Ok(self.merged(merge, &returns))
+    }
+
+    /// The object word register `receiver` holds as a call's `this`, `None` where its kind is no object.
+    fn this_word(&mut self, state: &[Val], receiver: u16) -> Result<Option<ir::Value>, String> {
+        let kind = kinds::register(state, receiver)?;
+        Ok(match kind {
+            kind if kind.is_pointer() => match self.read(usize::from(receiver), &kind) {
+                Held::Pointer(value) => Some(value),
+                _ => None,
+            },
+            _ => None,
+        })
     }
 
     /// The tag and the record of a closure set's `word` of `functions`: a set past the tag bits holds no record (its

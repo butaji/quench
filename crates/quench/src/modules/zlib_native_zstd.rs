@@ -80,6 +80,69 @@ fn error(result: usize) -> Option<Failure> {
         })
     }
 }
+/// The codec's own setup step, failing with the caller-visible initialization code.
+fn check(result: usize, message: &str, code: &str) -> Result<(), Failure> {
+    if error(result).is_some() {
+        Err(initialization(message, code))
+    } else {
+        Ok(())
+    }
+}
+
+/// What one decompression pass decided: zstd's result, or a trailing tail ignored.
+enum Decompressed {
+    Zstd(usize),
+    TrailingIgnored,
+}
+
+fn step(i: &sys::ZSTD_inBuffer, o: &sys::ZSTD_outBuffer) -> Step {
+    Step {
+        consumed: i.pos,
+        produced: o.pos,
+    }
+}
+
+fn trailing_junk_failure() -> Failure {
+    Failure {
+        errno: sys::ZSTD_ErrorCode::ZSTD_error_GENERIC as i32,
+        code: crate::modules::codes::TRAILING_JUNK_AFTER_STREAM_END.into(),
+        message: "Trailing junk found after the end of the compressed stream".into(),
+    }
+}
+
+fn create_state(mode: Mode) -> Result<State, Failure> {
+    let state = unsafe {
+        if matches!(mode, Mode::ZstdCompress) {
+            NonNull::new(sys::ZSTD_createCCtx()).map(State::Compress)
+        } else {
+            NonNull::new(sys::ZSTD_createDCtx()).map(State::Decompress)
+        }
+    };
+    state.ok_or_else(|| {
+        initialization(
+            "Could not initialize zstd instance",
+            crate::modules::codes::ZLIB_INITIALIZATION_FAILED,
+        )
+    })
+}
+
+/// Advances the frame-prefix classification over the input not yet consumed.
+fn advance_prefix(prefix: &mut Prefix, input: &[u8], i: &sys::ZSTD_inBuffer) {
+    let mut offset = 0;
+    while prefix.size < FRAME_MAGIC.len() && i.pos + offset < i.size {
+        let index = prefix.size;
+        let byte = input[i.pos + offset];
+        prefix.standard &= byte == FRAME_MAGIC[index];
+        prefix.skippable &= if index == 0 {
+            byte & SKIPPABLE_TAG_MASK == SKIPPABLE_MAGIC[index]
+        } else {
+            byte == SKIPPABLE_MAGIC[index]
+        };
+        prefix.size += 1;
+        offset += 1;
+    }
+}
+
 impl Codec {
     pub(in crate::modules) fn new(
         mode: Mode,
@@ -90,19 +153,7 @@ impl Codec {
     ) -> Result<Self, Failure> {
         // ZSTD_CONTENTSIZE_UNKNOWN is the unsigned representation of -1.
         let pledge = pledge.filter(|size| *size != u64::MAX);
-        let state = unsafe {
-            if matches!(mode, Mode::ZstdCompress) {
-                NonNull::new(sys::ZSTD_createCCtx()).map(State::Compress)
-            } else {
-                NonNull::new(sys::ZSTD_createDCtx()).map(State::Decompress)
-            }
-        }
-        .ok_or_else(|| {
-            initialization(
-                "Could not initialize zstd instance",
-                crate::modules::codes::ZLIB_INITIALIZATION_FAILED,
-            )
-        })?;
+        let state = create_state(mode)?;
         let codec = Self {
             frame_complete: matches!(state, State::Compress(_)),
             state,
@@ -115,39 +166,46 @@ impl Codec {
             reject_trailing,
         };
         if let Some(dictionary) = dictionary.filter(|v| !v.is_empty()) {
-            let result = unsafe {
-                match codec.state {
-                    State::Compress(p) => sys::ZSTD_CCtx_loadDictionary(
-                        p.as_ptr(),
-                        dictionary.as_ptr().cast::<c_void>(),
-                        dictionary.len(),
-                    ),
-                    State::Decompress(p) => sys::ZSTD_DCtx_loadDictionary(
-                        p.as_ptr(),
-                        dictionary.as_ptr().cast::<c_void>(),
-                        dictionary.len(),
-                    ),
-                }
-            };
-            if error(result).is_some() {
-                return Err(initialization(
-                    "Failed to load zstd dictionary",
-                    crate::modules::codes::ZLIB_DICTIONARY_LOAD_FAILED,
-                ));
-            }
+            codec.load_dictionary(&dictionary)?;
         }
-        if let State::Compress(p) = codec.state {
-            if error(unsafe {
-                sys::ZSTD_CCtx_setPledgedSrcSize(p.as_ptr(), pledge.unwrap_or(u64::MAX))
-            })
-            .is_some()
-            {
-                return Err(initialization(
-                    "Could not set pledged src size",
-                    crate::modules::codes::ZLIB_INITIALIZATION_FAILED,
-                ));
+        codec.apply_pledge(pledge)?;
+        codec.apply_params(params)?;
+        Ok(codec)
+    }
+    fn load_dictionary(&self, dictionary: &[u8]) -> Result<(), Failure> {
+        let result = unsafe {
+            match self.state {
+                State::Compress(p) => sys::ZSTD_CCtx_loadDictionary(
+                    p.as_ptr(),
+                    dictionary.as_ptr().cast::<c_void>(),
+                    dictionary.len(),
+                ),
+                State::Decompress(p) => sys::ZSTD_DCtx_loadDictionary(
+                    p.as_ptr(),
+                    dictionary.as_ptr().cast::<c_void>(),
+                    dictionary.len(),
+                ),
             }
-        }
+        };
+        check(
+            result,
+            "Failed to load zstd dictionary",
+            crate::modules::codes::ZLIB_DICTIONARY_LOAD_FAILED,
+        )
+    }
+    fn apply_pledge(&self, pledge: Option<u64>) -> Result<(), Failure> {
+        let State::Compress(p) = self.state else {
+            return Ok(());
+        };
+        let result =
+            unsafe { sys::ZSTD_CCtx_setPledgedSrcSize(p.as_ptr(), pledge.unwrap_or(u64::MAX)) };
+        check(
+            result,
+            "Could not set pledged src size",
+            crate::modules::codes::ZLIB_INITIALIZATION_FAILED,
+        )
+    }
+    fn apply_params(&self, params: &[u32]) -> Result<(), Failure> {
         for (p, v) in params
             .iter()
             .copied()
@@ -155,7 +213,7 @@ impl Codec {
             .filter(|(_, v)| *v != PARAM_UNSET)
         {
             let result = unsafe {
-                match codec.state {
+                match self.state {
                     State::Compress(s) => {
                         ZSTD_CCtx_setParameter(s.as_ptr(), p as c_int, v as c_int)
                     }
@@ -164,14 +222,13 @@ impl Codec {
                     }
                 }
             };
-            if error(result).is_some() {
-                return Err(initialization(
-                    "Setting parameter failed",
-                    crate::modules::codes::ZSTD_PARAM_SET_FAILED,
-                ));
-            }
+            check(
+                result,
+                "Setting parameter failed",
+                crate::modules::codes::ZSTD_PARAM_SET_FAILED,
+            )?;
         }
-        Ok(codec)
+        Ok(())
     }
     pub(crate) fn write(
         &mut self,
@@ -189,124 +246,145 @@ impl Codec {
             size: output.len(),
             pos: 0,
         };
-        if matches!(self.state, State::Decompress(_)) && self.frame_complete && input.is_empty() {
-            return Ok(Step {
-                consumed: 0,
-                produced: 0,
-            });
-        }
-        if self.ignoring_trailing {
-            return Ok(Step {
-                consumed: 0,
-                produced: 0,
-            });
+        if self.is_idle(input) {
+            return Ok(step(&i, &o));
         }
         let result = match self.state {
             State::Compress(p) => unsafe {
                 ZSTD_compressStream2(p.as_ptr(), &mut o, &mut i, flush)
             },
-            State::Decompress(p) => loop {
-                if self.frame_complete {
-                    self.after_frame_prefix = Some(Prefix {
-                        size: 0,
-                        standard: true,
-                        skippable: true,
-                    });
-                }
-                if let Some(prefix) = self.after_frame_prefix.as_mut() {
-                    let mut offset = 0;
-                    while prefix.size < FRAME_MAGIC.len() && i.pos + offset < i.size {
-                        let index = prefix.size;
-                        let byte = input[i.pos + offset];
-                        prefix.standard &= byte == FRAME_MAGIC[index];
-                        prefix.skippable &= if index == 0 {
-                            byte & SKIPPABLE_TAG_MASK == SKIPPABLE_MAGIC[index]
-                        } else {
-                            byte == SKIPPABLE_MAGIC[index]
-                        };
-                        prefix.size += 1;
-                        offset += 1;
-                    }
-                    if !prefix.standard && !prefix.skippable {
-                        self.frame_complete = true;
-                        self.after_frame_prefix = None;
-                        if self.reject_trailing {
-                            return Err(Failure {
-                                errno: sys::ZSTD_ErrorCode::ZSTD_error_GENERIC as i32,
-                                code: crate::modules::codes::TRAILING_JUNK_AFTER_STREAM_END.into(),
-                                message:
-                                    "Trailing junk found after the end of the compressed stream"
-                                        .into(),
-                            });
-                        }
-                        self.ignoring_trailing = true;
-                        return Ok(Step {
-                            consumed: i.pos,
-                            produced: o.pos,
-                        });
-                    }
-                }
-                let result = unsafe { sys::ZSTD_decompressStream(p.as_ptr(), &mut o, &mut i) };
-                if let Some(e) = error(result) {
-                    self.frame_complete = false;
-                    return Err(e);
-                }
-                self.frame_complete = result == 0;
-                if self.frame_complete {
-                    self.after_frame_prefix = None;
-                }
-                if !self.frame_complete || i.pos == i.size || o.pos == o.size {
-                    break result;
-                }
+            State::Decompress(p) => match self.decompress(p, input, &mut i, &mut o)? {
+                Decompressed::Zstd(result) => result,
+                Decompressed::TrailingIgnored => return Ok(step(&i, &o)),
             },
         };
-        if matches!(self.state, State::Compress(_)) {
-            self.frame_output_emitted |= o.pos > 0;
-            self.frame_complete = error(result).is_none() && result == 0 && flush == END;
+        match self.state {
+            State::Compress(_) => self.finish_compress(result, flush, &i, &o)?,
+            State::Decompress(_) => self.check_decompress_end(flush, &i, &o)?,
+        }
+        Ok(step(&i, &o))
+    }
+    /// Nothing is left to do: a finished decompressor fed no input, or trailing bytes were ignored.
+    fn is_idle(&self, input: &[u8]) -> bool {
+        self.ignoring_trailing
+            || (matches!(self.state, State::Decompress(_))
+                && self.frame_complete
+                && input.is_empty())
+    }
+    fn decompress(
+        &mut self,
+        p: NonNull<sys::ZSTD_DCtx>,
+        input: &[u8],
+        i: &mut sys::ZSTD_inBuffer,
+        o: &mut sys::ZSTD_outBuffer,
+    ) -> Result<Decompressed, Failure> {
+        loop {
             if self.frame_complete {
-                self.frame_output_emitted = false;
+                self.after_frame_prefix = Some(Prefix {
+                    size: 0,
+                    standard: true,
+                    skippable: true,
+                });
             }
+            if let Some(done) = self.read_prefix(input, i)? {
+                return Ok(done);
+            }
+            let result = unsafe { sys::ZSTD_decompressStream(p.as_ptr(), o, i) };
+            if let Some(e) = error(result) {
+                self.frame_complete = false;
+                return Err(e);
+            }
+            self.frame_complete = result == 0;
+            if self.frame_complete {
+                self.after_frame_prefix = None;
+            }
+            if !self.frame_complete || i.pos == i.size || o.pos == o.size {
+                return Ok(Decompressed::Zstd(result));
+            }
+        }
+    }
+    /// Classifies the bytes after a frame end; a non-zstd tail ends the stream.
+    fn read_prefix(
+        &mut self,
+        input: &[u8],
+        i: &sys::ZSTD_inBuffer,
+    ) -> Result<Option<Decompressed>, Failure> {
+        let Some(prefix) = self.after_frame_prefix.as_mut() else {
+            return Ok(None);
+        };
+        advance_prefix(prefix, input, i);
+        if prefix.standard || prefix.skippable {
+            return Ok(None);
+        }
+        self.frame_complete = true;
+        self.after_frame_prefix = None;
+        if self.reject_trailing {
+            return Err(trailing_junk_failure());
+        }
+        self.ignoring_trailing = true;
+        Ok(Some(Decompressed::TrailingIgnored))
+    }
+    fn finish_compress(
+        &mut self,
+        result: usize,
+        flush: i32,
+        i: &sys::ZSTD_inBuffer,
+        o: &sys::ZSTD_outBuffer,
+    ) -> Result<(), Failure> {
+        self.frame_output_emitted |= o.pos > 0;
+        self.frame_complete = error(result).is_none() && result == 0 && flush == END;
+        if self.frame_complete {
+            self.frame_output_emitted = false;
         }
         if let Some(e) = error(result) {
             return Err(e);
         }
-        if matches!(self.state, State::Compress(_)) {
-            self.consumed += i.pos as u64;
-            if result == 0 && flush == END {
-                if let Some(pledge) = self.pledge.take() {
-                    if pledge != self.consumed {
-                        return Err(Failure {
-                            errno: sys::ZSTD_ErrorCode::ZSTD_error_srcSize_wrong as i32,
-                            code: "ZSTD_error_srcSize_wrong".into(),
-                            message: "Src size is incorrect".into(),
-                        });
-                    }
-                }
-            }
-        } else if flush == END && !self.frame_complete && i.pos == i.size && o.pos < o.size {
-            if self
-                .after_frame_prefix
-                .as_ref()
-                .is_some_and(|p| p.size < FRAME_MAGIC.len())
-            {
-                if self.reject_trailing {
-                    return Err(initialization(
-                        "Trailing junk found after the end of the compressed stream",
-                        crate::modules::codes::TRAILING_JUNK_AFTER_STREAM_END,
-                    ));
-                }
-            } else {
-                return Err(Failure {
-                    errno: -5,
-                    code: "Z_BUF_ERROR".into(),
-                    message: "unexpected end of file".into(),
-                });
-            }
+        self.consumed += i.pos as u64;
+        if result == 0 && flush == END {
+            self.check_pledge()?;
         }
-        Ok(Step {
-            consumed: i.pos,
-            produced: o.pos,
-        })
+        Ok(())
+    }
+    /// The pledged source size must equal the bytes consumed when the frame ends.
+    fn check_pledge(&mut self) -> Result<(), Failure> {
+        match self.pledge.take() {
+            Some(pledge) if pledge != self.consumed => Err(Failure {
+                errno: sys::ZSTD_ErrorCode::ZSTD_error_srcSize_wrong as i32,
+                code: "ZSTD_error_srcSize_wrong".into(),
+                message: "Src size is incorrect".into(),
+            }),
+            _ => Ok(()),
+        }
+    }
+    /// Ending a decompression with a partial frame is an error, unless only a frame prefix
+    /// was read and trailing junk is tolerated.
+    fn check_decompress_end(
+        &self,
+        flush: i32,
+        i: &sys::ZSTD_inBuffer,
+        o: &sys::ZSTD_outBuffer,
+    ) -> Result<(), Failure> {
+        if !(flush == END && !self.frame_complete && i.pos == i.size && o.pos < o.size) {
+            return Ok(());
+        }
+        let partial_prefix = self
+            .after_frame_prefix
+            .as_ref()
+            .is_some_and(|p| p.size < FRAME_MAGIC.len());
+        if !partial_prefix {
+            return Err(Failure {
+                errno: -5,
+                code: "Z_BUF_ERROR".into(),
+                message: "unexpected end of file".into(),
+            });
+        }
+        if self.reject_trailing {
+            return Err(initialization(
+                "Trailing junk found after the end of the compressed stream",
+                crate::modules::codes::TRAILING_JUNK_AFTER_STREAM_END,
+            ));
+        }
+        Ok(())
     }
 
     /// node_zlib.cc `ZstdCompressContext::ResetStream`/`ZstdDecompressContext::ResetStream`.

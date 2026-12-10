@@ -1,11 +1,15 @@
 //! SSL_CTX ownership is weakly tied to its VM object; SSL streams retain OpenSSL refs.
 use crate::{host::NodeHost, modules::js::node_state};
 use foreign_types::ForeignTypeRef;
-use openssl::ssl::{NameType, SniError, Ssl, SslContextBuilder};
+use openssl::ssl::{NameType, Ssl, SslContextBuilder};
 use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
 use std::sync::OnceLock;
 #[path = "contexts/alpn.rs"]
 mod alpn;
+#[path = "contexts/callbacks.rs"]
+mod callbacks;
+#[path = "contexts/protocol.rs"]
+mod protocol;
 use alpn::select_alpn_protocol;
 
 type ServerNames = Vec<(String, usize)>;
@@ -177,145 +181,24 @@ pub(crate) fn initialize(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    use openssl::ssl::{SslMethod, SslOptions, SslSessionCacheMode};
+    use openssl::ssl::{SslOptions, SslSessionCacheMode};
     let index = owner(context, receiver)?;
     let protocol = args.first().copied().unwrap_or_else(|| context.undefined());
     let min = args.get(1).copied().unwrap_or_else(|| context.undefined());
     let max = args.get(2).copied().unwrap_or_else(|| context.undefined());
-    let mut min = raw_version(context, min)?;
-    let mut max = raw_version(context, max)?;
-    if max == 0 {
-        max = openssl_sys::TLS1_3_VERSION;
-    }
+    let min = raw_version(context, min)?;
+    let max = raw_version(context, max)?;
+    let max = if max == 0 {
+        openssl_sys::TLS1_3_VERSION
+    } else {
+        max
+    };
     let name = context.string_text(protocol)?;
-    let mut method = SslMethod::tls();
-    if let Some(name) = name {
-        let name = super::super::crypto_strings::null_terminated_prefix(&name);
-        let (family, role) = if let Some(family) = name.strip_suffix("_server_method") {
-            (family, Some(false))
-        } else if let Some(family) = name.strip_suffix("_client_method") {
-            (family, Some(true))
-        } else if let Some(family) = name.strip_suffix("_method") {
-            (family, None)
-        } else {
-            let error = context.type_error_rooted(&format!("Unknown method: {name}"))?;
-            super::super::node_errors_shared_vm::decorate_type_error(
-                context,
-                error,
-                crate::modules::codes::TLS_INVALID_PROTOCOL_METHOD,
-            )?;
-            return Err(context.throw(error));
-        };
-        method = match role {
-            Some(true) => SslMethod::tls_client(),
-            Some(false) => SslMethod::tls_server(),
-            None => SslMethod::tls(),
-        };
-        let version = match family {
-            "SSLv23" => {
-                max = openssl_sys::TLS1_2_VERSION;
-                None
-            }
-            "TLS" => {
-                min = 0;
-                max = openssl_sys::TLS1_3_VERSION;
-                None
-            }
-            "TLSv1" => Some(openssl_sys::TLS1_VERSION),
-            "TLSv1_1" => Some(openssl_sys::TLS1_1_VERSION),
-            "TLSv1_2" => Some(openssl_sys::TLS1_2_VERSION),
-            "SSLv2" | "SSLv3" => {
-                let error = context.type_error_rooted(&format!("{family} methods disabled"))?;
-                super::super::node_errors_shared_vm::decorate_type_error(
-                    context,
-                    error,
-                    crate::modules::codes::TLS_INVALID_PROTOCOL_METHOD,
-                )?;
-                return Err(context.throw(error));
-            }
-            _ => {
-                let error = context.type_error_rooted(&format!("Unknown method: {name}"))?;
-                super::super::node_errors_shared_vm::decorate_type_error(
-                    context,
-                    error,
-                    crate::modules::codes::TLS_INVALID_PROTOCOL_METHOD,
-                )?;
-                return Err(context.throw(error));
-            }
-        };
-        if let Some(version) = version {
-            min = version;
-            max = version;
-        }
-    }
+    let (method, min, max) = protocol::protocol_method(context, name, min, max)?;
     let mut configuration =
         SslContextBuilder::new(method).map_err(|error| super::parser_error(context, error))?;
-    let server_names =
-        *server_names_index().map_err(|error| super::parser_error(context, error))?;
-    let peer_servername =
-        *peer_servername_index().map_err(|error| super::parser_error(context, error))?;
-    let alpn_protocols =
-        *alpn_protocols_index().map_err(|error| super::parser_error(context, error))?;
-    configuration.set_alpn_select_callback(move |ssl, client| {
-        let Some(server) = ssl.ex_data(alpn_protocols) else {
-            return Err(openssl::ssl::AlpnError::NOACK);
-        };
-        select_alpn_protocol(server, client)
-    });
-    configuration.set_servername_callback(move |ssl, _alert| {
-        let Some(hostname) = ssl.servername(NameType::HOST_NAME).map(str::to_owned) else {
-            return Ok(());
-        };
-        if let Some(contexts) = ssl.ex_data(server_names) {
-            for (pattern, pointer) in contexts.iter().rev() {
-                if hostname_matches(pattern, &hostname) {
-                    // Server._contexts strongly retains each SecureContext;
-                    // the registry-owned builder therefore keeps this SSL_CTX
-                    // alive for the complete SNI callback and SSL_set_SSL_CTX
-                    // takes its own native reference.
-                    let target = unsafe {
-                        openssl::ssl::SslContextRef::from_ptr(*pointer as *mut openssl_sys::SSL_CTX)
-                    };
-                    ssl.set_ssl_context(target)
-                        .map_err(|_| SniError::ALERT_FATAL)?;
-                    // SSL_set_SSL_CTX switches certificate settings but an
-                    // already-created SSL retains its verification store.
-                    // Node's per-SNI SecureContext also supplies the trust
-                    // store for a requested client certificate.
-                    let store = unsafe { openssl_sys::SSL_CTX_get_cert_store(target.as_ptr()) };
-                    if !store.is_null() {
-                        let retained = unsafe { X509_STORE_up_ref(store) };
-                        if retained != 1
-                            || unsafe {
-                                openssl_sys::SSL_set0_verify_cert_store(ssl.as_ptr(), store) != 1
-                            }
-                        {
-                            return Err(SniError::ALERT_FATAL);
-                        }
-                    }
-                    break;
-                }
-            }
-        }
-        ssl.set_ex_data(peer_servername, hostname);
-        Ok(())
-    });
-    configuration.set_new_session_callback(|ssl, session| {
-        if ssl.is_server() {
-            return;
-        }
-        if let Ok(der) = session.to_der() {
-            with_announcements(ssl, |announcements| announcements.sessions.push(der));
-        }
-    });
-    configuration.set_keylog_callback(|ssl, line| {
-        with_announcements(ssl, |announcements| {
-            if let Some(keylog) = &mut announcements.keylog {
-                // Node's key log lines end with their newline.
-                keylog.push(format!("{line}\n").into_bytes());
-            }
-        });
-    });
+    let indices = callbacks::indices(context)?;
+    callbacks::install_callbacks(&mut configuration, indices);
     configuration.set_options(SslOptions::NO_SSLV2 | SslOptions::NO_SSLV3);
     configuration.set_session_cache_mode(
         SslSessionCacheMode::CLIENT
@@ -323,17 +206,7 @@ pub(crate) fn initialize(
             | SslSessionCacheMode::NO_INTERNAL
             | SslSessionCacheMode::NO_AUTO_CLEAR,
     );
-    // Protocol numbers and the SSL_CTX controls are owned by OpenSSL's layout.
-    let success = unsafe {
-        openssl_sys::SSL_CTX_set_min_proto_version(configuration.as_ptr(), min) == 1
-            && openssl_sys::SSL_CTX_set_max_proto_version(configuration.as_ptr(), max) == 1
-    };
-    if !success {
-        return Err(super::parser_error(
-            context,
-            openssl::error::ErrorStack::get(),
-        ));
-    }
+    protocol::apply_protocol_bounds(context, &configuration, min, max)?;
     node_state(context)
         .borrow_mut()
         .tls_contexts

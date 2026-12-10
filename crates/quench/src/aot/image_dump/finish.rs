@@ -138,7 +138,7 @@ fn count_stray_words(
         .as_chunks::<DUMP_WORD_BYTES>()
         .0
         .iter()
-        .zip(b.chunks_exact(DUMP_WORD_BYTES))
+        .zip(b.as_chunks::<DUMP_WORD_BYTES>().0)
         .enumerate()
     {
         if x == y || !kept(base + DUMP_WORD_BYTES as u64 * index as u64) {

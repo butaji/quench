@@ -80,7 +80,7 @@ fn watch_guest_for(extension: &str, guest: &str) -> String {
 
 fn collect_watch_oracles(
     entry: &std::path::PathBuf,
-    directory: &std::path::PathBuf,
+    directory: &std::path::Path,
     extension: &str,
 ) -> Vec<(&'static str, std::process::Output)> {
     let mut oracles = Vec::new();
@@ -94,7 +94,7 @@ fn collect_watch_oracles(
 
 fn node_watch_oracle(
     entry: &std::path::PathBuf,
-    directory: &std::path::PathBuf,
+    directory: &std::path::Path,
     extension: &str,
     mode: &str,
 ) -> std::process::Output {
@@ -115,7 +115,7 @@ fn node_watch_oracle(
 
 fn assert_watch_jit_matches(
     entry: &std::path::PathBuf,
-    directory: &std::path::PathBuf,
+    directory: &std::path::Path,
     extension: &str,
     mode: &str,
     oracle: &std::process::Output,

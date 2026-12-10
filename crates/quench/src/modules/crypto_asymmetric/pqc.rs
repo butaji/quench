@@ -224,6 +224,15 @@ fn fromdata_key(
         }
         && unsafe { openssl_sys::EVP_PKEY_fromdata_init(ctx) } == 1
         && unsafe { openssl_sys::EVP_PKEY_fromdata(ctx, pkey, selection, params) } == 1;
+    free_fromdata_handles(bld, params, ctx);
+    ok
+}
+
+fn free_fromdata_handles(
+    bld: *mut openssl_sys::OSSL_PARAM_BLD,
+    params: *mut openssl_sys::OSSL_PARAM,
+    ctx: *mut openssl_sys::EVP_PKEY_CTX,
+) {
     unsafe {
         if !ctx.is_null() {
             openssl_sys::EVP_PKEY_CTX_free(ctx);
@@ -233,7 +242,6 @@ fn fromdata_key(
         }
         openssl_sys::OSSL_PARAM_BLD_free(bld);
     }
-    ok
 }
 
 pub(super) fn import_akp_params(

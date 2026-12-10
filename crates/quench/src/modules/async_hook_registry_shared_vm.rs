@@ -2,7 +2,7 @@
 
 use crate::host::NodeHost;
 use crate::modules::js::{get, node_state};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{BuiltinData, NativeContext, RootId, RootedError};
 
 #[path = "async_hook_registry_shared_vm/hook_setup.rs"]
@@ -109,6 +109,13 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<RootId, Root
         let method = get(context, prototype, name)?;
         context.assign_named_property_rooted(api, name, method)?;
     }
+    install_hook_metadata(context, api)?;
+    let retained = context.retain(api)?;
+    node_state(context).borrow_mut().async_hooks.registry.api = Some(retained);
+    Ok(api)
+}
+
+fn install_hook_metadata(context: &mut NativeContext<'_>, api: RootId) -> Result<(), RootedError> {
     let keys = HookKind::ALL
         .iter()
         .map(|kind| context.symbol_rooted(Some(kind.name())))
@@ -118,10 +125,7 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<RootId, Root
     let no_promise = context.symbol_rooted(Some("kNoPromiseHook"));
     context.assign_named_property_rooted(api, "noPromiseKey", no_promise)?;
     let resource = context.object_rooted()?;
-    context.assign_named_property_rooted(api, "defaultResource", resource)?;
-    let retained = context.retain(api)?;
-    node_state(context).borrow_mut().async_hooks.registry.api = Some(retained);
-    Ok(api)
+    context.assign_named_property_rooted(api, "defaultResource", resource)
 }
 
 fn key(
@@ -147,6 +151,23 @@ pub(crate) fn disable(
 ) -> Result<RootId, RootedError> {
     transition(context, args, false)
 }
+/// Which kinds the hook object enables, and whether it tracks promises.
+fn read_hook_flags(
+    context: &mut NativeContext<'_>,
+    api: RootId,
+    hook: RootId,
+) -> Result<([u32; HookKind::ALL.len()], bool), RootedError> {
+    let mut changes = [0; HookKind::ALL.len()];
+    for kind in HookKind::ALL {
+        let key = key(context, api, kind)?;
+        let value = context.get_property_rooted(hook, key)?;
+        changes[kind.index()] = u32::from(context.truthy_rooted(value)?);
+    }
+    let no_promise_key = get(context, api, "noPromiseKey")?;
+    let no_promise = context.get_property_rooted(hook, no_promise_key)?;
+    Ok((changes, !context.truthy_rooted(no_promise)?))
+}
+
 fn transition(
     context: &mut NativeContext<'_>,
     args: &[RootId],
@@ -161,15 +182,7 @@ fn transition(
     if context.truthy_rooted(present)? == enable {
         return Ok(hook);
     }
-    let mut changes = [0; HookKind::ALL.len()];
-    for kind in HookKind::ALL {
-        let key = key(context, api, kind)?;
-        let value = context.get_property_rooted(hook, key)?;
-        changes[kind.index()] = u32::from(context.truthy_rooted(value)?);
-    }
-    let no_promise_key = get(context, api, "noPromiseKey")?;
-    let no_promise = context.get_property_rooted(hook, no_promise_key)?;
-    let tracks_promises = !context.truthy_rooted(no_promise)?;
+    let (changes, tracks_promises) = read_hook_flags(context, api, hook)?;
     let method = get(context, api, if enable { "add" } else { "delete" })?;
     context.call_rooted(method, hooks, &[hook])?;
     let state = node_state(context);
@@ -302,55 +315,9 @@ pub(super) fn emit(
         (registry.api, registry.snapshot, registry.depth > 0)
     };
     let api = api.ok_or_else(|| RootedError::host("async hook registry missing"))?;
-    let snapshot = if nested {
-        // Keep the outer callback list immutable while allowing a hook enabled
-        // by that callback to observe a resource created recursively inside
-        // it. Each nested emission therefore gets its own short-lived list.
-        let hooks = get(context, api, "hooks")?;
-        let Some(BuiltinData::Set(hooks)) = context.builtin_data_rooted(hooks)? else {
-            return Err(RootedError::host("async hook subscriptions are not a Set"));
-        };
-        let snapshot = context.array_rooted(&hooks)?;
-        context.retain(snapshot)?
-    } else if let Some((snapshot, _)) = snapshot {
-        snapshot
-    } else {
-        let hooks = get(context, api, "hooks")?;
-        let Some(BuiltinData::Set(hooks)) = context.builtin_data_rooted(hooks)? else {
-            return Err(RootedError::host("async hook subscriptions are not a Set"));
-        };
-        let snapshot = context.array_rooted(&hooks)?;
-        let snapshot = context.retain(snapshot)?;
-        let mut state = state.borrow_mut();
-        let registry = &mut state.async_hooks.registry;
-        registry.snapshot = Some((snapshot, registry.counts));
-        snapshot
-    };
+    let snapshot = emission_snapshot(context, api, snapshot, nested, &state)?;
     state.borrow_mut().async_hooks.registry.depth += 1;
-    let result = (|| {
-        let callback_key = key(context, api, kind)?;
-        for hook in context.array_like_values_rooted(snapshot)? {
-            let callback = context.get_property_rooted(hook, callback_key)?;
-            if context.is_callable_rooted(callback)? {
-                let callback = context.get_property_rooted(hook, callback_key)?;
-                if let Err(error) = context.call_rooted(callback, hook, args) {
-                    if let Some(exception) = error.exception {
-                        let Some(value) = context.scope_root(exception) else {
-                            return Err(error);
-                        };
-                        let fatal_error = get(context, api, "fatalError")?;
-                        let undefined = context.undefined();
-                        let result = context.call_rooted(fatal_error, undefined, &[value]);
-                        context.release_root(exception);
-                        result?;
-                        return Ok(());
-                    }
-                    return Err(error);
-                }
-            }
-        }
-        Ok(())
-    })();
+    let result = dispatch_to_hooks(context, api, snapshot, kind, args);
     let release = {
         let mut state = state.borrow_mut();
         let registry = &mut state.async_hooks.registry;
@@ -369,13 +336,89 @@ pub(super) fn emit(
     result
 }
 
+/// A fresh copy of the subscription Set as an array.
+fn copy_hook_set(context: &mut NativeContext<'_>, api: RootId) -> Result<RootId, RootedError> {
+    let hooks = get(context, api, "hooks")?;
+    let Some(BuiltinData::Set(hooks)) = context.builtin_data_rooted(hooks)? else {
+        return Err(RootedError::host("async hook subscriptions are not a Set"));
+    };
+    let snapshot = context.array_rooted(&hooks)?;
+    context.retain(snapshot)
+}
+
+/// The hook list one emission walks. Nested emissions get their own list so the
+/// outer one stays immutable; a top-level emission stores its list in the registry.
+fn emission_snapshot(
+    context: &mut NativeContext<'_>,
+    api: RootId,
+    snapshot: Option<(RootId, [u32; HookKind::ALL.len()])>,
+    nested: bool,
+    state: &std::cell::RefCell<crate::host::SharedNodeState>,
+) -> Result<RootId, RootedError> {
+    if nested {
+        // Keep the outer callback list immutable while allowing a hook enabled
+        // by that callback to observe a resource created recursively inside
+        // it. Each nested emission therefore gets its own short-lived list.
+        return copy_hook_set(context, api);
+    }
+    if let Some((snapshot, _)) = snapshot {
+        return Ok(snapshot);
+    }
+    let snapshot = copy_hook_set(context, api)?;
+    let mut state = state.borrow_mut();
+    let registry = &mut state.async_hooks.registry;
+    registry.snapshot = Some((snapshot, registry.counts));
+    Ok(snapshot)
+}
+
+fn dispatch_to_hooks(
+    context: &mut NativeContext<'_>,
+    api: RootId,
+    snapshot: RootId,
+    kind: HookKind,
+    args: &[RootId],
+) -> Result<(), RootedError> {
+    let callback_key = key(context, api, kind)?;
+    for hook in context.array_like_values_rooted(snapshot)? {
+        let callback = context.get_property_rooted(hook, callback_key)?;
+        if context.is_callable_rooted(callback)? {
+            let callback = context.get_property_rooted(hook, callback_key)?;
+            if let Err(error) = context.call_rooted(callback, hook, args) {
+                return hook_callback_failure(context, api, error);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// An exception thrown by a hook callback goes to `fatalError`, which ends the
+/// process; any other error propagates.
+fn hook_callback_failure(
+    context: &mut NativeContext<'_>,
+    api: RootId,
+    error: RootedError,
+) -> Result<(), RootedError> {
+    let Some(exception) = error.exception else {
+        return Err(error);
+    };
+    let Some(value) = context.scope_root(exception) else {
+        return Err(error);
+    };
+    let fatal_error = get(context, api, "fatalError")?;
+    let undefined = context.undefined();
+    let result = context.call_rooted(fatal_error, undefined, &[value]);
+    context.release_root(exception);
+    result?;
+    Ok(())
+}
+
 impl Registry {
     /// The hooks API a bootstrap built, with no hook installed.
     pub(super) fn write_snapshot(
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
+        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
         let Self {
             api,
             counts,

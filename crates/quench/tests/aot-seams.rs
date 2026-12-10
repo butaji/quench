@@ -207,7 +207,7 @@ fn core_families_source() -> &'static str {
     source
 }
 
-fn run_interpreted_families(directory: &std::path::PathBuf) -> std::process::Output {
+fn run_interpreted_families(directory: &std::path::Path) -> std::process::Output {
     use std::process::Command;
     let interpreted = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg(directory.join("core-families-all.js"))

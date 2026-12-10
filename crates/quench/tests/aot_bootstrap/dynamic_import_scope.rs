@@ -53,7 +53,7 @@ fn literal_dynamic_imports_close_graph_without_evaluating_modules() {
     fs::remove_dir_all(directory).unwrap();
 }
 
-fn compile_literal_graph(entry: &std::path::PathBuf) {
+fn compile_literal_graph(entry: &std::path::Path) {
     let mut manifest = SourceManifest::default();
     let graph = manifest.add_module_graph(entry).unwrap();
     assert!(graph.requirements.is_empty(), "{:?}", graph.requirements);
@@ -359,7 +359,7 @@ fn assert_dynamic_scope_native(
     assert_eq!(actual.stderr, expected.stderr, "{extension}");
 }
 
-fn assert_dynamic_scope_report(report: std::path::PathBuf, binary: &std::path::PathBuf) {
+fn assert_dynamic_scope_report(report: std::path::PathBuf, binary: &std::path::Path) {
     use std::fs;
     let report: serde_json::Value = serde_json::from_slice(&fs::read(&report).unwrap()).unwrap();
     assert_eq!(report["execution_mode"], "native_with_dynamic_source");

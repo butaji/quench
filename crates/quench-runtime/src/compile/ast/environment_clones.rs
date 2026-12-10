@@ -131,12 +131,6 @@ impl FunctionCompiler<'_, '_> {
             return None;
         }
         let scopes = self.active_lexical_slots();
-        let plan_hash = |slots: &[u16], scopes: &[u32]| {
-            use std::hash::{Hash, Hasher};
-            let mut hasher = rustc_hash::FxHasher::default();
-            (slots, scopes).hash(&mut hasher);
-            hasher.finish()
-        };
         let hash = plan_hash(&slots, &scopes);
         let (clones, clone_scopes) = (
             &self.records.clone_plans.slots,
@@ -292,4 +286,12 @@ fn kept_slots(active: &[u32], fresh: &[u16], owned_in: &[Vec<u16>]) -> Vec<u16> 
     kept.sort_unstable();
     kept.dedup();
     kept
+}
+
+/// The hash of a clone plan's slots and scopes, the key of `ClonePlans::lookup`.
+fn plan_hash(slots: &[u16], scopes: &[u32]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = rustc_hash::FxHasher::default();
+    (slots, scopes).hash(&mut hasher);
+    hasher.finish()
 }

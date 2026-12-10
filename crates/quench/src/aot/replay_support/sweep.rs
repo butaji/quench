@@ -2,8 +2,8 @@
 //! list, each page with no live object and each dead large object's pages into the pool, and the marks are cleared.
 
 use super::{
-    cells, class_bytes, Heap, BITMAP_WORD_BITS, KINDS, PAGE_LARGE, PAGE_LARGE_BYTES,
-    PAGE_MARK_WORDS, PAGE_POOLED, PAGE_SHIFT, WORD_SHIFT,
+    BITMAP_WORD_BITS, Heap, KINDS, PAGE_LARGE, PAGE_LARGE_BYTES, PAGE_MARK_WORDS, PAGE_POOLED,
+    PAGE_SHIFT, WORD_SHIFT, cells, class_bytes,
 };
 
 impl Heap {
@@ -65,7 +65,8 @@ impl Heap {
         if unsafe { *self.marks.add(bit / BITMAP_WORD_BITS) } != 0 {
             return cell + size;
         }
-        let span_end = self.base + (((bit / BITMAP_WORD_BITS + 1) * BITMAP_WORD_BITS) << WORD_SHIFT);
+        let span_end =
+            self.base + (((bit / BITMAP_WORD_BITS + 1) * BITMAP_WORD_BITS) << WORD_SHIFT);
         start + (span_end - start + size - 1).checked_div(size).unwrap_or(1) * size
     }
 

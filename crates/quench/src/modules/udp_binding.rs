@@ -20,6 +20,8 @@ mod resources;
 mod send_path;
 #[path = "udp_binding/socket_ops.rs"]
 mod socket_ops;
+#[path = "udp_binding/teardown.rs"]
+mod teardown;
 #[path = "udp_binding/wrap.rs"]
 mod wrap;
 pub(crate) use lifecycle::{close, deliver_send};
@@ -36,6 +38,7 @@ pub(crate) use socket_ops::{
     connect4, connect6, disconnect, fd, has_ref, open, peer_name, queue_count, queue_size,
     recv_start, recv_stop, reference, sock_name,
 };
+pub(crate) use teardown::cleanup;
 use wrap::{address, id, status, uint32_value};
 pub(crate) use wrap::{construct, identity, send_wrap};
 #[derive(Default)]
@@ -441,65 +444,6 @@ fn report_buffer_size_error(
     });
     define(c, ctx, "syscall", syscall)?;
     Ok(c.undefined())
-}
-
-/// Native handle constructors retain their wrapper until native close, matching
-/// HandleWrap's persistent handle. Teardown abandons work without guest calls.
-pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
-    let shared = runtime.host_mut().shared_state();
-    let state = std::mem::take(&mut shared.borrow_mut().udp);
-    let contexts = release_weak_roots(runtime, state.identities, state.send_brands);
-    let roots = socket_roots(state.endpoints, state.closed);
-    for root in roots {
-        runtime.release_root(root);
-    }
-    for id in contexts {
-        super::async_hooks_shared_vm::clear_context(runtime, &shared, id);
-    }
-}
-
-/// Releases identity and send-brand weak roots; returns the async contexts they carried.
-fn release_weak_roots(
-    runtime: &mut Runtime<NodeHost>,
-    identities: Vec<(HostWeakRoot, u64)>,
-    send_brands: Vec<SendBrand>,
-) -> Vec<u64> {
-    let mut contexts = Vec::new();
-    for (weak, id) in identities {
-        runtime.release_host_weak_root(weak);
-        contexts.push(id);
-    }
-    for brand in send_brands {
-        runtime.release_host_weak_root(brand.weak);
-        if let Some(id) = brand.resource.take() {
-            contexts.push(id);
-        }
-    }
-    contexts
-}
-
-fn push_pending_roots(roots: &mut Vec<RootId>, pending: Pending<SendToken>) {
-    roots.extend([pending.token.request, pending.token.handle]);
-}
-
-fn socket_roots(endpoints: HashMap<u64, Socket>, closed: HashMap<u64, Closed>) -> Vec<RootId> {
-    let mut roots = Vec::new();
-    for (_, mut socket) in endpoints {
-        roots.push(socket.owner);
-        roots.extend(socket.reader);
-        for pending in socket.io.pending.drain(..) {
-            push_pending_roots(&mut roots, pending);
-        }
-    }
-    for (_, closed) in closed {
-        if let Closed::WaitingNativeClose { handle, pending } = closed {
-            roots.extend(handle);
-            for pending in pending {
-                push_pending_roots(&mut roots, pending);
-            }
-        }
-    }
-    roots
 }
 
 crate::host::startup_snapshot::host_snap_empty!(State { identities, send_brands, endpoints, closed } "a UDP socket");

@@ -1,12 +1,12 @@
 //! Node's static CJS export recognizers operate on syntax, never evaluated values.
 #[cfg(feature = "source")]
 use oxc_ast::ast::{
-    AssignmentExpression, BindingPattern, CallExpression, Expression, ObjectExpression,
-    ObjectPropertyKind, PropertyKey, PropertyKind, SimpleAssignmentTarget, Statement,
-    VariableDeclarator,
+    Argument, AssignmentExpression, BindingPattern, CallExpression, Expression, ObjectExpression,
+    ObjectProperty, ObjectPropertyKind, PropertyKey, PropertyKind, SimpleAssignmentTarget,
+    SpreadElement, Statement, VariableDeclarator,
 };
 #[cfg(feature = "source")]
-use oxc_ast_visit::{walk, Visit};
+use oxc_ast_visit::{Visit, walk};
 #[cfg(feature = "source")]
 use oxc_span::GetSpan;
 #[cfg(feature = "source")]
@@ -209,6 +209,156 @@ impl Exports<'_> {
             }
         }
     }
+
+    /// A call's export effect, by the callee's shape (`Object.defineProperty`, TypeScript's
+    /// `__exportStar` and `__export`, Babel's `forEach`).
+    fn record_call_export(&mut self, call: &CallExpression<'_>) {
+        if callee_is(&call.callee, Some("Object"), "defineProperty") {
+            self.define_property_export(call);
+        } else if callee_is(&call.callee, None, "__exportStar") {
+            self.export_star(call);
+        } else if callee_is(&call.callee, None, "__export") && call.arguments.len() == 1 {
+            // Older TypeScript's `__export(require("x"))`.
+            if let Some(specifier) = call_argument(call, 0).and_then(require_specifier) {
+                self.reexports.insert(specifier.to_owned());
+            }
+        } else if callee_is(&call.callee, None, "forEach") {
+            self.babel_key_reexport(&call.callee);
+        }
+    }
+
+    /// `Object.defineProperty(exports, "name", { enumerable: true, get() {...} })`.
+    fn define_property_export(&mut self, call: &CallExpression<'_>) {
+        if let (
+            Some(target),
+            Some(Expression::StringLiteral(name)),
+            Some(Expression::ObjectExpression(descriptor)),
+        ) = (
+            call_argument(call, 0),
+            call_argument(call, 1),
+            call_argument(call, 2),
+        ) {
+            if exported_object(target) && exporting_descriptor(descriptor) {
+                self.names.insert(name.value.to_string());
+            }
+        }
+    }
+
+    /// TypeScript's `__exportStar(require("x"), exports)`, also via `tslib.`.
+    fn export_star(&mut self, call: &CallExpression<'_>) {
+        if let (Some(specifier), Some(target)) = (
+            call_argument(call, 0).and_then(require_specifier),
+            call_argument(call, 1),
+        ) {
+            if exported_object(target) {
+                self.reexports.insert(specifier.to_owned());
+            }
+        }
+    }
+
+    /// The export effect of an assignment to `target`, a `module.exports` or `exports` member.
+    fn record_assigned_export(&mut self, target: &SimpleAssignmentTarget<'_>) {
+        match target {
+            SimpleAssignmentTarget::StaticMemberExpression(member)
+                if exported_object(&member.object) =>
+            {
+                self.names.insert(member.property.name.to_string());
+            }
+            SimpleAssignmentTarget::ComputedMemberExpression(member)
+                if exported_object(&member.object) =>
+            {
+                if let Expression::StringLiteral(name) = &member.expression {
+                    self.names.insert(name.value.to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// What `module.exports = value` exports: a required module's re-export, and the names of
+    /// an object literal's properties.
+    fn record_module_exports(&mut self, value: &Expression<'_>) {
+        if let Some(specifier) = require_specifier(value) {
+            self.reexports.insert(specifier.to_owned());
+        }
+        if let Expression::ObjectExpression(object) = value {
+            self.object_exports(object);
+        }
+    }
+
+    /// Names survive when a later token ends Node's lexical recognition. In particular,
+    /// `re: internal.re` contributes `re`, but prevents discovery of subsequent properties.
+    fn object_exports(&mut self, object: &ObjectExpression<'_>) {
+        for property in &object.properties {
+            let continues = match property {
+                ObjectPropertyKind::ObjectProperty(property) => self.property_export(property),
+                ObjectPropertyKind::SpreadProperty(spread) => self.spread_export(spread),
+            };
+            if !continues {
+                break;
+            }
+        }
+    }
+
+    /// Whether the object literal's recognition continues past a spread property: it does for
+    /// an identifier or a required module, which Node reads as re-exports.
+    fn spread_export(&mut self, spread: &SpreadElement<'_>) -> bool {
+        if let Expression::Identifier(_) = &spread.argument {
+            let raw = spread.argument.span().source_text(self.source);
+            if identifier_prefix(raw) == Some(raw) {
+                return true;
+            }
+        }
+        if let Some(specifier) = require_specifier(&spread.argument) {
+            self.reexports.insert(specifier.to_owned());
+            return true;
+        }
+        false
+    }
+
+    /// Whether the object literal's recognition continues past `property`.
+    fn property_export(&mut self, property: &ObjectProperty<'_>) -> bool {
+        if property.computed || property.kind == PropertyKind::Get {
+            return false;
+        }
+        if property.method || property.kind == PropertyKind::Set {
+            if let Some(name) = identifier_prefix(property.span.source_text(self.source)) {
+                self.names.insert(name.to_owned());
+            }
+            return false;
+        }
+        self.value_property_export(property)
+    }
+
+    /// A `key: value` property: its key is exported, and recognition goes on only when the value
+    /// is read whole.
+    fn value_property_export(&mut self, property: &ObjectProperty<'_>) -> bool {
+        let name = match &property.key {
+            PropertyKey::StaticIdentifier(name) => name.name.as_str(),
+            PropertyKey::StringLiteral(name) => name.value.as_str(),
+            _ => return false,
+        };
+        let raw = property.value.span().source_text(self.source);
+        let Some(prefix) = identifier_prefix(raw) else {
+            return false;
+        };
+        self.names.insert(name.to_owned());
+        let ends_here = !property.shorthand
+            && (prefix.len() != raw.len()
+                || !matches!(
+                    self.source
+                        .as_bytes()
+                        .get(property.value.span().end as usize),
+                    Some(b',' | b'}')
+                ));
+        !ends_here
+    }
+}
+
+/// The `index`th argument of `call`, when it is an expression.
+#[cfg(feature = "source")]
+fn call_argument<'c, 'a>(call: &'c CallExpression<'a>, index: usize) -> Option<&'c Expression<'a>> {
+    call.arguments.get(index).and_then(Argument::as_expression)
 }
 
 #[cfg(feature = "source")]
@@ -232,40 +382,7 @@ impl<'a> Visit<'a> for Exports<'_> {
         walk::walk_variable_declarator(self, declarator);
     }
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-        let argument = |index: usize| {
-            call.arguments
-                .get(index)
-                .and_then(|argument| argument.as_expression())
-        };
-        if callee_is(&call.callee, Some("Object"), "defineProperty") {
-            // `Object.defineProperty(exports, "name", { enumerable: true, get() {...} })`.
-            if let (
-                Some(target),
-                Some(Expression::StringLiteral(name)),
-                Some(Expression::ObjectExpression(descriptor)),
-            ) = (argument(0), argument(1), argument(2))
-            {
-                if exported_object(target) && exporting_descriptor(descriptor) {
-                    self.names.insert(name.value.to_string());
-                }
-            }
-        } else if callee_is(&call.callee, None, "__exportStar") {
-            // TypeScript's `__exportStar(require("x"), exports)`, also via `tslib.`.
-            if let (Some(specifier), Some(target)) =
-                (argument(0).and_then(require_specifier), argument(1))
-            {
-                if exported_object(target) {
-                    self.reexports.insert(specifier.to_owned());
-                }
-            }
-        } else if callee_is(&call.callee, None, "__export") && call.arguments.len() == 1 {
-            // Older TypeScript's `__export(require("x"))`.
-            if let Some(specifier) = argument(0).and_then(require_specifier) {
-                self.reexports.insert(specifier.to_owned());
-            }
-        } else if callee_is(&call.callee, None, "forEach") {
-            self.babel_key_reexport(&call.callee);
-        }
+        self.record_call_export(call);
         walk::walk_call_expression(self, call);
     }
     fn visit_statement(&mut self, statement: &Statement<'a>) {
@@ -281,83 +398,11 @@ impl<'a> Visit<'a> for Exports<'_> {
         walk::walk_expression(self, expression);
     }
     fn visit_assignment_expression(&mut self, assignment: &AssignmentExpression<'a>) {
-        if !assignment.operator.is_assign() {
-            walk::walk_assignment_expression(self, assignment);
-            return;
-        }
-        if let Some(target) = assignment.left.as_simple_assignment_target() {
-            match target {
-                SimpleAssignmentTarget::StaticMemberExpression(member)
-                    if exported_object(&member.object) =>
-                {
-                    self.names.insert(member.property.name.to_string());
-                }
-                SimpleAssignmentTarget::ComputedMemberExpression(member)
-                    if exported_object(&member.object) =>
-                {
-                    if let Expression::StringLiteral(name) = &member.expression {
-                        self.names.insert(name.value.to_string());
-                    }
-                }
-                _ => {}
-            }
-            if is_module_exports(target) {
-                if let Some(specifier) = require_specifier(&assignment.right) {
-                    self.reexports.insert(specifier.to_owned());
-                }
-                if let Expression::ObjectExpression(object) = &assignment.right {
-                    // Names survive when a later token ends Node's lexical
-                    // recognition. In particular, `re: internal.re` contributes
-                    // `re`, but prevents discovery of subsequent properties.
-                    for property in &object.properties {
-                        let ObjectPropertyKind::ObjectProperty(property) = property else {
-                            if let ObjectPropertyKind::SpreadProperty(spread) = property {
-                                if let Expression::Identifier(_) = &spread.argument {
-                                    let raw = spread.argument.span().source_text(self.source);
-                                    if identifier_prefix(raw) == Some(raw) {
-                                        continue;
-                                    }
-                                }
-                                if let Some(specifier) = require_specifier(&spread.argument) {
-                                    self.reexports.insert(specifier.to_owned());
-                                    continue;
-                                }
-                            }
-                            break;
-                        };
-                        if property.computed || property.kind == PropertyKind::Get {
-                            break;
-                        }
-                        if property.method || property.kind == PropertyKind::Set {
-                            if let Some(name) =
-                                identifier_prefix(property.span.source_text(self.source))
-                            {
-                                self.names.insert(name.to_owned());
-                            }
-                            break;
-                        }
-                        let name = match &property.key {
-                            PropertyKey::StaticIdentifier(name) => name.name.as_str(),
-                            PropertyKey::StringLiteral(name) => name.value.as_str(),
-                            _ => break,
-                        };
-                        let raw = property.value.span().source_text(self.source);
-                        let Some(prefix) = identifier_prefix(raw) else {
-                            break;
-                        };
-                        self.names.insert(name.to_owned());
-                        if !property.shorthand
-                            && (prefix.len() != raw.len()
-                                || !matches!(
-                                    self.source
-                                        .as_bytes()
-                                        .get(property.value.span().end as usize),
-                                    Some(b',' | b'}')
-                                ))
-                        {
-                            break;
-                        }
-                    }
+        if assignment.operator.is_assign() {
+            if let Some(target) = assignment.left.as_simple_assignment_target() {
+                self.record_assigned_export(target);
+                if is_module_exports(target) {
+                    self.record_module_exports(&assignment.right);
                 }
             }
         }

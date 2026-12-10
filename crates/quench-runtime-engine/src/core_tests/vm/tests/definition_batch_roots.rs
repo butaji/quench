@@ -183,7 +183,7 @@ fn assert_definition_record_roots_release(compile: Compile, phase: &str) {
         let atom = vm.intern_atom(name);
         vm.own_property(vm.realm.globals, atom).unwrap()
     });
-    let record = vm.to_property_descriptor(&program, values[2]).unwrap();
+    let record = vm.property_descriptor_fields(&program, values[2]).unwrap();
     let weak = vm.heap.weak_handle(record.value.unwrap()).unwrap();
     let roots = vm.heap.root_count_for_test();
     let calls = vm.active.call_roots.len();

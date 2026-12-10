@@ -261,7 +261,7 @@ fn lay_out(imports: Vec<NativeFunction>, compiled: Vec<Compiled>) -> Result<Layo
         layout.size = offset + code.code.len();
         layout.main = layout
             .main
-            .or((name == lower::ENGINE_ENTRY).then_some(index));
+            .or_else(|| (name == lower::ENGINE_ENTRY).then_some(index));
         if quench_runtime::trace::Channel::AotIr.on() {
             eprintln!(
                 "QUENCH_TRACE aot-ir: placed {name} at {offset:#x} for {:#x}",

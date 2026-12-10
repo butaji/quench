@@ -78,12 +78,7 @@ impl Emitter<'_, '_> {
         let Held::Pointer(object) = self.read(usize::from(receiver), &kind) else {
             return Err("a union in no pointer".into());
         };
-        let returns = targets
-            .iter()
-            .fold(Val::Unset, |kind, target| match target {
-                Target::Call(_, function) => kind.join(&self.returns_of(*function)),
-                Target::Throws(_) => kind,
-            });
+        let returns = self.union_returns(&targets);
         let window = instruction.call_window();
         if let Some(held) = self.table_dispatch(pc, state, &targets, (object, window), &returns)? {
             return Ok(held);
@@ -103,6 +98,16 @@ impl Emitter<'_, '_> {
         let targets = tested.iter().chain([last]).zip(blocks);
         self.target_arms(pc, state, targets, (object, window), (&returns, merge))?;
         Ok(self.merged(merge, &returns))
+    }
+
+    /// The kind a method call on a union returns: the join of its targets' returns.
+    fn union_returns(&self, targets: &[Target]) -> Val {
+        targets
+            .iter()
+            .fold(Val::Unset, |kind, target| match target {
+                Target::Call(_, function) => kind.join(&self.returns_of(*function)),
+                Target::Throws(_) => kind,
+            })
     }
 
     /// A method call on a union whose classes' methods are called alike, where the table costs less than compares
@@ -326,21 +331,7 @@ impl Emitter<'_, '_> {
             return Ok(None);
         };
         let (offset, field) = self.module.analysis.field_place(&holders, atom)?;
-        let int32 = field.held_rank() == Some(kinds::RANK_INT32);
-        let absent_kind = match (result, &field) {
-            (Val::Optional(..), _) if int32 => Absent::Int32,
-            (Val::NumberOptional(_), field)
-                if field.held_rank() == Some(kinds::RANK_NUMBER)
-                    || matches!(field, Val::NumberOptional(_)) =>
-            {
-                Absent::Nan
-            }
-            // A pointer field whose read joins `undefined` in: the classes lacking it read `undefined` as the kind does.
-            (result, field) if field.is_pointer() && field.join(&Val::Undefined) == *result => {
-                Absent::Word(undefined_word(result))
-            }
-            _ => return Err(format!("a union's field of {field:?} read as {result:?}")),
-        };
+        let absent_kind = absent_kind(result, &field)?;
         let Held::Pointer(object) = self.read(slot, kind) else {
             return Err("a union's field read of no object".into());
         };
@@ -351,6 +342,15 @@ impl Emitter<'_, '_> {
             place,
             absent_kind,
         )))
+    }
+
+    /// The word a class lacking the field reads as `absent`.
+    fn absent_value(&mut self, absent: Absent) -> ir::Value {
+        match absent {
+            Absent::Int32 => code::constant(self.b, types::I64, code::ABSENT_INT32),
+            Absent::Nan => code::number(self.b, f64::NAN),
+            Absent::Word(bits) => code::constant(self.b, self.module.pointer, bits),
+        }
     }
 
     /// A read of field `atom` through a union whose `absent` classes lack it (`Analysis::split_field`): the `holders`
@@ -385,15 +385,30 @@ impl Emitter<'_, '_> {
         };
         code::jump(self.b, merge, &[value]);
         self.b.switch_to_block(missing);
-        let none = match absent {
-            Absent::Int32 => code::constant(self.b, types::I64, code::ABSENT_INT32),
-            Absent::Nan => code::number(self.b, f64::NAN),
-            Absent::Word(bits) => code::constant(self.b, self.module.pointer, bits),
-        };
+        let none = self.absent_value(absent);
         code::jump(self.b, merge, &[none]);
         self.b.switch_to_block(merge);
         (self.b.block_params(merge)[0], rep)
     }
+}
+
+/// The hole a read of a union's field `field` takes, past the classes lacking it, as a read of kind `result` holds it.
+fn absent_kind(result: &Val, field: &Val) -> Result<Absent, String> {
+    let int32 = field.held_rank() == Some(kinds::RANK_INT32);
+    Ok(match (result, field) {
+        (Val::Optional(..), _) if int32 => Absent::Int32,
+        (Val::NumberOptional(_), field)
+            if field.held_rank() == Some(kinds::RANK_NUMBER)
+                || matches!(field, Val::NumberOptional(_)) =>
+        {
+            Absent::Nan
+        }
+        // A pointer field whose read joins `undefined` in: the classes lacking it read `undefined` as the kind does.
+        (result, field) if field.is_pointer() && field.join(&Val::Undefined) == *result => {
+            Absent::Word(undefined_word(result))
+        }
+        _ => return Err(format!("a union's field of {field:?} read as {result:?}")),
+    })
 }
 
 /// The classes of `targets` with no method.

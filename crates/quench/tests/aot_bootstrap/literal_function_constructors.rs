@@ -193,7 +193,7 @@ fn assert_dynamic_native_matches(
     assert_eq!(actual.stderr, expected.stderr);
 }
 
-fn assert_dynamic_report(report: &serde_json::Value, binary: &std::path::PathBuf) {
+fn assert_dynamic_report(report: &serde_json::Value, binary: &std::path::Path) {
     assert!(report["dynamic_eval_sites"].as_array().unwrap().is_empty());
     assert!(
         !report["dynamic_function_sites"]

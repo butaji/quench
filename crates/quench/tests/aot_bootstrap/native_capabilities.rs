@@ -277,9 +277,9 @@ fn assert_bootstrap_gc_and_paths(value: &mut serde_json::Value, configuration: C
 }
 
 fn assert_bootstrap_matches(
-    binary: &std::path::PathBuf,
-    cwd: &std::path::PathBuf,
-    directory: &std::path::PathBuf,
+    binary: &std::path::Path,
+    cwd: &std::path::Path,
+    directory: &std::path::Path,
     expected: [serde_json::Value; 3],
     extension: &str,
 ) {

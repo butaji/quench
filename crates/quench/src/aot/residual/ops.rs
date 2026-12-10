@@ -403,7 +403,7 @@ fn held(cx: &Context<'_>, pc: usize, instruction: WideInstruction, value: Val) -
 pub(super) fn holder(cx: &Context<'_>, pc: usize, register: u16) -> u16 {
     let slot = loaded_local(cx, pc, register)
         .or_else(|| super::paths::first_read(cx, pc, register).map(usize::from))
-        .unwrap_or(usize::from(register));
+        .unwrap_or_else(|| usize::from(register));
     let held = u16::try_from(slot)
         .ok()
         .filter(|slot| *slot != super::kinds::UNHELD)

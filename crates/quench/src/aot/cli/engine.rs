@@ -118,11 +118,17 @@ fn with_residual(
     report: &mut Value,
 ) -> Result<NativeImageInputs, String> {
     if images.core() || images.graph.files.len() != 1 || !images.options.target.on_host_triple() {
-        report["residual"] = json!({"status": "engine", "reason": "no residual runs before this image's engine"});
+        report["residual"] =
+            json!({"status": "engine", "reason": "no residual runs before this image's engine"});
         return Ok(inputs);
     }
     let path = images.work.0.join("residual.o");
-    match super::super::residual::write_engine_object(images.entry, &images.options.target, &path, report)? {
+    match super::super::residual::write_engine_object(
+        images.entry,
+        &images.options.target,
+        &path,
+        report,
+    )? {
         true => Ok(inputs.with_residual(path)),
         false => Ok(inputs),
     }

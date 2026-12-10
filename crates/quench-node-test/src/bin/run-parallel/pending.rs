@@ -14,7 +14,7 @@ pub(super) fn observe_pending_fixtures(
     pending_indices: &[usize],
     jobs: usize,
     timeout_secs: u64,
-    exe: &PathBuf,
+    exe: &Path,
     observations: &mut [Option<Result<CaseObservation, String>>],
     checkpoint_writer: &mut Option<BufWriter<std::fs::File>>,
     inventory_hash: u64,

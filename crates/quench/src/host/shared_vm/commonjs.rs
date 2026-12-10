@@ -2,7 +2,7 @@
 
 use super::typescript_files::TypeScriptFile;
 use crate::host::EntryGoal;
-use crate::modules::js::{get, node_host, node_state, Context};
+use crate::modules::js::{Context, get, node_host, node_state};
 use quench_runtime::{RootId, RootedError};
 use std::path::{Path, PathBuf};
 
@@ -49,7 +49,7 @@ use source_kind::*;
 
 pub(crate) use builtin_modules::{
     buffer_module, cares_binding, child_process_module, console_module, crypto_module, dns_module,
-    events_module, fs_module, http2_binding, http2_module, http_module, https_module,
+    events_module, fs_module, http_module, http2_binding, http2_module, https_module,
     module_module, net_module, path_module, perf_hooks_module, readline_module, stream_module,
     timers_promises_module, tls_module, url_module, util_module, vm_module, zlib_module,
     zlib_module_named,
@@ -62,9 +62,9 @@ pub(crate) use builtins::{
 pub(crate) use execute::{compile_public, execute_user_module, native_commonjs_source};
 pub(super) use globals::initialize_process_release;
 pub(crate) use globals::{
+    BUILTIN_EXPORT_VALUES, FETCH_API_GLOBALS, RELEASE_MEMBERS, WEB_API_GLOBALS, WEB_STREAM_GLOBALS,
     builtin_export_values, initialize_console_global, lazy_global_get, lazy_global_set,
-    navigator_get, replaceable_lazy_global_modules, BUILTIN_EXPORT_VALUES, FETCH_API_GLOBALS,
-    RELEASE_MEMBERS, WEB_API_GLOBALS, WEB_STREAM_GLOBALS,
+    navigator_get, replaceable_lazy_global_modules,
 };
 pub(crate) use microtask::{queue_microtask, queue_microtask_job, queue_microtask_run};
 pub(crate) use module_record::{

@@ -33,7 +33,7 @@ fn compile_command_preserves_scoped_loader_aliases_and_resolve_only_metadata() {
     }
 }
 
-fn loader_alias_source(extension: &str, sources: &std::path::PathBuf) -> String {
+fn loader_alias_source(extension: &str, sources: &std::path::Path) -> String {
     use std::fs;
     if extension == "cts" {
         "const fake = (() => () => 42) as unknown as typeof import('node:module').createRequire; const loader = fake('not a filename'); console.log(JSON.stringify({ value: loader('./not-installed'), kind: typeof loader }));".to_owned()

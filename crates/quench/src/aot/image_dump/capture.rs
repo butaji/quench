@@ -290,7 +290,7 @@ fn dump_path() -> Result<String, String> {
     std::env::var(DUMP_VARIABLE)
         .ok()
         .and_then(|value| value.split_once(':').map(|(_, path)| path.to_owned()))
-        .ok_or("no dump path".into())
+        .ok_or_else(|| "no dump path".into())
 }
 
 /// The mappings that held before the dump began, taken from their record.

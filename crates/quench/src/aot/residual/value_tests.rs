@@ -22,59 +22,97 @@ impl Emitter<'_, '_> {
     pub(super) fn value_test(
         &mut self,
         operator: u32,
+        operands: ((Held, &Val), (Held, &Val)),
+    ) -> Result<Option<(ir::Value, bool)>, String> {
+        match self.primitive_test(operator, operands)? {
+            Some(test) => Ok(Some(test)),
+            None => self.object_test(operator, operands),
+        }
+    }
+
+    /// The test of two values the build holds as strings, bytes or words of a number: an equality or order of strings,
+    /// an absence test, or a boolean's equality.
+    fn primitive_test(
+        &mut self,
+        operator: u32,
         ((left, left_kind), (right, right_kind)): ((Held, &Val), (Held, &Val)),
     ) -> Result<Option<(ir::Value, bool)>, String> {
         let affirms = ops::affirms_equality(operator);
-        Ok(Some(
-            if ops::string_equality(operator, left_kind, right_kind) {
-                let left = super::print::string(self, left, left_kind)?;
-                let right = super::print::string(self, right, right_kind)?;
-                (
-                    self.edge_call(Edge::StringsEqual, &[left, right])[0],
-                    affirms,
-                )
-            } else if ops::string_order(operator, left_kind, right_kind) {
-                let left = super::print::string(self, left, left_kind)?;
-                let right = super::print::string(self, right, right_kind)?;
-                let order = self.edge_call(Edge::StringsOrder, &[left, right])[0];
-                let zero = code::constant(self.b, ir::types::I32, 0);
-                let relation = NumberRelation::from_operator(operator)
-                    .ok_or("a string relation of no relational operator")?;
-                let machine = code::scalar_machine(self.b);
-                (
-                    number_relation(machine, relation, order, zero, Domain::Int32),
-                    true,
-                )
-            } else if ops::absence_test(operator, left_kind, right_kind) {
-                let ((Held::Number(word, RANK_OPTIONAL), _)
-                | (_, Held::Number(word, RANK_OPTIONAL))) = (left, right)
-                else {
-                    return Err("an absence test of no int32-or-absent word".into());
-                };
-                (code::optional_present(self.b, word), !affirms)
-            } else if let Some(known) = ops::boolean_equality(operator, left_kind, right_kind) {
-                let ((Held::Boolean(byte), _) | (_, Held::Boolean(byte))) = (left, right) else {
-                    return Err("a boolean held as no byte".into());
-                };
-                (byte, known == affirms)
-            } else if let Some(identity) = super::dynamic::identity(operator, left_kind, right_kind)
-            {
-                let operands = ((left, left_kind), (right, right_kind));
-                (
-                    self.word_identical(identity, operands.0, operands.1)?,
-                    affirms,
-                )
-            } else if let Some(tag) =
-                ops::tag_test(self.context().facts, operator, left_kind, right_kind)
-            {
-                (self.addresses(left, left_kind, tag)?, true)
-            } else if let Some(classes) =
-                super::instance::by_class(self.context().facts, operator, left_kind, right_kind)
-            {
-                (self.of_classes(left, &classes)?, true)
-            } else {
-                return Ok(None);
-            },
+        if ops::string_equality(operator, left_kind, right_kind) {
+            let (left, right) = self.string_pair(left, left_kind, right, right_kind)?;
+            let equal = self.edge_call(Edge::StringsEqual, &[left, right])[0];
+            return Ok(Some((equal, affirms)));
+        }
+        if ops::string_order(operator, left_kind, right_kind) {
+            let pair = self.string_pair(left, left_kind, right, right_kind)?;
+            return self.string_order_test(operator, pair).map(Some);
+        }
+        if ops::absence_test(operator, left_kind, right_kind) {
+            let ((Held::Number(word, RANK_OPTIONAL), _) | (_, Held::Number(word, RANK_OPTIONAL))) =
+                (left, right)
+            else {
+                return Err("an absence test of no int32-or-absent word".into());
+            };
+            return Ok(Some((code::optional_present(self.b, word), !affirms)));
+        }
+        if let Some(known) = ops::boolean_equality(operator, left_kind, right_kind) {
+            let ((Held::Boolean(byte), _) | (_, Held::Boolean(byte))) = (left, right) else {
+                return Err("a boolean held as no byte".into());
+            };
+            return Ok(Some((byte, known == affirms)));
+        }
+        Ok(None)
+    }
+
+    /// The test of two object-or-word operands: identity of words, a tag test, or a class test of an object.
+    fn object_test(
+        &mut self,
+        operator: u32,
+        ((left, left_kind), (right, right_kind)): ((Held, &Val), (Held, &Val)),
+    ) -> Result<Option<(ir::Value, bool)>, String> {
+        let affirms = ops::affirms_equality(operator);
+        if let Some(identity) = super::dynamic::identity(operator, left_kind, right_kind) {
+            let word = self.word_identical(identity, (left, left_kind), (right, right_kind))?;
+            return Ok(Some((word, affirms)));
+        }
+        if let Some(tag) = ops::tag_test(self.context().facts, operator, left_kind, right_kind) {
+            return Ok(Some((self.addresses(left, left_kind, tag)?, true)));
+        }
+        if let Some(classes) =
+            super::instance::by_class(self.context().facts, operator, left_kind, right_kind)
+        {
+            return Ok(Some((self.of_classes(left, &classes)?, true)));
+        }
+        Ok(None)
+    }
+
+    /// The string values of a comparison's two operands, the left first.
+    fn string_pair(
+        &mut self,
+        left: Held,
+        left_kind: &Val,
+        right: Held,
+        right_kind: &Val,
+    ) -> Result<(ir::Value, ir::Value), String> {
+        let left = super::print::string(self, left, left_kind)?;
+        let right = super::print::string(self, right, right_kind)?;
+        Ok((left, right))
+    }
+
+    /// Whether the string order of `(left, right)` relates to 0 as `operator` relates it: the edge row's order.
+    fn string_order_test(
+        &mut self,
+        operator: u32,
+        (left, right): (ir::Value, ir::Value),
+    ) -> Result<(ir::Value, bool), String> {
+        let order = self.edge_call(Edge::StringsOrder, &[left, right])[0];
+        let zero = code::constant(self.b, ir::types::I32, 0);
+        let relation = NumberRelation::from_operator(operator)
+            .ok_or("a string relation of no relational operator")?;
+        let machine = code::scalar_machine(self.b);
+        Ok((
+            number_relation(machine, relation, order, zero, Domain::Int32),
+            true,
         ))
     }
 

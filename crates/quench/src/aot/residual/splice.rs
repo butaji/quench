@@ -86,10 +86,10 @@ fn spliced_body(
     let code = analysis.bodies.code(function);
     let (base, mut window) = (analysis.bodies.registers(function) as u16, 0);
     let mut unfolded: Vec<Option<(Vec<WideInstruction>, Vec<ProgramPc>)>> = vec![None; code.len()];
-    for pc in 0..code.len() {
+    for (pc, slot) in unfolded.iter_mut().enumerate() {
         if let Some((done, sites, registers)) = unfolded_call(cx, (function, pc), base, spliced) {
             window = window.max(registers);
-            unfolded[pc] = Some((done, sites));
+            *slot = Some((done, sites));
         }
     }
     unfolded.iter().any(Option::is_some).then(|| {

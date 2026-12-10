@@ -22,6 +22,42 @@ const THREAD_CACHE_MARKER: &std::ffi::CStr = c"QUENCH_THREAD_CACHE_LIMITED=1";
 #[cfg(all(target_os = "linux", target_env = "gnu", target_feature = "crt-static"))]
 const TUNABLES_PREFIX: &[u8] = b"GLIBC_TUNABLES=";
 
+#[cfg(all(target_os = "linux", target_env = "gnu", target_feature = "crt-static"))]
+/// The C string an environment entry holds.
+fn entry_text<'a>(entry: *mut libc::c_char) -> &'a std::ffi::CStr {
+    // SAFETY: the environment's entries are NUL-terminated strings (`limit_thread_cache`).
+    unsafe { std::ffi::CStr::from_ptr(entry) }
+}
+
+/// Removes, in place, the entries a run's first run added: the setting and its marker.
+#[cfg(all(target_os = "linux", target_env = "gnu", target_feature = "crt-static"))]
+fn strip_added_entries(entries: &mut [*mut libc::c_char]) {
+    let mut kept = 0;
+    for index in 0..entries.len() {
+        let entry = entries[index];
+        let added = !entry.is_null()
+            && (entry_text(entry) == THREAD_CACHE_MARKER
+                || entry_text(entry) == THREAD_CACHE_SETTING);
+        if !added {
+            entries[kept] = entry;
+            kept += 1;
+        }
+    }
+}
+
+/// Re-executes this program with `THREAD_CACHE_SETTING` and its marker added to `environment`;
+/// returns only when the re-execution fails.
+#[cfg(all(target_os = "linux", target_env = "gnu", target_feature = "crt-static"))]
+fn relaunch_with_thread_cache(argv: *const *const libc::c_char, environment: &[*mut libc::c_char]) {
+    let mut environment: Vec<*const libc::c_char> =
+        environment.iter().map(|entry| entry.cast_const()).collect();
+    environment.extend([THREAD_CACHE_SETTING.as_ptr(), THREAD_CACHE_MARKER.as_ptr()]);
+    environment.push(std::ptr::null());
+    // SAFETY: argv and the new environment are null-terminated arrays of C strings; on
+    // success the process image is replaced, on failure this run continues as it was.
+    unsafe { libc::execve(c"/proc/self/exe".as_ptr(), argv, environment.as_ptr()) };
+}
+
 /// Runs from `.preinit_array`, before the Rust runtime and `main`. A run whose environment
 /// sets no glibc tunables re-executes itself once with `THREAD_CACHE_SETTING` added; the
 /// re-executed run removes the setting and its marker again, so the guest and the processes
@@ -32,7 +68,6 @@ extern "C" fn limit_thread_cache(
     argv: *const *const libc::c_char,
     envp: *mut *mut libc::c_char,
 ) {
-    use std::ffi::CStr;
     if envp.is_null() {
         return;
     }
@@ -45,40 +80,22 @@ extern "C" fn limit_thread_cache(
         }
         std::slice::from_raw_parts_mut(envp, count + 1)
     };
-    let text = |entry: *mut libc::c_char| unsafe { CStr::from_ptr(entry) };
     let count = entries.len() - 1;
     if entries[..count]
         .iter()
-        .any(|entry| text(*entry) == THREAD_CACHE_MARKER)
+        .any(|entry| entry_text(*entry) == THREAD_CACHE_MARKER)
     {
         // The re-executed run: remove what the first run added, in place.
-        let mut kept = 0;
-        for index in 0..entries.len() {
-            let entry = entries[index];
-            let added = !entry.is_null()
-                && (text(entry) == THREAD_CACHE_MARKER || text(entry) == THREAD_CACHE_SETTING);
-            if !added {
-                entries[kept] = entry;
-                kept += 1;
-            }
-        }
+        strip_added_entries(entries);
         return;
     }
     if entries[..count]
         .iter()
-        .any(|entry| text(*entry).to_bytes().starts_with(TUNABLES_PREFIX))
+        .any(|entry| entry_text(*entry).to_bytes().starts_with(TUNABLES_PREFIX))
     {
         return;
     }
-    let mut environment: Vec<*const libc::c_char> = entries[..count]
-        .iter()
-        .map(|entry| entry.cast_const())
-        .collect();
-    environment.extend([THREAD_CACHE_SETTING.as_ptr(), THREAD_CACHE_MARKER.as_ptr()]);
-    environment.push(std::ptr::null());
-    // SAFETY: argv and the new environment are null-terminated arrays of C strings; on
-    // success the process image is replaced, on failure this run continues as it was.
-    unsafe { libc::execve(c"/proc/self/exe".as_ptr(), argv, environment.as_ptr()) };
+    relaunch_with_thread_cache(argv, &entries[..count]);
 }
 
 #[cfg(all(target_os = "linux", target_env = "gnu", target_feature = "crt-static"))]
@@ -211,7 +228,7 @@ mod crypto_capabilities {
     not(target_feature = "crt-static")
 ))]
 mod math_library {
-    use std::ffi::{c_void, CStr};
+    use std::ffi::{CStr, c_void};
     use std::sync::atomic::{AtomicPtr, Ordering};
 
     /// The math library, opened at the first call of one of its functions.

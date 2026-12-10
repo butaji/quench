@@ -54,16 +54,18 @@ fn report_and_output_aliases_cannot_replace_source_or_each_other() {
         (output.clone(), Some(entry.clone())),
         (output.clone(), Some(output.clone())),
     ] {
-        assert!(compile(Options {
-            entry: entry.clone(),
-            output: destination,
-            report,
-            sdk_report: None,
-            profile: "iteration".into(),
-            support: SourceSupport::Static,
-            target: NativeTarget::default(),
-        })
-        .is_err());
+        assert!(
+            compile(Options {
+                entry: entry.clone(),
+                output: destination,
+                report,
+                sdk_report: None,
+                profile: "iteration".into(),
+                support: SourceSupport::Static,
+                target: NativeTarget::default(),
+            })
+            .is_err()
+        );
     }
     assert_eq!(
         fs::read_to_string(entry).unwrap(),

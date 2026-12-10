@@ -249,7 +249,7 @@ fn read_file_before_buffer_keeps_node_buffer_semantics() {
 }
 
 /// The prototype and constructor cases of the buffer parity program.
-fn buffer_prototype_cases(entry: &std::path::PathBuf) {
+fn buffer_prototype_cases(entry: &std::path::Path) {
     check_buffer_cases(
         entry,
         &[
@@ -278,7 +278,7 @@ fn buffer_prototype_cases(entry: &std::path::PathBuf) {
 }
 
 /// The property, inspection and stream cases of the buffer parity program.
-fn buffer_property_cases(entry: &std::path::PathBuf) {
+fn buffer_property_cases(entry: &std::path::Path) {
     check_buffer_cases(
         entry,
         &[
@@ -296,7 +296,7 @@ fn buffer_property_cases(entry: &std::path::PathBuf) {
 }
 
 /// Runs each case of the buffer parity program and checks its output against Node's.
-fn check_buffer_cases(entry: &std::path::PathBuf, cases: &[(&str, &str)]) {
+fn check_buffer_cases(entry: &std::path::Path, cases: &[(&str, &str)]) {
     for &(case, expected) in cases {
         assert_eq!(
             run_quench(entry, &[case]),

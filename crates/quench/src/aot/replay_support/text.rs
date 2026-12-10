@@ -54,7 +54,11 @@ unsafe fn copy_bytes(bytes: &[u8], to: *mut u8) {
         if (WORD..=OVERLAPPING_COPY_WORDS * WORD).contains(&count) {
             let (first, last) = (
                 bytes.as_ptr().cast::<u64>().read_unaligned(),
-                bytes.as_ptr().add(count - WORD).cast::<u64>().read_unaligned(),
+                bytes
+                    .as_ptr()
+                    .add(count - WORD)
+                    .cast::<u64>()
+                    .read_unaligned(),
             );
             to.cast::<u64>().write_unaligned(first);
             to.add(count - WORD).cast::<u64>().write_unaligned(last);
@@ -161,7 +165,13 @@ fn is_ascii(bytes: &[u8]) -> bool {
     };
     let word = |chunk: &[u8]| chunk.try_into().map_or(0, u64::from_ne_bytes);
     let tail = word(&bytes[last..]);
-    bytes.as_chunks::<WORD>().0.iter().fold(tail, |any, chunk| any | word(chunk)) & HIGH_BITS == 0
+    bytes
+        .as_chunks::<WORD>()
+        .0
+        .iter()
+        .fold(tail, |any, chunk| any | word(chunk))
+        & HIGH_BITS
+        == 0
 }
 
 /// `undefined`'s word (`closed_code::UNDEFINED_WORD`): it and `null`'s 0 lie below every string value's address.
@@ -178,7 +188,10 @@ pub unsafe extern "C" fn quench_strings_order(left: *const u8, right: *const u8)
     // SAFETY: the caller's contract.
     unsafe {
         let count = |string: *const u8| string.cast::<usize>().read_unaligned() & !STRING_NON_ASCII;
-        let (a, b) = (left.add(STRING_LENGTH_BYTES), right.add(STRING_LENGTH_BYTES));
+        let (a, b) = (
+            left.add(STRING_LENGTH_BYTES),
+            right.add(STRING_LENGTH_BYTES),
+        );
         let (a_count, b_count) = (count(left), count(right));
         let common = a_count.min(b_count);
         let mut at = 0;

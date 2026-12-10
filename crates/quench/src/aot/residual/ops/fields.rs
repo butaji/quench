@@ -88,7 +88,7 @@ fn primitive_field(
 /// The field of a base the program or the engine holds an object for: a closure's, a prototype's, an intrinsic's, or
 /// `Math`'s. Any other base answers from `value_field`.
 fn member_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val, String> {
-    let name = cx.program.atoms.get(atom as usize).map(|name| name);
+    let name = cx.program.atoms.get(atom as usize);
     match base {
         Val::Closure(function) => Ok(closure_field(cx, *function, atom, name)),
         // A method read off a prototype (`C.prototype.m`, a super call's method): the closure its chain holds, Static.

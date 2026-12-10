@@ -97,8 +97,8 @@ fn compile_command_preserves_framework_html_and_response_bodies() {
 
 fn copy_observable_sources(
     fixtures: &std::path::Path,
-    app_root: &std::path::PathBuf,
-    sources: &std::path::PathBuf,
+    app_root: &std::path::Path,
+    sources: &std::path::Path,
 ) {
     for fixture in ["react-ssr.cjs", "next-route-generate.cjs"] {
         let mut manifest = SourceManifest::default();
@@ -206,7 +206,7 @@ fn run_observables_native(
 fn check_observables_case(
     directory: &std::path::PathBuf,
     fixtures: &std::path::Path,
-    app_root: &std::path::PathBuf,
+    app_root: &std::path::Path,
     source: &str,
     profile: &str,
     sdk: &std::ffi::OsString,
@@ -248,7 +248,7 @@ fn observables_oracle_value(expected: &std::process::Output) -> serde_json::Valu
     expected_value
 }
 
-fn assert_native_observables_report(report: &std::path::PathBuf, binary: &std::path::PathBuf) {
+fn assert_native_observables_report(report: &std::path::PathBuf, binary: &std::path::Path) {
     use std::fs;
     let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
     assert_reduced_payload(&report, binary);

@@ -262,8 +262,12 @@ pub(super) fn transition_child(
     let position = match transition {
         ChildTransition::Adopt => None,
         ChildTransition::Attach | ChildTransition::Detach => {
-            let found = context.array_primordial_rooted(ArrayPrimordial::IndexOf, children, &[module])?;
-            context.rooted_value(found).and_then(|value| value.as_number()).filter(|&index| index >= 0.0)
+            let found =
+                context.array_primordial_rooted(ArrayPrimordial::IndexOf, children, &[module])?;
+            context
+                .rooted_value(found)
+                .and_then(|value| value.as_number())
+                .filter(|&index| index >= 0.0)
         }
     };
     match (transition, position) {
@@ -320,11 +324,7 @@ fn set_module_identity<'a>(
     is_main: bool,
 ) -> Result<&'a Path, RootedError> {
     let id = if parent.is_none() {
-        if is_main {
-            "."
-        } else {
-            "[eval]"
-        }
+        if is_main { "." } else { "[eval]" }
     } else {
         filename
             .to_str()

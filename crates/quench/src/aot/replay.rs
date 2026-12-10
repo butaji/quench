@@ -12,9 +12,9 @@ pub(crate) use data::Data;
 use quench_layers::engine::closed_code::frontend::{FunctionBuilder, FunctionBuilderContext};
 use quench_layers::engine::closed_code::{
     self as code,
-    ir::{self, types, AbiParam},
+    ir::{self, AbiParam, types},
 };
-use quench_layers::engine::{emit_native_module_for, NativeFunction, NATIVE_FUNCTION_NAMESPACE};
+use quench_layers::engine::{NATIVE_FUNCTION_NAMESPACE, NativeFunction, emit_native_module_for};
 use quench_runtime::vm::jit_backend::NativeTarget;
 
 /// The support object, compiled for the target this compiler runs on.
@@ -221,5 +221,5 @@ fn ask(
             )
         }
     };
-    asked.ok_or("a question returns its answer".into())
+    asked.ok_or_else(|| "a question returns its answer".into())
 }
