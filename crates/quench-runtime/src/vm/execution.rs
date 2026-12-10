@@ -188,6 +188,8 @@ impl Vm {
             let jobs = self.drain_jobs(program);
             self.report_execution(program);
             jobs?;
+        } else {
+            self.report_execution(program);
         }
         result
     }

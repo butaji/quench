@@ -149,11 +149,13 @@ macro_rules! returning_operator_row_of {
 macro_rules! arithmetic_operators {
     (@with $form:ident ($($args:tt)*)) => {{
         use quench_runtime::vm::operations::{
-            ADDITION, BITWISE_AND, BITWISE_OR, BITWISE_XOR, DIVISION, MULTIPLICATION, REMAINDER,
-            SHIFT_LEFT, SHIFT_RIGHT, SHIFT_RIGHT_ZERO_FILL, SUBTRACTION,
+            ADDITION, BINARY_OP_EXACT_ADD, BINARY_OP_EXACT_MUL, BINARY_OP_EXACT_SUB,
+            BINARY_OP_FLOAT_DIV, BITWISE_AND, BITWISE_OR, BITWISE_XOR, DIVISION, MULTIPLICATION,
+            REMAINDER, SHIFT_LEFT, SHIFT_RIGHT, SHIFT_RIGHT_ZERO_FILL, SUBTRACTION,
         };
         $form!($($args)*; ADDITION, SUBTRACTION, MULTIPLICATION, DIVISION, REMAINDER, SHIFT_LEFT,
-            SHIFT_RIGHT, SHIFT_RIGHT_ZERO_FILL, BITWISE_OR, BITWISE_XOR, BITWISE_AND)
+            SHIFT_RIGHT, SHIFT_RIGHT_ZERO_FILL, BITWISE_OR, BITWISE_XOR, BITWISE_AND,
+            BINARY_OP_EXACT_ADD, BINARY_OP_EXACT_SUB, BINARY_OP_EXACT_MUL, BINARY_OP_FLOAT_DIV)
     }};
     (all $pick:ident) => {
         arithmetic_operators!(@with arithmetic_all ($pick))

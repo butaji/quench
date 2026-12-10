@@ -137,7 +137,10 @@ pub use global::{GlobalBinding, GlobalFrame, lexical_read};
 pub use names::{GlobalLexicalAccess, global_lexical_access};
 pub use names::{GlobalName, LocalStep, Protocol};
 #[allow(unused_imports)]
-pub use numeric::{ArithFrame, Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage, Overflow};
+pub use numeric::{
+    ArithFrame, ArithmeticMode, Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage,
+    Overflow,
+};
 pub use spread::{GatheredCall, OperandValues, Passing};
 pub mod add;
 pub mod add_plan;

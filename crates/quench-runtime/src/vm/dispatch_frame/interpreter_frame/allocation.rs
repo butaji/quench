@@ -47,7 +47,7 @@ fn container_allocation(
             object_pair_allocation(vm, program, frame, site, first, second)
         }
         Allocation::ObjectLiteral { site, window } => {
-            object_literal_allocation(vm, program, frame, site, window)
+            vm.object_literal(program, frame, site as usize, window)
         }
         _ => return None,
     })

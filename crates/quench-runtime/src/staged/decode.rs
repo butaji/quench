@@ -68,6 +68,7 @@ pub trait Fields: Copy {
     fn result_register(self) -> Register;
     fn register_a(self) -> Register;
     fn register_b(self) -> Register;
+    fn boolean_field(self, field: crate::bytecode::InstructionField) -> Option<bool>;
     /// The constant a `LoadConst` defines, typed as the tier gives it.
     fn constant(self, context: DecodeContext<'_>) -> Option<Constant>;
     /// The record as the bytecode instruction it was made from: its opcode, fields and immediate,
@@ -91,6 +92,10 @@ impl Fields for WideInstruction {
     #[inline(always)]
     fn register_b(self) -> Register {
         WideInstruction::register_b(self)
+    }
+    #[inline(always)]
+    fn boolean_field(self, field: crate::bytecode::InstructionField) -> Option<bool> {
+        WideInstruction::boolean_field(self, field)
     }
     #[inline(always)]
     fn constant(self, context: DecodeContext<'_>) -> Option<Constant> {

@@ -38,6 +38,7 @@ pub struct ArithmeticOperation {
     pub domain: Domain,
     pub overflow: Overflow,
     pub zero: NegativeZero,
+    pub mode: ArithmeticMode,
 }
 
 /// Number x Number relation, producing its predicate word.

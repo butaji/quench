@@ -1,33 +1,38 @@
 //! Generic `for..in` iterator loop and loop break-stack compilation.
 
 use super::Compiler;
-use super::scope::{HELPER_TAKE_EXTRA, LoopFrame};
+use super::scope::{HELPER_TAKE_EXTRA, LoopFrame, VarStorage};
 use crate::ast::{Block, Expr};
 use quench_runtime::bytecode::{Op, Operand};
-use quench_runtime::vm::operations::BINARY_OP_VALUE_EQUAL;
+use quench_runtime::vm::operations::BINARY_OP_VALUE_NOT_EQUAL;
 
 const FOR_IN_ARG_COUNT: u16 = 2;
 
 impl Compiler {
     pub(super) fn compile_for_in(&mut self, vars: &[String], iters: &[Expr], body: &Block) {
         self.push_scope(false);
-        let (fn_slot, state_slot, ctrl_slot, close_slot) = (
-            self.fn_mut().alloc_local(),
-            self.fn_mut().alloc_local(),
-            self.fn_mut().alloc_local(),
-            self.fn_mut().declare_var(String::new(), true, None),
+        let (fn_st, state_st, ctrl_st) = (
+            self.fn_mut().alloc_var_storage("", false),
+            self.fn_mut().alloc_var_storage("", false),
+            self.fn_mut().alloc_var_storage("", false),
         );
-        self.compile_local_assign_into(&[fn_slot, state_slot, ctrl_slot, close_slot], iters);
+        let close_slot = self.fn_mut().declare_slot_var(String::new(), true);
+        let storages = [fn_st, state_st, ctrl_st, VarStorage::Slot(close_slot)];
+        self.compile_local_assign_storages(&storages, iters);
         self.fn_mut().mark_close_slot(close_slot);
         let (loop_idx, head) = (self.push_loop(), self.fn_mut().current_pc());
         self.push_scope(true);
         let body_scope = self.fn_mut().scopes.len() - 1;
-        let var_slots: Vec<u16> = vars
+        let var_storages: Vec<VarStorage> = vars
             .iter()
-            .map(|v| self.fn_mut().declare_var(v.clone(), false, None))
+            .map(|v| {
+                let s = self.fn_mut().alloc_var_storage(v, false);
+                self.fn_mut().push_var(v.clone(), s, false);
+                s
+            })
             .collect();
-        self.invoke_for_in_iter((fn_slot, state_slot, ctrl_slot), &var_slots);
-        let j_exit = self.emit_for_in_nil_check(var_slots[0], ctrl_slot);
+        self.invoke_for_in_iter((fn_st, state_st, ctrl_st), &var_storages);
+        let j_exit = self.emit_for_in_nil_check(var_storages[0], ctrl_st);
         let terminated = self.compile_block_stmts(&body.stmts);
         if !terminated {
             if let Some(plan) = self.fn_mut().record_loop_clone(body_scope) {
@@ -44,53 +49,66 @@ impl Compiler {
         self.pop_scope();
     }
 
-    fn emit_for_in_nil_check(&mut self, first_var_slot: u16, ctrl_slot: u16) -> usize {
+    fn emit_for_in_nil_check(&mut self, first_var: VarStorage, ctrl: VarStorage) -> usize {
         let saved = self.fn_mut().next_reg;
-        let v1 = self.fn_mut().alloc_reg();
-        let nil_r = self.fn_mut().alloc_reg();
-        let cmp = self.fn_mut().alloc_reg();
-        self.fn_mut().emit(Op::LoadLocal, v1, 0, 0, u32::from(first_var_slot));
+        let v1 = self.load_storage_to_reg(first_var);
         let cu = self.prog.const_undefined();
-        self.fn_mut().emit(Op::LoadConst, nil_r, 0, 0, cu);
-        self.fn_mut().emit(
-            Op::Binary,
-            cmp,
+        let nil_op = self.const_operand_or_load(cu);
+        let j_exit = self.fn_mut().emit(
+            Op::JumpBinaryFalse,
+            BINARY_OP_VALUE_NOT_EQUAL as u16,
             Operand::register(v1).0,
-            Operand::register(nil_r).0,
-            BINARY_OP_VALUE_EQUAL,
+            nil_op.0,
+            0,
         );
-        let j_exit = self.emit_jump_true(cmp, 0);
-        self.fn_mut().emit(Op::StoreLocal, v1, 0, 0, u32::from(ctrl_slot));
+        self.store_reg_to_storage(ctrl, v1);
         self.fn_mut().next_reg = saved;
         j_exit
     }
 
-    fn invoke_for_in_iter(&mut self, state: (u16, u16, u16), var_slots: &[u16]) {
+    fn invoke_for_in_iter(
+        &mut self,
+        state: (VarStorage, VarStorage, VarStorage),
+        var_storages: &[VarStorage],
+    ) {
         let saved = self.fn_mut().next_reg;
-        let callee = self.fn_mut().alloc_reg();
+        let callee = self.load_storage_to_reg(state.0);
         let undef = self.fn_mut().alloc_reg();
         let args = self.fn_mut().alloc_regs(FOR_IN_ARG_COUNT);
-        let first = self.fn_mut().alloc_reg();
+        let first = match var_storages[0] {
+            VarStorage::Reg(r) => r,
+            VarStorage::Slot(_) => self.fn_mut().alloc_reg(),
+        };
         let take_h = self.fn_mut().alloc_reg();
         let extra = self.fn_mut().alloc_reg();
-        self.fn_mut().emit(Op::LoadLocal, callee, 0, 0, u32::from(state.0));
         let cu = self.prog.const_undefined();
         self.fn_mut().emit(Op::LoadConst, undef, 0, 0, cu);
-        self.fn_mut().emit(Op::LoadLocal, args, 0, 0, u32::from(state.1));
-        self.fn_mut().emit(Op::LoadLocal, args + 1, 0, 0, u32::from(state.2));
+        self.move_storage_into(args, state.1);
+        self.move_storage_into(args + 1, state.2);
         self.emit_load_helper(HELPER_TAKE_EXTRA, take_h);
         self.emit_direct_call(callee, undef, args, FOR_IN_ARG_COUNT, first, false);
         self.emit_direct_call(take_h, undef, 0, 0, extra, false);
-        self.fn_mut().emit(Op::StoreLocal, first, 0, 0, u32::from(var_slots[0]));
+        self.store_reg_to_storage(var_storages[0], first);
+        self.unpack_for_in_extra(extra, &var_storages[1..]);
+        self.fn_mut().next_reg = saved;
+    }
+
+    fn unpack_for_in_extra(&mut self, extra: quench_runtime::bytecode::Register, tail: &[VarStorage]) {
+        if tail.is_empty() {
+            return;
+        }
         let idx_r = self.fn_mut().alloc_reg();
         let val_r = self.fn_mut().alloc_reg();
-        for (offset, &slot) in var_slots[1..].iter().enumerate() {
+        for (offset, &st) in tail.iter().enumerate() {
             let ci = self.prog.const_exact_int(offset as i64);
             self.fn_mut().emit(Op::LoadConst, idx_r, 0, 0, ci);
-            self.fn_mut().emit(Op::GetIndex, val_r, extra, idx_r, 0);
-            self.fn_mut().emit(Op::StoreLocal, val_r, 0, 0, u32::from(slot));
+            let dst = match st {
+                VarStorage::Reg(r) => r,
+                VarStorage::Slot(_) => val_r,
+            };
+            self.fn_mut().emit(Op::GetIndex, dst, extra, idx_r, 0);
+            self.store_reg_to_storage(st, dst);
         }
-        self.fn_mut().next_reg = saved;
     }
 
     pub(super) fn push_loop(&mut self) -> usize {

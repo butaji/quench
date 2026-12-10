@@ -1,10 +1,13 @@
 //! Lexical scopes, upvalues, loops, goto/label resolution, and bytecode emission state.
 
+use super::ENV_NAME;
+use super::capture_scan::FnScan;
 use crate::ast::Span;
 use quench_runtime::bytecode::{
-    Atom, EnvironmentClone, EnvironmentClones, FunctionDraft, Handler, Instr, ProgramBuilder,
-    Register, ThrownValueSlot, WideInstruction,
+    Atom, EnvironmentClone, EnvironmentClones, FunctionDraft, Handler, Instr, LocalRegister,
+    ProgramBuilder, Register, ThrownValueSlot, WideInstruction,
 };
+use rustc_hash::FxHashSet;
 
 /// Unique prefix for hidden VM helper bindings omitted during global table iteration.
 pub(crate) const INTERNAL_HELPER_PREFIX: &str = "\0__qlua_";
@@ -31,14 +34,18 @@ pub(super) const HELPER_NAMES: [&str; 10] = [
     HELPER_CLOSE_VAR,
 ];
 
+#[derive(Clone, Copy, Debug)]
+pub(super) enum VarStorage {
+    Slot(u16),
+    Reg(Register),
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct LocalVar {
     pub(super) name: String,
-    pub(super) slot: u16,
+    pub(super) storage: VarStorage,
     pub(super) is_const: bool,
-    pub(super) is_known_fn: Option<u32>,
     pub(super) captured: bool,
-    pub(super) reassigned: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -48,6 +55,20 @@ pub(super) struct LexScope {
     pub(super) close_slots: Vec<u16>,
     pub(super) close_try_starts: Vec<u32>,
     pub(super) loop_scope: bool,
+    pub(super) saved_next_reg: Register,
+}
+
+impl LexScope {
+    fn root() -> Self {
+        Self {
+            block_id: 0,
+            vars: Vec::new(),
+            close_slots: Vec::new(),
+            close_try_starts: Vec::new(),
+            loop_scope: false,
+            saved_next_reg: 0,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -76,6 +97,10 @@ pub(super) struct PendingGoto {
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum VarLookup {
+    Reg {
+        reg: Register,
+        is_const: bool,
+    },
     Local {
         slot: u16,
         is_const: bool,
@@ -117,10 +142,20 @@ pub(super) struct FnState {
     pub(super) code: Vec<Instr>,
     pub(super) wide: Vec<WideInstruction>,
     pub(super) helper_atoms: [Option<Atom>; HELPER_NAMES.len()],
+    pub(super) captured_names: FxHashSet<String>,
+    pub(super) has_gotos: bool,
+    pub(super) local_registers: Vec<LocalRegister>,
+    pub(super) local_atoms: Vec<Atom>,
 }
 
 impl FnState {
-    pub(super) fn new(id: u32, parent_idx: Option<usize>, params: u16, rest: bool) -> Self {
+    pub(super) fn new(
+        id: u32,
+        parent_idx: Option<usize>,
+        params: u16,
+        rest: bool,
+        scan: FnScan,
+    ) -> Self {
         let rest_slot = rest.then(|| params.saturating_sub(1));
         Self {
             id,
@@ -132,13 +167,7 @@ impl FnState {
             next_reg: 0,
             max_reg: 1,
             next_block_id: 1,
-            scopes: vec![LexScope {
-                block_id: 0,
-                vars: Vec::new(),
-                close_slots: Vec::new(),
-                close_try_starts: Vec::new(),
-                loop_scope: false,
-            }],
+            scopes: vec![LexScope::root()],
             loops: Vec::new(),
             labels: Vec::new(),
             pending_gotos: Vec::new(),
@@ -149,7 +178,15 @@ impl FnState {
             code: Vec::new(),
             wide: Vec::new(),
             helper_atoms: [None; HELPER_NAMES.len()],
+            captured_names: scan.captured,
+            has_gotos: scan.has_gotos,
+            local_registers: Vec::new(),
+            local_atoms: Vec::new(),
         }
+    }
+
+    pub(super) fn is_captured(&self, name: &str) -> bool {
+        name == ENV_NAME || self.captured_names.contains(name)
     }
 
     pub(super) fn alloc_reg(&mut self) -> Register {
@@ -176,6 +213,14 @@ impl FnState {
         slot
     }
 
+    pub(super) fn alloc_var_storage(&mut self, name: &str, force_slot: bool) -> VarStorage {
+        if force_slot || self.is_captured(name) {
+            VarStorage::Slot(self.alloc_local())
+        } else {
+            VarStorage::Reg(self.alloc_reg())
+        }
+    }
+
     pub(super) fn push_scope(&mut self, loop_scope: bool) {
         let block_id = self.next_block_id;
         self.next_block_id += 1;
@@ -185,6 +230,7 @@ impl FnState {
             close_slots: Vec::new(),
             close_try_starts: Vec::new(),
             loop_scope,
+            saved_next_reg: self.next_reg,
         });
     }
 
@@ -204,25 +250,25 @@ impl FnState {
             .collect()
     }
 
-    pub(super) fn declare_var(
-        &mut self,
-        name: String,
-        is_const: bool,
-        known_fn: Option<u32>,
-    ) -> u16 {
-        let slot = self.alloc_local();
+    pub(super) fn push_var(&mut self, name: String, storage: VarStorage, is_const: bool) {
         let top = self.scopes.last_mut().expect("at least one scope");
-        if top.loop_scope && !self.env_owned_slots.contains(&slot) {
+        if top.loop_scope
+            && let VarStorage::Slot(slot) = storage
+            && !self.env_owned_slots.contains(&slot)
+        {
             self.env_owned_slots.push(slot);
         }
         top.vars.push(LocalVar {
             name,
-            slot,
+            storage,
             is_const,
-            is_known_fn: known_fn,
             captured: false,
-            reassigned: false,
         });
+    }
+
+    pub(super) fn declare_slot_var(&mut self, name: String, is_const: bool) -> u16 {
+        let slot = self.alloc_local();
+        self.push_var(name, VarStorage::Slot(slot), is_const);
         slot
     }
 
@@ -242,7 +288,14 @@ impl FnState {
         }
     }
 
-    pub(super) fn emit(&mut self, op: quench_runtime::bytecode::Op, a: u16, b: u16, c: u16, imm: u32) -> usize {
+    pub(super) fn emit(
+        &mut self,
+        op: quench_runtime::bytecode::Op,
+        a: u16,
+        b: u16,
+        c: u16,
+        imm: u32,
+    ) -> usize {
         let pc = self.code.len();
         match Instr::try_new(op, a, b, c, imm) {
             Some(ins) => self.code.push(ins),
@@ -278,26 +331,33 @@ impl FnState {
         }
     }
 
+    fn collect_kept_loop_slots(&self, scope_idx: usize) -> Vec<u16> {
+        self.scopes[..scope_idx]
+            .iter()
+            .filter(|s| s.loop_scope)
+            .flat_map(|s| s.vars.iter())
+            .filter_map(|v| match v.storage {
+                VarStorage::Slot(slot) if v.captured && self.env_owned_slots.contains(&slot) => {
+                    Some(slot)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     pub(super) fn record_loop_clone(&mut self, scope_idx: usize) -> Option<u32> {
         let fresh: Vec<u16> = self.scopes[scope_idx]
             .vars
             .iter()
-            .filter(|v| v.captured)
-            .map(|v| v.slot)
+            .filter_map(|v| match v.storage {
+                VarStorage::Slot(slot) if v.captured => Some(slot),
+                _ => None,
+            })
             .collect();
         if fresh.is_empty() {
             return None;
         }
-        let mut kept = Vec::new();
-        for s in &self.scopes[..scope_idx] {
-            if s.loop_scope {
-                for v in &s.vars {
-                    if v.captured && self.env_owned_slots.contains(&v.slot) {
-                        kept.push(v.slot);
-                    }
-                }
-            }
-        }
+        let kept = self.collect_kept_loop_slots(scope_idx);
         for &slot in &fresh {
             if !self.env_owned_slots.contains(&slot) {
                 self.env_owned_slots.push(slot);
@@ -320,7 +380,8 @@ impl FnState {
             rest: self.rest,
             strict: true,
             parameter_atoms: Vec::new(),
-            local_atoms: Vec::new(),
+            local_atoms: self.local_atoms,
+            local_registers: self.local_registers,
             environment_atoms: Vec::new(),
             selective_capture_slots: None,
             environment_clones: clones,
@@ -354,16 +415,15 @@ pub(super) fn resolve_var(
     fn_stack: &mut [FnState],
     fn_idx: usize,
     name: &str,
-    mark_write: bool,
     prog: &mut ProgramBuilder,
 ) -> VarLookup {
-    if let Some(found) = find_in_fn(&mut fn_stack[fn_idx], name, mark_write, false) {
-        return VarLookup::Local {
-            slot: found.0,
-            is_const: found.1,
+    if let Some((storage, is_const)) = find_in_fn(&mut fn_stack[fn_idx], name, false) {
+        return match storage {
+            VarStorage::Reg(reg) => VarLookup::Reg { reg, is_const },
+            VarStorage::Slot(slot) => VarLookup::Local { slot, is_const },
         };
     }
-    if let Some((depth, slot, is_const)) = walk_enclosing(fn_stack, fn_idx, name, mark_write) {
+    if let Some((depth, slot, is_const)) = walk_enclosing(fn_stack, fn_idx, name) {
         return VarLookup::Capture {
             depth,
             slot,
@@ -371,37 +431,22 @@ pub(super) fn resolve_var(
         };
     }
     let atom = prog.intern(name);
-    if let Some((slot, _, _)) = find_in_fn(&mut fn_stack[fn_idx], "_ENV", false, false) {
+    if let Some((VarStorage::Slot(slot), _)) = find_in_fn(&mut fn_stack[fn_idx], ENV_NAME, false) {
         return VarLookup::EnvLocal { slot, atom };
     }
-    let (depth, slot, _) = walk_enclosing(fn_stack, fn_idx, "_ENV", false)
-        .expect("chunk root always binds _ENV");
+    let (depth, slot, _) =
+        walk_enclosing(fn_stack, fn_idx, ENV_NAME).expect("chunk root always binds _ENV");
     VarLookup::EnvCapture { depth, slot, atom }
 }
 
-fn find_in_fn(
-    state: &mut FnState,
-    name: &str,
-    mark_write: bool,
-    mark_captured: bool,
-) -> Option<(u16, bool, Option<u32>)> {
+fn find_in_fn(state: &mut FnState, name: &str, mark_captured: bool) -> Option<(VarStorage, bool)> {
     for scope in state.scopes.iter_mut().rev() {
         for var in scope.vars.iter_mut().rev() {
             if var.name == name {
-                if mark_write {
-                    var.reassigned = true;
-                    var.is_known_fn = None;
-                }
                 if mark_captured {
                     var.captured = true;
-                    var.is_known_fn = None;
                 }
-                let known = if var.captured || var.reassigned {
-                    None
-                } else {
-                    var.is_known_fn
-                };
-                return Some((var.slot, var.is_const, known));
+                return Some((var.storage, var.is_const));
             }
         }
     }
@@ -412,39 +457,17 @@ fn walk_enclosing(
     fn_stack: &mut [FnState],
     mut fn_idx: usize,
     name: &str,
-    mark_write: bool,
 ) -> Option<(u16, u16, bool)> {
     let mut depth = 0_u16;
     while let Some(parent_idx) = fn_stack[fn_idx].parent_idx {
-        if let Some((slot, is_const, _)) = find_in_fn(&mut fn_stack[parent_idx], name, mark_write, true)
-        {
+        if let Some((storage, is_const)) = find_in_fn(&mut fn_stack[parent_idx], name, true) {
+            let VarStorage::Slot(slot) = storage else {
+                unreachable!("captured variable '{name}' must live in Slot");
+            };
             return Some((depth, slot, is_const));
         }
         fn_idx = parent_idx;
         depth += 1;
-    }
-    None
-}
-
-pub(super) fn resolve_known_sibling_callee(
-    fn_stack: &[FnState],
-    fn_idx: usize,
-    name: &str,
-) -> Option<u32> {
-    if fn_stack[fn_idx]
-        .scopes
-        .iter()
-        .any(|s| s.vars.iter().any(|v| v.name == name))
-    {
-        return None;
-    }
-    let parent_idx = fn_stack[fn_idx].parent_idx?;
-    for scope in fn_stack[parent_idx].scopes.iter().rev() {
-        for var in scope.vars.iter().rev() {
-            if var.name == name {
-                return (!var.reassigned).then_some(var.is_known_fn).flatten();
-            }
-        }
     }
     None
 }

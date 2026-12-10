@@ -245,9 +245,11 @@ fn number_arithmetic_result(operation: NumberArithmetic, left: f64, right: f64) 
 /// integer case leaves to Numbers.
 #[inline(always)]
 pub fn integer_binary(op: u32, left: i32, right: i32) -> Option<Value> {
+    if op >= BINARY_OP_EXACT_ADD {
+        return super::exact_int::fast_extended_i32(op, left, right);
+    }
     if let Some(relation) = NumberRelation::from_operator(op) {
-        let hit = relation.apply(&mut PartialOrderStage, left, right);
-        return Some(Value::boolean(hit));
+        return Some(Value::boolean(relation.apply(&mut PartialOrderStage, left, right)));
     }
     numeric_integer_result(numeric_binary_operator(op)?, left, right)
 }
@@ -588,30 +590,26 @@ impl Vm {
         if native.is_typed_array_constructor() {
             return Some(F::TypedArrayCalled);
         }
-        if native.is_atomics_native() {
-            return Some(F::Atomics);
-        }
-        None
+        native.is_atomics_native().then_some(F::Atomics)
     }
 
     fn native_family_tail(native: Native) -> Option<NativeFamily> {
         use NativeFamily as F;
-        match native {
-            Native::Test262Agent => return Some(F::Test262Agent),
-            _ if native.is_bigint_native() => return Some(F::BigInt),
-            _ if native.is_promise_native() => return Some(F::Promise),
+        Some(match native {
+            Native::Test262Agent => F::Test262Agent,
+            _ if native.is_bigint_native() => F::BigInt,
+            _ if native.is_promise_native() => F::Promise,
             Native::AsyncFromSyncValue
             | Native::AsyncFromSyncValueRejected
             | Native::AsyncGeneratorReturnFulfilled
             | Native::AsyncGeneratorReturnRejected
-            | Native::AsyncGeneratorDelegateReturnStart => return Some(F::AsyncReaction),
-            _ if native.is_object_static() => return Some(F::ObjectStatic),
-            Native::LazyDataProperty => return Some(F::LazyDataProperty),
-            Native::ProxyRevoke => return Some(F::ProxyRevoke),
-            _ if native.is_data_view_native() => return Some(F::DataView),
-            _ => {}
-        }
-        None
+            | Native::AsyncGeneratorDelegateReturnStart => F::AsyncReaction,
+            _ if native.is_object_static() => F::ObjectStatic,
+            Native::LazyDataProperty => F::LazyDataProperty,
+            Native::ProxyRevoke => F::ProxyRevoke,
+            _ if native.is_data_view_native() => F::DataView,
+            _ => return None,
+        })
     }
 }
 
@@ -632,8 +630,7 @@ impl Vm {
             if index != 0 {
                 text.push(' ');
             }
-            let value = self.to_string(p, *argument)?;
-            text.push_str(&value);
+            text.push_str(&self.to_string(p, *argument)?);
         }
         HostContext::new(&mut *self.host).invoke(capability, Some(&text));
         Ok(Value::UNDEFINED)

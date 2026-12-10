@@ -17,7 +17,7 @@ pub(crate) fn kind_of(class: BinaryClass) -> Option<Kind> {
         BinaryClass::Arithmetic(op) => Some(op.row_kind()),
         BinaryClass::Remainder => Some(Kind::Rem),
         BinaryClass::Bitwise(op) => Some(op.row_kind()),
-        BinaryClass::Relation(_) | BinaryClass::Other => None,
+        BinaryClass::ExactArithmetic(_) | BinaryClass::Relation(_) | BinaryClass::Other => None,
     }
 }
 

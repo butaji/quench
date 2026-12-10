@@ -6,6 +6,7 @@ use super::*;
 /// The word no int32 fast path yields. An int32 word is its low 32 bits, so a word above them names no
 /// int32, and the row takes the binary64 path.
 const NOT_INT32: u64 = 1 << u32::BITS;
+const EXACT_OVERFLOW: u64 = 2 << u32::BITS;
 
 /// Arithmetic of two operands in `domain`; the result in `domain` or widened to binary64.
 #[inline(always)]
@@ -22,6 +23,7 @@ pub(super) fn arithmetic<S: NumericStage, F: ArithFrame<S>>(
                 op.destination,
                 (op.left, op.right),
                 op.operation,
+                op.mode,
             ) {
                 Some(result) => Step::Value(result),
                 None => Step::Unresolved,
@@ -49,7 +51,7 @@ pub(super) fn arithmetic<S: NumericStage, F: ArithFrame<S>>(
 
 /// `left operation right` of two Number operands, defining `destination` with its Number word. A frame that
 /// keeps Numbers tagged takes the int32 fast path where both operands are int32 at run time (`packed_int`).
-/// `None` where an operand is no Number, which leaves the row.
+/// `None` where an operand is no Number, or where an `Exact` int32 arithmetic overflows, which leaves the row.
 #[inline(always)]
 pub(super) fn number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
@@ -57,18 +59,37 @@ pub(super) fn number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
     destination: Register,
     (left, right): (Operand, Operand),
     operation: NumberArithmetic,
+    mode: ArithmeticMode,
 ) -> Option<S::Word> {
     let Some(fact) = frame.tagged_number_fact().filter(|_| operation.integral()) else {
-        return float_into(stage, frame, destination, (left, right), operation);
+        return float_into(stage, frame, destination, (left, right), operation, mode);
     };
     let Some((ints, tests)) = fast_int_pair(stage, frame, left, right) else {
-        return float_into(stage, frame, destination, (left, right), operation);
+        return float_into(stage, frame, destination, (left, right), operation, mode);
     };
+    let boxed = if mode == ArithmeticMode::Exact {
+        exact_number_arithmetic(stage, frame, (left, right), ints, tests, operation)?
+    } else {
+        canonical_number_arithmetic(stage, frame, (left, right), ints, tests, operation)?
+    };
+    frame.write(stage, destination, boxed, fact);
+    Some(boxed)
+}
+
+#[inline(always)]
+fn canonical_number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    (left, right): (Operand, Operand),
+    ints: (S::Word, S::Word),
+    tests: [Option<S::Cond>; 2],
+    operation: NumberArithmetic,
+) -> Option<S::Word> {
     // A pair whose tags are not both int32 settles on its tags alone, with no int32 arithmetic spent first.
     let packed = packed_int(stage, operation, ints, tests);
     let taken = stage.ne_imm(packed, NOT_INT32);
     let boxed_int = frame.int_result(stage, packed);
-    let boxed = stage.choose_leaving(
+    stage.choose_leaving(
         taken,
         #[inline(always)] |_| Some(boxed_int),
         #[inline(always)]
@@ -77,9 +98,78 @@ pub(super) fn number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
             frame.note_beyond_int32(stage, left, right);
             Some(stage.box_number(Float64::of_row(number)))
         },
-    )?;
-    frame.write(stage, destination, boxed, fact);
-    Some(boxed)
+    )
+}
+
+#[inline(always)]
+fn exact_number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operands: (Operand, Operand),
+    ints: (S::Word, S::Word),
+    tests: [Option<S::Cond>; 2],
+    operation: NumberArithmetic,
+) -> Option<S::Word> {
+    let packed = packed_exact_int(stage, operation, ints, tests);
+    let boxed_int = frame.int_result(stage, packed);
+    let was_int = stage.ne_imm(packed, NOT_INT32);
+    stage.choose_leaving(
+        was_int,
+        #[inline(always)]
+        |stage| {
+            let fits = stage.ne_imm(packed, EXACT_OVERFLOW);
+            stage.choose_leaving(
+                fits,
+                #[inline(always)] |_| Some(boxed_int),
+                #[inline(always)] |_| None,
+            )
+        },
+        #[inline(always)]
+        |stage| exact_float_word(stage, frame, operands, operation),
+    )
+}
+
+#[inline(always)]
+fn packed_exact_int<S: NumericStage>(
+    stage: &mut S,
+    operation: NumberArithmetic,
+    (left, right): (S::Word, S::Word),
+    tests: [Option<S::Cond>; 2],
+) -> S::Word {
+    match both_tests(stage, tests) {
+        Some(tests) => stage.choose(
+            tests,
+            #[inline(always)]
+            |stage| exact_int_fast_result(stage, operation, left, right),
+            #[inline(always)]
+            |stage| stage.constant(NOT_INT32),
+        ),
+        None => exact_int_fast_result(stage, operation, left, right),
+    }
+}
+
+#[inline(always)]
+fn exact_int_fast_result<S: NumericStage>(
+    stage: &mut S,
+    operation: NumberArithmetic,
+    left: S::Word,
+    right: S::Word,
+) -> S::Word {
+    let (result, overflowed) = stage.int_arithmetic(operation, left, right);
+    let overflow_word = stage.constant(EXACT_OVERFLOW);
+    stage.select(overflowed, overflow_word, result)
+}
+
+#[inline(always)]
+fn exact_float_word<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operands: (Operand, Operand),
+    operation: NumberArithmetic,
+) -> Option<S::Word> {
+    let number = float_operation(stage, frame, operands, operation)?;
+    frame.note_beyond_int32(stage, operands.0, operands.1);
+    Some(stage.box_float(Float64::of_row(number)))
 }
 
 /// The int32 words of both operands with their tag tests (`fast_int`), `None` where either has no int32 word.
@@ -106,12 +196,19 @@ fn float_into<S: NumericStage, F: ArithFrame<S>>(
     destination: Register,
     (left, right): (Operand, Operand),
     operation: NumberArithmetic,
+    mode: ArithmeticMode,
 ) -> Option<S::Word> {
     let result = float_operation(stage, frame, (left, right), operation)?;
     frame.note_beyond_int32(stage, left, right);
-    let fact = frame.number_fact();
-    frame.write(stage, destination, result, fact);
-    Some(result)
+    let (word, fact) = match frame
+        .tagged_number_fact()
+        .filter(|_| mode == ArithmeticMode::Exact)
+    {
+        Some(fact) => (stage.box_float(Float64::of_row(result)), fact),
+        None => (result, frame.number_fact()),
+    };
+    frame.write(stage, destination, word, fact);
+    Some(word)
 }
 
 /// The packed int32 result of an integral `operation` over two int32 words: the int32 result where both tags

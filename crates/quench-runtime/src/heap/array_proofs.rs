@@ -289,17 +289,19 @@ impl Heap {
 
 impl Heap {
     /// `array_storage_span` for an array whose backing holds raw doubles (`Elements::is_double`):
-    /// its first word, the words a read may reach, and those a store of a Number may replace in
-    /// place (zero where none may). A hole is `Value::DELETED`'s word (`decode_double`), which
+    /// its first word, the words a read may reach, those a store of a Number may replace in
+    /// place (zero where none may), and the logical element origin (`1` for 1-based Lua arrays,
+    /// `0` otherwise). A hole is `Value::DELETED`'s word (`decode_double`), which
     /// the span's reader tests for. A tagged backing is no span here, and this widens none.
     /// Valid until the next change that retires proofs, as `array_storage_span` is.
-    pub fn array_double_span(&mut self, base: Value) -> Option<(NonNull<u64>, usize, usize)> {
+    pub fn array_double_span(&mut self, base: Value) -> Option<(NonNull<u64>, usize, usize, i64)> {
         let record_id = base.direct_array_index()?;
         // SAFETY: as in `prove_array_storage`.
         let array = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
-        if array.is_inline_elements() || array.is_one_based() {
+        if array.is_inline_elements() {
             return None;
         }
+        let origin = i64::from(array.is_one_based());
         let length = array.elements().len().min(i32::MAX as usize);
         let values = array.elements().double_values()?;
         let replaces = !array.has_indexed_descriptors()
@@ -309,23 +311,28 @@ impl Heap {
             && array.elements().owns_double_words();
         // SAFETY: a slice's pointer is never null.
         let words = unsafe { NonNull::new_unchecked(values.as_ptr().cast_mut().cast::<u64>()) };
-        Some((words, length, if replaces { length } else { 0 }))
+        Some((words, length, if replaces { length } else { 0 }, origin))
     }
 
     /// The dense storage of the record array `base` names, as `ArrayStorageProofs::prove`
-    /// would prove it: its first element, the elements a read may reach, and those a store
-    /// of a Number may replace in place (zero where none may). `None` for any other value,
+    /// would prove it: its first element, the elements a read may reach, those a store
+    /// of a Number may replace in place (zero where none may), and the logical element origin
+    /// (`1` for 1-based Lua arrays, `0` otherwise). `None` for any other value.
     /// Valid until the next change that retires proofs
     /// (`retire_array_storage_proofs`): a loop kernel holds it across no call or allocation.
-    pub fn array_storage_span(&mut self, base: Value) -> Option<(NonNull<Value>, usize, usize)> {
+    pub fn array_storage_span(
+        &mut self,
+        base: Value,
+    ) -> Option<(NonNull<Value>, usize, usize, i64)> {
         let record_id = base.direct_array_index()?;
         // SAFETY: as in `prove_array_storage`.
         let array = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
         // The span is read and written as wide values: a double backing is no span (its words
         // are Numbers), and taking one would widen it for good.
-        if array.is_inline_elements() || array.is_one_based() || array.elements().is_double() {
+        if array.is_inline_elements() || array.elements().is_double() {
             return None;
         }
+        let origin = i64::from(array.is_one_based());
         array.widen_elements();
         let replaces = !array.has_indexed_descriptors()
             && !array.is_frozen()
@@ -333,12 +340,13 @@ impl Heap {
             && !array.was_used_as_prototype();
         let length = array.elements().len().min(i32::MAX as usize);
         Some(match array.unique_values().filter(|_| replaces) {
-            Some(values) => (values, length, length),
+            Some(values) => (values, length, length, origin),
             // SAFETY: a slice's pointer is never null.
             None => (
                 unsafe { NonNull::new_unchecked(array.elements().as_slice().as_ptr().cast_mut()) },
                 length,
                 0,
+                origin,
             ),
         })
     }

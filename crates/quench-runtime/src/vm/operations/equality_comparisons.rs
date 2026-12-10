@@ -110,17 +110,26 @@ impl Vm {
         Some(equal != negated)
     }
 
+    pub(super) fn value_equal_without_guest(
+        &self,
+        op: u32,
+        left: Value,
+        right: Value,
+    ) -> Option<bool> {
+        if self.atom.meta_hooks.atoms.is_some()
+            && left != right
+            && self.has_eq_meta_hook(left, right)
+        {
+            return None;
+        }
+        Some(self.value_equal(left, right) != (op == BINARY_OP_VALUE_NOT_EQUAL))
+    }
+
     #[cold]
     #[inline(never)]
     fn cold_identity_equality(&self, op: u32, left: Value, right: Value) -> Option<bool> {
         if op == BINARY_OP_VALUE_EQUAL || op == BINARY_OP_VALUE_NOT_EQUAL {
-            if self.atom.meta_hooks.atoms.is_some()
-                && left != right
-                && self.has_eq_meta_hook(left, right)
-            {
-                return None;
-            }
-            return Some(self.value_equal(left, right) != (op == BINARY_OP_VALUE_NOT_EQUAL));
+            return self.value_equal_without_guest(op, left, right);
         }
         let (strict, negated) = equality_operator(op)?;
         if strict

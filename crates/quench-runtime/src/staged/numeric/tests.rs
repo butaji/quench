@@ -186,6 +186,7 @@ fn concrete_arithmetic_zero(
         domain,
         overflow,
         zero,
+        mode: ArithmeticMode::Canonical,
     }));
     match step(&mut stage, &mut frame, operation) {
         Step::Value(_) => Some(frame.values[2]),

@@ -19,7 +19,8 @@ use crate::bytecode::Operand;
 #[cfg(not(stencil_build))]
 use crate::bytecode::WideInstruction;
 use crate::vm::operations::{
-    NumberBitwise, NumberRelation, equality_binary_operator, equality_operator,
+    BINARY_OP_VALUE_EQUAL, BINARY_OP_VALUE_NOT_EQUAL, NumberBitwise, NumberRelation,
+    equality_binary_operator, equality_operator,
 };
 use crate::{Value, ValueType};
 
@@ -43,6 +44,9 @@ pub enum Comparison {
     /// `==` or `===` (`strict`), negated for `!=` and `!==`, of operands of any type: the words
     /// decide the common pairs and the VM the rest.
     Equality { strict: bool, negated: bool },
+    /// Value equality without implicit JS coercions (`BINARY_OP_VALUE_EQUAL` / `NOT_EQUAL`),
+    /// negated when unequal.
+    ValueEquality { negated: bool },
     /// `==` or `===` (`strict`), negated for `!=` and `!==`, of the tested operand (the row's
     /// `left`) and `expected`, a constant the tier proved the other operand is: a tag decides it,
     /// and the register's type where it already does.
@@ -86,6 +90,7 @@ impl Comparison {
             | Self::Boolean { .. }
             | Self::Bitwise(_) => None,
             Self::Equality { strict, negated } => Some(equality_binary_operator(strict, negated)),
+            Self::ValueEquality { negated } => Some(value_equality_operator(negated)),
             Self::Instanceof => Some(INSTANCEOF_OPERATOR),
             Self::Membership => Some(IN_OPERATOR),
             Self::Decided(operator) | Self::Operator(operator) => Some(operator),
@@ -100,6 +105,8 @@ impl Comparison {
     pub fn of_operator(operator: u32) -> Self {
         equality_operator(operator)
             .map(|(strict, negated)| Self::Equality { strict, negated })
+            .or_else(|| (operator == BINARY_OP_VALUE_EQUAL).then_some(Self::ValueEquality { negated: false }))
+            .or_else(|| (operator == BINARY_OP_VALUE_NOT_EQUAL).then_some(Self::ValueEquality { negated: true }))
             .or_else(|| {
                 NumberRelation::from_operator(operator).map(|relation| Self::Relation {
                     relation,
@@ -208,6 +215,9 @@ fn outcome<S: NumericStage, F: ArithFrame<S>>(
         Comparison::Equality { strict, negated } => {
             equality::equality(stage, frame, [left, right], (strict, negated))
         }
+        Comparison::ValueEquality { negated } => {
+            equality::value_equality(stage, frame, [left, right], negated)
+        }
         Comparison::Nullish {
             expected,
             strict,
@@ -281,9 +291,18 @@ fn by_vm_operator_code(comparison: Comparison, both_registers: bool) -> Option<u
             comparison.operator()?
         }
         Comparison::Equality { strict, negated } => equality_binary_operator(strict, negated),
+        Comparison::ValueEquality { negated } => value_equality_operator(negated),
         Comparison::Bitwise(operation) => operation.binary_operator(),
         _ => return None,
     })
+}
+
+pub(in crate::staged) const fn value_equality_operator(negated: bool) -> u32 {
+    if negated {
+        BINARY_OP_VALUE_NOT_EQUAL
+    } else {
+        BINARY_OP_VALUE_EQUAL
+    }
 }
 
 /// The VM's decision of `binary` (a comparison the words leave): whether it holds.

@@ -1,7 +1,7 @@
 //! Lua 5.4 expression, binary/unary operator, short-circuit, and constant compilation.
 
 use super::Compiler;
-use super::scope::{VarLookup, resolve_var};
+use super::scope::{VarLookup, VarStorage, resolve_var};
 use crate::ast::{BinOp, Expr, UnOp};
 use quench_runtime::bytecode::{
     ImmediateLayout, Op, Operand, Register, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT,
@@ -16,6 +16,13 @@ use quench_runtime::vm::operations::{
 };
 
 const LUA_TRUTH_FLAG: u16 = TruthRule::NullishOrFalse as u16;
+
+pub(super) fn peel_parens(mut expr: &Expr) -> &Expr {
+    while let Expr::Paren(inner, _) = expr {
+        expr = inner;
+    }
+    expr
+}
 
 impl Compiler {
     pub(super) fn compile_expr_single(&mut self, expr: &Expr, dst: Register) {
@@ -38,6 +45,71 @@ impl Compiler {
         }
     }
 
+    pub(super) fn compile_expr_to_reg(&mut self, expr: &Expr) -> Register {
+        let expr = peel_parens(expr);
+        if let Expr::Name(name, _) = expr
+            && let VarLookup::Reg { reg, .. } =
+                resolve_var(&mut self.fn_stack, self.cur_fn, name, &mut self.prog)
+        {
+            return reg;
+        }
+        let r = self.fn_mut().alloc_reg();
+        self.compile_expr_single(expr, r);
+        r
+    }
+
+    pub(super) fn compile_operand(&mut self, expr: &Expr) -> Operand {
+        let expr = peel_parens(expr);
+        if let Some(idx) = self.literal_const_idx(expr) {
+            return self.const_operand_or_load(idx);
+        }
+        Operand::register(self.compile_expr_to_reg(expr))
+    }
+
+    pub(super) fn const_operand_or_load(&mut self, const_idx: u32) -> Operand {
+        if let Some(op) = Operand::constant(const_idx) {
+            return op;
+        }
+        let r = self.fn_mut().alloc_reg();
+        self.fn_mut().emit(Op::LoadConst, r, 0, 0, const_idx);
+        Operand::register(r)
+    }
+
+    pub(super) fn load_storage_to_reg(&mut self, storage: VarStorage) -> Register {
+        match storage {
+            VarStorage::Reg(r) => r,
+            VarStorage::Slot(slot) => {
+                let r = self.fn_mut().alloc_reg();
+                self.fn_mut().emit(Op::LoadLocal, r, 0, 0, u32::from(slot));
+                r
+            }
+        }
+    }
+
+    pub(super) fn move_storage_into(&mut self, dst: Register, storage: VarStorage) {
+        match storage {
+            VarStorage::Reg(r) if r == dst => {}
+            VarStorage::Reg(r) => {
+                self.fn_mut().emit(Op::Move, dst, r, 0, 0);
+            }
+            VarStorage::Slot(slot) => {
+                self.fn_mut().emit(Op::LoadLocal, dst, 0, 0, u32::from(slot));
+            }
+        }
+    }
+
+    pub(super) fn store_reg_to_storage(&mut self, storage: VarStorage, src: Register) {
+        match storage {
+            VarStorage::Reg(r) if r == src => {}
+            VarStorage::Reg(r) => {
+                self.fn_mut().emit(Op::Move, r, src, 0, 0);
+            }
+            VarStorage::Slot(slot) => {
+                self.fn_mut().emit(Op::StoreLocal, src, 0, 0, u32::from(slot));
+            }
+        }
+    }
+
     fn compile_expr_compound(&mut self, expr: &Expr, dst: Register) {
         match expr {
             Expr::Table { fields, .. } => self.compile_table(fields, dst),
@@ -50,16 +122,22 @@ impl Compiler {
     }
 
     fn try_compile_literal(&mut self, expr: &Expr, dst: Register) -> bool {
-        let c = match expr {
+        let Some(c) = self.literal_const_idx(expr) else {
+            return false;
+        };
+        self.fn_mut().emit(Op::LoadConst, dst, 0, 0, c);
+        true
+    }
+
+    fn literal_const_idx(&mut self, expr: &Expr) -> Option<u32> {
+        Some(match expr {
             Expr::Nil(_) => self.prog.const_undefined(),
             Expr::Bool(b, _) => self.prog.const_bool(*b),
             Expr::Int(i, _) => self.prog.const_exact_int(*i),
             Expr::Float(f, _) => self.prog.const_float(*f),
             Expr::Str(bytes, _) => self.const_lua_bytes(bytes),
-            _ => return false,
-        };
-        self.fn_mut().emit(Op::LoadConst, dst, 0, 0, c);
-        true
+            _ => return None,
+        })
     }
 
     pub(super) fn const_lua_bytes(&mut self, bytes: &[u8]) -> u32 {
@@ -89,8 +167,13 @@ impl Compiler {
     }
 
     pub(super) fn compile_load_var(&mut self, name: &str, dst: Register) {
-        let loc = resolve_var(&mut self.fn_stack, self.cur_fn, name, false, &mut self.prog);
+        let loc = resolve_var(&mut self.fn_stack, self.cur_fn, name, &mut self.prog);
         match loc {
+            VarLookup::Reg { reg, .. } => {
+                if reg != dst {
+                    self.fn_mut().emit(Op::Move, dst, reg, 0, 0);
+                }
+            }
             VarLookup::Local { slot, .. } => {
                 self.fn_mut().emit(Op::LoadLocal, dst, 0, 0, u32::from(slot));
             }
@@ -99,60 +182,60 @@ impl Compiler {
                 self.fn_mut().emit(Op::LoadCapture, dst, 0, 0, imm);
             }
             VarLookup::EnvLocal { slot, atom } => {
-                let saved = self.fn_mut().next_reg;
-                let env_reg = self.fn_mut().alloc_reg();
-                let site = self.prog.next_cache_site();
-                self.fn_mut().emit(Op::LoadLocal, env_reg, 0, 0, u32::from(slot));
-                self.fn_mut().emit(Op::GetField, dst, env_reg, site, atom);
-                self.fn_mut().next_reg = saved;
+                self.load_env_field(dst, None, slot, atom);
             }
             VarLookup::EnvCapture { depth, slot, atom } => {
-                let saved = self.fn_mut().next_reg;
-                let env_reg = self.fn_mut().alloc_reg();
-                let imm = ImmediateLayout::capture_immediate(usize::from(depth), slot);
-                let site = self.prog.next_cache_site();
-                self.fn_mut().emit(Op::LoadCapture, env_reg, 0, 0, imm);
-                self.fn_mut().emit(Op::GetField, dst, env_reg, site, atom);
-                self.fn_mut().next_reg = saved;
+                self.load_env_field(dst, Some(depth), slot, atom);
             }
         }
     }
 
-    fn compile_unary(&mut self, op: UnOp, expr: &Expr, dst: Register) {
-        if let UnOp::Neg = op {
-            match expr {
-                Expr::Int(v, _) => {
-                    let c = self.prog.const_exact_int(v.wrapping_neg());
-                    self.fn_mut().emit(Op::LoadConst, dst, 0, 0, c);
-                    return;
-                }
-                Expr::Float(f, _) => {
-                    let c = self.prog.const_float(-*f);
-                    self.fn_mut().emit(Op::LoadConst, dst, 0, 0, c);
-                    return;
-                }
-                _ => {}
+    fn load_env_field(&mut self, dst: Register, depth: Option<u16>, slot: u16, atom: u32) {
+        let saved = self.fn_mut().next_reg;
+        let env_reg = self.fn_mut().alloc_reg();
+        let site = self.prog.next_cache_site();
+        match depth {
+            None => self.fn_mut().emit(Op::LoadLocal, env_reg, 0, 0, u32::from(slot)),
+            Some(d) => {
+                let imm = ImmediateLayout::capture_immediate(usize::from(d), slot);
+                self.fn_mut().emit(Op::LoadCapture, env_reg, 0, 0, imm)
             }
+        };
+        self.fn_mut().emit(Op::GetField, dst, env_reg, site, atom);
+        self.fn_mut().next_reg = saved;
+    }
+
+    fn compile_unary(&mut self, op: UnOp, expr: &Expr, dst: Register) {
+        if let UnOp::Neg = op
+            && self.try_fold_neg(expr, dst)
+        {
+            return;
         }
         let saved = self.fn_mut().next_reg;
-        let src = self.fn_mut().alloc_reg();
-        self.compile_expr_single(expr, src);
+        let src = self.compile_expr_to_reg(expr);
         match op {
-            UnOp::Not => {
-                self.emit_lua_not(src, dst);
-            }
+            UnOp::Not => self.emit_lua_not(src, dst),
             UnOp::Neg => {
                 self.fn_mut().emit(Op::Unary, dst, src, 0, UNARY_OP_EXACT_NEG);
             }
             UnOp::Len => {
-                self.fn_mut()
-                    .emit(Op::Unary, dst, src, 0, UNARY_OP_SEQUENCE_LENGTH);
+                self.fn_mut().emit(Op::Unary, dst, src, 0, UNARY_OP_SEQUENCE_LENGTH);
             }
             UnOp::BitNot => {
                 self.fn_mut().emit(Op::Unary, dst, src, 0, UNARY_OP_INT64_NOT);
             }
         }
         self.fn_mut().next_reg = saved;
+    }
+
+    fn try_fold_neg(&mut self, expr: &Expr, dst: Register) -> bool {
+        let c = match expr {
+            Expr::Int(v, _) => self.prog.const_exact_int(v.wrapping_neg()),
+            Expr::Float(f, _) => self.prog.const_float(-*f),
+            _ => return false,
+        };
+        self.fn_mut().emit(Op::LoadConst, dst, 0, 0, c);
+        true
     }
 
     fn emit_lua_not(&mut self, src: Register, dst: Register) {
@@ -181,25 +264,16 @@ impl Compiler {
 
     fn compile_binary(&mut self, op: BinOp, left: &Expr, right: &Expr, dst: Register) {
         let saved = self.fn_mut().next_reg;
-        let l_reg = self.fn_mut().alloc_reg();
-        let r_reg = self.fn_mut().alloc_reg();
-        self.compile_expr_single(left, l_reg);
-        self.compile_expr_single(right, r_reg);
-        let (op_code, lhs, rhs) = binary_op_layout(op, l_reg, r_reg);
-        self.fn_mut().emit(
-            Op::Binary,
-            dst,
-            Operand::register(lhs).0,
-            Operand::register(rhs).0,
-            op_code,
-        );
+        let l_op = self.compile_operand(left);
+        let r_op = self.compile_operand(right);
+        let code = binary_op_code(op);
+        self.fn_mut().emit(Op::Binary, dst, l_op.0, r_op.0, code);
         self.fn_mut().next_reg = saved;
     }
 
     fn compile_get_field(&mut self, table: &Expr, key: &str, dst: Register) {
         let saved = self.fn_mut().next_reg;
-        let tbl = self.fn_mut().alloc_reg();
-        self.compile_expr_single(table, tbl);
+        let tbl = self.compile_expr_to_reg(table);
         let atom = self.prog.intern(key);
         let site = self.prog.next_cache_site();
         self.fn_mut().emit(Op::GetField, dst, tbl, site, atom);
@@ -208,12 +282,35 @@ impl Compiler {
 
     fn compile_get_index(&mut self, table: &Expr, key: &Expr, dst: Register) {
         let saved = self.fn_mut().next_reg;
-        let tbl = self.fn_mut().alloc_reg();
-        let key_reg = self.fn_mut().alloc_reg();
-        self.compile_expr_single(table, tbl);
-        self.compile_expr_single(key, key_reg);
+        let tbl = self.compile_expr_to_reg(table);
+        let key_reg = self.compile_expr_to_reg(key);
         self.fn_mut().emit(Op::GetIndex, dst, tbl, key_reg, 0);
         self.fn_mut().next_reg = saved;
+    }
+
+    pub(super) fn emit_cond_jump_false(&mut self, cond: &Expr, target: u32) -> usize {
+        let cond = peel_parens(cond);
+        if let Expr::Binary { op, left, right, .. } = cond
+            && let Some(op_code) = comparison_op_code(*op)
+        {
+            let saved = self.fn_mut().next_reg;
+            let l_op = self.compile_operand(left);
+            let r_op = self.compile_operand(right);
+            let j = self.fn_mut().emit(
+                Op::JumpBinaryFalse,
+                op_code as u16,
+                l_op.0,
+                r_op.0,
+                target,
+            );
+            self.fn_mut().next_reg = saved;
+            return j;
+        }
+        let saved = self.fn_mut().next_reg;
+        let r = self.compile_expr_to_reg(cond);
+        let j = self.emit_jump_false(r, target);
+        self.fn_mut().next_reg = saved;
+        j
     }
 
     pub(super) fn emit_jump_false(&mut self, cond: Register, target: u32) -> usize {
@@ -249,11 +346,18 @@ const BINARY_OP_LAYOUTS: &[(BinOp, u32)] = &[
     (BinOp::Ge, binary_operator::GreaterEqualThan),
 ];
 
-fn binary_op_layout(op: BinOp, l: Register, r: Register) -> (u32, Register, Register) {
-    let code = BINARY_OP_LAYOUTS
+fn binary_op_code(op: BinOp) -> u32 {
+    BINARY_OP_LAYOUTS
         .iter()
         .find(|&&(k, _)| k == op)
-        .expect("short-circuit handled before binary_op_layout")
-        .1;
-    (code, l, r)
+        .expect("short-circuit handled before binary_op_code")
+        .1
+}
+
+fn comparison_op_code(op: BinOp) -> Option<u32> {
+    matches!(
+        op,
+        BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
+    )
+    .then(|| binary_op_code(op))
 }

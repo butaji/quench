@@ -8,6 +8,7 @@ pub(super) enum Sym {
     Node(u16),
     Phi(u16),
     Const(f64),
+    FloatConst(f64),
     Affine(u16, i32),
     /// An induction stepped by an unwritten register (`Stride::Register`).
     Strided(u16, u16, bool),

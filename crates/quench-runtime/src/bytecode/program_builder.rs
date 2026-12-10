@@ -2,7 +2,7 @@
 
 use super::{
     Atom, AtomTable, Constant, DispatchClass, EnvironmentClones, Function, Handler, KeyRule,
-    MethodSite, ObjectSite, ProgramKind, ProgramSource, Register, ResidualProgram,
+    LocalRegister, MethodSite, ObjectSite, ProgramKind, ProgramSource, Register, ResidualProgram,
     SHARED_UNCACHED_SITE, SourceOffset, SourcePositions, SourcePositionsBuilder, SourceText,
     WideInstruction,
 };
@@ -22,6 +22,7 @@ pub struct FunctionDraft {
     pub strict: bool,
     pub parameter_atoms: Vec<Atom>,
     pub local_atoms: Vec<Atom>,
+    pub local_registers: Vec<LocalRegister>,
     pub environment_atoms: Vec<Atom>,
     pub selective_capture_slots: Option<Vec<u16>>,
     pub environment_clones: EnvironmentClones,
@@ -278,8 +279,11 @@ impl ProgramBuilder {
     }
 }
 
+const SOURCE_POSITION_CAPACITY_FACTOR: usize = 2;
+
 fn freeze_source_positions(offsets: &[(u32, u32)]) -> SourcePositions {
-    let mut builder = SourcePositionsBuilder::with_capacity(offsets.len() * 2);
+    let mut builder =
+        SourcePositionsBuilder::with_capacity(offsets.len() * SOURCE_POSITION_CAPACITY_FACTOR);
     let mut prev_pc: Option<u32> = None;
     for &(pc, offset) in offsets {
         if prev_pc.is_none_or(|prev| pc > prev) {
@@ -303,6 +307,7 @@ fn assemble_function(draft: FunctionDraft) -> Function {
         strict: draft.strict,
         locals: draft.locals,
         local_atoms: draft.local_atoms.into(),
+        local_registers: draft.local_registers.into(),
         environment_atoms: draft.environment_atoms.into(),
         selective_capture_slots: draft.selective_capture_slots.map(Into::into),
         environment_clones: draft.environment_clones,

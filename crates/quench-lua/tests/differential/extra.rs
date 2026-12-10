@@ -284,3 +284,26 @@ fn diff_35_script_file_and_arg_table() {
     assert!(ref_out.status.success() && test_out.status.success());
     assert_eq!(test_out.stdout, ref_out.stdout);
 }
+
+#[test]
+fn diff_36_nested_numeric_for_register_liveness() {
+    assert_matches_lua(
+        "nested_numeric_for",
+        r#"
+        local out = {}
+        for i = 1, 6 do
+            local a = 0
+            for j = 1, i do a = a + i * 10 + j end
+            out[i] = a
+        end
+        local desc = {}
+        for i = 5, 1, -2 do
+            local acc = 0
+            for j = i, 1, -1 do acc = acc + i * 10 + j end
+            desc[#desc + 1] = acc
+        end
+        print(table.unpack(out))
+        print(table.unpack(desc))
+    "#,
+    );
+}

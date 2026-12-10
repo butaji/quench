@@ -4,6 +4,39 @@
 use super::super::{Float64, Int32, NumberOf};
 use super::*;
 
+#[inline(always)]
+fn arithmetic_operation(
+    operation: NumberArithmetic,
+    mode: ArithmeticMode,
+    destination: Register,
+    left: Operand,
+    right: Operand,
+    domain: Domain,
+) -> NumberOperation {
+    let overflow = if domain == Domain::Int32
+        || (mode == ArithmeticMode::Exact && operation.integral())
+    {
+        Overflow::Exit
+    } else {
+        Overflow::Widen
+    };
+    let zero = if domain == Domain::Int32 && mode != ArithmeticMode::Exact {
+        NegativeZero::Exit
+    } else {
+        NegativeZero::Ignore
+    };
+    NumberOperation::Arithmetic(ArithmeticOperation {
+        destination,
+        left,
+        right,
+        operation,
+        domain,
+        overflow,
+        zero,
+        mode,
+    })
+}
+
 /// The Number operation a `Binary` of `operator` over `left` and `right` denotes, defining
 /// `destination`: an arithmetic, a remainder, a bitwise or a relation. The decode cannot see the
 /// operands' representations, so it names the widest domain (`Float64`; a bitwise is int32 by its
@@ -16,16 +49,15 @@ pub fn binary_operation(
     left: Operand,
     right: Operand,
 ) -> Option<NumberOperation> {
-    if let Some(operation) = NumberArithmetic::from_operator(operator) {
-        return Some(NumberOperation::Arithmetic(ArithmeticOperation {
+    if let Some((operation, mode)) = ArithmeticMode::from_operator(operator) {
+        return Some(arithmetic_operation(
+            operation,
+            mode,
             destination,
             left,
             right,
-            operation,
-            domain: Domain::Float64,
-            overflow: Overflow::Widen,
-            zero: NegativeZero::Ignore,
-        }));
+            Domain::Float64,
+        ));
     }
     if operator == binary_operator::Remainder {
         return Some(NumberOperation::Remainder(RemainderOperation {
@@ -69,6 +101,28 @@ fn bitwise_or_relation(
     })
 }
 
+#[inline(always)]
+fn binary64_bitwise_value<S: NumericStage>(
+    stage: &mut S,
+    operation: NumberBitwise,
+    left: NumberOf<S>,
+    right: NumberOf<S>,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let edge = super::super::FactEdge::core_check_debt();
+    let (left, right) = (
+        Int32::truncating(stage, left, miss, &edge)?,
+        Int32::truncating(stage, right, miss, &edge)?,
+    );
+    let bits = stage.int_bitwise(operation, left.word(), right.word());
+    // A zero-fill shift's result is a uint32; every other bitwise result an int32.
+    Some(if operation == NumberBitwise::ShiftRightUnsigned {
+        stage.u32_to_f64(bits)
+    } else {
+        stage.i32_to_f64(bits)
+    })
+}
+
 /// The Number `operator`'s `binary_operation` row (an arithmetic, the remainder or a bitwise) computes of two
 /// proved binary64s, boxed as `Value::number` boxes it: a construct plan's computed field (`plan_fields`) takes
 /// the operator from the Number step's own decode, not a table of its own. A relation, or an operator with no
@@ -81,24 +135,17 @@ pub(crate) fn binary64_value<S: NumericStage>(
     right: NumberOf<S>,
     miss: S::Miss,
 ) -> Option<S::Word> {
+    let mut exact = false;
     let number = match binary_operation(operator, 0, Operand::register(0), Operand::register(1)) {
-        Some(NumberOperation::Arithmetic(ArithmeticOperation { operation, .. })) => {
+        Some(NumberOperation::Arithmetic(ArithmeticOperation {
+            operation, mode, ..
+        })) => {
+            exact = mode == ArithmeticMode::Exact;
             stage.float_arithmetic(operation, left.word(), right.word())
         }
         Some(NumberOperation::Remainder(_)) => stage.float_remainder(left.word(), right.word()),
         Some(NumberOperation::Bitwise(BitwiseOperation { operation, .. })) => {
-            let edge = super::super::FactEdge::core_check_debt();
-            let (left, right) = (
-                Int32::truncating(stage, left, miss, &edge)?,
-                Int32::truncating(stage, right, miss, &edge)?,
-            );
-            let bits = stage.int_bitwise(operation, left.word(), right.word());
-            // A zero-fill shift's result is a uint32; every other bitwise result an int32.
-            if operation == NumberBitwise::ShiftRightUnsigned {
-                stage.u32_to_f64(bits)
-            } else {
-                stage.i32_to_f64(bits)
-            }
+            binary64_bitwise_value(stage, operation, left, right, miss)?
         }
         _ => {
             let zero = stage.constant(0);
@@ -107,13 +154,17 @@ pub(crate) fn binary64_value<S: NumericStage>(
             return None;
         }
     };
-    Some(stage.box_number(Float64::of_row(number)))
+    Some(if exact {
+        stage.box_float(Float64::of_row(number))
+    } else {
+        stage.box_number(Float64::of_row(number))
+    })
 }
 
 /// `binary_operation` for two operands an int32 constant decides: add, subtract and multiply in
-/// `Int32`, leaving at an overflow and at a negative zero, and the remainder in `Int32`, leaving at a
-/// zero divisor and a negative zero. A division has no int32 result, and the other operators are
-/// `binary_operation`'s own.
+/// `Int32`, leaving at an overflow and at a negative zero (or ignoring negative zero under `Exact`),
+/// and the remainder in `Int32`, leaving at a zero divisor and a negative zero. A division has no int32
+/// result, and the other operators are `binary_operation`'s own.
 #[inline(always)]
 pub fn int32_binary_operation(
     operator: u32,
@@ -121,17 +172,16 @@ pub fn int32_binary_operation(
     left: Operand,
     right: Operand,
 ) -> Option<NumberOperation> {
-    let int32 = match NumberArithmetic::from_operator(operator) {
-        Some(NumberArithmetic::Divide) => None,
-        Some(operation) => Some(NumberOperation::Arithmetic(ArithmeticOperation {
+    let int32 = match ArithmeticMode::from_operator(operator) {
+        Some((NumberArithmetic::Divide, _)) => None,
+        Some((operation, mode)) => Some(arithmetic_operation(
+            operation,
+            mode,
             destination,
             left,
             right,
-            operation,
-            domain: Domain::Int32,
-            overflow: Overflow::Exit,
-            zero: NegativeZero::Exit,
-        })),
+            Domain::Int32,
+        )),
         None if operator == binary_operator::Remainder => {
             Some(NumberOperation::Remainder(RemainderOperation {
                 destination,

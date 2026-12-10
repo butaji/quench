@@ -95,7 +95,7 @@ macro_rules! number_arithmetic_codes {
         impl NumberArithmetic {
             /// The binary operator this arithmetic operation denotes (`from_operator`'s inverse).
             #[inline]
-            pub fn binary_operator(self) -> u32 {
+            pub const fn binary_operator(self) -> u32 {
                 match self {
                     $(Self::$operation => binary_operator::$operator,)+
                 }

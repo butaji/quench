@@ -78,12 +78,29 @@ impl Vm {
                 Some(self.strict_equal(left, right) != negated)
             }
             RelationProbe::Identity => self.identity_equality(operator, left, right),
+            _ => self.relation_probe_other(probe, operator, left, right),
+        }
+    }
+
+    fn relation_probe_other(
+        &mut self,
+        probe: RelationProbe,
+        operator: u32,
+        left: Value,
+        right: Value,
+    ) -> Option<bool> {
+        match probe {
             RelationProbe::InstanceOf => self.ordinary_instanceof(left, right),
             RelationProbe::PlainIn => self.plain_in(operator, left, right),
             RelationProbe::Strings => self.string_relation(operator, left, right),
             RelationProbe::BigInts => self.bigint_relation(operator, left, right),
             RelationProbe::Primitives => self.primitive_comparison(operator, left, right),
+            RelationProbe::ValueEqual => self.value_equal_without_guest(operator, left, right),
             RelationProbe::NumberTruth => self.number_binary(operator, left, right)?.truthiness(),
+            RelationProbe::Numbers
+            | RelationProbe::LooseUnconverted
+            | RelationProbe::StrictEqual
+            | RelationProbe::Identity => None,
         }
     }
 }

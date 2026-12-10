@@ -27,6 +27,9 @@ impl Vm {
     /// `typeof` and its tests, an array pattern's fit, `void`), or any operator of an operand whose
     /// conversions are pure.
     pub fn unary_runs_no_guest(&self, op: u32, operand: Value) -> bool {
+        if let Some(pure) = self.extended_unary_runs_no_guest(op, operand) {
+            return pure;
+        }
         let converts = numeric_unary(op)
             || matches!(
                 op,
@@ -34,6 +37,26 @@ impl Vm {
                     | crate::bytecode::UNARY_ADD_OPERAND_STRING
             );
         !converts || self.converts_to_string_purely(operand)
+    }
+
+    fn extended_unary_runs_no_guest(&self, op: u32, operand: Value) -> Option<bool> {
+        Some(match op {
+            crate::bytecode::UNARY_OP_EXACT_NEG | crate::bytecode::UNARY_OP_INT64_NOT => {
+                let hook = if op == crate::bytecode::UNARY_OP_EXACT_NEG {
+                    super::MetaHook::Neg
+                } else {
+                    super::MetaHook::BitNot
+                };
+                self.as_exact_int64(operand).is_some()
+                    || operand.as_number().is_some()
+                    || self.raw_meta_hook(operand, hook).is_none()
+            }
+            crate::bytecode::UNARY_OP_SEQUENCE_LENGTH => {
+                self.heap.is_string(operand)
+                    || self.raw_meta_hook(operand, super::MetaHook::Len).is_none()
+            }
+            _ => return None,
+        })
     }
 
     /// The result of operator `op` on an operand `unary` has already coerced to a primitive.

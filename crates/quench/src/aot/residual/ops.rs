@@ -53,6 +53,7 @@ pub(super) fn number(
             left,
             right,
             operation,
+            mode: mode @ quench_runtime::staged::ArithmeticMode::Canonical,
             ..
         }) => {
             if let Some(identity) = reals::unit_factor(
@@ -72,6 +73,7 @@ pub(super) fn number(
                     domain,
                     overflow,
                     zero,
+                    mode,
                 })
             };
             // A product of an int32 and a positive constant is never -0; a truncated one's sign is never read.

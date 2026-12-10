@@ -31,7 +31,11 @@ script_handler! {
         // leftover operand, the VM's pure unary.
         let source = r.get(i.b);
         // SAFETY: the running lane's context, live for the row.
-        let value = if NumberUnary::from_operator(OPERATOR as u32).is_none() {
+        let string_part = const {
+            OPERATOR as u32 == quench_runtime::bytecode::UNARY_TO_STRING_PRIMITIVE
+                || OPERATOR as u32 == quench_runtime::bytecode::UNARY_ADD_OPERAND_STRING
+        };
+        let value = if string_part {
             unsafe { vm(cx) }.pure_string_part(source)
         } else {
             unsafe { crate::dispatch_fast::unary_values::unary_values(cx, OPERATOR as u32, source) }

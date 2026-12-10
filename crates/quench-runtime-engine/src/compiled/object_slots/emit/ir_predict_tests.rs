@@ -84,6 +84,7 @@ fn binary_arithmetic_cases(left: Operand, right: Operand, destination: Register)
                 domain: Int32,
                 overflow: Overflow::Exit,
                 zero: NegativeZero::Exit,
+                mode: quench_runtime::staged::ArithmeticMode::Canonical,
             }),
         },
         Case {

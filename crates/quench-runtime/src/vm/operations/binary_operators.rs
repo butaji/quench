@@ -31,6 +31,9 @@ impl Vm {
         right: Value,
         pair: NumericPair,
     ) -> Option<Value> {
+        if op >= BINARY_OP_EXACT_ADD {
+            return self.extended_number_binary_classified(op, pair);
+        }
         let Some(operation) = NumberArithmetic::from_operator(op) else {
             return self.tabled_number_binary(op, left, right, pair);
         };

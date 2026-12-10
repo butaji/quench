@@ -77,25 +77,43 @@ pub(super) fn specialize_plain_operators(
 /// its generated row with no accumulator field its operator's `fixed_unary_row`, which neither decodes nor
 /// dispatches on it.
 fn quicken_fixed_unary(instruction: WideInstruction, record: &mut LaneInstruction) {
-    use oxc_ast::ast::UnaryOperator::{UnaryNegation, UnaryPlus};
-    use quench_runtime::bytecode::{UNARY_ADD_OPERAND_STRING, UNARY_TO_STRING_PRIMITIVE};
     const OP: u16 = quench_runtime::staged::UNARY_ROW;
-    const NEGATION: u32 = UnaryNegation as u32;
-    const PLUS: u32 = UnaryPlus as u32;
     if plain_row_accumulator::<OP>(record.handler) != Some(0)
         || instruction.result_flags() != 0
         || instruction.numeric_local_target().is_some()
     {
         return;
     }
-    let handler: Handler = match instruction.unary_operator() {
+    if let Some(handler) = fixed_unary_handler(instruction.unary_operator()) {
+        record.handler = handler as *const ();
+    }
+}
+
+fn fixed_unary_handler(operator: u32) -> Option<Handler> {
+    use oxc_ast::ast::UnaryOperator::{UnaryNegation, UnaryPlus};
+    use quench_runtime::bytecode::{
+        UNARY_ADD_OPERAND_STRING, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT,
+        UNARY_OP_SEQUENCE_LENGTH, UNARY_TO_STRING_PRIMITIVE,
+    };
+    const OP: u16 = quench_runtime::staged::UNARY_ROW;
+    const NEGATION: u32 = UnaryNegation as u32;
+    const PLUS: u32 = UnaryPlus as u32;
+    Some(match operator {
         NEGATION => lane_frame::fixed_unary_row::<OP, { NEGATION as u8 }>,
         PLUS => lane_frame::fixed_unary_row::<OP, { PLUS as u8 }>,
-        UNARY_TO_STRING_PRIMITIVE => lane_frame::fixed_unary_row::<OP, { UNARY_TO_STRING_PRIMITIVE as u8 }>,
-        UNARY_ADD_OPERAND_STRING => lane_frame::fixed_unary_row::<OP, { UNARY_ADD_OPERAND_STRING as u8 }>,
-        _ => return,
-    };
-    record.handler = handler as *const ();
+        UNARY_TO_STRING_PRIMITIVE => {
+            lane_frame::fixed_unary_row::<OP, { UNARY_TO_STRING_PRIMITIVE as u8 }>
+        }
+        UNARY_ADD_OPERAND_STRING => {
+            lane_frame::fixed_unary_row::<OP, { UNARY_ADD_OPERAND_STRING as u8 }>
+        }
+        UNARY_OP_EXACT_NEG => lane_frame::fixed_unary_row::<OP, { UNARY_OP_EXACT_NEG as u8 }>,
+        UNARY_OP_INT64_NOT => lane_frame::fixed_unary_row::<OP, { UNARY_OP_INT64_NOT as u8 }>,
+        UNARY_OP_SEQUENCE_LENGTH => {
+            lane_frame::fixed_unary_row::<OP, { UNARY_OP_SEQUENCE_LENGTH as u8 }>
+        }
+        _ => return None,
+    })
 }
 
 /// The generic operator row of record `record`, the record at `pc` running `instruction`, where the

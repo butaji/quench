@@ -1,9 +1,8 @@
-//! Function call, method call, CallKnown, CallArray, and multi-return tail emission.
+//! Function call, method call, CallArray, and multi-return tail emission.
 
 use super::Compiler;
 use super::scope::{
     HELPER_PACK_SPREAD, HELPER_PACK_TAIL, HELPER_RET, HELPER_RET_SPREAD, HELPER_RET_TAIL,
-    resolve_known_sibling_callee,
 };
 use crate::ast::{CallExpr, Expr};
 use quench_runtime::bytecode::{ImmediateLayout, Op, RETURN_REGISTER, Register};
@@ -12,14 +11,6 @@ impl Compiler {
     pub(super) fn compile_call_expr(&mut self, call: &CallExpr, dst: Register, tail: bool) {
         if let Some(method_name) = &call.method {
             self.compile_method_call(call, method_name, dst, tail);
-            return;
-        }
-        if let Expr::Name(name, _) = &*call.callee
-            && !has_trailing_multival(&call.args)
-            && let Some(fid) = resolve_known_sibling_callee(&self.fn_stack, self.cur_fn, name)
-            && u16::try_from(fid).is_ok()
-        {
-            self.compile_known_call(fid, &call.args, call.span.offset, dst, tail);
             return;
         }
         let saved = self.fn_mut().next_reg;
@@ -50,29 +41,6 @@ impl Compiler {
         let cu = self.prog.const_undefined();
         self.fn_mut().emit(Op::LoadConst, this_reg, 0, 0, cu);
         self.finish_dynamic_call(callee_reg, this_reg, Some(recv_reg), &call.args, call.span.offset, dst, tail);
-        self.fn_mut().next_reg = saved;
-    }
-
-    fn compile_known_call(
-        &mut self,
-        fid: u32,
-        args: &[Expr],
-        span_offset: u32,
-        dst: Register,
-        tail: bool,
-    ) {
-        let Ok(fid_u16) = u16::try_from(fid) else {
-            return;
-        };
-        let saved = self.fn_mut().next_reg;
-        let base = self.fn_mut().alloc_regs(args.len() as u16);
-        for (i, arg) in args.iter().enumerate() {
-            self.compile_expr_single(arg, base + i as u16);
-        }
-        let target_dst = if tail { dst | RETURN_REGISTER } else { dst };
-        let imm = ImmediateLayout::call_immediate(base, args.len() as u16, false, false);
-        let call_pc = self.fn_mut().emit(Op::CallKnown, target_dst, fid_u16, 0, imm);
-        self.fn_mut().record_pc_offset(call_pc, span_offset);
         self.fn_mut().next_reg = saved;
     }
 

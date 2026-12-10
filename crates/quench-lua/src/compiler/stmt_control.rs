@@ -19,15 +19,17 @@ impl Compiler {
 
     pub(super) fn pop_scope_with_end(&mut self, end_pc: u32) {
         let scope = self.fn_mut().scopes.pop().expect("balanced scopes");
-        if scope.close_slots.is_empty() {
-            return;
+        if !scope.close_slots.is_empty() {
+            let close_rev: Vec<u16> = scope.close_slots.iter().copied().rev().collect();
+            self.emit_close_list(&close_rev);
+            let normal_done = self.fn_mut().emit(Op::Jump, 0, 0, 0, 0);
+            self.emit_close_unwind(&scope.close_slots, &scope.close_try_starts, end_pc);
+            let after = self.fn_mut().current_pc();
+            self.fn_mut().patch_jump(normal_done, after);
         }
-        let close_rev: Vec<u16> = scope.close_slots.iter().copied().rev().collect();
-        self.emit_close_list(&close_rev);
-        let normal_done = self.fn_mut().emit(Op::Jump, 0, 0, 0, 0);
-        self.emit_close_unwind(&scope.close_slots, &scope.close_try_starts, end_pc);
-        let after = self.fn_mut().current_pc();
-        self.fn_mut().patch_jump(normal_done, after);
+        if !self.fn_mut().has_gotos {
+            self.fn_mut().next_reg = scope.saved_next_reg;
+        }
     }
 
     pub(super) fn pop_scope_unwind_only(&mut self) {
@@ -35,6 +37,9 @@ impl Compiler {
         if !scope.close_slots.is_empty() {
             let end_pc = self.fn_mut().current_pc();
             self.emit_close_unwind(&scope.close_slots, &scope.close_try_starts, end_pc);
+        }
+        if !self.fn_mut().has_gotos {
+            self.fn_mut().next_reg = scope.saved_next_reg;
         }
     }
 

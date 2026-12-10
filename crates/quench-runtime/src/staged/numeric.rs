@@ -5,6 +5,7 @@ use crate::bytecode::{FieldLookup, Operand, Register};
 #[cfg(not(stencil_build))]
 use crate::vm::operations::binary_operator;
 use crate::vm::operations::{
+    BINARY_OP_EXACT_ADD, BINARY_OP_EXACT_MUL, BINARY_OP_EXACT_SUB, BINARY_OP_FLOAT_DIV,
     CheckedInt32Stage, NumberArithmetic, NumberArithmeticStage, NumberBitwise, NumberF64Stage,
     NumberRelation, NumberUnary, PartialOrderStage, int32_bitwise_bits,
 };
@@ -37,6 +38,49 @@ pub enum NegativeZero {
     /// Keep the int32 zero: a tier that proved no consumer reads its sign, or that no operand
     /// pair makes one, selects it.
     Ignore,
+}
+
+/// Semantic boxing and overflow mode of an `ArithmeticOperation`: JS canonical vs exact-int/float.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ArithmeticMode {
+    Canonical,
+    Exact,
+}
+
+impl ArithmeticMode {
+    /// The bytecode binary operator code for `op` under this arithmetic mode.
+    #[cfg_attr(stencil_build, allow(dead_code))]
+    #[inline(always)]
+    pub const fn binary_operator(self, op: NumberArithmetic) -> u32 {
+        match (self, op) {
+            (Self::Canonical, op) => op.binary_operator(),
+            (Self::Exact, NumberArithmetic::Add) => BINARY_OP_EXACT_ADD,
+            (Self::Exact, NumberArithmetic::Subtract) => BINARY_OP_EXACT_SUB,
+            (Self::Exact, NumberArithmetic::Multiply) => BINARY_OP_EXACT_MUL,
+            (Self::Exact, NumberArithmetic::Divide) => BINARY_OP_FLOAT_DIV,
+        }
+    }
+
+    /// Decodes a bytecode binary operator code into its `NumberArithmetic` and `ArithmeticMode`.
+    #[cfg(not(stencil_build))]
+    #[inline(always)]
+    pub const fn from_operator(operator: u32) -> Option<(NumberArithmetic, Self)> {
+        match operator {
+            x if x == binary_operator::Addition => Some((NumberArithmetic::Add, Self::Canonical)),
+            x if x == binary_operator::Subtraction => {
+                Some((NumberArithmetic::Subtract, Self::Canonical))
+            }
+            x if x == binary_operator::Multiplication => {
+                Some((NumberArithmetic::Multiply, Self::Canonical))
+            }
+            x if x == binary_operator::Division => Some((NumberArithmetic::Divide, Self::Canonical)),
+            BINARY_OP_EXACT_ADD => Some((NumberArithmetic::Add, Self::Exact)),
+            BINARY_OP_EXACT_SUB => Some((NumberArithmetic::Subtract, Self::Exact)),
+            BINARY_OP_EXACT_MUL => Some((NumberArithmetic::Multiply, Self::Exact)),
+            BINARY_OP_FLOAT_DIV => Some((NumberArithmetic::Divide, Self::Exact)),
+            _ => None,
+        }
+    }
 }
 
 #[path = "numeric/frame.rs"]
@@ -302,8 +346,9 @@ fn binary_parts(operation: &NumberOperation) -> Option<(Register, Operand, Opera
             left,
             right,
             operation,
+            mode,
             ..
-        }) => (destination, left, right, operation.binary_operator()),
+        }) => (destination, left, right, mode.binary_operator(operation)),
         NumberOperation::Remainder(RemainderOperation {
             destination,
             left,
