@@ -81,3 +81,9 @@ pub(super) unsafe fn generic_binary_values(
 ) -> Option<Value> {
     unsafe { super::super::binary_values(context.cast(), operator, left, right) }
 }
+
+/// A row's pure unary (`unary_values`), out of line as its binary is (`generic_binary_values`).
+#[inline(never)]
+pub(super) unsafe fn generic_unary_values(context: *mut (), operator: u32, operand: Value) -> Option<Value> {
+    unsafe { crate::dispatch_fast::unary_values(context.cast(), operator, operand) }
+}

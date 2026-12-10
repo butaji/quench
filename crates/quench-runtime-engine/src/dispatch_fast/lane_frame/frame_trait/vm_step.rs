@@ -15,9 +15,9 @@ impl<const ACC: u8> LaneFrame<ACC> {
         self.frame_protocol(stage, step, operands)
     }
 
-    /// The lane's binary operator of its operands, by the running lane's pure operator (`NumericFrame::general_binary`).
-    /// Out of line, as every host step is (`Frame::out_of_line`).
-    #[inline(never)]
+    /// The lane's binary operator of its operands, by the running lane's pure operator (`NumericFrame::general_binary`):
+    /// the row reads the operands and calls the operator out of line with their values, so no call takes the frame.
+    #[inline(always)]
     pub(crate) fn frame_general_binary(
         &mut self,
         stage: &mut Concrete,
@@ -56,8 +56,9 @@ impl<const ACC: u8> LaneFrame<ACC> {
         ])
     }
 
-    /// The lane's unary operator of the register `source`, by the running lane's operator (`Frame::general_unary`).
-    #[inline]
+    /// The lane's unary operator of the register `source`, by the running lane's operator (`Frame::general_unary`),
+    /// called out of line with the operand's value.
+    #[inline(always)]
     pub(crate) fn frame_general_unary(
         &mut self,
         operator: u32,

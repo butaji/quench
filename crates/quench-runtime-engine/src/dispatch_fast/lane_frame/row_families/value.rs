@@ -97,9 +97,7 @@ fn binary_of<const OP: u16>(
     unsafe fn(*mut (), u32, Value, Value) -> Option<Value>,
 )> {
     if const { OP == quench_runtime::staged::UNARY_ROW } {
-        Some((cx.cast(), |context, operator, left, right| unsafe {
-            crate::dispatch_fast::binary_values(context.cast(), operator, left, right)
-        }))
+        Some((cx.cast(), generic_binary_values))
     } else {
         None
     }
@@ -109,9 +107,7 @@ fn binary_of<const OP: u16>(
 #[inline]
 fn unary_of<const OP: u16>() -> Option<unsafe fn(*mut (), u32, Value) -> Option<Value>> {
     if const { OP == quench_runtime::staged::UNARY_ROW } {
-        Some(|context, operator, operand| unsafe {
-            crate::dispatch_fast::unary_values(context.cast(), operator, operand)
-        })
+        Some(generic_unary_values)
     } else {
         None
     }
@@ -136,9 +132,7 @@ pub(super) fn generic_frame<const OP: u16, const ACC: u8>(
     }
     let binary: unsafe fn(*mut (), u32, Value, Value) -> Option<Value> = generic_binary_values;
     let names: NamesStep = fast_protocol_step;
-    let unary: unsafe fn(*mut (), u32, Value) -> Option<Value> = |context, operator, operand| unsafe {
-        crate::dispatch_fast::unary_values(context.cast(), operator, operand)
-    };
+    let unary: unsafe fn(*mut (), u32, Value) -> Option<Value> = generic_unary_values;
     Some(LaneFrame::<ACC> {
         binary: Some((cx.cast(), binary)),
         unary: Some(unary),

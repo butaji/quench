@@ -3,6 +3,7 @@
 use super::*;
 
 impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
+    /// In place: the call-out takes the operand's value, not the frame (`frame_general_unary`).
     #[inline(always)]
     fn general_unary(
         &mut self,
@@ -10,11 +11,12 @@ impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
         operator: u32,
         source: Register,
     ) -> Option<(u64, Boxing)> {
-        self.out_of_line(|frame| frame.frame_general_unary(operator, source))
+        self.frame_general_unary(operator, source)
     }
+    /// In place: the call-out takes the operands' values, not the frame (`frame_general_binary`).
     #[inline(always)]
     fn general_binary(&mut self, stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, Boxing)> {
-        self.out_of_line(|frame| frame.frame_general_binary(stage, binary))
+        self.frame_general_binary(stage, binary)
     }
     /// Run in place: its one caller, `staged::compare`'s out-of-line `vm_word`, already holds the frame by
     /// reference, so a copy (`out_of_line`) would keep nothing in registers and cost two frame copies a call.
