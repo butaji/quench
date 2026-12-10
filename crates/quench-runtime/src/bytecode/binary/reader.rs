@@ -5,6 +5,7 @@ use super::*;
 
 /// A field site's source word, read as its optional offset (`FieldSite::sources`): an offset
 /// of `FieldSite::NO_SOURCE` names no source, so an encoding that stores one is invalid.
+#[inline]
 pub(crate) fn field_source_word(input: &mut BinaryReader<'_>) -> Result<u32, String> {
     match input.optional_source_offset()? {
         None => Ok(FieldSite::NO_SOURCE),
@@ -26,14 +27,18 @@ pub(crate) struct BinaryReader<'a> {
 
 #[rustfmt::skip]
 impl<'a> BinaryReader<'a> {
+    #[inline]
     pub(crate) fn new(bytes: &'a [u8]) -> Self { Self { bytes, cursor: 0, atoms: None, packed: false, unlowered: false } }
     /// A reader of `bytes`, a part of this reader's input, under the same atom ids.
+    #[inline]
     pub(crate) fn sub_reader<'b>(&self, bytes: &'b [u8]) -> BinaryReader<'b> { BinaryReader { bytes, cursor: 0, atoms: self.atoms.clone(), packed: self.packed, unlowered: self.unlowered } }
     /// A one-byte boolean, named by `what` in its error.
+    #[inline]
     pub(crate) fn flag(&mut self, what: &str) -> Result<bool, String> {
         match self.u8()? { 0 => Ok(false), 1 => Ok(true), _ => Err(format!("invalid residual {what} flag")) }
     }
     /// A function's dispatch class, written as its discriminant.
+    #[inline]
     pub(crate) fn dispatch_class(&mut self) -> Result<DispatchClass, String> {
         match self.u8()? {
             byte if byte == DispatchClass::General as u8 => Ok(DispatchClass::General),
@@ -51,11 +56,13 @@ impl<'a> BinaryReader<'a> {
         };
         Ok(crate::bytecode::SourcePositions::from_encoded(bytes, last))
     }
+    #[inline]
     pub(crate) fn atom(&mut self) -> Result<u32, String> {
         let encoded = self.u32()?;
         self.atom_id(encoded)
     }
     /// The reader's id for the atom `encoded` names (`BinaryWriter::atom`).
+    #[inline]
     pub(crate) fn atom_id(&self, encoded: u32) -> Result<u32, String> {
         match &self.atoms {
             None => Ok(encoded),
@@ -82,6 +89,7 @@ impl<'a> BinaryReader<'a> {
         let imm = if op.immediate_names_atom(b) { self.atom_id(encoded)? } else { encoded };
         Ok((op, a, b, c, imm))
     }
+    #[inline]
     pub(crate) fn option_atom(&mut self) -> Result<Option<u32>, String> {
         let encoded = self.u32()?;
         if encoded == u32::MAX { return Ok(None); }
@@ -90,25 +98,31 @@ impl<'a> BinaryReader<'a> {
             Some(ids) => ids.get(encoded as usize).copied().map(Some).ok_or_else(|| "residual atom outside its table".into()),
         }
     }
+    #[inline]
     pub(crate) fn atom_pair(&mut self) -> Result<(u32, u16), String> { Ok((self.atom()?, self.u16()?)) }
     /// Bindings are kept sorted by atom (`NameBindings`, `BindingSite`); ids a compact
     /// encoding maps to its reader's VM keep no order, so they are sorted again.
+    #[inline]
     pub(crate) fn restore_atom_order(&self, bindings: &mut [EvalBinding]) {
         if self.atoms.is_some() { EvalBinding::sort_by_atom(bindings); }
     }
+    #[inline]
     pub(crate) fn optional_atom_pair(&mut self) -> Result<Option<(u32, u16)>, String> {
         match self.u8()? { 0 => Ok(None), 1 => Ok(Some(self.atom_pair()?)), _ => Err("invalid residual option".into()) }
     }
     /// The immediate of an instruction of `op` with field `b`, an atom when it names one.
+    #[inline]
     pub(crate) fn immediate(&mut self, op: Op, b: u16) -> Result<u32, String> {
         if op.immediate_names_atom(b) { self.atom() } else { self.u32() }
     }
+    #[inline]
     pub(crate) fn take(&mut self, len: usize) -> Result<&'a [u8], String> {
         let end = self.cursor.checked_add(len).ok_or("residual overflow")?;
         let value = self.bytes.get(self.cursor..end).ok_or("truncated residual")?;
         self.cursor = end;
         Ok(value)
     }
+    #[inline]
     pub(crate) fn magic(&mut self, value: &[u8]) -> Result<(), String> {
         if self.take(value.len())? == value { Ok(()) } else { Err("invalid residual header".into()) }
     }
@@ -121,7 +135,9 @@ impl<'a> BinaryReader<'a> {
         }
         self.take(N).map(|bytes| bytes.try_into().expect("take returns N bytes"))
     }
+    #[inline]
     pub(crate) fn u8(&mut self) -> Result<u8, String> { Ok(self.array::<1>()?[0]) }
+    #[inline]
     pub(crate) fn bool(&mut self) -> Result<bool, String> {
         match self.u8()? {
             value if value == u8::from(false) => Ok(false),
@@ -129,10 +145,12 @@ impl<'a> BinaryReader<'a> {
             _ => Err("invalid residual boolean".into()),
         }
     }
+    #[inline]
     pub(crate) fn u16(&mut self) -> Result<u16, String> {
         if self.packed { return u16::try_from(self.leb()?).map_err(|_| String::from("invalid packed u16")); }
         Ok(u16::from_le_bytes(self.array()?))
     }
+    #[inline]
     pub(crate) fn u32(&mut self) -> Result<u32, String> { if self.packed { self.leb() } else { Ok(u32::from_le_bytes(self.array()?)) } }
     #[inline(always)]
     pub(crate) fn leb(&mut self) -> Result<u32, String> {
@@ -142,6 +160,7 @@ impl<'a> BinaryReader<'a> {
         }
         self.leb_long()
     }
+    #[inline]
     pub(crate) fn leb_long(&mut self) -> Result<u32, String> {
         let mut value = 0u32;
         for shift in (0..PACKED_MAX_BITS).step_by(PACKED_PAYLOAD_BITS) {
@@ -151,11 +170,14 @@ impl<'a> BinaryReader<'a> {
         }
         Err("invalid packed integer".into())
     }
+    #[inline]
     pub(crate) fn u64(&mut self) -> Result<u64, String> { Ok(u64::from_le_bytes(self.array()?)) }
+    #[inline]
     pub(crate) fn string(&mut self) -> Result<String, String> {
         self.str_ref().map(str::to_owned)
     }
     /// The next string, borrowed from the encoding.
+    #[inline]
     pub(crate) fn str_ref(&mut self) -> Result<&'a str, String> {
         let len = self.u32()? as usize;
         std::str::from_utf8(self.take(len)?).map_err(|_| "invalid residual string".into())
@@ -172,11 +194,14 @@ impl<'a> BinaryReader<'a> {
         }
         Ok(AtomTable::new(text, ends))
     }
+    #[inline]
     pub(crate) fn u16s(&mut self) -> Result<Vec<u16>, String> { self.list(|input| input.u16()) }
+    #[inline]
     pub(crate) fn option_u32(&mut self) -> Result<Option<u32>, String> {
         let value = self.u32()?;
         Ok((value != u32::MAX).then_some(value))
     }
+    #[inline]
     pub(crate) fn optional_source_offset(&mut self) -> Result<Option<u32>, String> {
         match self.u8()? {
             0 => Ok(None),
@@ -187,6 +212,7 @@ impl<'a> BinaryReader<'a> {
     /// A counted list, allocated at its exact length: collecting through `Result` would
     /// lose the count and leave each list with doubling slack. Every element takes at least
     /// a byte, which bounds the allocation a corrupt count can ask for.
+    #[inline]
     pub(crate) fn list<T>(&mut self, mut read: impl FnMut(&mut Self) -> Result<T, String>) -> Result<Vec<T>, String> {
         let len = self.u32()? as usize;
         let mut values = Vec::with_capacity(len.min(self.bytes.len() - self.cursor));
@@ -195,6 +221,7 @@ impl<'a> BinaryReader<'a> {
         }
         Ok(values)
     }
+    #[inline]
     pub(crate) fn finish(self) -> Result<(), String> {
         if self.cursor == self.bytes.len() { Ok(()) } else { Err("trailing residual data".into()) }
     }

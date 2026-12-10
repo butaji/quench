@@ -52,7 +52,7 @@ impl Activation {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn frame_storage_bytes(&self) -> usize {
         match self.kind {
             ActivationKind::Native | ActivationKind::Script(_) => 0,
@@ -185,7 +185,7 @@ impl Completion {
     /// The completion of an activation a `new` made or not, of the caller's program or not,
     /// of a target whose return settles its call's promise or not. Only a plain call of the
     /// caller's program settles one (`script_call_settles_miss`).
-    #[inline]
+    #[inline(always)]
     fn of(constructs: bool, cross: bool, settles: bool) -> Self {
         debug_assert!(
             !settles || !constructs && !cross,
@@ -202,13 +202,13 @@ impl Completion {
 
     /// Whether a `new` made the activation, whose completion substitutes its receiver for a
     /// non-object result.
-    #[inline]
+    #[inline(always)]
     fn constructs(self) -> bool {
         matches!(self, Self::Constructs | Self::CrossConstructs)
     }
 
     /// Whether the activation runs a generator over its record's register file.
-    #[inline]
+    #[inline(always)]
     fn is_generator(self) -> bool {
         matches!(
             self,
@@ -218,20 +218,20 @@ impl Completion {
 
     /// Whether a generator's step yields this realm's reused iterator result, which only the
     /// step's own reads observe: a delegate's step makes it fresh, as `Steps` returns it fresh.
-    #[inline]
+    #[inline(always)]
     fn reuses_result(self) -> bool {
         matches!(self, Self::Generates | Self::StepReads(_))
     }
 
     /// Whether the activation runs over the register file of a heap record's frame, a
     /// generator's or a job's, which names its owner as its callee.
-    #[inline]
+    #[inline(always)]
     fn is_windowed(self) -> bool {
         self.is_generator() || matches!(self, Self::ResumesJob | Self::AsyncRequest)
     }
 
     /// Whether the activation's return makes the caller's program the lane's again.
-    #[inline]
+    #[inline(always)]
     fn crosses(self) -> bool {
         matches!(self, Self::Cross | Self::CrossConstructs)
     }
@@ -239,7 +239,7 @@ impl Completion {
     /// Whether a header of this completion carries the completion side flag
     /// (`frame::COMPLETION_FLAG`): every completion past `Plain` and `Cross`, which a return
     /// completes by the header's side record rather than the plain pop.
-    #[inline]
+    #[inline(always)]
     fn needs_completion_flag(self) -> bool {
         !matches!(self, Self::Plain | Self::Cross)
     }

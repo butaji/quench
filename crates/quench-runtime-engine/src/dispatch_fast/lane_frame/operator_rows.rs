@@ -144,6 +144,8 @@ script_handler! {
         } else {
             OperandKind::Register
         };
+        // SAFETY: as above; stated too, so the payloads' masks fold where LLVM keeps the assumption.
+        unsafe { std::hint::assert_unchecked(Operand(i.b).kind() == Some(OperandKind::Register)) };
         let (left, right) = (Operand(i.b).payload(), Operand(i.c).payload());
         // A guarded pair of int32s runs the proven body here, its operands already decoded.
         let edge = quench_runtime::staged::FactEdge::at(quench_runtime::staged::EdgeEvent::Miss);

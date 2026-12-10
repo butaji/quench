@@ -11,12 +11,14 @@ impl ArrayElements {
     /// Replaces a narrow backing with a wide copy of one owner, as a hot array needs for the
     /// native reads that do not decode narrow values: the same values.
     #[cold]
+    #[inline]
     pub(crate) fn widen(&mut self) {
         if self.is_encoded() {
             *self = self.widened();
         }
     }
 
+    #[inline]
     pub(crate) fn may_narrow(&self) -> bool {
         self.header().owners == 1
             && self.len() != 0

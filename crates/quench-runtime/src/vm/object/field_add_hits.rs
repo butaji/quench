@@ -248,6 +248,25 @@ impl Vm {
     /// `proved_field_add_hit`. `false` changes nothing and leaves the define to
     /// `define_field_cached`.
     #[inline(always)]
+    /// The write of `value` over the field `atom` that `object`, a receiver no code has seen yet,
+    /// already holds as a default data property (a preshaped constant field, or an earlier
+    /// initializer store's): what a later define or store of it makes there, the slot's plain
+    /// value write. `false` where it holds no such field.
+    pub fn held_field_write(&mut self, object: Value, atom: Atom, value: Value) -> bool {
+        let Some(shape) = self.object_data(object).map(|data| data.shape()) else {
+            return false;
+        };
+        let Some(slot) = self.shape_slot(shape, atom) else {
+            return false;
+        };
+        let writes = self.shape_slot_attributes(shape, slot) == Some(DEFAULT_SHAPE_ATTRIBUTES)
+            && !self.method_caches_may_name(atom);
+        if writes {
+            self.heap.property_set(object, slot, value);
+        }
+        writes
+    }
+
     pub fn proved_field_define_hit(
         &mut self,
         object: Value,
@@ -390,6 +409,7 @@ impl Vm {
     }
 
     /// Whether the site has recorded a cached property add (`try_cached_field_add`).
+    #[inline]
     pub fn field_site_adds(&self, site: u16) -> bool {
         self.field.add_indices.get(self.field_cache_index(site)) != NO_FIELD_ADD_SET
     }

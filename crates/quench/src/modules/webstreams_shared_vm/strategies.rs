@@ -3,10 +3,11 @@
 
 use super::readable::field::HIGH_WATER_MARK;
 use super::{
-    arg, attach, class, custom_inspect, get, install, is_undefined, literal, put, put_num, record,
-    throw, validate_dictionary, Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError,
+    arg, attach, custom_inspect, get, is_undefined, literal, put, put_num, record, throw,
+    validate_dictionary, Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError,
 };
 use crate::modules::host_members::{current, function, members};
+use crate::modules::webstreams_shared_vm::publish_class;
 use quench_runtime::RootId;
 
 members!(
@@ -56,10 +57,7 @@ pub(super) fn build(c: &mut Context<'_>, table: RootId) -> Done {
             0,
         ),
     ] {
-        let constructor = class(c, brand, construct, 1, inspect)?;
-        let prototype = get(c, constructor, "prototype")?;
-        install(c, prototype, &MEMBERS)?;
-        put(c, table, brand.name(), constructor)?;
+        publish_class(c, table, brand, (construct, 1, inspect), &MEMBERS)?;
         let function = function(c, size_member, "size", &[])?;
         super::set_length(c, function, length)?;
         put(c, table, size, function)?;

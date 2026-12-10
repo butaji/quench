@@ -4,6 +4,7 @@ use super::*;
 
 /// The `Vm::keyed_adds` entry of an add of `atom` to a receiver of `shape`: the high bits of
 /// their Fx hash.
+#[inline]
 pub(super) fn keyed_add_index(shape: u32, atom: Atom) -> usize {
     use std::hash::Hasher;
     let mut hasher = rustc_hash::FxHasher::default();
@@ -50,6 +51,7 @@ pub(super) fn declared_field_type(
 /// The layout id of `holder` where it names exactly `shape`, else `NO_FIELD_HOLDER_LAYOUT`: the
 /// id a holder entry keeps (`FieldCache::holder_id`). Id 0 is the all-zero header and names no
 /// holder, so it stays unset; `layouts::auxiliary` of an id is its shape (`layout_shape`).
+#[inline]
 pub(super) fn holder_layout_id(holder: &Object, shape: u32) -> u32 {
     let id = holder.layout_id();
     if id != NO_FIELD_HOLDER_LAYOUT && crate::staged::ic::layout_shape(id) == shape {

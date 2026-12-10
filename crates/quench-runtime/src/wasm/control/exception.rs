@@ -413,6 +413,7 @@ impl Lowering<'_> {
         Ok(())
     }
 
+    #[inline]
     pub(super) fn control_error(&self, message: &str) -> Diagnostic {
         Diagnostic::unsupported(self.name, message)
     }

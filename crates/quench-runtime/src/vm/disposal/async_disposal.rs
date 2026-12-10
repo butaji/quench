@@ -5,6 +5,7 @@ use super::*;
 use crate::vm::promise::{PromiseState, ThenCapability};
 
 impl Vm {
+    #[inline]
     pub(super) fn stack_dispose_async(
         &mut self,
         p: &ResidualProgram,
@@ -24,6 +25,7 @@ impl Vm {
         self.stack_dispose_async(p, stack)
     }
 
+    #[inline]
     pub(super) fn stack_dispose_async_with_completion(
         &mut self,
         p: &ResidualProgram,

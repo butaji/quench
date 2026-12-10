@@ -139,10 +139,12 @@ pub(super) struct WasmVectors {
 #[derive(Clone, Copy)]
 pub(super) struct EnvironmentReads {
     pub(super) context: *mut (),
+    /// The register the record's window starts at (`staged::window_base`), 0 outside a window.
+    pub(super) window: u16,
     pub(super) read:
-        unsafe fn(*mut ()) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots>,
-    pub(super) write:
         unsafe fn(*mut (), u16) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots>,
+    pub(super) write:
+        unsafe fn(*mut (), u16, u16) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots>,
     /// The value of one slot where `read` declines the whole storage (`environment_slot_read`): a
     /// function that captures selectively reads each slot its environment holds.
     pub(super) slot_read: unsafe fn(*mut (), u16) -> Option<Value>,

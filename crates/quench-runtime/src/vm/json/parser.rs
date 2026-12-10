@@ -48,6 +48,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     }
 
     /// The JSON text that is all of the units.
+    #[inline]
     pub(super) fn parse(mut self) -> Result<B::Value, JsonParseError> {
         let value = self.root_value()?;
         match self.token() {
@@ -57,6 +58,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     }
 
     /// The JSON text the units start with, and the units it spans.
+    #[inline]
     pub(super) fn parse_prefix(mut self) -> Result<(B::Value, usize), JsonParseError> {
         let value = self.root_value()?;
         Ok((value, self.index))
@@ -64,6 +66,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// The JSON value at the current unit, which the parse moves past. The frames leave the
     /// parser meanwhile, so a frame's layout and the parser are borrowed apart.
+    #[inline]
     pub(super) fn root_value(&mut self) -> Result<B::Value, JsonParseError> {
         let mut frames = std::mem::take(&mut self.frames);
         let value = self.value(&mut frames);
@@ -248,6 +251,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// `syntax` at the current unit.
     #[cold]
+    #[inline]
     pub(super) fn error(&self, syntax: JsonSyntax) -> JsonParseError {
         JsonParseError {
             syntax,
@@ -406,6 +410,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// The next unit after the run of whitespace at the current unit, which the parse moves
     /// past. Whitespace is one or two bytes in most JSON, so the run is scanned in place.
+    #[inline]
     pub(super) fn token_after_whitespace(&mut self) -> Option<u16> {
         self.index += T::whitespace_run_length(&self.units[self.index..]);
         self.peek()

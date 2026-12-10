@@ -11,7 +11,27 @@ pub struct InlineObjectHeader {
     pub(super) layout: u32,
 }
 
+/// An object literal site's header (`Vm::object_site_header`): the interned layout word. Entry 0
+/// of the layout table has a null prototype, which no literal's has, so it stores the empty site.
+impl crate::vm::site_table::SiteEntry for InlineObjectHeader {
+    type Stored = u32;
+    #[inline]
+    fn store(self) -> u32 {
+        self.layout
+    }
+    #[inline]
+    fn load(layout: u32) -> Self {
+        Self { layout }
+    }
+}
+
 impl InlineObjectHeader {
+    /// Whether this is no site's header (`EMPTY`, an empty site entry).
+    #[inline]
+    pub(crate) fn is_empty(self) -> bool {
+        self.layout == Self::EMPTY.layout
+    }
+
     /// The inline shape this header stores.
     #[inline]
     pub(crate) fn shape(self) -> u32 {
@@ -27,6 +47,7 @@ impl InlineObjectHeader {
     /// No receiver's header: an unplanned entry's, which no construction reads.
     pub(crate) const EMPTY: Self = Self { layout: 0 };
 
+    #[inline]
     pub fn of(proto: Value, shape: u32) -> Self {
         Self::of_storage(proto, ValueVec::inline_property_storage(shape))
     }
@@ -34,6 +55,7 @@ impl InlineObjectHeader {
     /// The header words of an object with prototype `proto` whose `shape`'s values live in an
     /// arena run (`Object::from_run_header`), as `Object::with_property_storage` sets them
     /// apart from the run's position.
+    #[inline]
     pub fn of_run(proto: Value, shape: u32) -> Self {
         Self::of_storage(proto, ValueVec::from_parts(0, shape))
     }

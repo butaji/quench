@@ -70,7 +70,7 @@ pub(super) fn number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
     let boxed_int = frame.int_result(stage, packed);
     let boxed = stage.choose_leaving(
         taken,
-        |_| Some(boxed_int),
+        #[inline(always)] |_| Some(boxed_int),
         #[inline(always)]
         |stage| {
             let number = float_operation(stage, frame, (left, right), operation)?;
@@ -83,7 +83,7 @@ pub(super) fn number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// The int32 words of both operands with their tag tests (`fast_int`), `None` where either has no int32 word.
-#[inline]
+#[inline(always)]
 fn fast_int_pair<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,

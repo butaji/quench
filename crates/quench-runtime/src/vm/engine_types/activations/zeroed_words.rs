@@ -10,6 +10,7 @@ pub struct ZeroedWords {
 }
 
 impl ZeroedWords {
+    #[inline]
     pub fn new(len: usize) -> Self {
         Self {
             base: super::super::site_table::storage::map_zeroed(len * size_of::<usize>()).cast(),

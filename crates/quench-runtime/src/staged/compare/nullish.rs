@@ -19,7 +19,7 @@ pub fn nullish_of(value: Value) -> Option<ValueType> {
 }
 
 /// The value of the nullish language type `kind`.
-#[inline]
+#[inline(always)]
 fn nullish_value(kind: ValueType) -> Value {
     match kind {
         ValueType::Null => Value::NULL,

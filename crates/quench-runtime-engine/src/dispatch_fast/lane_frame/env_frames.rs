@@ -14,17 +14,25 @@ use super::*;
 pub(super) unsafe fn environment_of(
     cx: *mut LaneContext,
     store: Option<u16>,
+    window: u16,
 ) -> Option<(*mut quench_runtime::tier_surface::EnvironmentSlots, Value)> {
-    if !unsafe { (*cx).registers }.env().is_deleted() {
-        // A window's record of this row addresses a slot its environment holds (`window_local_handler`
-        // gives its plain locals their own rows), so its storage answers every slot.
-        let (storage, environment, function) = unsafe { window_storage(cx) }?;
-        if aliases_arguments(function)
-            || store.is_some_and(|slot| function.is_self_binding_slot(usize::from(slot)))
-        {
+    let registers = unsafe { (*cx).registers };
+    if !registers.env().is_deleted() {
+        // A window's record of this row addresses a slot its environment holds, and its handler already
+        // left for the general step where the function's `arguments` alias its parameters or the record
+        // stores to its own name (`window_local_handler`): the window's storage answers every slot.
+        if window == 0 {
             return None;
         }
-        return Some((storage, environment));
+        // SAFETY: the running environment activation's window starts `window` registers into its file.
+        return unsafe {
+            let entries = registers.0.add(usize::from(window));
+            Some((
+                (*entries.add(usize::from(WINDOW_SLOTS))).to_bits()
+                    as *mut quench_runtime::tier_surface::EnvironmentSlots,
+                *entries.add(usize::from(WINDOW_ENVIRONMENT)),
+            ))
+        };
     }
     let storage = super::super::frame_storage_in_lane(cx)?;
     let vm = unsafe { vm(cx) };
@@ -44,7 +52,7 @@ pub(super) unsafe fn environment_of(
 /// (`mapped_arguments_slot`): a mapped object the function binds. A sloppy function that rebinds a
 /// parameter (`var l1`) but never names `arguments` has none.
 #[inline(always)]
-pub(super) fn aliases_arguments(function: &quench_runtime::bytecode::Function) -> bool {
+pub(crate) fn aliases_arguments(function: &quench_runtime::bytecode::Function) -> bool {
     function.arguments_slot.is_some() && function.arguments_alias_parameters()
 }
 
@@ -296,8 +304,9 @@ unsafe fn window_slot_write(
 /// `cx` is the running lane's context.
 pub(super) unsafe fn environment_read(
     cx: *mut (),
+    window: u16,
 ) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots> {
-    unsafe { environment_of(cx.cast(), None) }.map(|(storage, _)| storage)
+    unsafe { environment_of(cx.cast(), None, window) }.map(|(storage, _)| storage)
 }
 
 /// `EnvironmentReads::write`: the storage `environment_of` finds for a store to `slot`, after the
@@ -308,9 +317,13 @@ pub(super) unsafe fn environment_read(
 pub(super) unsafe fn environment_write_storage(
     cx: *mut (),
     slot: u16,
+    window: u16,
 ) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots> {
-    let (storage, environment) = unsafe { environment_of(cx.cast(), Some(slot)) }?;
-    unsafe { vm(cx.cast::<LaneContext>()) }.write_barrier(environment);
+    let (storage, environment) = unsafe { environment_of(cx.cast(), Some(slot), window) }?;
+    // Storage a window holds in place takes no barrier; a made environment's does.
+    if !environment.is_deleted() {
+        unsafe { vm(cx.cast::<LaneContext>()) }.write_barrier(environment);
+    }
     Some(storage)
 }
 
@@ -391,7 +404,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
     }
 
     /// `LoadGlobalLexical`'s read in the lane context (`global_lexical_in_lane`).
-    #[inline]
+    #[inline(always)]
     fn global_lexical_declared(
         &mut self,
         _stage: &mut Concrete,
@@ -404,7 +417,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
     }
 
     /// A non-initializing `StoreGlobalLexical`'s write in the lane context (`global_lexical_assign_in_lane`).
-    #[inline]
+    #[inline(always)]
     fn global_lexical_assign(
         &mut self,
         _stage: &mut Concrete,

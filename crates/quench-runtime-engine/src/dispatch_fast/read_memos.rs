@@ -289,7 +289,7 @@ impl<const SHAPE: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete>
 
 /// The steps of memo `held` that shape `SHAPE` names, run on the call's `arguments` and `this`:
 /// a leaf step, or a forwarded one whose method the memo holds (`MemoRead::Forward`).
-#[inline]
+#[inline(always)]
 fn run_memo_steps<const SHAPE: u8>(
     vm: &Vm,
     held: &ReadMemo,

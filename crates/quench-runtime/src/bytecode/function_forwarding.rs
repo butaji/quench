@@ -31,6 +31,7 @@ impl Function {
             fallbacks: smallvec::smallvec![None; usize::from(self.params)],
             stores: Vec::new(),
             temporaries: initializer_stores::Temporaries::default(),
+            receiver: None,
         };
         let end = self.scan_initializer_records(&instructions, constants, &mut scan)?;
         let completes = self.completes_with_undefined(&instructions[end..], constants, &scan);
@@ -172,6 +173,7 @@ impl Function {
     /// Whether the body can be a forwarding constructor at all: a derived constructor with no
     /// handlers, no `arguments` binding, no instance initializer, and neither async nor a
     /// generator.
+    #[inline]
     pub(super) fn may_forward_super(&self) -> bool {
         self.derived_constructor
             && self.handlers.is_empty()

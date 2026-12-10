@@ -387,6 +387,20 @@ fn string_unit_index(index: Value) -> Option<i64> {
 }
 
 impl Vm {
+    /// The steady body of `String.prototype.codePointAt` at a Number `index`, which needs no
+    /// ToNumber: the native's own steps (`relative_unit`, `code_point_at`), `undefined` outside the
+    /// string. `None` where the receiver is no string or the index is no Number.
+    #[inline(always)]
+    pub fn string_code_point_at_core(&mut self, receiver: Value, index: Value) -> Option<Value> {
+        let raw = string_unit_index(index)?;
+        let units = self.heap.string(receiver)?.units();
+        Some(
+            crate::staged::strings::relative_unit(units, raw, false)
+                .and_then(|position| crate::staged::strings::code_point_at(units, position))
+                .map_or(Value::UNDEFINED, |point| Value::number(f64::from(point))),
+        )
+    }
+
     /// The one body of `String.prototype.charCodeAt`: the unit of the string `receiver` at
     /// `index`, NaN outside the string, surrogates raw. `None` where the receiver is no string
     /// or the index is no Number. Interpreter fast paths and the native both call this.

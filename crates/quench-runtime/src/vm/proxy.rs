@@ -45,6 +45,25 @@ impl ProxyTrap {
 pub(super) const PROXY_TRAP_COUNT: usize = PROXY_TRAP_NAMES.len();
 
 impl Vm {
+    /// `TypeError: cannot access a revoked proxy`, the error of every operation on a proxy whose
+    /// handler `Proxy.revocable` has cleared.
+    pub(in crate::vm) fn revoked_proxy_error(&mut self, p: &ResidualProgram) -> JsError {
+        self.type_error(p, "cannot access a revoked proxy".into())
+    }
+
+    /// `Ok` while `handler` is a live proxy's handler, else the revoked-proxy error.
+    #[inline]
+    pub(in crate::vm) fn require_live_proxy(
+        &mut self,
+        p: &ResidualProgram,
+        handler: Value,
+    ) -> Result<(), JsError> {
+        if handler.is_null() {
+            return Err(self.revoked_proxy_error(p));
+        }
+        Ok(())
+    }
+
     /// The atom naming `trap`, interned once.
     pub(super) fn trap_atom(&self, trap: ProxyTrap) -> Atom {
         self.atom.runtime.proxy_traps[trap as usize]
@@ -86,9 +105,7 @@ impl Vm {
         let Some((target, handler)) = self.proxy_parts(proxy) else {
             return Err(JsError("proxy call target is invalid".into()));
         };
-        if handler.is_null() {
-            return Err(self.type_error(p, "cannot access a revoked proxy".into()));
-        }
+        self.require_live_proxy(p, handler)?;
         self.with_call_roots(
             [proxy, target, handler, this]
                 .into_iter()
@@ -151,9 +168,7 @@ impl Vm {
         let Some((target, handler)) = self.proxy_parts(proxy) else {
             return Err(JsError("proxy construct target is invalid".into()));
         };
-        if handler.is_null() {
-            return Err(self.type_error(p, "cannot access a revoked proxy".into()));
-        }
+        self.require_live_proxy(p, handler)?;
         self.with_call_roots(
             [proxy, target, handler, new_target]
                 .into_iter()

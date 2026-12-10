@@ -43,7 +43,7 @@ pub(crate) struct RecordPlan {
     pub(super) entry: Option<quench_runtime::staged::property::EntryKind>,
     /// An own read of the hint's `(layout, slot)` held by value (`FieldPlan::Own`), in place of
     /// `ops`, so the row's plan never lives in a list it addresses; `None` for every other plan.
-    pub(super) own: Option<(u32, u16)>,
+    pub(super) own: Option<(u32, u16, Option<u32>)>,
 }
 
 impl RecordPlan {
@@ -87,7 +87,7 @@ impl RecordPlan {
     /// The own-slot read of the hint `(layout, slot)`: one compare of the record's layout id,
     /// whose storage form the site fixed where it fixed one (`own_formed_handler`).
     #[inline(always)]
-    pub(crate) fn own_word(layout: u32, slot: u16, records: u64) -> Self {
+    pub(crate) fn own_word(layout: u32, slot: u16, form: Option<u32>, records: u64) -> Self {
         let none = quench_runtime::staged::ic::IcOp::GuardLayout(layout);
         Self {
             ops: [none, none],
@@ -100,7 +100,7 @@ impl RecordPlan {
             nested: None,
             host: None,
             entry: None,
-            own: Some((layout, slot)),
+            own: Some((layout, slot, form)),
         }
     }
 

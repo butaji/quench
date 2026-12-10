@@ -43,11 +43,7 @@ pub(crate) fn resolver_base(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
 }
 
 pub(crate) fn resolver_construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    if c.new_target_rooted().is_none() {
-        let error =
-            c.type_error_rooted("Class constructor Resolver cannot be invoked without 'new'")?;
-        return Err(c.throw(error));
-    }
+    crate::modules::js::require_new(c, "Resolver")?;
     resolver_base(c, this, args)
 }
 

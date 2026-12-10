@@ -4,6 +4,7 @@ use super::*;
 
 impl Heap {
     #[cfg(feature = "profile-memory")]
+    #[inline]
     pub(crate) fn set_memory_allocation_site(&mut self, program: u32, function: u32, pc: usize) {
         self.memory_profile
             .set_allocation_site(memory_profile::AllocationSite {
@@ -14,6 +15,7 @@ impl Heap {
     }
 
     #[cfg(feature = "profile-memory")]
+    #[inline]
     pub(crate) fn note_object_slots(&mut self, object: Value, slots: usize) {
         self.memory_profile.object_slots_changed(object, slots);
     }
@@ -105,6 +107,7 @@ impl Heap {
     }
 
     /// Pushes a prototype the walk did not push last (`PushedProtos::first_push`), when it is a heap value.
+    #[inline]
     pub(super) fn push_fresh_prototype(
         last_proto: &mut PushedProtos,
         proto: Value,
@@ -230,6 +233,7 @@ impl Heap {
     /// (`mark_value`): an array of strings adds nothing to the mark stack, which had held a
     /// value per element at the heap's peak (V8-v7 RegExp: 141 KiB). Profiling builds leave
     /// every value to `mark_value`, which counts each visit.
+    #[inline]
     pub(super) fn mark_leaf(mark_string: &mut impl FnMut(RecordId) -> bool, value: Value) -> bool {
         if cfg!(feature = "profile-aggregate") {
             return false;
@@ -240,6 +244,7 @@ impl Heap {
         mark_string(record_id)
     }
     /// A Map's or Set's edges besides its object: its keys and values, or its values.
+    #[inline]
     pub(super) fn collection_edges(entries: &CollectionStorage, work: &mut Vec<Value>) {
         match entries {
             CollectionStorage::Map(entries) => {

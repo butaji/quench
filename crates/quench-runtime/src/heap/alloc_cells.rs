@@ -24,6 +24,7 @@ impl Heap {
     /// space holds `FUNCTION_RECORD_CAPACITY` (2^30) records, so a full space is a panic.
     /// Stores `realm` as `function`'s creation realm override. A narrow property run is widened
     /// first: an object with extras may not keep one (`Object::extras_mut`).
+    #[inline]
     pub(crate) fn set_function_realm_override(
         &mut self,
         function: &mut FunctionRecord,
@@ -41,6 +42,7 @@ impl Heap {
 
     /// `alloc_function` of `function` whose prototype is already flagged as one, as
     /// `alloc_unfilled_object_under_flagged_prototype` allocates an object.
+    #[inline]
     pub(crate) fn alloc_function_under_flagged_prototype(
         &mut self,
         function: FunctionRecord,
@@ -180,10 +182,12 @@ impl Heap {
 
     /// Allocations per cell variant.
     #[cfg(feature = "profile-aggregate")]
+    #[inline]
     pub(crate) fn allocated_variants(&self) -> &std::collections::BTreeMap<&'static str, u64> {
         &self.allocated_variants
     }
 
+    #[inline]
     pub(crate) fn alloc_promise(&mut self, promise: PromiseCell) -> Value {
         self.alloc_object_record(
             promise,
@@ -195,6 +199,7 @@ impl Heap {
     }
 
     /// The slot part of `alloc`, for a cell no record space takes.
+    #[inline]
     pub(super) fn alloc_in_slot(&mut self, cell: Cell, track_young: bool) -> Value {
         let weak = cell.has_weak_entries();
         self.alloc_in_slot_with(track_young, weak, || cell)

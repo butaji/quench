@@ -101,6 +101,7 @@ impl Vm {
             && !self.shape_is_dictionary(to)
     }
 
+    #[inline]
     pub fn shape_is_dictionary(&self, shape: u32) -> bool {
         self.shapes[shape as usize].is_dictionary()
     }

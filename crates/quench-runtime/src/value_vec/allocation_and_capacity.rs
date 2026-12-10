@@ -116,6 +116,33 @@ impl ValueArena {
         }
     }
 
+    /// A young run for a new object of `shape` holding `values`, its unused tail `undefined`, of
+    /// their class or, where `slots` exceeds it, reserved for `slots` values
+    /// (`young_reserved_run`). `None`, taking nothing, where the nursery lacks the room. Its owner
+    /// must be a direct object record, as for every young run.
+    #[inline]
+    pub(crate) fn young_literal_run(
+        &mut self,
+        shape: u32,
+        values: &[Value],
+        slots: usize,
+    ) -> Option<u32> {
+        let len = values.len();
+        let class = capacity_class(len);
+        let (start, capacity) = if slots > class {
+            (
+                self.young_reserved_run(slots)? as usize,
+                capacity_class(slots),
+            )
+        } else {
+            (self.young_run(class)?, class)
+        };
+        self.values[start..start + len].copy_from_slice(values);
+        self.values[start + len..start + capacity].fill(Value::UNDEFINED);
+        self.recode_run(start, shape, len);
+        Some(start as u32)
+    }
+
     #[cfg(test)]
     pub(crate) fn migrate_to_dictionary_for_test(&mut self, vector: &mut ValueVec) {
         self.grow(vector, 0, 0);

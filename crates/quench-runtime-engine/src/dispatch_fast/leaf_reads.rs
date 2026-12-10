@@ -93,7 +93,7 @@ impl LeafRead {
 
     /// The leaf read of a record that is not an element read: nested, private, or a returning field
     /// read of its kind.
-    #[inline]
+    #[inline(always)]
     fn of_record(target: &ScriptCallTarget, entry: &LaneInstruction) -> Option<Self> {
         let handler = entry.handler;
         if handler
@@ -210,7 +210,7 @@ fn returning_field_kind(handler: *const ()) -> Option<u8> {
 }
 
 /// The dense element a parameter `index` names, of the array `field` reads from `object`.
-#[inline]
+#[inline(always)]
 fn element_read(
     vm: &mut Vm,
     code: &ResidualProgram,
@@ -224,7 +224,7 @@ fn element_read(
 }
 
 /// The nested own read of field site `site` of the running program.
-#[inline]
+#[inline(always)]
 fn nested_read(
     vm: &mut Vm,
     code: &ResidualProgram,
@@ -243,7 +243,7 @@ fn nested_read(
 }
 
 /// The returning field read of `kind` on `object`, with its cache.
-#[inline]
+#[inline(always)]
 fn field_read(
     vm: &mut Vm,
     code: &ResidualProgram,

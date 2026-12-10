@@ -82,8 +82,8 @@ pub(super) fn polymorphic_read(
     // SAFETY: `ip` is a `GetField` record of a live view.
     let i = unsafe { &*ip };
     let (value, hit) = vm.hinted_polymorphic_field_hit(code, object, i.c, i.field_hint())?;
-    if let PolymorphicHit::Own(entry) = hit {
-        set_field_hint(ip, vm.form_hint(entry, object));
+    if let Some(hint) = hit.hint() {
+        set_field_hint(ip, hint);
     }
     Some((value, matches!(hit, PolymorphicHit::Holder(_))))
 }
@@ -110,9 +110,9 @@ pub(super) fn polymorphic_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> 
     }
     let (value, hit) = vm.hinted_polymorphic_field_hit(code, object, i.c, i.field_hint())?;
     match hit {
-        PolymorphicHit::Own(entry) => {
-            if !holds_holder {
-                set_field_hint(ip, vm.form_hint(entry, object));
+        PolymorphicHit::Own { .. } => {
+            if !holds_holder && let Some(hint) = hit.hint() {
+                set_field_hint(ip, hint);
             }
         }
         PolymorphicHit::Holder(_) => {

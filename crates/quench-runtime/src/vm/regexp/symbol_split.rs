@@ -187,7 +187,7 @@ impl Vm {
                 array,
                 limit,
                 unicode,
-                last_index_atom: vm.intern_atom("lastIndex"),
+                last_index_atom: vm.atom.runtime.last_index,
                 length_atom: vm.atom.length,
                 p_index: 0,
             };
@@ -402,7 +402,7 @@ impl Vm {
         receiver: Value,
         intrinsic: Value,
     ) -> Option<bool> {
-        let constructor_atom = self.intern_atom("constructor");
+        let constructor_atom = self.atom.runtime.constructor;
         let constructor_key = PropertyKey::string(constructor_atom);
         let prototype = self.object_data(receiver)?.proto();
         Some(
@@ -421,7 +421,7 @@ impl Vm {
         receiver: Value,
     ) -> Result<Value, JsError> {
         self.with_call_roots([receiver], |vm| {
-            let constructor_atom = vm.intern_atom("constructor");
+            let constructor_atom = vm.atom.runtime.constructor;
             let constructor = vm.get_property(p, receiver, constructor_atom)?;
             if constructor.is_undefined() {
                 return Ok(vm.regexp_intrinsic_constructor());

@@ -24,18 +24,17 @@ pub(super) fn specialize_environment_window(
     decoded: &[WideInstruction],
     records: &mut [LaneInstruction],
 ) -> Option<EnvironmentWindow> {
+    let reads_passed = function.reads_passed_arguments_only();
     if u32::from(function.locals) > u64::BITS
-        || (function.arguments_slot.is_some()
-            && !function.reads_passed_arguments_only()
-            && !function.arguments_ride_window())
+        || (function.arguments_slot.is_some() && !reads_passed && !function.arguments_ride_window())
     {
         return None;
     }
     // A function that resolves names at run time stores and makes closures through the scope
     // its activation carries (`scoped_names`).
     let scoped = function.has_dynamic_scope_access();
-    let replacements = window_replacements(function, decoded, scoped)?;
-    for (pc, handler, imm) in replacements {
+    let counts = function.arguments_slot.filter(|_| reads_passed);
+    for (pc, handler, imm) in window_replacements(function, (decoded, records), scoped, counts)? {
         if let Some(handler) = handler {
             records[pc].handler = handler as *const ();
         }
@@ -63,17 +62,23 @@ fn window_shape(function: &Function) -> EnvironmentWindow {
 }
 
 /// The replacement of each record of `decoded` in the environment window of `function`: its handler
-/// and immediate, `None` where a local lies past the window's fields.
+/// and immediate, `None` where a local lies past the window's fields. A count record of the
+/// `arguments` binding in slot `counts`, whose function reads only the values passed, takes its
+/// window row (`FLAG_WINDOW`), which answers the activation's count (`window_arguments_count`).
 fn window_replacements(
     function: &Function,
-    decoded: &[WideInstruction],
+    (decoded, records): (&[WideInstruction], &[LaneInstruction]),
     scoped: bool,
+    counts: Option<u16>,
 ) -> Option<Vec<(usize, Option<Handler>, u32)>> {
     let registers = function.registers;
     let mut replacements = Vec::new();
     for (pc, &instruction) in decoded.iter().enumerate() {
         match window_record(function, instruction) {
-            WindowRecord::Keeps => {}
+            WindowRecord::Keeps => replacements.extend(
+                window_count_row(counts, instruction, records[pc].handler)
+                    .map(|row| (pc, Some(row), instruction.imm())),
+            ),
             WindowRecord::Eval => replacements.push((
                 pc,
                 Some(lane_eval::direct_eval_row_handler()),
@@ -94,6 +99,19 @@ fn window_replacements(
         }
     }
     Some(replacements)
+}
+
+/// A kept record's window row: an `arguments.length` read of the counted `arguments` slot
+/// reads the frame's count (`row_at_flag` under `FLAG_WINDOW`); any other record keeps its row.
+fn window_count_row(
+    counts: Option<u16>,
+    instruction: WideInstruction,
+    handler: *const (),
+) -> Option<Handler> {
+    counts
+        .is_some_and(|slot| u16::try_from(instruction.local_slot()) == Ok(slot))
+        .then(|| lane_frame::row_at_flag::<ARGUMENTS_COUNT, FLAG_WINDOW>(handler))
+        .flatten()
 }
 
 /// Gives each capture record its handler by the capture's depth, which the bytecode fixes. A

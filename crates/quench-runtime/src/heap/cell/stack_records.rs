@@ -31,6 +31,7 @@ pub struct CallSiteRecord {
 }
 
 impl CallSiteRecord {
+    #[inline]
     pub(super) fn visit_roots(&self, visit: &mut impl FnMut(Value)) {
         visit(self.this_value);
         if let CallSiteName::Callable(function) = self.name {

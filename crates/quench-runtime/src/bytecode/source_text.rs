@@ -37,11 +37,13 @@ pub(crate) struct RopeText {
 
 impl RopeText {
     /// The text's length in bytes, which for ASCII is its units, read without making it flat.
+    #[inline]
     pub(crate) fn len_units(&self) -> usize {
         self.string.len()
     }
 
     /// `string`'s text kept as its rope, when it is an unflattened rope of ASCII text.
+    #[inline]
     pub(crate) fn of(string: &crate::vm::wtf16::JsString) -> Option<Self> {
         string.is_unflattened_ascii_rope().then(|| Self {
             string: string.clone(),
@@ -84,6 +86,7 @@ pub(crate) struct KeptText {
 
 impl KeptText {
     /// The text `range` of `bytes` holds, if it is UTF-8.
+    #[inline]
     pub(crate) fn new(bytes: KeptBytes, range: std::ops::Range<usize>) -> Option<Self> {
         std::str::from_utf8((*bytes).as_ref().get(range.clone())?).ok()?;
         Some(Self { bytes, range })
@@ -128,6 +131,7 @@ impl AsRef<[u8]> for KeptPrefix {
 pub(super) static RECORD_READ: std::sync::OnceLock<fn(&[u8])> = std::sync::OnceLock::new();
 
 /// Sets `RECORD_READ`; the first call wins.
+#[inline]
 pub fn set_record_read(action: fn(&[u8])) {
     let _ = RECORD_READ.set(action);
 }
@@ -138,6 +142,7 @@ pub fn set_record_read(action: fn(&[u8])) {
 pub(super) static RECORD_BUILT: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
 
 /// Sets `RECORD_BUILT`; the first call wins.
+#[inline]
 pub fn set_record_built(action: fn()) {
     let _ = RECORD_BUILT.set(action);
 }
@@ -166,6 +171,7 @@ pub(crate) fn split_kept_source(
 impl SourceText {
     /// The text's length in bytes, read without making a rope flat.
     #[allow(clippy::len_without_is_empty)]
+    #[inline]
     pub(crate) fn len(&self) -> usize {
         match self {
             Self::Rope(rope) => rope.len_units(),

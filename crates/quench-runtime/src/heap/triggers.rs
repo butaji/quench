@@ -10,6 +10,7 @@ impl Heap {
     }
     /// Charges payload a live cell grew outside `alloc` (array elements) toward the next
     /// collection, at the weight `alloc` gives a cell's own payload.
+    #[inline]
     pub fn charge_payload_growth(&mut self, bytes: usize) {
         self.payload_bytes = self.payload_bytes.saturating_add(bytes);
         let pending = self.uncharged_payload_bytes.saturating_add(bytes);
@@ -18,6 +19,7 @@ impl Heap {
         self.allocated += weight;
     }
     /// Accounts new backing-store bytes; past the external budget a collection is due.
+    #[inline]
     pub(crate) fn charge_external_growth(&mut self, bytes: usize) {
         self.external_bytes += bytes;
         self.external_since_collection = self.external_since_collection.saturating_add(bytes);
@@ -48,6 +50,7 @@ impl Heap {
     }
 
     /// Makes a collection due at the next safepoint, through a shared heap.
+    #[inline]
     pub(crate) fn request_collection(&self) {
         self.collect_at
             .set(self.collect_at.get().min(self.allocated));
@@ -62,25 +65,30 @@ impl Heap {
         self.allocated >= self.collect_at.get()
     }
     /// The weight charged since the last collection.
+    #[inline]
     pub(super) fn allocated_since_collection(&self) -> usize {
         self.allocated - self.allocated_at_collection
     }
     /// The weight charged since the last full collection.
+    #[inline]
     pub(super) fn allocated_since_full(&self) -> usize {
         self.allocated - self.allocated_at_full
     }
     /// Makes the next collection due once `budget` more weight than at the last collection
     /// has been charged, and records the largest budget planned (`Heap::stats`).
+    #[inline]
     pub(crate) fn set_young_budget(&mut self, budget: usize) {
         self.collect_at
             .set(self.allocated_at_collection.saturating_add(budget));
         self.max_threshold = self.max_threshold.max(budget);
     }
     /// The host contexts of promises freed since the last call.
+    #[inline]
     pub(crate) fn take_abandoned_contexts(&mut self) -> AbandonedHostContexts {
         std::mem::take(&mut self.abandoned_contexts)
     }
     /// Records the footprints of the reclaimable programs that stay, after a full collection.
+    #[inline]
     pub(crate) fn set_reclaimable_programs_after_full(&mut self, bytes: usize) {
         self.reclaimable_program_bytes_after_full = bytes;
     }
@@ -112,25 +120,32 @@ impl Heap {
         self.collect_at.set(self.allocated.saturating_add(1));
         self.uncharged_payload_bytes = 0;
     }
+    #[inline]
     pub fn root(&mut self, value: Value) -> RootId {
         self.roots.insert(value)
     }
+    #[inline]
     pub(crate) fn update_root(&mut self, root: RootId, value: Value) -> bool {
         self.roots.update(root, value)
     }
+    #[inline]
     pub fn release_root(&mut self, root: RootId) -> bool {
         self.roots.remove(root)
     }
     /// A root that lasts until its native scope ends (`RootTable::insert_scoped`).
+    #[inline]
     pub(crate) fn root_scoped(&mut self, value: Value) -> RootId {
         self.roots.insert_scoped(value)
     }
+    #[inline]
     pub(crate) fn scoped_root_height(&self) -> usize {
         self.roots.scoped_height()
     }
+    #[inline]
     pub(crate) fn release_root_scope(&mut self, height: usize) {
         self.roots.release_scope(height);
     }
+    #[inline]
     pub(crate) fn release_root_scope_keeping(&mut self, height: usize, keep: &[RootId]) {
         self.roots.release_scope_keeping(height, keep);
     }
@@ -141,6 +156,7 @@ impl Heap {
 
     /// Frees the unallocated rest of each hot space's cursor run and refunds its charge
     /// (`RecordSpace::retire_cursor`), before a collection reads occupancy or `allocated`.
+    #[inline]
     pub(super) fn retire_record_cursors(&mut self) {
         let unspent = self.object_records.retire_cursor()
             + self.array_records.retire_cursor()
@@ -151,6 +167,7 @@ impl Heap {
 
     /// Notes a full collection's start for the old-generation sizing
     /// (`GenerationalPacing::old_sizing`).
+    #[inline]
     pub(super) fn start_collection(&mut self, full: bool) -> bool {
         self.retire_record_cursors();
         self.retire_bump();
@@ -162,16 +179,19 @@ impl Heap {
     }
 
     /// The emptied buffer a collection's roots go into, kept from the last collection.
+    #[inline]
     pub(crate) fn take_mark_stack(&mut self) -> Vec<Value> {
         std::mem::take(&mut self.mark_stack)
     }
 
     /// Roots `code`'s folded identities at every collection while it is published.
+    #[inline]
     pub fn hold_folded_roots(&mut self, code: &std::rc::Rc<dyn crate::folded_roots::RootedCode>) {
         self.folded.register(code);
     }
 
     /// Appends the identities every published code of this heap embeds to a collection's `roots`.
+    #[inline]
     pub(crate) fn extend_folded_roots(&mut self, roots: &mut Vec<Value>) {
         self.folded.extend_roots(roots);
     }

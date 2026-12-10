@@ -58,7 +58,7 @@ impl Vm {
             let on_fulfilled =
                 self.shadow_realm_import_handler(export_name, caller_global, false)?;
             let on_rejected = self.shadow_realm_import_handler(export_name, caller_global, true)?;
-            let then_atom = self.intern_atom("then");
+            let then_atom = self.atom.runtime.then;
             let then = self.get_property(p, import, then_atom)?;
             self.call_value(p, then, import, &[on_fulfilled, on_rejected])
         })();

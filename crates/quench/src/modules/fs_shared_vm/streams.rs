@@ -94,13 +94,7 @@ fn thrown(c: &mut Context<'_>, built: Outcome) -> RootedError {
     }
 }
 
-fn invalid_type(c: &mut Context<'_>, value: RootId, name: &str, expected: &str) -> RootedError {
-    match crate::modules::util_shared_vm::argument_type_error_with_expected(
-        c, value, name, expected,
-    ) {
-        Ok(error) | Err(error) => error,
-    }
-}
+use crate::modules::util_shared_vm::invalid_type;
 
 fn require_function(c: &mut Context<'_>, value: RootId, name: &str) -> Result<(), RootedError> {
     if is_function(c, value) {

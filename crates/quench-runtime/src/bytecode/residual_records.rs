@@ -6,6 +6,7 @@ use super::*;
 impl ResidualProgram {
     /// The index of Number constant `value` in the constant table, appended where the table holds none equal to it
     /// (bitwise, so `-0` and `0` stay apart) and has room; `None` where it has none: a value a build proved of the closed program becomes a `LoadConst`.
+    #[inline]
     pub fn number_constant(&mut self, value: f64) -> Option<u32> {
         self.interned(
             |constant| matches!(constant, Constant::Number(number) if number.to_bits() == value.to_bits()),
@@ -14,6 +15,7 @@ impl ResidualProgram {
     }
 
     /// The index of String constant `text`, appended as `number_constant` appends: the key of an unrolled `for-in`.
+    #[inline]
     pub fn string_constant(&mut self, text: &str) -> Option<u32> {
         self.interned(
             |constant| matches!(constant, Constant::String(held) if held.as_ref() == text),
@@ -22,6 +24,7 @@ impl ResidualProgram {
     }
 
     /// The index of the `undefined` constant, appended as `number_constant` appends.
+    #[inline]
     pub fn undefined_constant(&mut self) -> Option<u32> {
         self.interned(
             |constant| matches!(constant, Constant::Undefined),
@@ -73,6 +76,7 @@ impl ResidualProgram {
     }
 
     /// The keys, in order, of object literal `site`'s shape (`MakeObject2`, `MakeObjectLiteral`).
+    #[inline]
     pub fn object_site_atoms(&self, site: usize) -> Option<&[Atom]> {
         self.object_sites
             .get(site)
@@ -80,12 +84,14 @@ impl ResidualProgram {
     }
 
     /// Original compiler text used by diagnostics and Function.prototype.toString.
+    #[inline]
     pub fn source_text(&self) -> Option<&str> {
         self.source.as_ref().map(|source| source.text.as_ref())
     }
 
     /// The source from compiled byte `start` on, where a data script's literal starts
     /// (`LiteralStep::Json`); `None` when the program keeps no text there.
+    #[inline]
     pub(crate) fn data_literal_text(&self, start: u32) -> Option<&str> {
         let source = self.source.as_ref()?;
         let text: &str = source.text.as_ref();
@@ -93,10 +99,12 @@ impl ResidualProgram {
     }
 
     /// Resolve source-derived native error descriptions before publication.
+    #[inline]
     pub fn freeze_native_diagnostics(&self) {
         crate::vm::freeze_call_sites(self);
     }
     /// The bindings a module's import declarations make, in source order; none for a script.
+    #[inline]
     pub fn module_imports(&self) -> &[ModuleImportBinding] {
         &self.module_imports
     }
@@ -125,6 +133,7 @@ impl ResidualProgram {
 
     /// The atom of the root's global lexical declaration `declaration` (`GlobalLexicalIndex`), which
     /// a record that reaches the binding by index names (`staged::global_lexical_access`).
+    #[inline]
     pub fn global_lexical_atom(&self, declaration: u32) -> Option<Atom> {
         self.function_get(0)?
             .global_lexical_atoms()
@@ -158,6 +167,7 @@ impl ResidualProgram {
 
     /// `index`'s record, from its unlowered form, its encoded entry or its source; the host
     /// counts each as work (`set_record_built`).
+    #[inline]
     pub(super) fn built_record(&self, index: usize, purpose: RecordUse) -> Function {
         let function = self.build_record(index, purpose);
         if let Some(action) = RECORD_BUILT.get() {

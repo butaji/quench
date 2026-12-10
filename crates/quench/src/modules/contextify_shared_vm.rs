@@ -103,12 +103,7 @@ fn integer_argument(
     Ok(c.to_number(value)? as i64)
 }
 
-fn type_error(c: &mut Context<'_>, message: &str) -> RootedError {
-    match c.type_error_rooted(message) {
-        Ok(error) => c.throw(error),
-        Err(error) => error,
-    }
-}
+use crate::modules::js::type_error;
 
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:contextify", |c| {

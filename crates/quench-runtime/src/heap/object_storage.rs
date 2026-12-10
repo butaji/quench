@@ -45,6 +45,28 @@ impl Heap {
             [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
         ))
     }
+    /// A literal's object of `header` (its prototype `proto` and shape) holding `values`: inline where they fit, else
+    /// over a young run (`young_literal_run`) of `slots` values, so the adds its shape predicts
+    /// append in place (`reserved_room`) rather than move it. Where the nursery lacks the room it
+    /// takes `alloc_object_with_properties`.
+    #[inline]
+    pub(crate) fn alloc_literal_object(
+        &mut self,
+        header: InlineObjectHeader,
+        proto: Value,
+        values: &[Value],
+        slots: usize,
+    ) -> Value {
+        let shape = header.shape();
+        if values.len() <= INLINE_PROPERTY_COUNT || cfg!(feature = "profile-aggregate") {
+            return self.alloc_object_with_properties(proto, shape, values);
+        }
+        self.properties.assert_shape_length(shape, values.len());
+        match self.properties.young_literal_run(shape, values, slots) {
+            Some(start) => self.alloc_object_of(Object::from_run_header(header, start), proto),
+            None => self.alloc_object_with_properties(proto, shape, values),
+        }
+    }
     /// `alloc_array` of a fresh array, given its first named
     /// properties `values` under `shape` first: the storage steps
     /// `initialize_object_properties` takes on the published cell (arena storage, as an
@@ -139,6 +161,7 @@ impl Heap {
     }
 
     /// Joins named properties across every live object-bearing record and legacy cell.
+    #[inline]
     pub(super) fn join_live_slot_values(&mut self) {
         if !self.properties.tracks() {
             return;
@@ -155,12 +178,14 @@ impl Heap {
     /// owners and the direct owners with their range offsets. After a full sweep every occupied
     /// slot holds a surviving cell and every record a surviving record, so the walk lists exactly
     /// what the sweep would have listed had it known.
+    #[inline]
     pub(super) fn list_property_owners(&self) -> (Vec<u64>, Vec<(usize, Value)>) {
         (self.slot_property_owners(), self.direct_property_owners())
     }
 
     /// Whether the vector of `object`, the property owner `owner`, takes a narrow run when compacted:
     /// a plain object's, while narrow runs are on (`compact_property_arena`).
+    #[inline]
     pub(super) fn compacts_narrow(narrow_runs: bool, owner: Value, object: &Object) -> bool {
         narrow_runs
             && owner.direct_object_index().is_some()

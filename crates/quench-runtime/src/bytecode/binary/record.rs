@@ -35,6 +35,7 @@ pub(super) fn write_record(
     })
 }
 
+#[inline]
 pub(super) fn write_deferred_entry(
     out: &mut BinaryWriter,
     region: &[u8],
@@ -104,10 +105,12 @@ impl RecordRanges {
         }
     }
 
+    #[inline]
     pub(super) fn get(&self, id: u32) -> Option<&std::ops::Range<u32>> {
         self.ranges.get(id as usize)?.as_ref()
     }
 
+    #[inline]
     pub(super) fn contains(&self, id: u32) -> bool {
         self.get(id).is_some()
     }
@@ -124,6 +127,7 @@ impl RecordRanges {
 pub(super) struct StaticNames(crate::bitset::BitSet);
 
 impl StaticNames {
+    #[inline]
     pub(super) fn push(&mut self, flag: bool) {
         let index = self.0.len();
         self.0.grow(index + 1);
@@ -132,6 +136,7 @@ impl StaticNames {
         }
     }
 
+    #[inline]
     pub(super) fn get(&self, index: usize) -> Option<bool> {
         (index < self.0.len()).then(|| self.0.contains(index))
     }
@@ -182,6 +187,7 @@ impl LoadEncoding {
 
     /// Names function `id`'s record by `atom`, as its load names a function it released
     /// before naming it (`FunctionTable::name_released`).
+    #[inline]
     pub(crate) fn name(&mut self, id: u32, atom: u32) {
         let Some(range) = self.records.get(id) else {
             return;
@@ -198,10 +204,12 @@ impl LoadEncoding {
 pub(crate) struct LoadRecords(std::cell::Cell<Option<Box<LoadEncoding>>>);
 
 impl LoadRecords {
+    #[inline]
     pub(crate) fn new(encoding: Option<LoadEncoding>) -> Self {
         Self(std::cell::Cell::new(encoding.map(Box::new)))
     }
 
+    #[inline]
     pub(super) fn take(&self) -> Option<Box<LoadEncoding>> {
         self.0.take()
     }
@@ -240,6 +248,7 @@ pub(crate) fn pack_unlowered(function: &Function) -> Box<PackedUnlowered> {
 }
 
 /// Whether `a` and `b` pack to the same bytes: a debug check that two records agree.
+#[inline]
 pub(crate) fn packs_alike(a: &Function, b: &Function) -> bool {
     pack_unlowered(a).bytes == pack_unlowered(b).bytes
 }

@@ -207,6 +207,7 @@ impl Heap {
     /// The records a minor collection's debug verifier pins: the old records it was seeded with,
     /// then the remembered writes it pushed (`debug_verify_minor`).
     #[cfg(debug_assertions)]
+    #[inline]
     pub(super) fn pin_remembered(cycle: &mut Cycle) {
         if !cycle.full {
             let from = cycle.verify_roots.len();
@@ -220,6 +221,7 @@ impl Heap {
     /// cleared. Between them the trace's per-environment state would only add to each full
     /// collection's peak (V8-v7 max RSS +50 to +156 KiB on most fixtures when every full
     /// collection traced).
+    #[inline]
     pub(super) fn plan_environment_trace(&self, cycle: &mut Cycle) -> EnvironmentReads {
         cycle.trims_environments = cycle.full && self.environment_trim_due();
         if cycle.trims_environments {

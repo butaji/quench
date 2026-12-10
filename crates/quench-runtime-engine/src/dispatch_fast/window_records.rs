@@ -59,6 +59,11 @@ pub(crate) fn window_local_handler(
         return Some(handler);
     }
     let environment_slot = quench_runtime::staged::addresses_environment_slot(op);
+    // A parameter a mapped `arguments` aliases is read and stored through that object's binding
+    // rules, which the general step keeps (`Vm::load_local_binding`).
+    if environment_slot && super::lane_frame::aliases_arguments(function) {
+        return Some(super::lane_frame::row_miss::<FLAG_UNREAD>(op));
+    }
     // A plain slot of a non-root function: the frame's own local, which the window holds too
     // (`plain_frame_local`). A program's root is not one: its slots may stand for bindings outside
     // its window (`Vm::root_binding`).

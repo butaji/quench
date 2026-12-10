@@ -25,11 +25,13 @@ pub struct TypeofKind(u64);
 
 impl TypeofKind {
     /// The kind whose `typeof` name is `bytecode::TYPEOF_NAMES[index]`.
+    #[inline]
     pub const fn of_index(index: u64) -> Self {
         Self(index)
     }
 
     /// The index in `bytecode::TYPEOF_NAMES` of this kind's name.
+    #[inline]
     pub(crate) const fn index(self) -> u64 {
         self.0
     }

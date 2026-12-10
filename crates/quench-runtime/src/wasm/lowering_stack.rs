@@ -5,6 +5,7 @@ use super::*;
 
 impl Lowering<'_> {
     /// The register the prologue loads `global`'s binding into, if the body accesses it.
+    #[inline]
     pub(super) fn global_register(&self, global: u32) -> Option<Register> {
         let at = self
             .global_registers
@@ -35,6 +36,7 @@ impl Lowering<'_> {
     }
 
     /// Emits `instruction` through the lowering's one instruction buffer (`Lowering::emit`).
+    #[inline]
     pub(super) fn emit_emission(&mut self, instruction: Emission) -> Result<(), Diagnostic> {
         self.emit(
             instruction.op,
@@ -82,6 +84,7 @@ impl Lowering<'_> {
         }
     }
 
+    #[inline]
     pub(super) fn take_alias(&mut self, position: Register) -> Option<Alias> {
         self.aliases
             .get_mut(usize::from(position))
@@ -89,6 +92,7 @@ impl Lowering<'_> {
     }
 
     /// The constant on the operand-stack top, while it is still unmaterialized.
+    #[inline]
     pub(super) fn top_i32_constant(&self) -> Option<i32> {
         match self.top_alias()? {
             Alias::I32(value) => Some(value),
@@ -97,6 +101,7 @@ impl Lowering<'_> {
     }
 
     /// The small i64 constant on the operand-stack top, while it is still unmaterialized.
+    #[inline]
     pub(super) fn top_i64_constant(&self) -> Option<i16> {
         match self.top_alias()? {
             Alias::I64(value) => Some(value),
@@ -104,6 +109,7 @@ impl Lowering<'_> {
         }
     }
 
+    #[inline]
     pub(super) fn top_alias(&self) -> Option<Alias> {
         let top = usize::from(self.depth.checked_sub(1)?);
         match self.aliases.get(top) {
@@ -180,6 +186,7 @@ impl Lowering<'_> {
     }
 
     /// Materialize positions that alias `local` before the local is overwritten.
+    #[inline]
     pub(super) fn materialize_local_aliases(&mut self, local: Register) -> Result<(), Diagnostic> {
         for position in 0..usize::from(self.depth).min(self.aliases.len()) {
             if self.aliases[position] == Some(Alias::Local(local)) {
@@ -190,6 +197,7 @@ impl Lowering<'_> {
         Ok(())
     }
 
+    #[inline]
     pub(super) fn push_alias(&mut self, alias: Alias) -> Result<(), Diagnostic> {
         let position = usize::from(self.push()?);
         if self.aliases.len() <= position {
@@ -200,18 +208,21 @@ impl Lowering<'_> {
     }
 
     /// Record that the last emitted instruction wrote the operand-stack top.
+    #[inline]
     pub(super) fn produced(&mut self, result: Register) {
         self.producer = Some((self.code.len() - 1, result));
     }
 
     /// The previous operator's last instruction, when it alone wrote `value`
     /// and nothing has been emitted since: it may be rewritten in place.
+    #[inline]
     pub(super) fn previous_producer(&self, value: Register) -> Option<usize> {
         self.previous
             .filter(|(pc, result)| *result == value && pc + 1 == self.code.len())
             .map(|(pc, _)| pc)
     }
 
+    #[inline]
     pub(super) fn instruction(&self, pc: usize) -> WideInstruction {
         crate::bytecode::widen(self.code[pc], &self.wide)
     }
@@ -258,12 +269,14 @@ impl Lowering<'_> {
     /// becomes the immediate.
     /// The last emitted instruction, when no label lies at or after it and
     /// the next instruction may therefore replace it.
+    #[inline]
     pub(super) fn fusable_last(&self) -> Option<(usize, crate::bytecode::WideInstruction)> {
         let pc = self.code.len().checked_sub(1)?;
         (pc >= self.fusion_floor).then(|| (pc, self.instruction(pc)))
     }
 
     /// Whether `register` holds a Wasm local rather than an operand-stack value.
+    #[inline]
     pub(super) fn is_local_register(&self, register: Register) -> bool {
         self.local_base
             .is_some_and(|base| (base..base + self.locals).contains(&register))
@@ -320,6 +333,7 @@ impl Lowering<'_> {
     }
 
     /// Load a defaultable local type's default value.
+    #[inline]
     pub(super) fn load_default(
         &mut self,
         result: Register,

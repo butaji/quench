@@ -26,6 +26,7 @@ impl MemoryPolicy {
     pub const ALL: [Self; 2] = [Self::Throughput, Self::MemoryFirst];
 
     /// The policy's name in configuration (an embedder's environment variable or flag).
+    #[inline]
     pub const fn name(self) -> &'static str {
         match self {
             Self::Throughput => "throughput",
@@ -34,6 +35,7 @@ impl MemoryPolicy {
     }
 
     /// The policy `name` names, if any.
+    #[inline]
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|policy| policy.name() == name)
     }
@@ -43,11 +45,13 @@ impl MemoryPolicy {
     /// not: releasing them after every collection refaulted the run's hot code after each
     /// young one (EarleyBoyer, dynamic x86_64 production build, 2026-10-20: ~63K minor faults
     /// and ~0.11 s of system time per run against ~15K and ~0.035 s without; v2-web).
+    #[inline]
     pub fn returns_pages_at_collections(self) -> bool {
         matches!(self, Self::MemoryFirst) || memory_mix_has("pages")
     }
 
     /// The policy's own pacing table.
+    #[inline]
     pub(super) const fn table(self) -> GenerationalPacing {
         match self {
             Self::Throughput => THROUGHPUT_PACING,
@@ -95,6 +99,7 @@ impl MemoryPolicy {
 
 /// Whether `QUENCH_DEV=memory-mix=a+b` names the memory-first component `part` to take on top
 /// of throughput (TOD-2055: which memory-first settings cost no performance).
+#[inline]
 pub fn memory_mix_has(part: &str) -> bool {
     crate::trace::Dev::MemoryMix
         .value()

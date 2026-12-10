@@ -302,12 +302,45 @@ impl Vm {
         start: usize,
     ) {
         let storage = pending_storage(&input);
+        // Statics that already pend a match, as a loop of steady calls leaves them, take the new
+        // one field by field: the state the replacement records, without moving the whole.
+        if let Some(LegacyStatics {
+            last:
+                LegacyRegExpMatch::Pending {
+                    input: held,
+                    matcher: held_matcher,
+                    start: held_start,
+                    storage: held_storage,
+                },
+            input_override: None,
+        }) = self.enabled_regexp_legacy(owner)
+        {
+            (*held, *held_matcher, *held_start, *held_storage) = (input, matcher, start, storage);
+            return;
+        }
         self.record_regexp_legacy(owner, input, |input| LegacyRegExpMatch::Pending {
             input,
             matcher,
             start,
             storage,
         });
+    }
+
+    /// The active realm's legacy statics where a match of a RegExp whose legacy owner is
+    /// `owner` records them: an enabled owner that is the realm's `RegExp` constructor.
+    #[inline(always)]
+    fn enabled_regexp_legacy(
+        &mut self,
+        owner: crate::heap::RegExpLegacyOwner,
+    ) -> Option<&mut LegacyStatics> {
+        let state = self
+            .realm
+            .intrinsics
+            .regexp_intrinsics
+            .get_mut(&self.realm.globals)?;
+        // Constructors are objects, whose SameValue is identity.
+        matches!(owner, crate::heap::RegExpLegacyOwner::Enabled(constructor) if constructor == state.constructor)
+            .then_some(&mut state.legacy)
     }
 
     /// Records `matched` over `input` as the legacy statics' state, when the RegExp's owner

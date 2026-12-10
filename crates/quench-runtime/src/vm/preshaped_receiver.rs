@@ -172,10 +172,7 @@ impl Vm {
     /// with its learned storage (`preshape_receiver`).
     #[inline]
     pub(super) fn alloc_construct_receiver(&mut self, object: Object, constructor: Value) -> Value {
-        let start = object.shape();
-        let this = self.heap.alloc_object(object);
-        self.preshape_receiver(this, start, constructor, constructor);
-        this
+        self.allocate_construct_receiver(object, constructor, constructor)
     }
 
     /// Gives `this`, a just-allocated empty receiver of template shape `start` that no code has

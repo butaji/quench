@@ -4,6 +4,7 @@ use super::*;
 
 impl FlatUnits {
     /// ASCII `text` in its canonical storage.
+    #[inline]
     pub(super) fn ascii(text: &str) -> Self {
         debug_assert!(text.is_ascii());
         Self::ascii_with(text.len(), |bytes| {
@@ -38,6 +39,7 @@ impl FlatUnits {
     /// The storage of `length` Latin-1 units that `fill` writes in place, one allocation with no
     /// staging copy. The caller ensures the text holds a unit past U+007F, so it is canonical
     /// Latin-1; `fill` must write every byte it is given.
+    #[inline]
     pub(super) fn latin1_with(length: usize, fill: impl FnOnce(&mut [MaybeUninit<u8>])) -> Self {
         let mut storage = Rc::<[u8]>::new_uninit_slice(length);
         fill(Rc::get_mut(&mut storage).expect("a new allocation is unshared"));
@@ -208,6 +210,7 @@ impl FlatUnits {
     }
 
     /// The string of these units' `range`, as `JsString::substring`.
+    #[inline]
     pub(crate) fn substring(&self, range: Range<usize>) -> JsString {
         JsString::from_flat(self.run(range))
     }

@@ -135,6 +135,7 @@ impl LinearBytes {
     }
 
     /// Bytes the memory holds for external accounting.
+    #[inline]
     pub(crate) fn capacity(&self) -> usize {
         match &self.repr {
             LinearRepr::Heap(bytes) => bytes.capacity(),
@@ -214,6 +215,7 @@ impl MemoryStorage {
         }
     }
 
+    #[inline]
     pub fn lock(&self) -> MemoryGuard<'_> {
         match self {
             // An unshared memory's accessors never nest, as with the shared lock.
@@ -222,6 +224,7 @@ impl MemoryStorage {
         }
     }
 
+    #[inline]
     pub(crate) fn len(&self) -> usize {
         match self {
             Self::Unshared(state) => state.borrow().len(),
@@ -229,6 +232,7 @@ impl MemoryStorage {
         }
     }
 
+    #[inline]
     pub(crate) fn capacity(&self) -> usize {
         self.lock().capacity()
     }
@@ -251,19 +255,23 @@ impl MemoryStorage {
 }
 
 impl SharedMemory {
+    #[inline]
     pub(crate) fn new(bytes: LinearBytes) -> Self {
         Self(crate::shared_backing::SharedBacking::from_wasm(bytes))
     }
 
+    #[inline]
     pub(crate) fn lock(&self) -> MemoryGuard<'_> {
         MemoryGuard::Shared(self.0.lock())
     }
 
+    #[inline]
     pub(crate) fn len(&self) -> usize {
         let _order = crate::shared_backing::memory_order();
         self.lock().len()
     }
 
+    #[inline]
     pub(crate) fn copy_from(&self, source: &Self, input: Range<usize>, output: Range<usize>) {
         self.0.copy_from(&source.0, input, output);
     }

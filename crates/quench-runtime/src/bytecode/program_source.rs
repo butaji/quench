@@ -215,6 +215,7 @@ pub(crate) fn source_line_starts(text: &str) -> impl Iterator<Item = usize> + '_
 
 impl ProgramSource {
     /// The line and UTF-16 layout of the kept text.
+    #[inline]
     pub(crate) fn layout(&self) -> &SourceLayout {
         self.layout
             .get_or_init(|| std::sync::Arc::new(SourceLayout::of(&self.text)))
@@ -245,6 +246,7 @@ impl ProgramSource {
     }
 
     /// The byte offset in the kept text of compiled-source byte `offset`, if the text holds it.
+    #[inline]
     pub(crate) fn text_offset(&self, offset: u32) -> Option<u32> {
         offset
             .checked_sub(self.base)
@@ -252,6 +254,7 @@ impl ProgramSource {
     }
 
     /// The retained text of compiled source bytes `start..end`, if it holds them.
+    #[inline]
     pub(crate) fn slice(&self, start: u32, end: u32) -> Option<&str> {
         let start = start.checked_sub(self.base)? as usize;
         let end = end.checked_sub(self.base)? as usize;

@@ -1,11 +1,11 @@
 //! The activation a lane body's call pushes for its target: the form the activation row chooses
 //! (`activation_form`), the push of it (`body_activate_in_lane`) and the warming of a constructor it enters.
 use super::*;
+use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call_activation::step_activation_of;
 use crate::dispatch_fast::body_forms::Gathered;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_runtime::staged::Concrete;
-use quench_runtime::staged::call_activation::step_activation_of;
 use quench_runtime::staged::call_body::CallActivation;
 
 /// How the lane activates a call of `target` passed `argc` values, the activation row's three
@@ -16,7 +16,7 @@ use quench_runtime::staged::call_body::CallActivation;
 /// `None`, where none holds. The one chooser of the lane's own calls and of a body's: the interpreter's
 /// `script_call_full_miss` reads `is_some` for its activation test, where a target that forwards or
 /// is an environment is already routed away.
-#[inline]
+#[inline(always)]
 pub(crate) fn activation_form(
     target: &ScriptCallTarget,
     argc: u16,
@@ -58,7 +58,9 @@ pub(super) fn body_activate_in_lane(
     };
     // SAFETY: the push made `cx.base` the callee's window.
     let start = unsafe { (*cx).base };
-    warm_callee_in_lane(cx, target, constructs);
+    if constructs {
+        warm_constructor_in_lane(cx, target);
+    }
     // The callee's activation is pending, nothing nests under this body (tiering-model 2.4,
     // `architecture/bjit-trampoline.md`). The lane driver enters it at the record an interpreted call
     // continues at (`pushed.1`, the tier prologue of a plain call), so its body runs from the driver; a
@@ -69,12 +71,10 @@ pub(super) fn body_activate_in_lane(
     status
 }
 
-/// Warms the callee a body's call leaves for toward its own body (`specialize_in_lane`), so the call stops leaving.
-/// A plain callee with no body that still warms (a declined one stays declined) specializes now: native code called it, and such a caller wants its body whatever
-/// its length or entries (`LaneView::note_native_caller`); warming it from zero instead left the caller at every call
-/// until the caller's body was given up (a polymorphic site's callees never compiled). A constructor, which only `new`
-/// sites reach, counts the construction as its warming. A callee with a body it has not respecialized is left as it is.
-fn warm_callee_in_lane(cx: *mut LaneContext, target: &ScriptCallTarget, constructs: bool) {
+/// Warms a constructor toward its body before a body's construction leaves for it (`specialize_in_lane`): nothing
+/// else enters a constructor that only `new` sites reach, so the construction is its warming. A callee with a body
+/// it has not respecialized is left as it is.
+fn warm_constructor_in_lane(cx: *mut LaneContext, target: &ScriptCallTarget) {
     // SAFETY: the program's views outlive the lane run.
     let Some(own) = unsafe { &*(*cx).views }
         .get(target.function as usize)
@@ -83,15 +83,8 @@ fn warm_callee_in_lane(cx: *mut LaneContext, target: &ScriptCallTarget, construc
         return;
     };
     let respecializes = own.respecializes();
-    if respecializes || (own.body_view_in_lane().is_none() && (constructs || own.warming())) {
-        specialize_in_lane(
-            cx,
-            own,
-            target.function,
-            respecializes || !constructs,
-            &[],
-            None,
-        );
+    if respecializes || own.body_view_in_lane().is_none() {
+        specialize_in_lane(cx, own, target.function, respecializes, &[], None);
     }
 }
 
@@ -116,19 +109,7 @@ fn activate_form_in_lane(
     );
     // SAFETY: the call's values are registers of the running function.
     let values = unsafe { call.values() };
-    step_activation_of(
-        &mut Concrete::new(std::ptr::null()),
-        &mut LaneEnvironmentCall {
-            cx,
-            r: call.registers,
-            ip: call.ip,
-            target,
-            passed: &values,
-            this,
-            constructs,
-        },
-        (),
-    )
+    step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LaneEnvironmentCall { cx, r: call.registers, ip: call.ip, target, passed: &values, this, constructs }, ())
     .ok()
 }
 

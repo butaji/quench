@@ -1,8 +1,8 @@
 //! The host's side of the literal, template, closure and object-construction call-out rows (`staged::protocol_literals`): each step runs
 //! the interpreter's own helper for its opcode.
 use super::*;
+use crate::bytecode::RegisterWindow;
 use crate::api::DescriptorFields;
-use crate::bytecode::Register;
 use crate::staged::protocol_literals::LiteralStep;
 
 impl Vm {
@@ -131,27 +131,28 @@ impl Vm {
                 Ok(self.object_pair(p, site, first, second))
             }
             LiteralStep::ObjectLiteral { site, base, count } => {
-                Ok(self.object_literal(p, site, base, count))
+                let frame = self.own_frame();
+                Ok(self.object_literal(p, frame, site, RegisterWindow { base, count }))
             }
             _ => unreachable!("{step:?} is no object constructor step"),
         }
     }
 
-    /// The object of the register window `base..base + count` of the current frame, built at `site`.
-    fn object_literal(
+    /// The object of literal `site` holding the register `window` of `frame`,
+    /// with room for the adds its shape tree predicts (`literal_slots`, `Heap::alloc_literal_object`).
+    pub(in crate::vm) fn object_literal(
         &mut self,
         p: &ResidualProgram,
+        frame: usize,
         site: usize,
-        base: Register,
-        count: u16,
+        window: RegisterWindow,
     ) -> Value {
-        let frame = self.own_frame();
-        let shape = self.object_site_shape(p, site);
-        let start = usize::from(base);
-        let properties = &self.frames[frame].registers[start..start + usize::from(count)];
-        let prototype = self.proto.object;
+        let header = self.object_site_header(p, site);
+        let (base, count) = (usize::from(window.base), usize::from(window.count));
+        let slots = self.literal_slots(header.shape(), count);
+        let properties = &self.frames[frame].registers[base..base + count];
         self.heap
-            .alloc_object_with_properties(prototype, shape, properties)
+            .alloc_literal_object(header, self.proto.object, properties, slots)
     }
 
     /// The literal-site steps of `step`: a nested literal of constants, a RegExp literal and the template object cache.

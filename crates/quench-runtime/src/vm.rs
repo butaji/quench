@@ -509,7 +509,8 @@ pub struct ShapeLayouts {
     descriptor_layout: Option<object_descriptors::DescriptorLayout>,
     /// The host's object templates (`object_template`), indexed by their ids.
     object_templates: Vec<object_template::ObjectTemplate>,
-    object: site_table::CacheSiteTable<u32>,
+    /// Each object literal site's run header (`Vm::object_site_header`), which holds its shape.
+    object: site_table::CacheSiteTable<crate::heap::InlineObjectHeader>,
 }
 
 impl ShapeLayouts {

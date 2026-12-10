@@ -47,6 +47,7 @@ pub(crate) enum DerivedFact {
 }
 
 impl DerivedFact {
+    #[inline]
     pub(crate) const fn bit(self) -> u32 {
         1 << self as u32
     }

@@ -88,15 +88,40 @@ impl Vm {
         self.heap.alloc_object(object)
     }
 
-    /// A new object of `proto` and `shape` holding `values` (`Heap::alloc_object_with_properties`).
-    #[inline(always)]
-    pub fn allocate_object_with_properties(
+    /// A new receiver of template `object` for a construction whose body `constructor` runs
+    /// first, with `new_target`, in the constructor's constant layout (`preshape_receiver`), as
+    /// its [[Construct]] allocates it.
+    #[inline]
+    pub fn allocate_construct_receiver(
         &mut self,
-        proto: Value,
-        shape: u32,
+        object: Object,
+        constructor: Value,
+        new_target: Value,
+    ) -> Value {
+        let start = object.shape();
+        let this = self.heap.alloc_object(object);
+        self.preshape_receiver(this, start, constructor, new_target);
+        this
+    }
+
+    /// An object literal's ordinary object of `shape` holding `values`, with room for the adds
+    /// its shape tree predicts (`literal_slots`, `Heap::alloc_literal_object`).
+    #[inline]
+    pub fn allocate_literal_object(
+        &mut self,
+        header: crate::heap::InlineObjectHeader,
         values: &[Value],
     ) -> Value {
-        self.heap.alloc_object_with_properties(proto, shape, values)
+        let slots = self.literal_slots(header.shape(), values.len());
+        self.heap
+            .alloc_literal_object(header, self.proto.object, values, slots)
+    }
+
+    /// The slots a literal of `shape` and `len` values reserves: the size its shape tree predicts
+    /// objects of that shape grow to (`predicted_run_capacity`), as a moved run reserves it.
+    #[inline]
+    pub(in crate::vm) fn literal_slots(&self, shape: u32, len: usize) -> usize {
+        self.predicted_run_capacity(shape, len)
     }
 
     /// A new heap string (`Heap::alloc_string`).

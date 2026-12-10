@@ -36,8 +36,8 @@ use connection::Connection;
 use faults::Fault;
 use intrinsics::{Class, Intrinsics, Slot};
 use js_objects::{
-    assign, bound, class_methods, closure, inspect_as, install_inspect, proxy, proxy_handler,
-    spread,
+    assign, bound, cached_socket_proxy, class_methods, closure, inspect_as, install_inspect,
+    proxy_handler, spread,
 };
 use quench_runtime::{RootId, RootedError};
 use rustc_hash::FxHashMap;

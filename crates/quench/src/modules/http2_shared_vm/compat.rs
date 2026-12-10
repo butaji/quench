@@ -4,8 +4,8 @@
 
 use super::headers;
 use super::{
-    class, class_methods, emit_warning, get_slot, proxy, proxy_handler, put_slot, set_class,
-    with_state, Class, Slot,
+    cached_socket_proxy, class, class_methods, emit_warning, get_slot, proxy_handler, put_slot,
+    set_class, with_state, Class, Slot,
 };
 use crate::modules::host_members::{accessors, constructor, members};
 use crate::modules::js::{
@@ -311,14 +311,7 @@ fn set_stream_timeout(
 /// `req.socket` and `res.socket`: a `Proxy` of the stream, reaching its session's socket
 /// for what the stream does not answer itself (compat.js's `proxySocketHandler`).
 fn socket_of(c: &mut Context<'_>, stream: RootId) -> Outcome {
-    let cached = get_slot(c, stream, Slot::ProxySocket)?;
-    if c.is_object_rooted(cached)? {
-        return Ok(cached);
-    }
-    let handler = class(c, Class::StreamSocketHandler)?;
-    let proxy = proxy(c, stream, handler)?;
-    put_slot(c, stream, Slot::ProxySocket, proxy)?;
-    Ok(proxy)
+    cached_socket_proxy(c, stream, Class::StreamSocketHandler)
 }
 
 /// What the proxy reaches for the members the stream does not own: the session's socket

@@ -111,7 +111,7 @@ pub(super) fn global_write<S: NumericStage, F: NumericFrame<S>>(
 /// `GlobalLexicalLoad`: the initialized binding the declaration names, where the frame proves only it
 /// answers the name (`GlobalFrame::global_lexical_declared`); else the VM's read, which raises in a
 /// dead zone and searches a scope that may shadow the name.
-#[inline]
+#[inline(always)]
 pub(super) fn global_lexical_load<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -132,7 +132,7 @@ pub(super) fn global_lexical_load<S: NumericStage, F: NumericFrame<S>>(
 /// `GlobalLexicalStore`: an assignment of an initialized, mutable binding written by the frame under the
 /// load's proof (`GlobalFrame::global_lexical_assign`); a declaration's initialization, which ends the
 /// dead zone, and every other store are the VM's, which make its errors.
-#[inline]
+#[inline(always)]
 pub(super) fn global_lexical_store<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

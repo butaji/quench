@@ -3,6 +3,7 @@
 use super::*;
 
 impl ArrayObject {
+    #[inline]
     pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
         write_object(writer, &self.object)?;
         writer.values(&self.elements().values_cow());
@@ -22,16 +23,19 @@ impl ArrayObject {
 }
 
 impl Object {
+    #[inline]
     pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
         write_object(writer, self)
     }
 
+    #[inline]
     pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
         read_object(reader)
     }
 }
 
 impl FunctionRecord {
+    #[inline]
     pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
         let Self { object, env, kind } = self;
         // The creation realm, when overridden, is written with the object's extras.
@@ -41,6 +45,7 @@ impl FunctionRecord {
         Ok(())
     }
 
+    #[inline]
     pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
         Ok(Self {
             object: read_object(reader)?,
@@ -51,6 +56,7 @@ impl FunctionRecord {
 }
 
 impl SymbolData {
+    #[inline]
     pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
         let Self { description, kind } = self;
         writer.option_str(description.as_deref());
@@ -58,6 +64,7 @@ impl SymbolData {
         Ok(())
     }
 
+    #[inline]
     pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
         Ok(Self {
             description: reader.option_string()?.map(String::into_boxed_str),
@@ -67,11 +74,13 @@ impl SymbolData {
 }
 
 impl CollectionRecord {
+    #[inline]
     pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
         writer.bool(matches!(self.entries, CollectionStorage::Map(_)));
         self.write_body(writer)
     }
 
+    #[inline]
     pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
         let map = reader.bool()?;
         Self::read_body(reader, map)

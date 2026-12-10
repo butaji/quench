@@ -35,7 +35,7 @@ impl<W, P> Operation<W, P> {
 
     /// The Wasm operations of `decode`, by their catalog decoder `decoder` (one of the Wasm decoders): each reads
     /// its record's wide fields, and the state, memory and vector decoders the table of `context` too.
-    #[inline]
+    #[inline(always)]
     fn decode_wasm(
         decoder: Decoder,
         instruction: WideInstruction,
@@ -72,6 +72,7 @@ impl<W, P> Operation<W, P> {
 
     /// The register an element access indexes (`ElementRead`, `ElementWrite`), if this is one: a frame local's base
     /// (`ElementReadOperand`) is no register.
+    #[inline]
     pub fn element_base(&self) -> Option<Register> {
         match self {
             Self::ElementRead { base, .. } | Self::ElementWrite { base, .. } => Some(*base),
@@ -110,6 +111,7 @@ impl<W, P> Operation<W, P> {
     /// `decode_completed` of the literal operations (`decode_literal_with`) under the tier's `proof`, with the
     /// superinstruction parts `parts` of `decode_literal_with`: the operation and the flags its record completes
     /// the frame by.
+    #[inline]
     pub fn decode_literal_completed_with(
         instruction: WideInstruction,
         parts: Option<[WideInstruction; 4]>,
@@ -172,7 +174,7 @@ impl<W, P> Operation<W, P> {
     /// `decode_literal`, where `parts` are the four records of the superinstruction a
     /// `SuperConstArrayObject2` record names (the program's table entry); `None` for any other record,
     /// and for a pair whose `parts` are none.
-    #[inline]
+    #[inline(always)]
     pub fn decode_literal_with(
         instruction: WideInstruction,
         parts: Option<[WideInstruction; 4]>,

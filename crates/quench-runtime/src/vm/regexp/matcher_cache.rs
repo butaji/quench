@@ -30,6 +30,7 @@ pub(super) struct LazyMatchers {
 }
 
 impl LazyMatchers {
+    #[inline]
     pub(super) fn find(
         &self,
         source: &JsString,

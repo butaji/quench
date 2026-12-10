@@ -15,6 +15,7 @@ impl FieldLayout {
         )
     }
 
+    #[inline]
     pub const fn reads_register(self) -> bool {
         matches!(
             self,
@@ -22,16 +23,19 @@ impl FieldLayout {
         )
     }
 
+    #[inline]
     pub(crate) const fn writes_register(self) -> bool {
         matches!(self, Self::WriteRegister | Self::ReadWriteRegister)
     }
 
+    #[inline]
     pub(crate) const fn is_operand_field(self) -> bool {
         matches!(self, Self::Operand | Self::NumericIndexOperand)
     }
 }
 
 impl Op {
+    #[inline]
     pub(crate) const fn has_result_register(self) -> bool {
         matches!(
             self.field_layout(InstructionField::A),
@@ -41,6 +45,7 @@ impl Op {
 
     /// Whether the call immediate carries direct-eval flags, which make the call site reach
     /// bindings by name when its callee is the realm's `eval`.
+    #[inline]
     pub(crate) const fn is_call_with_eval_flags(self) -> bool {
         matches!(
             self.immediate_layout(),
@@ -128,10 +133,12 @@ macro_rules! property_definition_modes {
         impl PropertyDefinitionMode {
             pub(crate) const ALL: &'static [Self] = &[$(Self::$mode),+];
 
+            #[inline]
             pub fn from_word(word: u32) -> Option<Self> {
                 Self::ALL.get(usize::try_from(word).ok()?).copied()
             }
 
+            #[inline]
             pub(crate) const fn word(self) -> u32 {
                 self as u32
             }
@@ -152,6 +159,7 @@ impl Op {
     /// Whether an instruction of this op with field `b` names an atom by its immediate: an
     /// atom index, or a field lookup by name (`FieldLookup::Atom`; through a nested field
     /// site it names the site).
+    #[inline]
     pub(crate) fn immediate_names_atom(self, b: u16) -> bool {
         match self.immediate_role() {
             ImmediateRole::AtomIndex => true,
@@ -197,6 +205,7 @@ impl ResultLayout {
         }
     }
 
+    #[inline]
     pub(crate) const fn allows_return(self) -> bool {
         matches!(
             self,
@@ -204,10 +213,12 @@ impl ResultLayout {
         )
     }
 
+    #[inline]
     pub(crate) const fn allows_this_write(self) -> bool {
         matches!(self, Self::ReturnableAndThis)
     }
 
+    #[inline]
     pub(crate) const fn reads_result_register(self) -> bool {
         matches!(self, Self::RegisterReadWrite)
     }
@@ -279,6 +290,7 @@ impl ImmediateLayout {
     /// parameter-eval bit; a settling callee there needs no promise for a primitive result.
     pub const LANE_CALL_RESULT_AWAITED_FLAG: u32 = Self::PARAMETER_EVAL_FLAG;
 
+    #[inline]
     pub const fn call_result_awaited_in_lane(imm: u32) -> bool {
         imm & Self::LANE_CALL_RESULT_AWAITED_FLAG != 0
     }
@@ -313,6 +325,7 @@ impl ImmediateLayout {
         (imm & Self::PAIR_FIELD_MASK) as u16
     }
 
+    #[inline]
     pub const fn capture_immediate(depth: usize, slot: u16) -> u32 {
         ((depth as u32) << Self::PAIR_SECOND_SHIFT) | slot as u32
     }
@@ -325,6 +338,7 @@ impl ImmediateLayout {
         )
     }
 
+    #[inline]
     pub(crate) const fn register_pair_immediate(first: Register, second: Register) -> u32 {
         ((second as u32) << Self::PAIR_SECOND_SHIFT) | first as u32
     }
@@ -347,10 +361,12 @@ impl ImmediateLayout {
             })
     }
 
+    #[inline]
     pub const fn super_construct(imm: u32) -> bool {
         imm & Self::SUPER_CONSTRUCT_FLAG != 0
     }
 
+    #[inline]
     pub const fn construct_array_arguments(imm: u32) -> bool {
         imm & Self::CONSTRUCT_ARRAY_FLAG != 0
     }

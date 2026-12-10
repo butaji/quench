@@ -30,7 +30,7 @@ pub(super) fn make_allocation(
             vm, program, frame, site, first, second,
         )),
         Allocation::ObjectLiteral { site, window } => {
-            Ok(object_literal_allocation(vm, program, frame, site, window))
+            Ok(vm.object_literal(program, frame, site as usize, window))
         }
         Allocation::Closure { function } => {
             closure_allocation(vm, program, call_site, frame, function)
@@ -57,23 +57,6 @@ fn regexp_allocation(
         }
         None => vm.regexp_literal(program, frame, site as usize),
     }
-}
-
-/// An ordinary object of literal `site`'s shape holding the registers of `window`.
-fn object_literal_allocation(
-    vm: &mut Vm,
-    program: &ResidualProgram,
-    frame: usize,
-    site: u32,
-    window: crate::bytecode::RegisterWindow,
-) -> Value {
-    let shape = vm.object_site_shape(program, site as usize);
-    let prototype = vm.proto.object;
-    let start = usize::from(window.base);
-    let end = start + usize::from(window.count);
-    let properties = &vm.frames[frame].registers[start..end];
-    vm.heap
-        .alloc_object_with_properties(prototype, shape, properties)
 }
 
 /// The closure of function `function` over the running frame's environment, captured at the instruction's

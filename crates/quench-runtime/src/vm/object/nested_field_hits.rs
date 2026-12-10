@@ -63,7 +63,7 @@ impl Vm {
             return Some(value);
         }
         let (value, hit) = self.megamorphic_field_entry_hit(p, object, atom, cache)?;
-        if let PolymorphicHit::Own(entry) = hit {
+        if let Some(entry) = hit.hint() {
             rehint(entry);
         }
         Some(value)
@@ -77,7 +77,8 @@ impl Vm {
         self.length_value(object)
             .or_else(|| match self.heap_reads().string(object) {
                 Some(text) => Some(Value::length(text.len())),
-                None => self.array_length_field(object, self.atom.length),
+                // The row already missed this array, so only the general read can answer.
+                None => self.own_array_length(object).map(Value::length),
             })
     }
 }

@@ -264,8 +264,9 @@ impl LaneStack {
     /// their bound are untouched.
     ///
     /// # Safety
-    /// A plain activation runs (`plain.depth > 0`).
-    #[inline]
+    /// A plain activation runs (`plain.depth > 0`). Inlined: a caller that discards the view
+    /// (`discard_top_frame`) or reads a few of its words builds none of the rest.
+    #[inline(always)]
     pub(crate) unsafe fn pop_plain_frame(&mut self) -> ActivationView {
         debug_assert!(self.plain.depth.get() != 0, "a plain activation runs");
         let window = Registers(self.plain.registers.get());

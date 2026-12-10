@@ -120,9 +120,11 @@ impl Vm {
     }
     /// How many runs of a lane body left at the site since its record was last reset,
     /// saturating at 255: the site's instability (byte 3 of its slot word, `FIELD_LEAVES_SHIFT`).  // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Route field_site_leaves and the holder arm's absent sentinel through staged/field_cache_layout; saturation at 255 is derived there.
+    #[inline]
     pub fn field_site_leaves(&self, site: usize) -> u8 {
         (self.field.caches.stored(site).slot >> FIELD_LEAVES_SHIFT) as u8
     }
+    #[inline]
     pub fn record_field_leave(&mut self, site: usize) {
         if !self.field_cache_records(site) {
             return;

@@ -226,6 +226,7 @@ impl Heap {
 
     /// Whether `prototype` names no object or one flagged as a prototype, as
     /// `mark_new_prototype` leaves it.
+    #[inline]
     pub(super) fn prototype_flagged(&self, prototype: Value) -> bool {
         self.object(prototype)
             .is_none_or(Object::was_used_as_prototype)

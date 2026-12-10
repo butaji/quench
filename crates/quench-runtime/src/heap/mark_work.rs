@@ -41,6 +41,7 @@ impl Heap {
 
     #[cfg(debug_assertions)]
 
+    #[inline]
     pub(super) fn snapshot_record_marks(&self) -> Vec<Vec<u64>> {
         self.record_families()
             .iter()
@@ -49,6 +50,7 @@ impl Heap {
     }
 
     #[cfg(debug_assertions)]
+    #[inline]
     pub(super) fn restore_record_marks(&mut self, marks: &[Vec<u64>]) {
         for ((family, _), marks) in self.record_families_mut().into_iter().zip(marks) {
             family.restore_marks(marks);

@@ -123,3 +123,23 @@ fn an_async_arrow_reads_its_lexical_this_across_awaits() {
     );
     assert_eq!(lines, ["object"]);
 }
+
+#[test]
+fn for_of_over_a_generator_resumes_its_window_and_closes_it_on_exit() {
+    // A for-of step over a generator resumes it as an activation whose yield writes the loop's
+    // `done` and `value` registers (`Completion::StepReads`); a `break` or a throw out of the body
+    // closes it through its `finally`, and a `yield*` and a started generator step the same way.
+    // Expected values are Node's (v26).
+    let (lines, _) = run(r#"
+        function* g(n) { try { for (let i = 0; i < n; i++) yield i; return "r"; } finally { log.push("f" + n); } }
+        var log = [], s = 0;
+        for (var k = 0; k < 400; k++) { for (const v of g(10)) s += v; }
+        for (const v of g(5)) { if (v == 2) break; s += 100 * v; }
+        try { for (const v of g(4)) { if (v == 1) throw new Error("x"); } } catch (e) { log.push(e.message); }
+        function* inner() { yield 1; yield 2; } function* outer() { yield 0; yield* inner(); yield 3; }
+        var d = []; for (const v of outer()) d.push(v);
+        var it = g(3); it.next(); var rest = []; for (const v of it) rest.push(v);
+        print([s, log.slice(-4).join(), d.join(), rest.join()].join(" "));
+        "#);
+    assert_eq!(lines, ["18100 f5,f4,x,f3 0,1,2,3 1,2"]);
+}

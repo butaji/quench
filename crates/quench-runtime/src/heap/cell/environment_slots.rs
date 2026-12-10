@@ -173,6 +173,7 @@ impl EnvironmentSlots {
         None
     }
 
+    #[inline(always)]
     pub fn len(&self) -> usize {
         self.sparse().map_or(self.0.len(), |(length, _)| length)
     }

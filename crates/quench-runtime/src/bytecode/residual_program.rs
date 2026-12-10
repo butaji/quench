@@ -14,6 +14,7 @@ pub(crate) struct CacheSiteCounts {
 
 impl CacheSiteCounts {
     /// Whether caches laid out for `layout` hold every site of these counts.
+    #[inline]
     pub(crate) fn fits_within(self, layout: Self) -> bool {
         self.fields <= layout.fields
             && self.methods <= layout.methods
@@ -110,6 +111,7 @@ impl ValidationProof {
         self.0.get()
     }
 
+    #[inline]
     pub(crate) fn establish(&self) {
         self.0.set(true);
     }

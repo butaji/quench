@@ -44,7 +44,7 @@ const AES_KEY_VARIANTS: [(&str, u32); 15] = [
 ];
 
 pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
-    install_api(c)?;
+    api(c)?;
     install_job_class(
         c,
         binding,
@@ -62,7 +62,8 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
     define_constants(c, binding, &AES_KEY_VARIANTS)?;
     Ok(())
 }
-fn install_api(c: &mut Context<'_>) -> Result<(), RootedError> {
+/// The jobs' shared API (their `WeakMap` of records and the intrinsics a job uses), built once.
+pub(super) fn install_api(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let api = c.with_startup_intrinsics(|c| {
         let global = c.global_root()?;
         let wm = get(c, global, "WeakMap")?;
@@ -86,7 +87,7 @@ fn install_api(c: &mut Context<'_>) -> Result<(), RootedError> {
         .borrow_mut()
         .builtin_cache
         .insert(CACHE.into(), root);
-    Ok(())
+    Ok(root)
 }
 /// The digest, cipher, derivation, signing and random job classes, in their installed order.
 #[cfg(quench_openssl_provider)]

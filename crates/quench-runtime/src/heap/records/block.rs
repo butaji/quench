@@ -3,6 +3,7 @@
 use super::*;
 
 impl RecordBlock {
+    #[inline]
     pub(super) fn new() -> Self {
         Self {
             occupied: [0; BLOCK_WORDS],
@@ -13,6 +14,7 @@ impl RecordBlock {
     }
 
     /// Whether any id of this block is occupied or withheld.
+    #[inline]
     pub(super) fn in_use(&self) -> bool {
         self.occupied
             .iter()
@@ -81,6 +83,7 @@ impl RecordBlock {
         true
     }
 
+    #[inline]
     pub(super) fn is_marked(&self, index: usize) -> bool {
         let word_index = index / OCCUPANCY_WORD_BITS;
         let bit = index % OCCUPANCY_WORD_BITS;

@@ -16,11 +16,13 @@ macro_rules! layout_result_accessors {
             }
 
             /// Whether another program point could observe the instruction run: it writes the heap or may throw.
+            #[inline]
             pub fn observable(self) -> bool {
                 let effect = self.effect();
                 effect.contains(Effect::WRITES_HEAP) || effect.contains(Effect::THROWS)
             }
 
+            #[inline]
             pub fn field_value(self, field: InstructionField) -> u16 {
                 match field {
                     InstructionField::A => self.a(),
@@ -116,6 +118,7 @@ macro_rules! layout_result_accessors {
                     && self.op().result_layout().allows_return()
             }
 
+            #[inline]
             pub fn writes_current_this(self) -> bool {
                 self.result_flags() & SET_THIS_REGISTER != 0
                     && self.op().result_layout().allows_this_write()

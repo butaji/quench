@@ -40,11 +40,13 @@ impl Callees {
         }
     }
 
+    #[inline]
     pub(super) fn defined_index(&self, function: u32) -> Option<usize> {
         let index = function.checked_sub(self.imports)? as usize;
         (index < self.defined.len()).then_some(index)
     }
 
+    #[inline]
     pub(super) fn defined_signature(&self, index: usize) -> Option<&WasmSignature> {
         self.shapes
             .get(*self.defined.get(index)? as usize)?

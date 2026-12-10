@@ -4,6 +4,7 @@ use super::*;
 
 impl Heap {
     /// Retires the proofs that read `array`'s elements, when it is a watched prototype.
+    #[inline]
     pub(super) fn note_prototype_elements(&self, array: Value) {
         if let Some(object) = self.object(array) {
             object.note_prototype_elements_change();
@@ -195,6 +196,7 @@ impl Heap {
     }
 
     /// `cell` in a legacy slot; a typed array or a DataView also joins the table native code reads its views from.
+    #[inline]
     pub(super) fn alloc_slotted(&mut self, cell: Cell, track_young: bool) -> Value {
         let typed = cell.is_buffer_view();
         let value = self.alloc_in_slot(cell, track_young);
