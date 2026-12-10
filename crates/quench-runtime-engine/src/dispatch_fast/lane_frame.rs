@@ -9,9 +9,9 @@ use crate::ext_traits::*;
 use quench_runtime::bytecode::RegisterWindow;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::{
-    Allocation, ArithFrame, Comparison, Concrete, Constant, EdgeEvent, FactEdge, Edge, EnvironmentFrame, Float64, Form, GeneralBinary,
-    Frame, GlobalBinding, Int32, IntFact, NumberOperation, NumericFrame, LocalStep, Operation, Protocol, Step,
-    WasmFrame, WasmRep,
+    Allocation, ArithFrame, Comparison, Concrete, Constant, Edge, EdgeEvent, EnvironmentFrame,
+    FactEdge, Float64, Form, Frame, GeneralBinary, GlobalBinding, Int32, IntFact, LocalStep,
+    NumberOperation, NumericFrame, Operation, Protocol, Step, WasmFrame, WasmRep,
 };
 use quench_runtime::typed_ir::Type;
 
@@ -84,9 +84,10 @@ pub(crate) use frame_state::*;
 mod env_frames;
 #[path = "lane_frame/frame_trait.rs"]
 mod frame_trait;
-pub(crate) use env_frames::open_environment_slot;
 use env_frames::*;
-pub(crate) use env_frames::aliases_arguments;
+pub(crate) use env_frames::{
+    aliases_arguments, owned_slot_write, uncaptured_store, window_slot_write,
+};
 #[path = "lane_frame/fields.rs"]
 mod fields;
 #[macro_use]

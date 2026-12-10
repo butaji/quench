@@ -268,6 +268,36 @@ pub fn environment_slot_open<S: Stage>(
     environment_slot_define(stage, storage, slot, hole, miss)
 }
 
+/// Primitives of opening an activation environment slot's dead zone (`InitializeTdz`) in place.
+#[cfg(not(stencil_build))]
+pub trait EnvironmentSlotOpen {
+    /// Whether the active lexical chain entered a `with` object scope.
+    fn with_entered(&self) -> bool;
+    /// Attempts opening `slot` on a live window storage, returning `None` when not windowed.
+    fn open_window(&mut self, slot: u16) -> Option<bool>;
+    /// Attempts opening `slot` on an uncaptured frame's local storage.
+    fn open_uncaptured(&mut self, slot: u16) -> Option<bool>;
+    /// Attempts opening `slot` on a frame's own captured environment object.
+    fn open_owned(&mut self, slot: u16) -> bool;
+}
+
+/// Opens the dead zone of local environment `slot`: windowed frames update dense storage in place,
+/// uncaptured frames write uncaptured locals, and captured frames define in their own environment.
+#[cfg(not(stencil_build))]
+#[inline]
+pub fn step_open_environment_slot_of<S: EnvironmentSlotOpen>(stage: &mut S, slot: u16) -> bool {
+    if stage.with_entered() {
+        return false;
+    }
+    if let Some(opened) = stage.open_window(slot) {
+        return opened;
+    }
+    if let Some(opened) = stage.open_uncaptured(slot) {
+        return opened;
+    }
+    stage.open_owned(slot)
+}
+
 #[cfg(test)]
 /// The interpreter's `environment_slot` over the storage at `storage`.
 ///

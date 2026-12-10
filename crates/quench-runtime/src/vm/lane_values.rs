@@ -1,6 +1,7 @@
 //! The lane stack's values: one allocation whose top is an address, as every activation's
 //! window is, so a return truncates by storing the window's address.
 
+use super::lane_activations::raw_bump_stack::RawBumpStack;
 use crate::Value;
 
 /// The context words below each window's register 0 (`register_file::FRAME_CONTEXT`): `top`
@@ -19,11 +20,9 @@ const _: () = assert!(std::mem::align_of::<Value>() > HEAP_WINDOW);
 
 /// The values of a lane stack's windows, `base..top`, in an allocation of room up to `end`.
 /// They hold no drop glue, so truncation and growth only move words.
+#[repr(transparent)]
 pub struct LaneValues {
-    base: *mut Value,
-    top: *mut Value,
-    end: *mut Value,
-    owner: Vec<Value>,
+    stack: RawBumpStack<Value>,
 }
 
 impl Default for LaneValues {
@@ -34,9 +33,12 @@ impl Default for LaneValues {
 
 impl LaneValues {
     pub(super) fn with_capacity(capacity: usize) -> Self {
-        let mut owner =
-            Vec::<Value>::with_capacity(capacity.max(MIN_LANE_CONTEXT_WINDOWS * CONTEXT));
-        let base = owner.as_mut_ptr();
+        let mut stack = RawBumpStack::with_capacity(
+            capacity.max(MIN_LANE_CONTEXT_WINDOWS * CONTEXT),
+            CONTEXT,
+            Self::end_of,
+        );
+        let base = stack.as_mut_ptr();
         // SAFETY: the allocation holds at least `CONTEXT` values; the first window's context
         // words start initialized, as every later window's are written by its push.
         unsafe {
@@ -44,40 +46,40 @@ impl LaneValues {
                 base.add(word).write(Value::UNDEFINED);
             }
         }
-        // The context words of the first window sit at the base (`Self::top`).
-        Self {
-            base,
-            top: base.wrapping_add(CONTEXT),
-            end: Self::end_of(base, owner.capacity()),
-            owner,
-        }
+        Self { stack }
     }
 
     #[inline(always)]
     pub(super) fn len(&self) -> usize {
-        self.top.addr().wrapping_sub(self.base.addr()) / std::mem::size_of::<Value>()
+        self.stack.len()
     }
+
     #[inline(always)]
     pub fn capacity(&self) -> usize {
-        self.end.addr().wrapping_sub(self.base.addr()) / std::mem::size_of::<Value>()
+        self.stack.capacity()
     }
+
     #[inline(always)]
     pub fn top(&self) -> *mut Value {
-        self.top
+        self.stack.top_ptr()
     }
+
     /// The address of the top word, which emitted code bumps through a pointer as the lane does.
     #[inline(always)]
     pub fn top_word(&self) -> *mut *mut Value {
-        (&raw const self.top).cast_mut()
+        self.stack.top_word()
     }
+
     /// The values that fit above the top.
     #[inline(always)]
     pub fn room(&self) -> usize {
-        self.end.addr().wrapping_sub(self.top.addr()) / std::mem::size_of::<Value>()
+        self.stack.room()
     }
+
     #[inline(always)]
     pub fn clear(&mut self) {
-        self.top = self.base.wrapping_add(CONTEXT);
+        // SAFETY: `CONTEXT` slots at `base` are always initialized within backing capacity.
+        unsafe { self.stack.set_len(CONTEXT) };
     }
 
     /// The end `room` measures to: the next window's context words (`CONTEXT`) past the
@@ -89,7 +91,7 @@ impl LaneValues {
     /// The addresses of the allocation, `base..end`: where the windows the stack allocated lie.
     #[inline(always)]
     pub fn span(&self) -> std::ops::Range<usize> {
-        self.base.addr()..self.end.addr()
+        self.stack.span()
     }
 
     /// Ends the values at a returned activation's `WINDOW` word, unless it marks a window of
@@ -100,7 +102,7 @@ impl LaneValues {
     #[inline(always)]
     pub unsafe fn release_window(&mut self, window: usize) {
         if window & HEAP_WINDOW == 0 {
-            self.top = window as *mut Value;
+            unsafe { self.stack.set_top(window as *mut Value) };
         }
     }
 
@@ -110,35 +112,19 @@ impl LaneValues {
     /// `top` lies in `base..=end`, and the values below it are initialized.
     #[inline(always)]
     pub unsafe fn set_top(&mut self, top: *mut Value) {
-        self.top = top;
+        unsafe { self.stack.set_top(top) };
     }
 
     /// # Safety
     /// As `Vec::set_len`.
     #[inline(always)]
     pub unsafe fn set_len(&mut self, len: usize) {
-        self.top = self.base.wrapping_add(len);
+        unsafe { self.stack.set_len(len) };
     }
 
     /// Makes room for `additional` more values; whether the values moved.
     pub fn reserve(&mut self, additional: usize) -> bool {
-        if self.room() >= additional {
-            return false;
-        }
-        let len = self.len();
-        let mut grown = Vec::<Value>::with_capacity(len + additional);
-        // SAFETY: both allocations hold `len` values and cannot overlap.
-        unsafe {
-            std::ptr::copy_nonoverlapping(self.base, grown.as_mut_ptr(), len);
-        }
-        self.base = grown.as_mut_ptr();
-        // SAFETY: the new allocation holds `len + additional` values.
-        unsafe {
-            self.top = self.base.add(len);
-        }
-        self.end = Self::end_of(self.base, grown.capacity());
-        self.owner = grown;
-        true
+        self.stack.reserve_with(additional, Self::end_of)
     }
 }
 
@@ -146,15 +132,13 @@ impl std::ops::Deref for LaneValues {
     type Target = [Value];
     #[inline(always)]
     fn deref(&self) -> &[Value] {
-        // SAFETY: `base..top` holds initialized values of the owned allocation.
-        unsafe { std::slice::from_raw_parts(self.base, self.len()) }
+        &self.stack
     }
 }
 
 impl std::ops::DerefMut for LaneValues {
     #[inline(always)]
     fn deref_mut(&mut self) -> &mut [Value] {
-        // SAFETY: as `deref`, and `&mut self` is the only access.
-        unsafe { std::slice::from_raw_parts_mut(self.base, self.len()) }
+        &mut self.stack
     }
 }

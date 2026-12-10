@@ -237,3 +237,21 @@ impl Vm {
         self.type_error(p, PrivateRefusal::InNonObject { name, value }.message())
     }
 }
+
+/// Returns Node's TypeError message for reading undeclared private member `name` (e.g. `"#signal"`).
+pub fn undeclared_private_read_message(name: &str) -> String {
+    PrivateRefusal::UndeclaredField {
+        name: name.to_owned(),
+        access: PrivateAccess::Read,
+    }
+    .message()
+}
+
+/// Returns Node's TypeError message requiring receiver to be an instance of `class`.
+pub fn receiver_instance_message(class: &str) -> String {
+    PrivateRefusal::Receiver {
+        class: class.to_owned(),
+        is_static: false,
+    }
+    .message()
+}

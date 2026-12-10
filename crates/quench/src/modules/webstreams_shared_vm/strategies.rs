@@ -25,10 +25,6 @@ members!(
     ]
 );
 
-/// What reading a strategy's `#state` from another object throws.
-const FOREIGN_RECEIVER: &str =
-    "Cannot read private member #state from an object whose class did not declare it";
-
 /// The table members holding the shared `size` functions.
 const BYTE_SIZE: &str = "byteSize";
 const COUNT_SIZE: &str = "countSize";
@@ -91,7 +87,9 @@ fn strategy(
     match super::state_of(c, this, Brand::CountStrategy)? {
         Some(state) => Ok((Brand::CountStrategy, state)),
         None => {
-            let error = c.type_error_rooted(FOREIGN_RECEIVER)?;
+            let error = c.type_error_rooted(
+                &quench_runtime::private_refusals::undeclared_private_read_message("#state"),
+            )?;
             Err(c.throw(error))
         }
     }

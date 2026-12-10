@@ -178,7 +178,7 @@ unsafe fn uncaptured_read(cx: *mut LaneContext, slot: u16) -> Option<Option<Valu
 ///
 /// # Safety
 /// As `uncaptured_local`.
-unsafe fn uncaptured_store(
+pub(crate) unsafe fn uncaptured_store(
     cx: *mut LaneContext,
     slot: u16,
     value: Value,
@@ -226,7 +226,7 @@ pub(super) unsafe fn environment_slot_write(
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-unsafe fn owned_slot_write(
+pub(crate) unsafe fn owned_slot_write(
     vm: &mut Vm,
     cx: *mut LaneContext,
     slot: u16,
@@ -253,21 +253,12 @@ unsafe fn owned_slot_write(
     vm.store_environment_slot_ordinary(env, usize::from(slot), value)
 }
 
-/// `InitializeTdz` of `slot` where the running activation's environment keeps it: the hole defined there
-/// (`environment_slot_write`); `false`, nothing written, where the lane does not reach the slot.
-///
-/// # Safety
-/// `cx` is the running lane's context.
-pub(crate) unsafe fn open_environment_slot(cx: *mut LaneContext, slot: u16) -> bool {
-    unsafe { environment_slot_write(cx.cast(), slot, Value::DELETED, true) }
-}
-
 /// `environment_slot_write` for an activation that is an environment window: the store into the storage the
 /// window keeps, which takes no barrier while the storage is held in place and the made environment's after.
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-unsafe fn window_slot_write(
+pub(crate) unsafe fn window_slot_write(
     vm: &mut Vm,
     cx: *mut LaneContext,
     slot: u16,

@@ -52,6 +52,13 @@ pub mod property_names {
     pub use crate::const_text::same_text;
 }
 
+/// Private-member and foreign-receiver TypeError wording shared with host builtin modules.
+pub mod private_refusals {
+    pub use crate::vm::private_slots::refusals::{
+        receiver_instance_message, undeclared_private_read_message,
+    };
+}
+
 pub use execution_interrupt::ExecutionInterrupt;
 #[cfg(unix)]
 pub use vm::NativeFaultHandler;
