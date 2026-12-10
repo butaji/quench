@@ -47,48 +47,74 @@ impl Vm {
             return false;
         };
         let receiver = self.heap.object_record_by_id(record_id);
-        let Some(transition) = self.proved_add_transition(site, atom, receiver) else {
-            return false;
+        let index = self.field_cache_index(site);
+        let transition = match self.steady_add_transition(index, atom, receiver) {
+            Some(transition) => transition,
+            None => match self.proved_add_transition(index, atom, record_id) {
+                Some(transition) => transition,
+                None => return false,
+            },
         };
-        let layout = receiver.layout_id();
-        if layout != transition.layouts[0] && Self::adopts_wide_run_layout(layout, transition) {
-            let (shape, link) = (receiver.exact_shape(), receiver.proto_link());
-            self.adopt_wide_run_add_layouts(
-                self.field_cache_index(site),
-                shape,
-                atom,
-                Some(link),
-                layout,
-            );
-        }
         self.add_by_transition(object, record_id, transition, value);
         self.profile.field_cache_hit(0, 0);
         true
     }
 
-    /// The transition of the site's add entry that `proved_field_add_hit` takes for `receiver`:
-    /// the entry for its exact shape and `atom`, whose chain proof holds for its prototype link,
-    /// for a receiver that admits a cached add while no method cache names `atom`.
-    fn proved_add_transition(
+    /// The transition of a steady site's add (`proved_field_add_hit`): the site's first entry,
+    /// recorded from a receiver of exactly `receiver`'s layout. The layout holds the exact shape,
+    /// the prototype link and the integrity and exotic bits the entry was recorded with, so its
+    /// one compare is the shape lookup and the receiver's admission (`Object::admits_cached_add`);
+    /// the chain proof still names its prototype (`FieldAddCache::proof_holds`), since an entry
+    /// proved again for another prototype keeps its layouts, and no method cache may name `atom`.
+    #[inline(always)]
+    fn steady_add_transition(
         &self,
-        site: u16,
+        site: usize,
         atom: Atom,
         receiver: &Object,
     ) -> Option<Transition> {
-        let link = receiver.proto_link();
-        let (_, cache, proved) = self.field_add_entry_for(
-            self.field_cache_index(site),
-            receiver.exact_shape(),
-            atom,
-            link,
-        )?;
-        if !proved
-            || !receiver.admits_cached_add()
-            || self.method_caches_may_name(atom)
-        {
+        // SAFETY: as `field_add_entry`'s.
+        let set = unsafe { self.field.add_indices.get_unchecked(site) };
+        if set == NO_FIELD_ADD_SET {
             return None;
         }
-        Some(cache.transition())
+        // SAFETY: as `field_add_entry`'s; an empty set's first entry names no atom.
+        let first = &unsafe { self.field.add_sets.get_unchecked(set as usize) }.first;
+        (first.layouts[0] == receiver.layout_id()
+            && first.atom == atom
+            && first.proof_holds(receiver.proto_link())
+            && !self.method_caches_may_name(atom))
+        .then(|| first.transition())
+    }
+
+    /// The transition of the add entry of cache site index `site` that `proved_field_add_hit`
+    /// takes for receiver record `record_id` past the steady one: the entry for its exact shape
+    /// and `atom`, whose chain proof holds for its prototype link, for a receiver that admits a
+    /// cached add while no method cache names `atom`, after the entry adopts the receiver's wide
+    /// run layout (`adopts_wide_run_layout`).
+    #[cold]
+    #[inline(never)]
+    fn proved_add_transition(
+        &mut self,
+        site: usize,
+        atom: Atom,
+        record_id: u32,
+    ) -> Option<Transition> {
+        let receiver = self.heap.object_record_by_id(record_id);
+        let (link, shape, layout) = (
+            receiver.proto_link(),
+            receiver.exact_shape(),
+            receiver.layout_id(),
+        );
+        let (_, cache, proved) = self.field_add_entry_for(site, shape, atom, link)?;
+        if !proved || !receiver.admits_cached_add() || self.method_caches_may_name(atom) {
+            return None;
+        }
+        let transition = cache.transition();
+        if layout != transition.layouts[0] && Self::adopts_wide_run_layout(layout, transition) {
+            self.adopt_wide_run_add_layouts(site, shape, atom, Some(link), layout);
+        }
+        Some(transition)
     }
 
     /// The add of `value` to `object`, the direct object record `record_id` the caller admitted
@@ -177,7 +203,12 @@ impl Vm {
     /// add makes, where the append would derive the record's layout again. `false` changes
     /// nothing: no reservation's room, or a row that declines.
     #[inline(always)]
-    fn add_by_reserved_row(&mut self, record_id: u32, transition: Transition, value: Value) -> bool {
+    fn add_by_reserved_row(
+        &mut self,
+        record_id: u32,
+        transition: Transition,
+        value: Value,
+    ) -> bool {
         self.heap
             .record_admits_reserved_append(record_id, usize::from(transition.slot))
             // SAFETY: `record_id` names the live record the caller admitted; the row proves the rest.

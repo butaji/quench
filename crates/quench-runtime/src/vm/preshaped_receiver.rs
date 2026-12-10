@@ -273,7 +273,9 @@ impl Vm {
     ) -> bool {
         let index = LearnedReceiver::index(new_target);
         let mut entry = self.call.learned_receivers[index];
-        if entry.new_target != new_target || entry.samples < super::tier_policy::LEARNED_RECEIVER_SAMPLES {
+        if entry.new_target != new_target
+            || entry.samples < super::tier_policy::LEARNED_RECEIVER_SAMPLES
+        {
             entry = self.sample_learned_receiver(index, this, new_target);
         }
         let slots = usize::from(entry.slots);
