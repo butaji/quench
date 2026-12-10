@@ -291,7 +291,7 @@ impl Vm {
         if receiver.is_null() || receiver.is_undefined() {
             return Err(self.type_error(p, "Iterator.prototype[Symbol.dispose]".into()));
         }
-        let return_atom = self.intern_atom("return");
+        let return_atom = self.atom.runtime.iterator_return;
         let method = self.get_property(p, receiver, return_atom)?;
         if method.is_null() || method.is_undefined() {
             return Ok(Value::UNDEFINED);

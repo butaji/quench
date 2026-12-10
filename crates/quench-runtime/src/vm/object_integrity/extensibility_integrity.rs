@@ -41,9 +41,7 @@ impl Vm {
         target: Value,
         handler: Value,
     ) -> Result<bool, JsError> {
-        if handler.is_null() {
-            return Err(self.type_error(p, "cannot access a revoked proxy".into()));
-        }
+        self.require_live_proxy(p, handler)?;
         self.with_proxy_roots(proxy, target, handler, |vm, target, handler| {
             vm.proxy_prevent_rooted(p, target, handler)
         })

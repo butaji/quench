@@ -357,7 +357,7 @@ impl Vm {
             crate::heap::watch_prototype_values(self.heap.object(prototype)?.exact_shape())?;
         self.verify_regexp_builtin_layout(object, prototype)?;
         self.regexp_symbol_methods_held(object)?;
-        let constructor_atom = self.intern_atom("constructor");
+        let constructor_atom = self.atom.runtime.constructor;
         let constructor_key = PropertyKey::string(constructor_atom);
         let constructor_held = self.property_attributes(object, constructor_key).is_none()
             && self

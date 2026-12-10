@@ -47,7 +47,7 @@ impl Vm {
         iterator: Value,
         value: Value,
     ) -> Result<Value, JsError> {
-        let atom = self.intern_atom("return");
+        let atom = self.atom.runtime.iterator_return;
         let method = match self.get_property(p, iterator, atom) {
             Ok(method) => method,
             Err(error) => return self.resume_generator(p, generator, &[], Some(error)),
@@ -80,7 +80,7 @@ impl Vm {
         value: Value,
     ) -> Result<Value, JsError> {
         let promise = self.promise_object()?;
-        let atom = self.intern_atom("return");
+        let atom = self.atom.runtime.iterator_return;
         let method = match self.get_property(p, iterator, atom) {
             Ok(method) => method,
             Err(error) => {
@@ -285,7 +285,7 @@ impl Vm {
         generator: Value,
         _value: Value,
     ) -> Result<Value, JsError> {
-        let return_atom = self.intern_atom("return");
+        let return_atom = self.atom.runtime.iterator_return;
         let iterator = self
             .yield_star_iterator(generator)
             .map(|(iterator, _)| iterator)
