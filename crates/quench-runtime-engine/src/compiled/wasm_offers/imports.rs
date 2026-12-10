@@ -31,7 +31,10 @@ impl Vm {
         let values = unsafe { self.import_values(&params, args) };
         if let Some(bits) = self.run_defined_import(program, env, function, &values, result_type)? {
             // SAFETY: the caller passes a result word.
-            return Ok(unsafe { *out = bits });
+            return {
+                let _: () = unsafe { *out = bits };
+                Ok(())
+            };
         }
         let result = self.call_import_callee(
             program,

@@ -25,7 +25,7 @@ const EAGER_PUBLICATION_SOURCE: &str = r#"
 fn eager_publication_counts_its_functions_and_runs_native_only() {
     let program =
         Engine::specialize_unspecialized(EAGER_PUBLICATION_SOURCE, "eager-report.js").unwrap();
-    let native = quench_runtime::NativeJsProgram::compile_eager(program.clone()).unwrap();
+    let native = quench_runtime::NativeJsProgram::compile_eager(program).unwrap();
     let counts = native.publication_counts();
     assert!(counts.functions >= 2, "program functions: {counts:?}");
     let mut runtime = Runtime::new(TestHost::default());

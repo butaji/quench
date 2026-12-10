@@ -145,7 +145,7 @@ fn pooled_frame_registers_are_reset_when_their_length_is_reused() {
 }
 
 fn pooled_test_frame() -> super::super::Frame {
-    let frame = super::super::Frame {
+    super::super::Frame {
         context: super::super::activation::CallContext::Internal,
         reflected_parameters: 0,
         original_arguments: vec![Value::heap(14)],
@@ -172,8 +172,7 @@ fn pooled_test_frame() -> super::super::Frame {
         with_base: 0,
         js_jit_interpreter_started: None,
         fixed_this: false,
-    };
-    frame
+    }
 }
 
 #[test]
@@ -260,7 +259,7 @@ fn function_named(program: &quench_runtime::ResidualProgram, name: &str) -> u32 
 }
 
 fn frameless_entry_program() -> quench_runtime::ResidualProgram {
-    let program = Engine::compile(quench_runtime::ExecutionRequest::script(
+    Engine::compile(quench_runtime::ExecutionRequest::script(
         r#"
           function add(left, right) { let t = left + right; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; return t; }
           function plus(left, right) { return left + right; }
@@ -275,8 +274,7 @@ fn frameless_entry_program() -> quench_runtime::ResidualProgram {
         "#,
         "js-jit-frameless-entry.js",
     ))
-    .unwrap();
-    program
+    .unwrap()
 }
 
 fn assert_numeric_callee_entered(vm: &Vm, add: u32, lane_methods: bool) {

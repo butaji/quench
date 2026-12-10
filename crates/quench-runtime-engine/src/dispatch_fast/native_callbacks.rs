@@ -136,7 +136,7 @@ impl Vm {
         exit: Ip,
     ) -> Result<Value, JsError> {
         // SAFETY: handlers only return records of the active view.
-        let pc = unsafe { record_pc(cx, exit) } as usize;
+        let pc = unsafe { record_pc(cx, exit) };
         let code = self.callback_code(run, target, crosses);
         self.materialize_lane_exit(cx);
         let frame = unsafe { (*cx).frame() };

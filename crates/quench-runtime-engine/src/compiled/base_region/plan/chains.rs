@@ -53,8 +53,8 @@ fn chain_read(
         holder,
         depth: chain.depth,
     };
-    let object = u64::from(scratch) * SLOT
-        | u64::from(receiver) * SLOT << numeric::site_bits::SITE_OBJECT_AT;
+    let object = (u64::from(scratch) * SLOT)
+        | ((u64::from(receiver) * SLOT) << numeric::site_bits::SITE_OBJECT_AT);
     let holes = padded_holes([object, folded.word(), value.to_bits(), 0, 0]);
     Some(ChainRead {
         callee: value.to_bits(),

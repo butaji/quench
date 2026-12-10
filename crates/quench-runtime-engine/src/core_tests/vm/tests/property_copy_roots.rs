@@ -448,7 +448,7 @@ fn capture_parameterized_template(
 
 fn collect_compacting_shapes(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
     let shapes = vm.shapes.len();
-    vm.collect_now(&program);
+    vm.collect_now(program);
     assert!(
         vm.shapes.len() < shapes,
         "the collection compacted the shape table"

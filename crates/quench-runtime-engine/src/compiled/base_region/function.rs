@@ -402,7 +402,8 @@ mod report;
 use report::*;
 fn process_statics() -> [(u64, crate::aot_image::Symbol); 2] {
     use crate::aot_image::Symbol;
-    let statics = [
+
+    [
         (
             quench_runtime::value::NarrowLayout::upper_words() as u64,
             Symbol::NarrowUpperWords,
@@ -411,8 +412,7 @@ fn process_statics() -> [(u64, crate::aot_image::Symbol); 2] {
             quench_runtime::execution_interrupt::attention_address(),
             Symbol::Attention,
         ),
-    ];
-    statics
+    ]
 }
 /// An element row no loop entry proves (`Heap::Index`, `Heap::Store` with no entry hole) whose interpreter
 /// record observed a native typed kind becomes that kind's typed row, which proves the array's view for

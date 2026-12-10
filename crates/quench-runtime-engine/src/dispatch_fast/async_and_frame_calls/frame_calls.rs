@@ -134,7 +134,7 @@ pub(in crate::dispatch_fast) fn frame_call_row(
         return Some(call_row::<{ protocol_family::SCRIPT_CALL | FRAME as u16 }>());
     }
     returning_call_admitted(cx)
-        .then(|| call_row::<{ protocol_family::SCRIPT_CALL | (FRAME | RETURNS) as u16 }>())
+        .then(call_row::<{ protocol_family::SCRIPT_CALL | (FRAME | RETURNS) as u16 }>)
 }
 
 /// Whether the lane runs a frame call to its target itself. A callee of another program runs in the
@@ -200,7 +200,7 @@ fn loop_frame_in_lane(call: &FrameCall, vm: &mut Vm) -> Resumed {
     // The caller is now the innermost frame, its registers the frame's.
     let (frame, r) = unsafe { ((*call.cx).frame(), (*call.cx).registers) };
     // SAFETY: the call record lies in the running view.
-    let call_pc = unsafe { record_pc(call.cx, call.ip) } as usize;
+    let call_pc = unsafe { record_pc(call.cx, call.ip) };
     let arguments = pushed_call_arguments(r, call.i, call.passed);
     // SAFETY: the call's window is registers of the caller frame, which the push neither
     // moves nor frees before it copies them; a list outlives the push.

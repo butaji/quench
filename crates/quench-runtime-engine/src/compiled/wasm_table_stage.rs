@@ -104,7 +104,7 @@ impl Emitter<'_, '_> {
     /// The address of the row of element `index`.
     fn table_row(&mut self, words: ir::Value, index: ir::Value) -> ir::Value {
         let base = self.load_word(Width::I64, MemFlagsData::trusted(), words, TableWords::BASE);
-        let size = self.constant(Width::I64, TableTarget::SIZE as i64);
+        let size = self.constant(Width::I64, TableTarget::SIZE);
         let offset = self.operate(Binary::Multiply, Width::I64, index, size);
         self.operate(Binary::Add, Width::I64, base, offset)
     }

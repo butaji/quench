@@ -38,15 +38,14 @@ impl<H: Homes> ClosedFrame<'_, H> {
         stage: &mut Emit<'_, '_>,
         operand: Operand,
     ) -> Option<(ir::Value, Rep)> {
-        if operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant) {
-            if let Some(constant) = self
+        if operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant)
+            && let Some(constant) = self
                 .context
                 .constant_at
                 .and_then(|at| at(usize::from(operand.payload())))
-            {
-                return Some(constant_word(stage, constant.value))
-                    .filter(|(_, rep)| *rep != Rep::Static);
-            }
+        {
+            return Some(constant_word(stage, constant.value))
+                .filter(|(_, rep)| *rep != Rep::Static);
         }
         self.homes.read(stage.builder, operand)
     }

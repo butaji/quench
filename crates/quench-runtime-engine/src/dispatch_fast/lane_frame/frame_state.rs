@@ -99,7 +99,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
             type_of: type_of_in_lane,
             typeof_name: typeof_string_in_lane,
             set_name: set_function_name_in_lane,
-            kept_values: kept_values,
+            kept_values,
             name: None,
             object_like: object_like_in_lane,
             awaits: AwaitSource::of(),

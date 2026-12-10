@@ -262,9 +262,10 @@ fn note_published_body(
     outcome: &crate::compiled::LaneBodyOutcome,
     diagnostics: bool,
 ) {
-    if diagnostics && let crate::compiled::LaneBodyOutcome::Published(method) = outcome {
-        if let Some(method) = method.lease() {
-            own.tier().body_stats.compiled(function, &method.inlined);
-        }
+    if diagnostics
+        && let crate::compiled::LaneBodyOutcome::Published(method) = outcome
+        && let Some(method) = method.lease()
+    {
+        own.tier().body_stats.compiled(function, &method.inlined);
     }
 }

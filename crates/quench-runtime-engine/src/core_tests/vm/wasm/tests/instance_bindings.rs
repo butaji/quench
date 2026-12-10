@@ -40,7 +40,7 @@ fn wasm_entry_views_preserve_js_roots_and_restore_program_after_traps() {
 
 /// The i32 module the shared-root test runs, with its functions looked up by index.
 fn trapping_i32_module() -> quench_runtime::wasm::WasmI32Function {
-    let module = quench_runtime::Engine::lower_wasm_i32_module(
+    quench_runtime::Engine::lower_wasm_i32_module(
         "shared-entries",
         0,
         [
@@ -55,8 +55,7 @@ fn trapping_i32_module() -> quench_runtime::wasm::WasmI32Function {
         .into_iter()
         .map(|(params, locals, result, ops)| (params, locals, result, ops.into_iter().map(Ok))),
     )
-    .unwrap();
-    module
+    .unwrap()
 }
 
 #[test]

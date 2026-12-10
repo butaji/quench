@@ -229,7 +229,7 @@ fn assert_host_replies_rejected(
 
 /// The signature of the echoed host import.
 fn echo_signature() -> WasmSignature {
-    let signature = WasmSignature {
+    WasmSignature {
         params: vec![
             WasmType::EXTERN,
             WasmType::I64,
@@ -256,8 +256,7 @@ fn echo_signature() -> WasmSignature {
                 nullable: true,
             },
         ],
-    };
-    signature
+    }
 }
 
 /// A module whose function 1 calls the import `_emscripten_memcpy_js` of `signature` with the

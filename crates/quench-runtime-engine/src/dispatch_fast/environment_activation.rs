@@ -292,16 +292,10 @@ fn window_arguments(
     argc: u16,
     gathered: Option<Value>,
 ) -> environment_row::EnvironmentPassed<u64> {
-    let rest = if let Some(gathered) = gathered {
-        Some((target.params - 1, gathered.to_bits()))
-    } else {
-        None
-    };
-    let self_binding = if let Some(slot) = layout.self_binding {
-        Some((slot, target.callee.to_bits()))
-    } else {
-        None
-    };
+    let rest = gathered.map(|gathered| (target.params - 1, gathered.to_bits()));
+    let self_binding = layout
+        .self_binding
+        .map(|slot| (slot, target.callee.to_bits()));
     environment_row::EnvironmentPassed {
         arguments: passed.as_ptr().expose_provenance() as u64,
         count: argc,

@@ -203,15 +203,12 @@ pub(crate) fn is_method_call(instruction: WideInstruction) -> bool {
 
 /// The callee the call site `instruction` makes calls, if its body's call chain makes it: the
 /// latest its site reached.
-fn called<'a>(
-    instruction: WideInstruction,
-    site: &'a DirectCandidates,
-) -> Option<&'a DirectCallee> {
+fn called(instruction: WideInstruction, site: &DirectCandidates) -> Option<&DirectCallee> {
     site.first().filter(|_| chains(instruction))
 }
 
 /// Every callee the call site `instruction` reached, latest first, if its body's call chain makes it.
-fn reached<'a>(instruction: WideInstruction, site: &'a DirectCandidates) -> &'a [DirectCallee] {
+fn reached(instruction: WideInstruction, site: &DirectCandidates) -> &[DirectCallee] {
     if chains(instruction) { site } else { &[] }
 }
 

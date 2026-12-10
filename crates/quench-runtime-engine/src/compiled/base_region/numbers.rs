@@ -115,7 +115,7 @@ fn operand_states(
     ending: Ending,
     entries: &[(u32, u32)],
 ) -> Vec<Option<Held>> {
-    let state = solve(
+    solve(
         span,
         decoded,
         ending,
@@ -129,8 +129,7 @@ fn operand_states(
                 held,
             )
         },
-    );
-    state
+    )
 }
 
 /// Per row, whether each operand (`a`, `b`) is an int32 on every path into it: the int32 counterpart of

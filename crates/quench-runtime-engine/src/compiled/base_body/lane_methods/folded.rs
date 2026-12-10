@@ -89,7 +89,11 @@ impl Vm {
             presences: folds.then_some(presences.as_slice()),
             fields: folds.then_some(&fields as &dyn Fn(u16) -> bool),
             globals: globals.as_ref(),
-            classes: folds.then_some(inputs.classes.as_slice()).unwrap_or(&[]),
+            classes: if folds {
+                inputs.classes.as_slice()
+            } else {
+                &[]
+            },
             shapes: &[],
         };
         self.build_known_body((function, registers), known, inputs, generic)

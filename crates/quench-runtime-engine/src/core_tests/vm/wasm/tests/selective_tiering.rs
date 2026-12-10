@@ -61,15 +61,14 @@ fn accumulating_loop_root(iterations: i32) -> Vec<Operator<'static>> {
 }
 
 fn lower_promotion_module(root: Vec<Operator<'static>>) -> quench_runtime::WasmI32Function {
-    let module = quench_runtime::Engine::lower_wasm_i32_module(
+    quench_runtime::Engine::lower_wasm_i32_module(
         "compiled-wasm-selective-backedge-promotion",
         0,
         [(0, 2, true, root)]
             .into_iter()
             .map(|(params, locals, result, ops)| (params, locals, result, ops.into_iter().map(Ok))),
     )
-    .unwrap();
-    module
+    .unwrap()
 }
 
 /// Asserts that the loop work of one entry does not compile function 0 inside the loop,
@@ -256,7 +255,7 @@ fn root_hot_loop_operators() -> Vec<Operator<'static>> {
 }
 
 fn lower_fast_call_known_module(root: Vec<Operator<'static>>) -> quench_runtime::WasmI32Function {
-    let module = quench_runtime::Engine::lower_wasm_i32_module(
+    quench_runtime::Engine::lower_wasm_i32_module(
         "compiled-wasm-selective-fast-call-known",
         0,
         [
@@ -283,6 +282,5 @@ fn lower_fast_call_known_module(root: Vec<Operator<'static>>) -> quench_runtime:
         .into_iter()
         .map(|(params, locals, result, ops)| (params, locals, result, ops.into_iter().map(Ok))),
     )
-    .unwrap();
-    module
+    .unwrap()
 }

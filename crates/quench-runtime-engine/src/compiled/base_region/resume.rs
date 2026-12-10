@@ -370,8 +370,8 @@ mod tests {
                 vm.programs.disable_js_entry_specializations();
             }
             quench_runtime::test_support::execute(&mut vm, &program).unwrap();
-            let lines = lines.borrow().clone();
-            lines
+
+            lines.borrow().clone()
         };
         assert_eq!(output(true), output(false));
     }

@@ -297,7 +297,7 @@ fn note_export_call_site(vm: &mut Vm, cx: *mut LaneContext, ip: Ip) -> (usize, u
     vm.materialize_lane_activations(cx);
     let caller = unsafe { (*cx).frame() };
     // SAFETY: the call record lies in the running view.
-    let call_pc = unsafe { record_pc(cx, ip) } as usize;
+    let call_pc = unsafe { record_pc(cx, ip) };
     vm.frames[caller].pc = call_pc + 1;
     vm.frames[caller].pc_is_resume = true;
     (caller, call_pc)
@@ -316,7 +316,7 @@ fn enter_export_program(
     let executing = unsafe { &mut *(*cx).executing };
     let saved = quench_runtime::vm::dispatch_frame::SavedProgram {
         id: executing.id,
-        retained: std::mem::replace(&mut executing.retained, Some(code)),
+        retained: executing.retained.replace(code),
     };
     executing.id = program;
     unsafe {

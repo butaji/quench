@@ -42,7 +42,7 @@ impl Stage for Emit<'_, '_> {
     /// A read-only word is a plain `load` and a `uextend`: the egraph merges and hoists only
     /// plain loads, and the extend folds into the target's zero-extending load.
     fn load_u32(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
-        let flags = regions::flags_at(&mut self.builder.func, at, offset);
+        let flags = regions::flags_at(self.builder.func, at, offset);
         match at.mutability {
             Mutability::Readonly => {
                 let word = self.raw_load(Lane::I32, flags, base, offset);
@@ -54,15 +54,15 @@ impl Stage for Emit<'_, '_> {
         }
     }
     fn load_u64(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
-        let flags = regions::flags_at(&mut self.builder.func, at, offset);
+        let flags = regions::flags_at(self.builder.func, at, offset);
         self.raw_load(Lane::I64, flags, base, offset)
     }
     fn load_u8(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
-        let flags = regions::flags_at(&mut self.builder.func, at, offset);
+        let flags = regions::flags_at(self.builder.func, at, offset);
         self.raw_load_extended(Lane::I8, Extend::Zero, Lane::I64, flags, base, offset)
     }
     fn load_u16(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
-        let flags = regions::flags_at(&mut self.builder.func, at, offset);
+        let flags = regions::flags_at(self.builder.func, at, offset);
         self.raw_load_extended(Lane::I16, Extend::Zero, Lane::I64, flags, base, offset)
     }
     fn load_table(&mut self, at: Access, address: ir::Value) -> ir::Value {
@@ -166,19 +166,19 @@ impl Stage for Emit<'_, '_> {
         self.raw_select(cond, then, otherwise)
     }
     fn store_u32(&mut self, at: Access, base: ir::Value, offset: i32, value: ir::Value) {
-        let flags = regions::flags_at(&mut self.builder.func, at, offset);
+        let flags = regions::flags_at(self.builder.func, at, offset);
         self.raw_store(Lane::I32, flags, (value, false), base, offset);
     }
     fn store_u64(&mut self, at: Access, base: ir::Value, offset: i32, value: ir::Value) {
-        let flags = regions::flags_at(&mut self.builder.func, at, offset);
+        let flags = regions::flags_at(self.builder.func, at, offset);
         self.raw_store(Lane::I64, flags, (value, false), base, offset);
     }
     fn store_private_u32(&mut self, at: Access, base: ir::Value, offset: i32, value: ir::Value) {
-        let flags = regions::flags_at(&mut self.builder.func, at, offset);
+        let flags = regions::flags_at(self.builder.func, at, offset);
         self.raw_store(Lane::I32, flags, (value, true), base, offset);
     }
     fn store_private_u64(&mut self, at: Access, base: ir::Value, offset: i32, value: ir::Value) {
-        let flags = regions::flags_at(&mut self.builder.func, at, offset);
+        let flags = regions::flags_at(self.builder.func, at, offset);
         self.raw_store(Lane::I64, flags, (value, true), base, offset);
     }
     /// Whether the store needs no barrier log: the shared tag and mark test. A value the frame
@@ -274,23 +274,23 @@ impl Stage for Emit<'_, '_> {
         self.compare_imm(Relation::UnsignedGreater, a, imm.into())
     }
     fn load_i8(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
-        let flags = regions::flags_at(&mut self.builder.func, at, offset);
+        let flags = regions::flags_at(self.builder.func, at, offset);
         self.raw_load_extended(Lane::I8, Extend::Sign, Lane::I32, flags, base, offset)
     }
     fn load_i16(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
-        let flags = regions::flags_at(&mut self.builder.func, at, offset);
+        let flags = regions::flags_at(self.builder.func, at, offset);
         self.raw_load_extended(Lane::I16, Extend::Sign, Lane::I32, flags, base, offset)
     }
     fn load_i32(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
-        let flags = regions::flags_at(&mut self.builder.func, at, offset);
+        let flags = regions::flags_at(self.builder.func, at, offset);
         self.raw_load(Lane::I32, flags, base, offset)
     }
     fn load_f32(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
-        let flags = regions::flags_at(&mut self.builder.func, at, offset);
+        let flags = regions::flags_at(self.builder.func, at, offset);
         self.raw_load(Lane::F32, flags, base, offset)
     }
     fn load_f64(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
-        let flags = regions::flags_at(&mut self.builder.func, at, offset);
+        let flags = regions::flags_at(self.builder.func, at, offset);
         self.raw_load(Lane::F64, flags, base, offset)
     }
     fn f64_from_bits(&mut self, bits: ir::Value) -> ir::Value {
@@ -300,19 +300,19 @@ impl Stage for Emit<'_, '_> {
         super::super::super::emit_js_box_number(self.builder, number)
     }
     fn store_u8(&mut self, at: Access, base: ir::Value, offset: i32, value: ir::Value) {
-        let flags = regions::flags_at(&mut self.builder.func, at, offset);
+        let flags = regions::flags_at(self.builder.func, at, offset);
         self.raw_store(Lane::I8, flags, (value, false), base, offset);
     }
     fn store_u16(&mut self, at: Access, base: ir::Value, offset: i32, value: ir::Value) {
-        let flags = regions::flags_at(&mut self.builder.func, at, offset);
+        let flags = regions::flags_at(self.builder.func, at, offset);
         self.raw_store(Lane::I16, flags, (value, false), base, offset);
     }
     fn store_f32(&mut self, at: Access, base: ir::Value, offset: i32, value: ir::Value) {
-        let flags = regions::flags_at(&mut self.builder.func, at, offset);
+        let flags = regions::flags_at(self.builder.func, at, offset);
         self.raw_store(Lane::F32, flags, (value, false), base, offset);
     }
     fn store_f64(&mut self, at: Access, base: ir::Value, offset: i32, value: ir::Value) {
-        let flags = regions::flags_at(&mut self.builder.func, at, offset);
+        let flags = regions::flags_at(self.builder.func, at, offset);
         self.raw_store(Lane::F64, flags, (value, false), base, offset);
     }
     fn f32_to_f64(&mut self, a: ir::Value) -> ir::Value {

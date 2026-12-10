@@ -34,7 +34,7 @@ fn quench_engine_vm_run_compiled(
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_run_compiled =
     quench_engine_vm_run_compiled;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_materialize_deferred_lane(this: &mut Vm) -> () {
+fn quench_engine_vm_materialize_deferred_lane(this: &mut Vm) {
     <Vm as DispatchFastVm2>::materialize_deferred_lane(this)
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_materialize_deferred_lane =
@@ -221,7 +221,7 @@ fn quench_engine_vm_completed_call_value(
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_completed_call_value =
     quench_engine_vm_completed_call_value;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_record_native_execution_rejection(this: &mut Vm) -> () {
+fn quench_engine_vm_record_native_execution_rejection(this: &mut Vm) {
     <Vm as CompiledJsTierVm>::record_native_execution_rejection(this)
 }
 const _:

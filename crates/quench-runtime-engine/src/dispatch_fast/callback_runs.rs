@@ -205,7 +205,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let cx = prepared.cx;
         // SAFETY: handlers only return records of the active view.
-        let pc = unsafe { record_pc(cx, exit) } as usize;
+        let pc = unsafe { record_pc(cx, exit) };
         self.materialize_lane_exit(cx);
         let frame = unsafe { (*cx).frame() };
         debug_assert!(

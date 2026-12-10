@@ -398,7 +398,7 @@ fn trace_lane_census(program: &ResidualProgram, images: &AheadImages, function: 
         .get(function as usize)
         .and_then(|f| f.header().name.or(f.header().inferred_name))
         .and_then(|atom| program.atoms.get(atom as usize))
-        .map_or("", |name| &name[..]);
+        .map_or("", |name| name);
     let mut facts = [0usize; quench_runtime::vm::fact_edge::ExitFact::NAMES.len()];
     let sites = images
         .image

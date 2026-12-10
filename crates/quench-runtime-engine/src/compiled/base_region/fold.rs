@@ -233,7 +233,7 @@ fn between(
         }
         let next = code[j];
         if CallForm::of(next.split_return().0) == Some(CallForm::Plain) {
-            return plans(next).then(|| Between { call: j, ..between });
+            return plans(next).then_some(Between { call: j, ..between });
         }
         match () {
             _ if quench_runtime::staged::meaning_residual::is_move_opcode(next)

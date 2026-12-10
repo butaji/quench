@@ -29,10 +29,10 @@ fn map2(out: &mut [f64], a: Column, b: Column, f: impl Fn(f64, f64) -> f64) {
 
 /// `op` over two column operands, one loop per operator.
 pub(super) fn operate(op: NodeOp, out: &mut [f64], a: Column, b: Column) {
-    if let NodeOp::Bits(operation) = op {
-        if bits_column(operation, out, a, b) {
-            return;
-        }
+    if let NodeOp::Bits(operation) = op
+        && bits_column(operation, out, a, b)
+    {
+        return;
     }
     macro_rules! each {
         ($($kind:ident :: $operation:ident => $f:ident),*) => {

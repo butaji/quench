@@ -411,7 +411,7 @@ mod tests {
     #[test]
     fn a_record_is_unpublished_until_an_artifact_is() {
         let record = record();
-        assert!(record.table != std::ptr::null() && record.abi == ABI_NOT_DIRECT);
+        assert!(!record.table.is_null() && record.abi == ABI_NOT_DIRECT);
         let arguments = MemoryArguments {
             base: true,
             length: false,

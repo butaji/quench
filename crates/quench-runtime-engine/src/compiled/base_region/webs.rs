@@ -341,11 +341,7 @@ impl Renamer<'_> {
             Some(Source::Register(register)) => Some(Source::Register(read(register))),
             other => other,
         };
-        let (a, b, base) = (
-            source(row.a),
-            source(row.b),
-            row.base.map(|register| read(register)),
-        );
+        let (a, b, base) = (source(row.a), source(row.b), row.base.map(read));
         let [dst, also] = defs.written[k].map(|def| def.map(|def| self.web(def)));
         // The packed instruction names the activation's registers, as the general step's record does: a helper row
         // writes every live web back to its register first (`Layout::spills`), so both read the same words.

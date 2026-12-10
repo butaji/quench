@@ -108,7 +108,7 @@ fn frame_record(
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run, and `ip` is a record of the
     // active view, which is the running frame's.
-    let (code, frame, pc) = unsafe { (&*(*cx).code, (*cx).frame(), record_pc(cx, ip) as usize) };
+    let (code, frame, pc) = unsafe { (&*(*cx).code, (*cx).frame(), record_pc(cx, ip)) };
     let function = code.function(vm.frames[frame].function as usize);
     vm.frames[frame].pc = pc;
     vm.frames[frame].pc_is_resume = false;

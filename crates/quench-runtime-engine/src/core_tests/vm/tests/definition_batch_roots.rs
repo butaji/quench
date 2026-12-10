@@ -306,7 +306,7 @@ fn assert_reflect_definition_roots_release(compile: Compile, phase: &str) {
 }
 
 fn define_property_record_source() -> &'static str {
-    let source = r#"
+    (r#"
       const marker = {};
       function readThroughGetter(value) {
         const record = {
@@ -325,8 +325,7 @@ fn define_property_record_source() -> &'static str {
         catch (error) { caught = error === marker; }
       }
       print(total + " " + caught);
-    "#;
-    source
+    "#) as _
 }
 
 #[test]

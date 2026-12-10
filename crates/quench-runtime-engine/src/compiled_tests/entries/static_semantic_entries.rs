@@ -31,7 +31,7 @@ fn static_semantic_entry_admits_wide_opcodes_without_decoding_source_operands() 
     let body = &mut program.functions[0];
     let pc = body
         .instructions()
-        .position(|instruction| quench_runtime::staged::Operation::<u64, ()>::is_throw(instruction))
+        .position(quench_runtime::staged::Operation::<u64, ()>::is_throw)
         .unwrap();
     let instruction = body.widened(body.code[pc]);
     let wide_index = body.wide.len();

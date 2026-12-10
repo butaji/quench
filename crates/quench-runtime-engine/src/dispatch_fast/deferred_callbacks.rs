@@ -122,7 +122,7 @@ impl Vm {
         outer_boundary_frames: Option<usize>,
     ) -> usize {
         // SAFETY: handlers only return records of the active view.
-        let pc = unsafe { record_pc(cx, exit) } as usize;
+        let pc = unsafe { record_pc(cx, exit) };
         self.lane_stack.boundary_frames = None;
         self.materialize_lane_exit(cx);
         if let Some(made) =
