@@ -108,7 +108,7 @@ pub(crate) use arguments::{
     argument_type_error_with_expected, argument_type_error_with_expected_units,
     argument_value_error, argument_value_error_inspected_units, argument_value_error_units,
     out_of_range_error, range_error_received, validate_abort_signal, validate_boolean,
-    validate_function, validate_integer, validate_integer_in, validate_number, validate_string, require_string,
+    validate_function, validate_integer, validate_integer_in, validate_number, validate_string, require_string, invalid_type, invalid_value,
 };
 
 pub(crate) use bindings::{key_binding, symbols_binding, types_binding};
