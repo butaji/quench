@@ -38,6 +38,12 @@ impl InlineObjectHeader {
         ValueVec::from_parts(0, super::super::layouts::word(self.layout) as u32).auxiliary()
     }
 
+    /// The header of an object of layout `layout`, an empty receiver template's
+    /// (`Vm::edge_receiver`).
+    pub(crate) fn of_layout(layout: u32) -> Self {
+        Self { layout }
+    }
+
     /// No receiver's header: an unplanned entry's, which no construction reads.
     pub(crate) const EMPTY: Self = Self { layout: 0 };
 

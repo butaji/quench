@@ -435,6 +435,11 @@ pub const LANE_ENTRY_MIN_RUN: usize = 3;
 /// context.
 pub const LANE_ENTRY_MIN_CALL_RUN: usize = 8;
 
+/// The receivers of one `new.target` a young cycle samples before the storage count they reach
+/// holds for the rest of the cycle (`Vm::reserve_learned_receiver`, slack tracking): later
+/// receivers are allocated over a run reserved for that count.
+pub(crate) const LEARNED_RECEIVER_SAMPLES: u8 = 4;
+
 // Loop sites (dispatch_fast/loop_body, loop_runs, loop_kernel): body planning, entry backoff, kernel floor
 /// The bodies a loop site plans, each from its predecessors' leaves.
 pub const LOOP_BODY_ATTEMPTS: u8 = 4;
