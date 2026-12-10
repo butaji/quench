@@ -115,7 +115,7 @@ pub(crate) fn pad_into<T: Copy>(out: &mut [T], text: &[T], fill: &[T], at_end: b
 /// `unit` repeated through `out`, whose length is a multiple of `unit.len()` (non-empty): the one
 /// byte writer of a `repeat` over flat ASCII units.
 pub(crate) fn repeat_into(out: &mut [u8], unit: &[u8]) {
-    assert!(!unit.is_empty() && out.len() % unit.len() == 0);
+    assert!(!unit.is_empty() && out.len().is_multiple_of(unit.len()));
     let mut stage = super::Concrete::new(std::ptr::null());
     super::strings::repeat_into_row(
         &mut stage,

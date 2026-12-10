@@ -176,21 +176,6 @@ fn void_replacement(directive: &str) -> String {
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::only_trivia;
-
-    #[test]
-    fn trivia_scanner_accepts_ecmascript_unicode_space_and_rejects_other_text() {
-        assert!(only_trivia(
-            "\u{FEFF}\u{2003}/* comment */\u{2028}// line comment"
-        ));
-        assert!(!only_trivia("\u{0085}"));
-        assert!(!only_trivia("/* unterminated"));
-        assert!(!only_trivia("1"));
-    }
-}
-
 /// A compilation's scratch phase (`prepare_embedding_specialized_script_retaining`): while it
 /// lives the thread's large blocks come from the scratch arena (`quench_alloc::adopt_scratch_thread`),
 /// and when it ends the arena's free pages go back (`quench_alloc::release_scratch_phase`).
@@ -207,5 +192,20 @@ impl Drop for ScratchPhase {
     fn drop(&mut self) {
         quench_alloc::leave_scratch_thread();
         quench_alloc::release_scratch_phase();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::only_trivia;
+
+    #[test]
+    fn trivia_scanner_accepts_ecmascript_unicode_space_and_rejects_other_text() {
+        assert!(only_trivia(
+            "\u{FEFF}\u{2003}/* comment */\u{2028}// line comment"
+        ));
+        assert!(!only_trivia("\u{0085}"));
+        assert!(!only_trivia("/* unterminated"));
+        assert!(!only_trivia("1"));
     }
 }

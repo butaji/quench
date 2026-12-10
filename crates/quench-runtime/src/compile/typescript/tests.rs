@@ -181,7 +181,7 @@ fn assert_checked_declared_parameters(source: &str, program: &crate::bytecode::R
             .find(|function| {
                 function
                     .name
-                    .map(|atom| program.atoms.get(atom as usize).map(|text| &*text))
+                    .map(|atom| program.atoms.get(atom as usize).map(|text| text))
                     == name.map(Some)
                     && (name.is_some() || function.is_arrow)
             })

@@ -21,7 +21,7 @@ impl Value {
         let back = f64::from(integer);
         // Ordered and unequal (`fcmp one`, one `ucomisd` and `jne`): a non-integral double,
         // never NaN, stored as its bits with no further test. Equal or unordered is left.
-        if back < value || back > value {
+        if back != value {
             return Self(value.to_bits());
         }
         if value.is_nan() {

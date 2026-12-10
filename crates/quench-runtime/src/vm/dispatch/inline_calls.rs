@@ -306,10 +306,9 @@ impl Vm {
         if cached.callee == callee && cached.push != super::super::InLoopPush::Unpushed {
             return Some(cached);
         }
-        let target = self
-            .resolve_in_loop_call_target(p, callee, index)
-            .filter(|target| target.push != super::super::InLoopPush::Unpushed);
-        target
+
+        self.resolve_in_loop_call_target(p, callee, index)
+            .filter(|target| target.push != super::super::InLoopPush::Unpushed)
     }
 
     #[inline(never)]

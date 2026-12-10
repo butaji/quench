@@ -236,7 +236,7 @@ mod tests {
         assert!(matches!(fold("1 + 2"), Some(Constant::Number(value)) if value == 3.0));
         assert!(matches!(fold("true + 1"), Some(Constant::Number(value)) if value == 2.0));
         assert!(
-            matches!(fold("undefined == null"), None),
+            fold("undefined == null").is_none(),
             "`undefined` is a name, not a literal"
         );
         assert!(matches!(

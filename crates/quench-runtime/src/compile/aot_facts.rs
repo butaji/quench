@@ -411,7 +411,7 @@ fn trace_parameters(program: &ResidualProgram, found: &types::Types, settled: bo
         program
             .with_record(id as usize, |function| function.name)
             .and_then(|atom| program.atoms.get(atom as usize))
-            .map_or("?", |name| name.as_ref())
+            .map_or("?", |name| name)
     };
     eprintln!(
         "aot-lanes: types settled {settled}; parameters {:?}",
@@ -429,7 +429,7 @@ fn trace_classes(program: &ResidualProgram, found: &types::Types) {
         program
             .atoms
             .get(atom as usize)
-            .map_or("?", |name| name.as_ref())
+            .map_or("?", |name| name)
             .to_string()
     };
     eprintln!(
@@ -451,12 +451,7 @@ fn trace_classes(program: &ResidualProgram, found: &types::Types) {
 /// The settled facts' trace on `AotLanes`: the field types, the any-type ratchet and the counts of each fact.
 fn trace_facts(program: &ResidualProgram, world: World, facts: &AotFacts) {
     if crate::trace::Channel::AotLanes.on() {
-        let named = |atom: u32| {
-            program
-                .atoms
-                .get(atom as usize)
-                .map_or("?", |name| name.as_ref())
-        };
+        let named = |atom: u32| program.atoms.get(atom as usize).map_or("?", |name| name);
         eprintln!(
             "aot-lanes: field types {:?}",
             facts

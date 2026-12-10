@@ -57,7 +57,7 @@ const POW_IVLN2_H: f64 = f64::from_bits(0x3ff7_1547_6000_0000);
 /// The tail of `1/ln 2`.
 const POW_IVLN2_L: f64 = f64::from_bits(0x3e54_ae0b_f85d_df44);
 /// `1/3`, the third term of `log(1 + t)` for the small-`|x - 1|` branch.
-const POW_THIRD: f64 = 0.3333333333333333333333;
+const POW_THIRD: f64 = 0.333_333_333_333_333_3;
 /// `1/4`, the fourth term of `log(1 + t)` for the small-`|x - 1|` branch.
 const ONE_QUARTER: f64 = 0.25;
 /// `3.0`, the constant of the `t_h` split of the log2 estimate.

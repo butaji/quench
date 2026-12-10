@@ -255,6 +255,12 @@ impl NativeIdentities {
     }
 }
 
+impl Default for NativeIdentities {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ScriptTargets {
     pub fn with_len(len: usize) -> Self {
         Self {

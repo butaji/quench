@@ -357,7 +357,7 @@ fn targets(function: u32, call: &super::flow::Call, facts: &AotFacts, census: &C
             match call.callee.origin {
                 Some(Origin::Member(atom) | Origin::MemberOn { atom, .. }) => census
                     .method_closures(atom)
-                    .map(|set| set.iter().copied().collect())
+                    .map(|set| set.to_vec())
                     .unwrap_or_default(),
                 _ => Vec::new(),
             }
@@ -365,7 +365,7 @@ fn targets(function: u32, call: &super::flow::Call, facts: &AotFacts, census: &C
         Target::Known(callee) => vec![callee],
         Target::Method(atom) => census
             .method_closures(atom)
-            .map(|set| set.iter().copied().collect())
+            .map(|set| set.to_vec())
             .unwrap_or_default(),
     }
 }

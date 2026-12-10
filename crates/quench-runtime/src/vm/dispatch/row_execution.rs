@@ -196,10 +196,10 @@ impl Vm {
         kept: Option<Value>,
         run: RowRun,
     ) -> RowRun {
-        if completes & crate::bytecode::SET_THIS_REGISTER != 0 {
-            if let Err(error) = self.store_field_sink(p, f, i) {
-                return RowRun::Stop(Err(error));
-            }
+        if completes & crate::bytecode::SET_THIS_REGISTER != 0
+            && let Err(error) = self.store_field_sink(p, f, i)
+        {
+            return RowRun::Stop(Err(error));
         }
         if completes & crate::bytecode::RETURN_REGISTER != 0 {
             return RowRun::Stop(Ok(StepResult::Return(self.read(f, i.result_register()))));
@@ -265,7 +265,7 @@ impl Vm {
     ) -> Result<StepResult, JsError> {
         #[cfg(feature = "wasm")]
         {
-            return self.step_wasm(p, f, i, pc);
+            self.step_wasm(p, f, i, pc)
         }
         #[cfg(not(feature = "wasm"))]
         {

@@ -1156,8 +1156,8 @@ impl LaneViews {
         }
         let chunk = arena.last_mut().expect("the arena has a chunk with room");
         chunk.push(view);
-        let stored = std::ptr::NonNull::from(chunk.last().expect("the view just stored"));
-        stored
+
+        std::ptr::NonNull::from(chunk.last().expect("the view just stored"))
     }
 }
 

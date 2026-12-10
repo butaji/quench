@@ -430,9 +430,9 @@ impl Compiler<'_> {
 }
 
 /// The nested stub of a function with the `captures` its chunk reads and the `bindings` it names.
-fn nested_stub<'s>(
+fn nested_stub(
     mut captures: Vec<(u32, u16)>,
-    bindings: Vec<(&'s str, u16, u16)>,
+    bindings: Vec<(&str, u16, u16)>,
     scopes: &capture_scope::ScopeChain,
     strict: bool,
 ) -> NestedStub {

@@ -21,7 +21,7 @@ impl ArrayElements {
     #[inline]
     pub(crate) fn may_narrow(&self) -> bool {
         self.header().owners == 1
-            && self.len() != 0
+            && !self.is_empty()
             && self.header().capacity & (KEEP_WIDE | BIASED) == 0
             && !self.is_encoded()
     }

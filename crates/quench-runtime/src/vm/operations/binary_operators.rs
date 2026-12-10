@@ -116,7 +116,7 @@ impl Vm {
             return self.addition_binary(p, op, left, right);
         }
         self.record_binary_value_path(op, left, right, crate::profile::BinaryValuePath::Fallback);
-        return self.with_coerced_operands(
+        self.with_coerced_operands(
             p,
             OperandCoercion::Numeric,
             left,
@@ -130,7 +130,7 @@ impl Vm {
                     vm.binary_slow(p, op, left, right)
                 }
             },
-        );
+        )
     }
 
     /// `+` of two values: string concatenation, or the coerced operands added as BigInts or Numbers.
@@ -147,7 +147,7 @@ impl Vm {
         if self.heap.is_string(left) && self.heap.is_string(right) {
             return self.concatenate(p, left, right);
         }
-        return self.with_coerced_operands(
+        self.with_coerced_operands(
             p,
             OperandCoercion::PrimitiveDefault,
             left,
@@ -163,7 +163,7 @@ impl Vm {
                     vm.binary_slow(p, op, left, right)
                 }
             },
-        );
+        )
     }
 
     pub(in crate::vm) fn with_coerced_operands<R>(

@@ -62,10 +62,7 @@ fn malformed_position_tables(valid: &SourcePositions) -> [(&'static str, SourceP
             "mismatched",
             SourcePositions::from_encoded(bytes.clone(), Some(SourceOffset { pc: 1, offset: 9 })),
         ),
-        (
-            "missing-last",
-            SourcePositions::from_encoded(bytes.clone(), None),
-        ),
+        ("missing-last", SourcePositions::from_encoded(bytes, None)),
         ("truncated", SourcePositions::from_encoded(truncated, last)),
         (
             "overlong",

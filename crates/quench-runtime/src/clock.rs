@@ -229,10 +229,9 @@ pub fn charge_work(units: u64) {
         .saturating_add(units);
     if now > WORK_BOUND.load(Ordering::Relaxed)
         && WORK_BOUND.swap(u64::MAX, Ordering::Relaxed) != u64::MAX
+        && let Some(reached) = WORK_BOUND_REACHED.get()
     {
-        if let Some(reached) = WORK_BOUND_REACHED.get() {
-            reached();
-        }
+        reached();
     }
 }
 

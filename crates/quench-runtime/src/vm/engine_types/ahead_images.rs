@@ -362,10 +362,10 @@ impl AheadImages {
                 return;
             }
         };
-        if !images.is_empty() {
-            if let Some(recording) = recorded().as_mut() {
-                recording.images.push(images.image);
-            }
+        if !images.is_empty()
+            && let Some(recording) = recorded().as_mut()
+        {
+            recording.images.push(images.image);
         }
     }
 }

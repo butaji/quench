@@ -73,11 +73,13 @@ impl Heap {
             record.write_snapshot(writer)
         })?;
         write_records(writer, &self.string_records, |writer, record: &JsString| {
-            Ok(record.write_snapshot(writer))
+            record.write_snapshot(writer);
+            Ok(())
         })?;
         // Every small string was written out above: each is kept as its text.
         write_records(writer, &self.small_strings, |writer, record| {
-            Ok(record.written_text().write_snapshot(writer))
+            let _: () = record.written_text().write_snapshot(writer);
+            Ok(())
         })?;
         Ok(())
     }

@@ -202,19 +202,11 @@ impl Vm {
             return Ok(StaticModuleResolution::Unsupported);
         };
         match node.sites.get(name).copied() {
-            Some(StaticExportSite::Local(index)) => {
-                return Ok(StaticModuleResolution::Binding(
-                    node.locals[index].1.clone(),
-                ));
-            }
+            Some(StaticExportSite::Local(index)) => Ok(StaticModuleResolution::Binding(
+                node.locals[index].1.clone(),
+            )),
             Some(StaticExportSite::Reexport(index)) => {
-                return self.resolve_reexport(
-                    p,
-                    module,
-                    &node.reexports[index],
-                    nodes,
-                    resolve_set,
-                );
+                self.resolve_reexport(p, module, &node.reexports[index], nodes, resolve_set)
             }
             None => self.resolve_star_export(p, module, &node, name, nodes, resolve_set),
         }

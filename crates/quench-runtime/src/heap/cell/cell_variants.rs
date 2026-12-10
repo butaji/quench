@@ -318,9 +318,8 @@ impl Cell {
     /// Each program whose code this cell can still run or resolve names in:
     /// a user function's code, an environment's scope, a suspended generator.
     pub(crate) fn program_references(&self, mut visit: impl FnMut(ProgramId)) {
-        match self {
-            Self::AwaitState(state) => state.program_references(&mut visit),
-            _ => {}
+        if let Self::AwaitState(state) = self {
+            state.program_references(&mut visit)
         }
     }
 }

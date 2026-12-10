@@ -11,6 +11,7 @@ impl Function {
     ) -> impl Iterator<Item = WideInstruction> + 'a {
         self.code
             .iter()
-            .filter_map(move |&packed| wanted(self.op_of(packed)).then(|| self.widened(packed)))
+            .filter(move |&&packed| wanted(self.op_of(packed)))
+            .map(|&packed| self.widened(packed))
     }
 }

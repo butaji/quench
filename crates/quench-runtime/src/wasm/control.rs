@@ -337,11 +337,11 @@ impl Lowering<'_> {
             .pop()
             .ok_or_else(|| self.control_error("extra Wasm end"))?;
         let mut live = self.path == Reachability::Live || !control.exits.is_empty();
-        if let Kind::If(IfArm::Then { false_jump }) = control.kind {
-            if let Some(false_jump) = false_jump {
-                self.patch_jump(false_jump, self.code.len())?;
-                live = true;
-            }
+        if let Kind::If(IfArm::Then { false_jump }) = control.kind
+            && let Some(false_jump) = false_jump
+        {
+            self.patch_jump(false_jump, self.code.len())?;
+            live = true;
         }
         if let Kind::Try(ref region) = control.kind {
             self.finish_try(region, control.base)?;

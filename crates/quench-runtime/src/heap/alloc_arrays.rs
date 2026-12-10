@@ -211,15 +211,12 @@ impl Heap {
         let Some(index) = value.legacy_heap_index() else {
             return;
         };
-        match self
+        if let Some(Cell::TypedArray { object, .. } | Cell::DataView { object, .. }) = self
             .slots
             .get_mut(index as usize)
             .and_then(|slot| slot.cell.as_mut())
         {
-            Some(Cell::TypedArray { object, .. } | Cell::DataView { object, .. }) => {
-                self.typed_views.register(index, &mut object.native)
-            }
-            _ => {}
+            self.typed_views.register(index, &mut object.native)
         }
     }
 

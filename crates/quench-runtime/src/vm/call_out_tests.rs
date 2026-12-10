@@ -18,8 +18,8 @@ fn printed(source: &str, mode: crate::ExecutionMode) -> Vec<String> {
         vm.programs.enable_js_lane_methods();
     }
     vm.execute(&program).unwrap();
-    let lines = output.borrow().clone();
-    lines
+
+    output.borrow().clone()
 }
 
 /// The program's output in both modes, which must agree.

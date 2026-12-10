@@ -98,7 +98,7 @@ impl ArrayElements {
             }
             word.write(double_word(number));
         }
-        return true;
+        true
     }
 
     #[cfg(any(test, feature = "test-support"))]

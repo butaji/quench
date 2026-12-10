@@ -320,9 +320,9 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let index = self.to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         let index = crate::units::to_integer_or_infinity(index);
-        return Ok(crate::staged::typed_elements::element_at(index, length)
+        Ok(crate::staged::typed_elements::element_at(index, length)
             .and_then(|position| self.typed_array_get(this, position))
-            .unwrap_or(Value::UNDEFINED));
+            .unwrap_or(Value::UNDEFINED))
     }
 
     /// The value `value` takes as an element of a typed array of `kind`: a BigInt or a Number.
@@ -375,7 +375,7 @@ impl Vm {
         for (item, value) in values.into_iter().enumerate() {
             self.typed_array_set(p, target, item, value)?;
         }
-        return Ok(target);
+        Ok(target)
     }
 
     /// `toSorted` and `toReversed`: a sorted or reversed copy, built from rooted values.

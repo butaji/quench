@@ -76,11 +76,10 @@ fn new_vm(parallel: bool) -> Vm {
 fn run_kept_and_release(vm: &mut Vm, program: &crate::bytecode::ResidualProgram) {
     let kept = vm.intern_atom("kept");
     let kept = vm.own_property(vm.realm.globals, kept).unwrap();
-    vm.call_value(&program, kept, Value::UNDEFINED, &[])
-        .unwrap();
+    vm.call_value(program, kept, Value::UNDEFINED, &[]).unwrap();
     let release = vm.intern_atom("release");
     let release = vm.own_property(vm.realm.globals, release).unwrap();
-    vm.call_value(&program, release, Value::UNDEFINED, &[])
+    vm.call_value(program, release, Value::UNDEFINED, &[])
         .unwrap();
 }
 

@@ -447,7 +447,7 @@ fn double_room_keeps_the_kind_and_the_hole_count() {
         assert!(elements.push_double(Value::number(0.5), &mut 0));
         let capacity = elements.capacity();
         elements.reserve_double(capacity);
-        assert!(elements.is_double() && elements.capacity() >= capacity + 1);
+        assert!(elements.is_double() && elements.capacity() > capacity);
         assert_eq!((elements.len(), elements.header().others), (1, 0));
         assert_eq!(elements.get(0), Some(Value::number(0.5)));
     });

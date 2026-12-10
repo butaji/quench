@@ -143,7 +143,7 @@ impl Vm {
         }
         let promise = self.promise_object()?;
         self.await_async_generator_return(p, generator, argument, promise)?;
-        return Ok(promise);
+        Ok(promise)
     }
 
     /// A delegated value of an async-from-sync iterator (`adapter` set): the settled value of its

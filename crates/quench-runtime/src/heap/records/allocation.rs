@@ -170,11 +170,12 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     #[inline(never)]
     fn bump_id_slow(&mut self, allocated: &mut usize) -> Option<RecordId> {
         // Holes are reused first (the free words, then the free scan), one id at a time.
-        if self.free_word == 0 && self.free_cursor == 0 {
-            if let Some(run) = self.cursor_refill() {
-                *allocated += run;
-                return self.cursor_take();
-            }
+        if self.free_word == 0
+            && self.free_cursor == 0
+            && let Some(run) = self.cursor_refill()
+        {
+            *allocated += run;
+            return self.cursor_take();
         }
         let id = self.claim_uninit()?;
         *allocated += 1;

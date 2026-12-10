@@ -4,7 +4,7 @@ mod exports;
 
 impl Engine {
     pub(crate) fn eval_single_regexp_literal(source: &str) -> Option<EvalRegExpLiteral> {
-        source_routes::routes().map_or(None, |routes| (routes.eval_single_regexp_literal)(source))
+        source_routes::routes().and_then(|routes| (routes.eval_single_regexp_literal)(source))
     }
 
     pub(crate) fn eval_single_regexp_literal_source(source: &str) -> Option<EvalRegExpLiteral> {
@@ -45,9 +45,8 @@ impl Engine {
     }
 
     pub(crate) fn class_eval_references_arguments(source: &str) -> bool {
-        source_routes::routes().map_or(false, |routes| {
-            (routes.class_eval_references_arguments)(source)
-        })
+        source_routes::routes()
+            .is_some_and(|routes| (routes.class_eval_references_arguments)(source))
     }
 
     pub(crate) fn class_eval_references_arguments_source(source: &str) -> bool {
@@ -182,7 +181,7 @@ impl Engine {
     /// are declarations, not module syntax): a `.ts` file's goal when no package scope
     /// declares one. None when it does not parse.
     pub fn typescript_has_module_syntax(source: &str) -> Option<bool> {
-        source_routes::routes().map_or(None, |routes| (routes.typescript_has_module_syntax)(source))
+        source_routes::routes().and_then(|routes| (routes.typescript_has_module_syntax)(source))
     }
 
     pub(crate) fn typescript_has_module_syntax_source(source: &str) -> Option<bool> {
@@ -220,7 +219,7 @@ impl Engine {
     /// The functions of TypeScript `source` a checker can give parameter types for, as UTF-8
     /// offsets into `source`; `None` when it does not parse.
     pub fn typescript_parameter_sites(source: &str) -> Option<Vec<typescript::ParameterSite>> {
-        source_routes::routes().map_or(None, |routes| (routes.typescript_parameter_sites)(source))
+        source_routes::routes().and_then(|routes| (routes.typescript_parameter_sites)(source))
     }
 
     pub(crate) fn typescript_parameter_sites_source(

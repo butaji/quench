@@ -97,7 +97,7 @@ impl EnvironmentSlots {
                 *target = EnvironmentSlot::owned(Value::UNDEFINED);
             }
         }
-        return Self::compacted(copy);
+        Self::compacted(copy)
     }
 
     /// The slots of a per-iteration copy of `environment`, which holds these slots: a `reset`

@@ -269,12 +269,11 @@ impl Heap {
         if crate::staged::ic::layout_form(hint) == NATIVE_OBJECT_LAYOUT.inline_form && !record.holds_constant_mark()
             // SAFETY: the matched layout's shape holds `slot`.
             && unsafe { self.properties.held_slot_word(crate::staged::ic::layout_shape(hint), usize::from(slot), value) }.is_some()
+            && let Some(narrow) = value.to_narrow()
         {
-            if let Some(narrow) = value.to_narrow() {
-                // SAFETY: the caller's contract; the layout's form is packed inline storage; the barrier admitted the store.
-                let data = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
-                return data.store_packed_narrow(usize::from(slot), Some(narrow));
-            }
+            // SAFETY: the caller's contract; the layout's form is packed inline storage; the barrier admitted the store.
+            let data = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
+            return data.store_packed_narrow(usize::from(slot), Some(narrow));
         }
         // SAFETY: as above; the barrier admitted the store.
         unsafe {

@@ -85,7 +85,8 @@ impl Vm {
             resizable: false,
             immutable: true,
         });
-        let value = self.heap.alloc(Cell::TypedArray {
+
+        self.heap.alloc(Cell::TypedArray {
             object: Box::new(crate::heap::BufferViewObject {
                 native: crate::heap::NativeView::typed(kind),
                 object: Self::empty_object(self.typed_array_proto(kind)),
@@ -93,8 +94,7 @@ impl Vm {
             }),
             buffer,
             length: crate::heap::ViewLength::fixed(length),
-        });
-        value
+        })
     }
 
     pub(in crate::vm) fn evaluate_dynamic_module(

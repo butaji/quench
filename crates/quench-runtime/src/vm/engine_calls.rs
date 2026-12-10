@@ -286,7 +286,7 @@ pub use engine_vm::EngineVm;
 mod vm_impl;
 
 #[inline(always)]
-pub fn flush_retired_writers() -> () {
+pub fn flush_retired_writers() {
     quench_engine_fn_flush_retired_writers()
 }
 
@@ -306,7 +306,7 @@ pub fn note_int_speculation_retired() -> bool {
 }
 
 #[inline(always)]
-pub fn retire_running_lane_context() -> () {
+pub fn retire_running_lane_context() {
     quench_engine_fn_retire_running_lane_context()
 }
 
@@ -335,7 +335,7 @@ pub fn candidate_rejection_reason(program: &ResidualProgram, function_id: u32) -
 }
 
 #[inline(always)]
-pub fn settle_name_record(view: &LaneView, pc: usize, op: Op, lands: bool) -> () {
+pub fn settle_name_record(view: &LaneView, pc: usize, op: Op, lands: bool) {
     quench_engine_fn_settle_name_record(view, pc, op, lands)
 }
 
@@ -350,7 +350,7 @@ pub fn native_js_operation_entry_for(opcode: usize) -> Option<NativeJsOperationE
 }
 
 #[inline(always)]
-pub fn declare_regions(function: &mut ir::Function) -> () {
+pub fn declare_regions(function: &mut ir::Function) {
     quench_engine_fn_declare_regions(function)
 }
 

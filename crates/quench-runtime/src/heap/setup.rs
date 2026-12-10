@@ -174,7 +174,7 @@ impl Heap {
         for (_, slab) in self.slots.slabs_mut() {
             for slot in slab.iter_mut() {
                 if let Some(Cell::WasmTable { elements, .. }) = &mut slot.cell {
-                    visit(&mut **elements);
+                    visit(elements);
                 }
             }
         }

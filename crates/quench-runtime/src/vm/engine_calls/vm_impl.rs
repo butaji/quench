@@ -43,7 +43,7 @@ impl EngineVm for Vm {
         quench_engine_vm_run_compiled(self, program, env, id, args)
     }
     #[inline(always)]
-    fn materialize_deferred_lane(&mut self) -> () {
+    fn materialize_deferred_lane(&mut self) {
         quench_engine_vm_materialize_deferred_lane(self)
     }
     #[inline(always)]
@@ -159,7 +159,7 @@ impl EngineVm for Vm {
         quench_engine_vm_completed_call_value(self, completion, caller, destination, value)
     }
     #[inline(always)]
-    fn record_native_execution_rejection(&mut self) -> () {
+    fn record_native_execution_rejection(&mut self) {
         quench_engine_vm_record_native_execution_rejection(self)
     }
     #[inline(always)]
@@ -223,7 +223,7 @@ impl EngineVm for Vm {
         quench_engine_vm_call_stored_setter(self, p, site, setter, object, value)
     }
     #[inline(always)]
-    fn enter_with_scope(&mut self) -> () {
+    fn enter_with_scope(&mut self) {
         quench_engine_vm_enter_with_scope(self)
     }
     #[inline(always)]
@@ -251,15 +251,15 @@ impl EngineVm for Vm {
         quench_engine_vm_run_chained_lane_job(self, code, arg1, resume, pending)
     }
     #[inline(always)]
-    fn report_lane_plan(&mut self) -> () {
+    fn report_lane_plan(&mut self) {
         quench_engine_vm_report_lane_plan(self)
     }
     #[inline(always)]
-    fn rebind_lane_field_entries(&self) -> () {
+    fn rebind_lane_field_entries(&self) {
         quench_engine_vm_rebind_lane_field_entries(self)
     }
     #[inline(always)]
-    fn finish_lane_callback(&mut self, prepared: PreparedLaneCallback) -> () {
+    fn finish_lane_callback(&mut self, prepared: PreparedLaneCallback) {
         quench_engine_vm_finish_lane_callback(self, prepared)
     }
     #[inline(always)]
@@ -305,19 +305,19 @@ impl EngineVm for Vm {
         quench_engine_vm_execution_mode(self)
     }
     #[inline(always)]
-    fn load_ahead_images(&mut self, images: AheadImages) -> () {
+    fn load_ahead_images(&mut self, images: AheadImages) {
         quench_engine_vm_load_ahead_images(self, images)
     }
     #[inline(always)]
-    fn set_execution_mode(&mut self, mode: ExecutionMode) -> () {
+    fn set_execution_mode(&mut self, mode: ExecutionMode) {
         quench_engine_vm_set_execution_mode(self, mode)
     }
     #[inline(always)]
-    fn enable_lane_methods(&mut self) -> () {
+    fn enable_lane_methods(&mut self) {
         quench_engine_vm_enable_lane_methods(self)
     }
     #[inline(always)]
-    fn compile_wasm_eagerly(&mut self) -> () {
+    fn compile_wasm_eagerly(&mut self) {
         quench_engine_vm_compile_wasm_eagerly(self)
     }
     #[inline(always)]
@@ -325,7 +325,7 @@ impl EngineVm for Vm {
         quench_engine_vm_native_execution_rejections(self)
     }
     #[inline(always)]
-    fn set_native_program_resolver_boxed(&mut self, resolver: Box<NativeProgramResolver>) -> () {
+    fn set_native_program_resolver_boxed(&mut self, resolver: Box<NativeProgramResolver>) {
         quench_engine_vm_set_native_program_resolver_boxed(self, resolver)
     }
     #[inline(always)]

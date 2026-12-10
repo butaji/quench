@@ -157,10 +157,10 @@ impl Heap {
             if unit_bytes > 0 && seen.insert(unit_address) {
                 string_bytes += unit_bytes;
             }
-            if let Some((address, bytes)) = host {
-                if seen.insert(address) {
-                    string_bytes += bytes;
-                }
+            if let Some((address, bytes)) = host
+                && seen.insert(address)
+            {
+                string_bytes += bytes;
             }
         });
         (strings, string_bytes)

@@ -97,7 +97,7 @@ fn alloc_string_round(
     };
     assert!(parts.push_text(first) && parts.push_text(second) && parts.push_number(i as f64));
     let value = heap.alloc_parts_string(parts);
-    if i % 3 == 0 {
+    if i.is_multiple_of(3) {
         kept.push(value)
     } else {
         dead.push(value)
@@ -110,15 +110,14 @@ fn test_string_allocations(
     wide: &JsString,
     rope: JsString,
 ) -> impl IntoIterator<Item = JsString> {
-    let strings = [
+    [
         JsString::from_str("ab"),
         JsString::from_str(&"x".repeat(40 + i % 7)),
         shared.clone(),
         shared.substring(3..150),
         wide.clone(),
         rope,
-    ];
-    strings
+    ]
 }
 
 fn push_string_allocations(
@@ -130,7 +129,7 @@ fn push_string_allocations(
 ) {
     for (position, string) in strings.into_iter().enumerate() {
         let value = heap.alloc_string(string);
-        if (i + position) % 2 == 0 {
+        if (i + position).is_multiple_of(2) {
             kept.push(value)
         } else {
             dead.push(value)

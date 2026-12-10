@@ -149,10 +149,9 @@ impl<'a> Visit<'a> for NumericBindings<'_> {
     fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
         if let (BindingPattern::BindingIdentifier(binding), Some(init)) =
             (&declarator.id, &declarator.init)
+            && let (Some(symbol), true) = (binding.symbol_id.get(), numeric_literal(init))
         {
-            if let (Some(symbol), true) = (binding.symbol_id.get(), numeric_literal(init)) {
-                self.numeric_init.insert(symbol);
-            }
+            self.numeric_init.insert(symbol);
         }
         walk::walk_variable_declarator(self, declarator);
     }

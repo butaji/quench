@@ -176,7 +176,7 @@ print(out.join(" "));
 
 fn source_literal_of_forwarding_constructors_keep_their_initializers_constant_fields()
 -> &'static str {
-    let source = r#"
+    (r#"
 (function () {
 var Class = { create: function() { return function() { this.initialize.apply(this, arguments); }; } };
 function A(x) { this.x = x; }
@@ -192,8 +192,7 @@ for (var i = 0; i < 3000; i++) { var o = make([A, B, C][i % 3], i % 5); if (i > 
 var o1; for (var i = 0; i < 3000; i++) { o1 = new A(i); } for (var i = 0; i < 3000; i++) { var K = i < 1500 ? A : (i < 2000 ? B : C); var o2 = new K(i % 4); if (i % 500 == 499) out.push(JSON.stringify(o2)); }
 print(out.join('\n'));
 })();
-"#;
-    source
+"#) as _
 }
 
 #[test]
