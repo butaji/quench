@@ -171,10 +171,7 @@ pub(crate) fn construct(
     this: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    if c.new_target_rooted().is_none() {
-        let error = c.type_error_rooted("Class constructor URL cannot be invoked without 'new'")?;
-        return Err(c.throw(error));
-    }
+    crate::modules::js::require_new(c, "URL")?;
     if args.is_empty() {
         return Err(missing_args(c, &["url"])?);
     }

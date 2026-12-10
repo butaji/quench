@@ -36,6 +36,19 @@ pub(crate) fn validate_string(
     }
 }
 
+/// Node's `validateString(value, name)` where the text is not needed: `ERR_INVALID_ARG_TYPE`
+/// unless `value` is a string.
+pub(crate) fn require_string(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<(), RootedError> {
+    if context.value_type_rooted(value) == Some(quench_runtime::ValueType::String) {
+        return Ok(());
+    }
+    Err(argument_type_error(context, value, name, "string")?)
+}
+
 /// Node's `validateBoolean(value, name)`: the flag, or `ERR_INVALID_ARG_TYPE`.
 pub(crate) fn validate_boolean(
     context: &mut NativeContext<'_>,

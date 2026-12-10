@@ -41,11 +41,7 @@ pub(crate) fn gc_profiler(
     receiver: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    if c.new_target_rooted().is_none() {
-        let error =
-            c.type_error_rooted("Class constructor GCProfiler cannot be invoked without 'new'")?;
-        return Err(c.throw(error));
-    }
+    crate::modules::js::require_new(c, "GCProfiler")?;
     let key = profiler_key(c)?;
     let state = c.null_object_rooted()?;
     put_number(c, state, profiler::STATE, profiler::INITIALIZED)?;

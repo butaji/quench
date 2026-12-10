@@ -102,11 +102,7 @@ pub(crate) fn script(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    if c.new_target_rooted().is_none() {
-        let error =
-            c.type_error_rooted("Class constructor Script cannot be invoked without 'new'")?;
-        return Err(c.throw(error));
-    }
+    crate::modules::js::require_new(c, "Script")?;
     let code = arg(c, args, 0);
     let code = script_code(c, code)?;
     let options = arg(c, args, 1);
