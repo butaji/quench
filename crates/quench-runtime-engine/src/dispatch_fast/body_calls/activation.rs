@@ -58,7 +58,9 @@ pub(super) fn body_activate_in_lane(
     };
     // SAFETY: the push made `cx.base` the callee's window.
     let start = unsafe { (*cx).base };
-    warm_callee_in_lane(cx, target, constructs);
+    if constructs {
+        warm_constructor_in_lane(cx, target);
+    }
     // The callee's activation is pending, nothing nests under this body (tiering-model 2.4,
     // `architecture/bjit-trampoline.md`). The lane driver enters it at the record an interpreted call
     // continues at (`pushed.1`, the tier prologue of a plain call), so its body runs from the driver; a
@@ -69,13 +71,10 @@ pub(super) fn body_activate_in_lane(
     status
 }
 
-/// Warms the callee a body's call leaves for toward its own body (`specialize_in_lane`), so the call stops leaving.
-/// A plain callee with no body that still warms (a declined one stays declined) counts the call as an entry, which the
-/// lane's plain-window path did not, and specializes at once once warmed (`warmed_in_lane`): a native caller wants its
-/// body whatever its length (`LaneView::note_native_caller`), and uncounted, a polymorphic site's callees never compiled.
-/// A constructor, which only `new` sites reach, counts the construction as its warming. A callee with a body it has not
-/// respecialized is left as it is.
-fn warm_callee_in_lane(cx: *mut LaneContext, target: &ScriptCallTarget, constructs: bool) {
+/// Warms a constructor toward its body before a body's construction leaves for it (`specialize_in_lane`): nothing
+/// else enters a constructor that only `new` sites reach, so the construction is its warming. A callee with a body
+/// it has not respecialized is left as it is.
+fn warm_constructor_in_lane(cx: *mut LaneContext, target: &ScriptCallTarget) {
     // SAFETY: the program's views outlive the lane run.
     let Some(own) = unsafe { &*(*cx).views }
         .get(target.function as usize)
@@ -84,11 +83,8 @@ fn warm_callee_in_lane(cx: *mut LaneContext, target: &ScriptCallTarget, construc
         return;
     };
     let respecializes = own.respecializes();
-    if respecializes || (own.body_view_in_lane().is_none() && (constructs || own.warming())) {
-        // A plain callee counts the entry, and specializes at once only warmed: compiled on its first native
-        // call, it held no interpreter feedback and left its body (richards' b-jit rose 23.1M -> 24.4M Ir/run).
-        let now = respecializes || (!constructs && own.warmed_in_lane());
-        specialize_in_lane(cx, own, target.function, now, &[], None);
+    if respecializes || own.body_view_in_lane().is_none() {
+        specialize_in_lane(cx, own, target.function, respecializes, &[], None);
     }
 }
 
