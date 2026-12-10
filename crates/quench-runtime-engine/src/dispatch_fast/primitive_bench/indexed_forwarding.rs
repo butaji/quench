@@ -200,7 +200,7 @@ fn sweep_indexed_slots(
     proofs: &ArrayStorageProofs,
     first: Value,
     second: Value,
-    values: &Vec<Value>,
+    values: &[Value],
     reached: &mut BTreeSet<Stop>,
 ) {
     for slot in [Slot::FirstIndex, Slot::SecondIndex] {

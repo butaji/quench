@@ -149,7 +149,9 @@ fn eval_origin_text(
         column,
     } = &record.location
     {
-        text.append(&JsString::from_text(&format!("{file_name}:{line}:{column}")));
+        text.append(&JsString::from_text(&format!(
+            "{file_name}:{line}:{column}"
+        )));
     } else {
         text.append(&JsString::from_text("unknown source"));
     }

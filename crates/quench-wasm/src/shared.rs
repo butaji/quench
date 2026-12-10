@@ -124,8 +124,7 @@ fn lower_functions(
     lowered.map_err(|error| Error::Unsupported(error.to_string()))
 }
 
-/// Decodes the import section: the function, tag, table, memory and global imports.
-
+// Decodes the import section: the function, tag, table, memory and global imports.
 /// Decode a global section into `globals` under `types`, checking each initializer.
 pub fn decode_globals(
     reader: wasmparser::GlobalSectionReader<'_>,

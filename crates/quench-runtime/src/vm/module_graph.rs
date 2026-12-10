@@ -178,15 +178,7 @@ impl StaticModuleLinks {
         match reexport {
             crate::compile::StaticModuleReexport::Named {
                 imported, exported, ..
-            } => {
-                let Some(value) = exports
-                    .into_iter()
-                    .find_map(|(name, value)| (name == imported).then_some(value))
-                else {
-                    return StaticModuleAdd::Missing;
-                };
-                self.insert_explicit(exported, value)
-            }
+            } => self.add_named(imported, exported, exports),
             crate::compile::StaticModuleReexport::Namespace { exported, .. } => self
                 .insert_explicit(
                     exported,
@@ -197,24 +189,42 @@ impl StaticModuleLinks {
                 ),
             crate::compile::StaticModuleReexport::Star { .. } => {
                 for (name, value) in exports {
-                    if name == "default"
-                        || self.explicit.contains_key(&name)
-                        || self.ambiguous.contains(&name)
-                    {
-                        continue;
-                    }
-                    match self.stars.get(&name) {
-                        Some(existing) if same_static_module_binding(existing, &value) => {}
-                        Some(_) => {
-                            self.stars.remove(&name);
-                            self.ambiguous.insert(name);
-                        }
-                        None => {
-                            self.stars.insert(name, value);
-                        }
-                    }
+                    self.add_star_binding(name, value);
                 }
                 StaticModuleAdd::Added
+            }
+        }
+    }
+
+    fn add_named(
+        &mut self,
+        imported: String,
+        exported: String,
+        exports: Vec<(String, StaticModuleValue)>,
+    ) -> StaticModuleAdd {
+        let Some(value) = exports
+            .into_iter()
+            .find_map(|(name, value)| (name == imported).then_some(value))
+        else {
+            return StaticModuleAdd::Missing;
+        };
+        self.insert_explicit(exported, value)
+    }
+
+    /// A star export; a name that two stars export differently becomes ambiguous.
+    fn add_star_binding(&mut self, name: String, value: StaticModuleValue) {
+        if name == "default" || self.explicit.contains_key(&name) || self.ambiguous.contains(&name)
+        {
+            return;
+        }
+        match self.stars.get(&name) {
+            Some(existing) if same_static_module_binding(existing, &value) => {}
+            Some(_) => {
+                self.stars.remove(&name);
+                self.ambiguous.insert(name);
+            }
+            None => {
+                self.stars.insert(name, value);
             }
         }
     }
@@ -270,24 +280,22 @@ fn same_static_module_binding(left: &StaticModuleValue, right: &StaticModuleValu
                 export: right_export,
                 ..
             },
-        ) => {
-            left_export == right_export
-                && crate::module_identity::normalize(std::path::Path::new(left_module))
-                    == crate::module_identity::normalize(std::path::Path::new(right_module))
-        }
+        ) => left_export == right_export && same_module_path(left_module, right_module),
         (
             StaticModuleValue::Namespace { name: left, .. },
             StaticModuleValue::Namespace { name: right, .. },
-        ) => {
-            crate::module_identity::normalize(std::path::Path::new(left))
-                == crate::module_identity::normalize(std::path::Path::new(right))
-        }
+        ) => same_module_path(left, right),
         (StaticModuleValue::Cached(left), StaticModuleValue::Cached(right)) => left == right,
         (StaticModuleValue::ModuleSource(left), StaticModuleValue::ModuleSource(right)) => {
             left == right
         }
         _ => false,
     }
+}
+
+fn same_module_path(left: &str, right: &str) -> bool {
+    crate::module_identity::normalize(std::path::Path::new(left))
+        == crate::module_identity::normalize(std::path::Path::new(right))
 }
 
 #[quench_macros::test_visible]

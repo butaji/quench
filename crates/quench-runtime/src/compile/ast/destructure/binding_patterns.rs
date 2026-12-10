@@ -35,24 +35,34 @@ impl FunctionCompiler<'_, '_> {
             BindingPattern::ObjectPattern(object) => self.bind_object_pattern(object, value),
             BindingPattern::ArrayPattern(array) => self.bind_array_pattern(array, value, reference),
             BindingPattern::AssignmentPattern(assignment) => {
-                let selected = self.reg();
-                self.emit(Op::Move, selected, value, 0, 0);
-                let undefined = self.literal(Constant::Undefined);
-                let missing =
-                    self.emit_binary(2, Operand::register(value), Operand::register(undefined));
-                let skip = self.emit(Op::JumpFalse, missing, 0, 0, 0);
-                let fallback = self.expression(&assignment.right);
-                if let BindingPattern::BindingIdentifier(identifier) = &assignment.left
-                    && Self::anonymous_function_definition(&assignment.right)
-                {
-                    let name = self.owner.atom(identifier.name.as_str());
-                    self.emit_function_name(fallback, name);
-                }
-                self.emit(Op::Move, selected, fallback, 0, 0);
-                self.patch(skip);
-                self.bind_pattern_with_reference(&assignment.left, selected, reference);
+                self.bind_defaulted_pattern(assignment, value, reference)
             }
         }
+    }
+
+    /// Binds `assignment.left` from `value`, or from its default `assignment.right` when `value`
+    /// is `undefined`; an anonymous function default takes the bound name.
+    fn bind_defaulted_pattern(
+        &mut self,
+        assignment: &AssignmentPattern<'_>,
+        value: Register,
+        reference: Option<Register>,
+    ) {
+        let selected = self.reg();
+        self.emit(Op::Move, selected, value, 0, 0);
+        let undefined = self.literal(Constant::Undefined);
+        let missing = self.emit_binary(2, Operand::register(value), Operand::register(undefined));
+        let skip = self.emit(Op::JumpFalse, missing, 0, 0, 0);
+        let fallback = self.expression(&assignment.right);
+        if let BindingPattern::BindingIdentifier(identifier) = &assignment.left
+            && Self::anonymous_function_definition(&assignment.right)
+        {
+            let name = self.owner.atom(identifier.name.as_str());
+            self.emit_function_name(fallback, name);
+        }
+        self.emit(Op::Move, selected, fallback, 0, 0);
+        self.patch(skip);
+        self.bind_pattern_with_reference(&assignment.left, selected, reference);
     }
 
     /// Binds an object pattern's properties from `value`, then its rest element.

@@ -77,12 +77,7 @@ impl FunctionCompiler<'_, '_> {
         self.emit_disposal();
         let normal_exit = self.emit(Op::Jump, 0, 0, 0, 0);
         let exceptional_target = self.code.len() as u32;
-        let original_error = self.load_atom(error);
-        let stack = self.load_atom(stack_atom);
-        let skip_uninitialized_stack = self.emit(Op::JumpFalse, stack, 0, 0, 0);
-        self.emit_disposal_with_completion(stack, original_error, asynchronous);
-        self.patch(skip_uninitialized_stack);
-        self.emit(Op::Throw, original_error, 0, 0, 0);
+        self.emit_throwing_disposal(stack_atom, error, asynchronous);
         let return_target = context
             .as_ref()
             .map(|context| self.emit_disposal_return_path(context));
@@ -102,6 +97,17 @@ impl FunctionCompiler<'_, '_> {
             return_slot: context.and_then(|context| self.local_slot(context.return_atom)),
             with_depth: self.with_depth,
         });
+    }
+
+    /// Disposes the stack in `stack_atom` with the thrown `error` as completion, if it was
+    /// initialized, then rethrows `error`.
+    fn emit_throwing_disposal(&mut self, stack_atom: Atom, error: Atom, asynchronous: bool) {
+        let original_error = self.load_atom(error);
+        let stack = self.load_atom(stack_atom);
+        let skip_uninitialized_stack = self.emit(Op::JumpFalse, stack, 0, 0, 0);
+        self.emit_disposal_with_completion(stack, original_error, asynchronous);
+        self.patch(skip_uninitialized_stack);
+        self.emit(Op::Throw, original_error, 0, 0, 0);
     }
 
     fn emit_disposal_with_completion(

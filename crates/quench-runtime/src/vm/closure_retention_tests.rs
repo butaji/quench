@@ -97,33 +97,45 @@ fn check_case(case: &Case, runs: u32) {
             } else {
                 compilation.to_owned()
             };
-            let mut vm = new_vm(parallel);
-            vm.execute(&program).unwrap();
-            collect(&mut vm, &program);
-            for &(label, retained) in case.probes {
-                assert_eq!(
-                    probe_alive(&mut vm, &program, label),
-                    retained,
-                    "{} ({compilation}, {runs} runs): while the closure lives, {label} {}",
-                    case.name,
-                    if retained {
-                        "must stay alive"
-                    } else {
-                        "must be collected"
-                    },
-                );
-            }
-            // The kept closure still runs after the collection cleared what it cannot read.
-            run_kept_and_release(&mut vm, &program);
-            collect(&mut vm, &program);
-            for &(label, _) in case.probes {
-                assert!(
-                    !probe_alive(&mut vm, &program, label),
-                    "{} ({compilation}, {runs} runs): {label} must be collected once the closure is dropped",
-                    case.name,
-                );
-            }
+            check_compilation(case, runs, parallel, &compilation, &program);
         }
+    }
+}
+
+/// Runs one compilation of `case` with `runs` closure creations, then checks its probes before
+/// and after the kept closure is dropped.
+fn check_compilation(
+    case: &Case,
+    runs: u32,
+    parallel: bool,
+    compilation: &str,
+    program: &crate::bytecode::ResidualProgram,
+) {
+    let mut vm = new_vm(parallel);
+    vm.execute(program).unwrap();
+    collect(&mut vm, program);
+    for &(label, retained) in case.probes {
+        assert_eq!(
+            probe_alive(&mut vm, program, label),
+            retained,
+            "{} ({compilation}, {runs} runs): while the closure lives, {label} {}",
+            case.name,
+            if retained {
+                "must stay alive"
+            } else {
+                "must be collected"
+            },
+        );
+    }
+    // The kept closure still runs after the collection cleared what it cannot read.
+    run_kept_and_release(&mut vm, program);
+    collect(&mut vm, program);
+    for &(label, _) in case.probes {
+        assert!(
+            !probe_alive(&mut vm, program, label),
+            "{} ({compilation}, {runs} runs): {label} must be collected once the closure is dropped",
+            case.name,
+        );
     }
 }
 

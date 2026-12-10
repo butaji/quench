@@ -62,6 +62,37 @@ fn array_counter_unknown_survives_unique_mutations() {
 
 #[test]
 fn native_layout_matches_header_and_dense_backing() {
+    assert_native_header_offsets();
+
+    let empty = ArrayElements::new();
+    assert_eq!(values_pointer(&empty), (*empty).as_ptr());
+    assert_eq!(empty.len(), 0);
+
+    let values = [Value::integer(7), Value::integer(9)];
+    let dense = ArrayElements::from(values);
+    assert_eq!(values_pointer(&dense), (*dense).as_ptr());
+    // The header pointer belongs to this ArrayElements value; re-reading it observes the
+    // new header/backing after copy-on-write mutation.
+    let mut shared = dense;
+    shared.make_mut().push(Value::integer(11));
+    assert_eq!(values_pointer(&shared), (*shared).as_ptr());
+    assert_eq!(shared.len(), 3);
+}
+
+/// The address of `elements`' values as its native header locates them.
+fn values_pointer(elements: &ArrayElements) -> *const Value {
+    unsafe {
+        elements
+            .header
+            .as_ptr()
+            .cast::<u8>()
+            .add(NATIVE_HEADER_VALUES_OFFSET)
+            .cast::<Value>()
+            .cast_const()
+    }
+}
+
+fn assert_native_header_offsets() {
     assert_eq!(
         NATIVE_HEADER_POINTER_OFFSET,
         std::mem::offset_of!(ArrayElements, header)
@@ -78,47 +109,6 @@ fn native_layout_matches_header_and_dense_backing() {
     assert!(
         NATIVE_HEADER_LENGTH_OFFSET + std::mem::size_of::<u32>() <= NATIVE_HEADER_VALUES_OFFSET
     );
-
-    let empty = ArrayElements::new();
-    let empty_values = unsafe {
-        empty
-            .header
-            .as_ptr()
-            .cast::<u8>()
-            .add(NATIVE_HEADER_VALUES_OFFSET)
-            .cast::<Value>()
-            .cast_const()
-    };
-    assert_eq!(empty_values, (*empty).as_ptr());
-    assert_eq!(empty.len(), 0);
-
-    let values = [Value::integer(7), Value::integer(9)];
-    let dense = ArrayElements::from(values);
-    let current_values = unsafe {
-        dense
-            .header
-            .as_ptr()
-            .cast::<u8>()
-            .add(NATIVE_HEADER_VALUES_OFFSET)
-            .cast::<Value>()
-            .cast_const()
-    };
-    assert_eq!(current_values, (*dense).as_ptr());
-    // The header pointer belongs to this ArrayElements value; re-reading it observes the
-    // new header/backing after copy-on-write mutation.
-    let mut shared = dense;
-    shared.make_mut().push(Value::integer(11));
-    let current_values = unsafe {
-        shared
-            .header
-            .as_ptr()
-            .cast::<u8>()
-            .add(NATIVE_HEADER_VALUES_OFFSET)
-            .cast::<Value>()
-            .cast_const()
-    };
-    assert_eq!(current_values, (*shared).as_ptr());
-    assert_eq!(shared.len(), 3);
 }
 
 #[test]
@@ -141,7 +131,8 @@ fn in_place_replacements_keep_the_others_count_exact() {
 }
 
 #[test]
-fn every_write_keeps_the_others_count_exact() {
+/// Arrays of only int32 values hold only int32; any other value in them does not.
+fn assert_int32_kind_of_fresh_arrays() {
     let ints = || ArrayElements::from(vec![Value::integer(1), Value::integer(2)]);
     assert!(ints().holds_only_int32());
     assert!(!ArrayElements::from(vec![Value::integer(1), Value::number(0.5)]).holds_only_int32());
@@ -154,6 +145,12 @@ fn every_write_keeps_the_others_count_exact() {
         })
         .holds_only_int32()
     );
+}
+
+#[test]
+fn every_write_keeps_the_others_count_exact() {
+    let ints = || ArrayElements::from(vec![Value::integer(1), Value::integer(2)]);
+    assert_int32_kind_of_fresh_arrays();
     let demotions = demotions();
     for (write, demote) in demotions {
         let mut elements = ints();

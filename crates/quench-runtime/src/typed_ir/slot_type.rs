@@ -65,6 +65,12 @@ impl SlotType {
             TypeKind::Int(_) => Self::Int32,
             TypeKind::DirectObjectFamily => Self::DirectObject,
             TypeKind::NullableDirectObjectFamily(bits) => Self::nullable_direct_object(bits),
+            _ => Self::from_scalar_type(ty),
+        }
+    }
+
+    fn from_scalar_type(ty: Type) -> Self {
+        match ty {
             _ if ty == Type::NEVER => Self::None,
             _ if ty == Type::NUMBER => Self::Number,
             _ if ty == Type::language(ValueType::Null) => Self::Null,

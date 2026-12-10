@@ -51,11 +51,8 @@ pub(crate) fn window_environments(
     environment: bool,
 ) -> Option<(Value, Option<WindowLocals>)> {
     let own = if captured {
-        let Some(quench_runtime::tier_surface::EnvironmentRecord { parent, slots, .. }) =
-            vm.heap_reads().environment(env)
-        else {
-            return None;
-        };
+        let quench_runtime::tier_surface::EnvironmentRecord { parent, slots, .. } =
+            vm.heap_reads().environment(env)?;
         Some((*parent, std::ptr::from_ref(slots)))
     } else {
         None

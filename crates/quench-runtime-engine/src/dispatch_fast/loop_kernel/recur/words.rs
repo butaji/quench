@@ -104,9 +104,10 @@ fn push_operand(arg: Arg, work: &mut Vec<u16>) -> Option<()> {
 fn settle_members(shape: &Shape, set: &mut BitSet, fold: u16, root: u16) {
     let mut changed = true;
     while changed {
-        changed = (0..shape.nodes.len()).fold(false, |changed, m| {
-            settle_member(shape, set, m, fold, root) || changed
-        });
+        changed = false;
+        for m in 0..shape.nodes.len() {
+            changed |= settle_member(shape, set, m, fold, root);
+        }
     }
 }
 

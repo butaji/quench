@@ -16,10 +16,10 @@ impl Analysis<'_> {
             .zip(instructions)
             .map(|(state, instruction)| {
                 let state = state.as_ref()?;
-                let operand = Step::of(instruction.op(), instruction.imm())
-                    .map_or(instruction.b(), |step| {
-                        step.operand(*instruction, function.registers)
-                    });
+                let operand = Step::of(instruction.op(), instruction.imm()).map_or_else(
+                    || instruction.b(),
+                    |step| step.operand(*instruction, function.registers),
+                );
                 Some(state.get(operand, bound).unwrap_or(Slot::Conflict))
             })
             .collect()

@@ -77,7 +77,9 @@ impl Vm {
         if let Some(name) = self.prototype_chain_name(value) {
             return Some(name);
         }
-        Some(JsString::from_text(self.intrinsic_class_name(value, object)))
+        Some(JsString::from_text(
+            self.intrinsic_class_name(value, object),
+        ))
     }
 
     /// V8's name for an object whose `toString` is `Object.prototype.toString` in a refusal

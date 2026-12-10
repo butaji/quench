@@ -305,21 +305,30 @@ fn load_encoded_records_decode_as_records_compiled_again() {
         let ((from_load, load_atoms), (compiled_again, atoms)) =
             (decode(&encoded), decode(&dropped));
         assert_eq!(load_atoms, atoms, "{name}");
-        assert_eq!(from_load.functions.len(), compiled_again.functions.len());
-        for function in 0..from_load.functions.len() {
-            assert_eq!(
-                format!("{:?}", from_load.functions[function].header()),
-                format!("{:?}", compiled_again.functions[function].header()),
-                "{name}: function {function}'s header"
-            );
-            assert_eq!(
-                format!("{:?}", from_load.function(function)),
-                format!("{:?}", compiled_again.function(function)),
-                "{name}: function {function}'s record"
-            );
-        }
+        assert_functions_match(&from_load, &compiled_again, &name);
         // The encoding took the load's records; another compiles them again, as a clone does.
         assert_eq!(decode(&encoded).1, atoms);
+    }
+}
+
+/// Every function of `from_load` has the header and record `compiled_again` compiled.
+fn assert_functions_match(
+    from_load: &ResidualProgram,
+    compiled_again: &ResidualProgram,
+    name: &str,
+) {
+    assert_eq!(from_load.functions.len(), compiled_again.functions.len());
+    for function in 0..from_load.functions.len() {
+        assert_eq!(
+            format!("{:?}", from_load.functions[function].header()),
+            format!("{:?}", compiled_again.functions[function].header()),
+            "{name}: function {function}'s header"
+        );
+        assert_eq!(
+            format!("{:?}", from_load.function(function)),
+            format!("{:?}", compiled_again.function(function)),
+            "{name}: function {function}'s record"
+        );
     }
 }
 

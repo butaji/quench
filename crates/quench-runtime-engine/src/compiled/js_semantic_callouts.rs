@@ -67,6 +67,13 @@ pub(super) unsafe fn js_semantic_callout<const OPCODE: usize>(
 }
 
 /// `js_semantic_callout`'s body, with the operation its opcode resolved (`None` for an invalid opcode).
+///
+/// # Safety
+/// `context` must be a live shared native-entry context for `H`, with its
+/// frame, program and adapter payload rooted through this call. `result` must
+/// point to a writable result word. `arguments` must point to an aligned,
+/// live `NativeJsOperands` from this compiler build, matching the instruction
+/// at the supplied PC.
 #[cfg(feature = "native-execution")]
 #[inline(never)]
 pub unsafe fn js_semantic_callout_with(

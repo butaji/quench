@@ -29,6 +29,23 @@ fn object_spread_of_a_plain_source_adopts_its_shape_in_key_order() {
     );
 }
 
+/// The function named `name` in `program`, with its index.
+fn function_named<'a>(
+    program: &'a ResidualProgram,
+    name: &str,
+) -> (usize, &'a crate::bytecode::Function) {
+    program
+        .functions
+        .iter()
+        .enumerate()
+        .find(|(_, function)| {
+            function
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
+        })
+        .unwrap()
+}
+
 #[test]
 fn spread_sources_stay_rooted_through_the_loop_that_reuses_them() {
     // `AppendArray` reads its optional value register, so a spread source the next iteration
@@ -38,15 +55,7 @@ fn spread_sources_stay_rooted_through_the_loop_that_reuses_them() {
     let source = "function parse(texts, next) { let token; while (token = next(1, ...texts)) {} return token; }";
     let program = Engine::specialize(source, "spread-roots.js").unwrap();
     program.compile_released();
-    let function = program
-        .functions
-        .iter()
-        .find(|function| {
-            function
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "parse")
-        })
-        .unwrap();
+    let (function_id, function) = function_named(&program, "parse");
     let (spread_pc, spread) = function
         .code
         .iter()
@@ -65,11 +74,6 @@ fn spread_sources_stay_rooted_through_the_loop_that_reuses_them() {
             (instruction.op() == Op::Jump && instruction.jump_target() as usize <= spread_pc)
                 .then(|| (pc, instruction.jump_target() as usize))
         })
-        .unwrap();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|candidate| std::ptr::eq(candidate, function))
         .unwrap();
     assert_loop_roots_hold_register(&program, function_id, head, back_edge, register);
 }
@@ -177,6 +181,24 @@ const STATIC_THREE_FIELD_OBJECT_LITERALS_SHARE_THE_SHAPE_SITE_SOURCE: &str = r#"
       print(Object.getOwnPropertyDescriptor(result, "second").enumerable);
     "#;
 
+/// Every register of `window` is in the root map of the instruction at `pc` in `function_id`.
+fn assert_window_registers_are_roots(
+    program: &ResidualProgram,
+    function_id: usize,
+    pc: usize,
+    window: crate::bytecode::RegisterWindow,
+    mode: &str,
+) {
+    let root_map = program.register_root_mask(function_id as u32, pc).unwrap();
+    for register in window.base..window.base + window.count {
+        assert_ne!(
+            root_map & crate::compile::liveness::register_bit(register),
+            0,
+            "{mode}: register {register}"
+        );
+    }
+}
+
 #[test]
 fn static_three_field_object_literals_share_the_shape_site() {
     let source = STATIC_THREE_FIELD_OBJECT_LITERALS_SHARE_THE_SHAPE_SITE_SOURCE;
@@ -187,16 +209,7 @@ fn static_three_field_object_literals_share_the_shape_site() {
     ] {
         let program = compile(source, "static-object-literal.js").unwrap();
         program.compile_released();
-        let (function_id, function) = program
-            .functions
-            .iter()
-            .enumerate()
-            .find(|(_, function)| {
-                function
-                    .name
-                    .is_some_and(|name| &program.atoms[name as usize] == "make")
-            })
-            .unwrap();
+        let (function_id, function) = function_named(&program, "make");
         let (pc, instruction) = function
             .code
             .iter()
@@ -206,14 +219,7 @@ fn static_three_field_object_literals_share_the_shape_site() {
             .unwrap_or_else(|| panic!("{mode} compiler did not select the literal site"));
         let window = instruction.register_window();
         assert_eq!(window.count, 3, "{mode}");
-        let root_map = program.register_root_mask(function_id as u32, pc).unwrap();
-        for register in window.base..window.base + window.count {
-            assert_ne!(
-                root_map & crate::compile::liveness::register_bit(register),
-                0,
-                "{mode}: register {register}"
-            );
-        }
+        assert_window_registers_are_roots(&program, function_id, pc, window, mode);
         assert_eq!(
             program.object_sites[instruction.object_site_index()]
                 .atoms

@@ -19,50 +19,56 @@ fn only_trivia(source: &str) -> bool {
     let bytes = source.as_bytes();
     let mut index = 0;
     while index < bytes.len() {
-        match bytes[index] {
-            b'\t' | b'\n' | 0x0b | 0x0c | b'\r' | b' ' => index += 1,
+        let next = match bytes[index] {
+            b'\t' | b'\n' | 0x0b | 0x0c | b'\r' | b' ' => Some(index + 1),
             b'/' if bytes.get(index + 1) == Some(&b'/') => {
-                index += 2;
-                while index < bytes.len() {
-                    if matches!(bytes[index], b'\n' | b'\r') {
-                        break;
-                    }
-                    if bytes[index..].starts_with(&[0xe2, 0x80])
-                        && matches!(bytes.get(index + 2), Some(0xa8 | 0xa9))
-                    {
-                        break;
-                    }
-                    let Some(character) = source[index..].chars().next() else {
-                        return false;
-                    };
-                    index += character.len_utf8();
-                }
+                trivia_line_comment_end(source, index + 2)
             }
-            b'/' if bytes.get(index + 1) == Some(&b'*') => {
-                let Some(end) = bytes[index + 2..]
-                    .windows(2)
-                    .position(|window| window == b"*/")
-                else {
-                    return false;
-                };
-                index += end + 4;
-            }
-            _ => {
-                let Some(character) = source[index..].chars().next() else {
-                    return false;
-                };
-                // ECMAScript WhiteSpace includes Unicode Space_Separator
-                // characters; Rust additionally treats NEL as whitespace.
-                if character != '\u{0085}' && (character == '\u{feff}' || character.is_whitespace())
-                {
-                    index += character.len_utf8();
-                } else {
-                    return false;
-                }
-            }
-        }
+            b'/' if bytes.get(index + 1) == Some(&b'*') => trivia_block_comment_end(bytes, index),
+            _ => source[index..]
+                .chars()
+                .next()
+                .filter(|&character| is_ecmascript_whitespace(character))
+                .map(|character| index + character.len_utf8()),
+        };
+        let Some(next) = next else {
+            return false;
+        };
+        index = next;
     }
     true
+}
+
+/// Skips a `//` comment body from `index` to its line terminator; `None` on invalid UTF-8 boundaries.
+fn trivia_line_comment_end(source: &str, mut index: usize) -> Option<usize> {
+    let bytes = source.as_bytes();
+    while index < bytes.len() {
+        if matches!(bytes[index], b'\n' | b'\r') {
+            break;
+        }
+        if bytes[index..].starts_with(&[0xe2, 0x80])
+            && matches!(bytes.get(index + 2), Some(0xa8 | 0xa9))
+        {
+            break;
+        }
+        let character = source[index..].chars().next()?;
+        index += character.len_utf8();
+    }
+    Some(index)
+}
+
+/// Skips a `/* */` comment starting at `index`; `None` when it is unterminated.
+fn trivia_block_comment_end(bytes: &[u8], index: usize) -> Option<usize> {
+    let end = bytes[index + 2..]
+        .windows(2)
+        .position(|window| window == b"*/")?;
+    Some(index + end + 4)
+}
+
+// ECMAScript WhiteSpace includes Unicode Space_Separator characters; Rust additionally
+// treats NEL as whitespace.
+fn is_ecmascript_whitespace(character: char) -> bool {
+    character != '\u{0085}' && (character == '\u{feff}' || character.is_whitespace())
 }
 
 /// Node accepts a small set of V8 optimization directives in eval strings

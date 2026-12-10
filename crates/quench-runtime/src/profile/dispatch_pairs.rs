@@ -10,6 +10,18 @@ struct Matrix {
 
 fn derive(profile: &Profile, program_id: u32, program: &ResidualProgram) -> Matrix {
     let targets = dispatch_opcodes::derive(profile, program_id, program);
+    let (pairs, outgoing) = adjacent_pairs(profile, program_id, program);
+    assert_program_pairs(profile, program_id, &pairs);
+    let boundaries = boundaries(&targets, &pairs, &outgoing);
+    Matrix { pairs, boundaries }
+}
+
+/// Counts each adjacent instruction pair by dispatch class, and each class's outgoing ops.
+fn adjacent_pairs(
+    profile: &Profile,
+    program_id: u32,
+    program: &ResidualProgram,
+) -> ([[u64; PAIRS]; 2], [[u64; Op::COUNT]; 2]) {
     let mut pairs = [[0; PAIRS]; 2];
     let mut outgoing = [[0; Op::COUNT]; 2];
     for (&(site_program, function_id, pc), &count) in &profile.pair_sites {
@@ -25,6 +37,10 @@ fn derive(profile: &Profile, program_id: u32, program: &ResidualProgram) -> Matr
         pairs[class][first * Op::COUNT + second] += count;
         outgoing[class][first] += count;
     }
+    (pairs, outgoing)
+}
+
+fn assert_program_pairs(profile: &Profile, program_id: u32, pairs: &[[u64; PAIRS]; 2]) {
     let program_pairs = profile
         .pairs
         .get(program_id as usize)
@@ -37,6 +53,14 @@ fn derive(profile: &Profile, program_id: u32, program: &ResidualProgram) -> Matr
             "dispatch/pair matrix lost physical adjacent executions"
         );
     }
+}
+
+/// Non-sequential boundary executions: targets that no pair leads into.
+fn boundaries(
+    targets: &[[u64; Op::COUNT]; 2],
+    pairs: &[[u64; PAIRS]; 2],
+    outgoing: &[[u64; Op::COUNT]; 2],
+) -> [[u64; Op::COUNT]; 2] {
     let mut boundaries = [[0; Op::COUNT]; 2];
     for class in 0..2 {
         for opcode in 0..Op::COUNT {
@@ -50,7 +74,7 @@ fn derive(profile: &Profile, program_id: u32, program: &ResidualProgram) -> Matr
             "dispatch/pair matrix lost physical targets"
         );
     }
-    Matrix { pairs, boundaries }
+    boundaries
 }
 
 pub(super) fn report(profile: &Profile, program_id: u32, program: &ResidualProgram) {

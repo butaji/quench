@@ -35,6 +35,26 @@ pub(super) fn derive(
 
 pub(super) fn report(profile: &Profile, program_id: u32, program: &ResidualProgram) {
     let counts = derive(profile, program_id, program);
+    assert_physical_total(profile, program_id, &counts);
+    let virtual_counts = virtual_counts(profile, program_id, &counts);
+    eprint!(",\"dispatch_opcode_targets\":{{");
+    for (class, (name, row)) in [
+        ("general", counts[0]),
+        ("numeric", counts[1]),
+        ("virtual", virtual_counts),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if class > 0 {
+            eprint!(",");
+        }
+        write_row(name, &row);
+    }
+    eprint!("}}");
+}
+
+fn assert_physical_total(profile: &Profile, program_id: u32, counts: &[[u64; Op::COUNT]; 2]) {
     let sites = profile
         .site_counts
         .get(program_id as usize)
@@ -46,6 +66,13 @@ pub(super) fn report(profile: &Profile, program_id: u32, program: &ResidualProgr
         physical_total,
         "dispatch/opcode matrix lost physical executions"
     );
+}
+
+fn virtual_counts(
+    profile: &Profile,
+    program_id: u32,
+    counts: &[[u64; Op::COUNT]; 2],
+) -> [u64; Op::COUNT] {
     let semantic = profile
         .opcodes
         .get(program_id as usize)
@@ -60,26 +87,16 @@ pub(super) fn report(profile: &Profile, program_id: u32, program: &ResidualProgr
             .checked_sub(counts[0][opcode] + counts[1][opcode])
             .unwrap_or_else(|| panic!("physical count exceeds semantic {}", Op::NAMES[opcode]));
     }
-    eprint!(",\"dispatch_opcode_targets\":{{");
-    for (class, (name, row)) in [
-        ("general", counts[0]),
-        ("numeric", counts[1]),
-        ("virtual", virtual_counts),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        if class > 0 {
+    virtual_counts
+}
+
+fn write_row(name: &str, row: &[u64; Op::COUNT]) {
+    eprint!("\"{name}\":{{");
+    for (opcode, count) in row.iter().enumerate() {
+        if opcode != 0 {
             eprint!(",");
         }
-        eprint!("\"{name}\":{{");
-        for (opcode, count) in row.iter().enumerate() {
-            if opcode != 0 {
-                eprint!(",");
-            }
-            eprint!("\"{}\":{}", Op::NAMES[opcode], count);
-        }
-        eprint!("}}");
+        eprint!("\"{}\":{}", Op::NAMES[opcode], count);
     }
     eprint!("}}");
 }

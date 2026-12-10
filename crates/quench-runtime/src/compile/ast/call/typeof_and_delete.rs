@@ -142,17 +142,7 @@ impl FunctionCompiler<'_, '_> {
                 (target, key)
             }
             Expression::ChainExpression(chain) => return self.delete_chain(&chain.expression),
-            Expression::Identifier(identifier) => {
-                if self.strict {
-                    self.owner
-                        .reject(identifier.span, "delete of an unqualified identifier");
-                    return self.literal(Constant::Undefined);
-                }
-                let atom = self.owner.atom(identifier.name.as_str());
-                let result = self.reg();
-                self.emit(Op::DeleteName, result, 0, 0, atom);
-                return result;
-            }
+            Expression::Identifier(identifier) => return self.delete_name(identifier),
             other => {
                 let _ = self.expression(other);
                 return self.literal(Constant::Boolean(true));
@@ -161,6 +151,19 @@ impl FunctionCompiler<'_, '_> {
         let dst = self.reg();
         self.emit(Op::Delete, dst, target, key, u32::from(self.strict));
         dst
+    }
+
+    /// `delete name`: a SyntaxError in strict code, otherwise a binding deletion.
+    fn delete_name(&mut self, identifier: &oxc_ast::ast::IdentifierReference<'_>) -> Register {
+        if self.strict {
+            self.owner
+                .reject(identifier.span, "delete of an unqualified identifier");
+            return self.literal(Constant::Undefined);
+        }
+        let atom = self.owner.atom(identifier.name.as_str());
+        let result = self.reg();
+        self.emit(Op::DeleteName, result, 0, 0, atom);
+        result
     }
 
     pub(super) fn throw_super_delete(&mut self, key: Option<&Expression<'_>>) -> Register {

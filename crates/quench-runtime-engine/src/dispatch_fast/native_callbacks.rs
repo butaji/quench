@@ -49,7 +49,7 @@ impl Vm {
 
     /// Makes a native callback's run over the lane's copy and pushes its activation at `start`; `None` when
     /// the push found no room.
-    fn start_native_callback(
+    unsafe fn start_native_callback(
         &mut self,
         cx: *mut LaneContext,
         site: LaneNativeCall,
@@ -69,7 +69,7 @@ impl Vm {
 
     /// The outcome of a native callback's activations, run from `start`: a return restores the native's caller,
     /// and an exit finishes the callback's frames (`finish_native_callback`).
-    fn run_native_callback(
+    unsafe fn run_native_callback(
         &mut self,
         cx: *mut LaneContext,
         run: &mut CallbackRun,
@@ -91,7 +91,8 @@ impl Vm {
                 }
                 Ok(value)
             }
-            None => self.finish_native_callback(cx, run, site, target, crosses, exit),
+            // SAFETY: the callback's context lives while its native runs.
+            None => unsafe { self.finish_native_callback(cx, run, site, target, crosses, exit) },
         }
     }
 
@@ -109,7 +110,11 @@ impl Vm {
     /// Whether a native's lane callback must not run from `site` in `cx`: the native's frame is not the innermost,
     /// or an activation, deferred call or scope lies above it, the lane's program is not admitted, or a
     /// collection is due (the general path takes its safepoints).
-    fn native_callback_refused(&self, site: LaneNativeCall, cx: *mut LaneContext) -> bool {
+    ///
+    /// # Safety
+    ///
+    /// The site's context lives while its native runs.
+    unsafe fn native_callback_refused(&self, site: LaneNativeCall, cx: *mut LaneContext) -> bool {
         // SAFETY: the lane's context lives while its native runs; nothing else accesses it.
         // A due collection runs on the general path, whose safepoints take it; the lane's
         // floor, set for the native's caller, bounds this run's stack as it bounds the lane's
@@ -126,7 +131,7 @@ impl Vm {
     /// The outcome of a native callback's run that exits without its return: its activations became
     /// frames, and the callback's is the entry frame of the general loop that finishes the call
     /// (`Vm::run_frames_after_lane_exit`), as a general call of it would have run it.
-    fn finish_native_callback(
+    unsafe fn finish_native_callback(
         &mut self,
         cx: *mut LaneContext,
         run: &mut CallbackRun,

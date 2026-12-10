@@ -140,34 +140,14 @@ impl FunctionCompiler<'_, '_> {
     pub(super) fn call(&mut self, value: &CallExpression<'_>) -> Register {
         self.owner.note_invoked_callee(&value.callee);
         if Self::has_spread(&value.arguments) {
-            if super::super::early::is_direct_eval_call(value) {
-                return self.direct_eval_spread_call(value);
-            }
-            if matches!(&value.callee, Expression::Super(_)) {
-                return self.spread_super_call(value);
-            }
-            let (callee, this) = self.callee(&value.callee);
-            let result = self.spread_call(callee, this, &value.arguments);
-            return result;
+            return self.spread_call_expression(value);
         }
         let (callee, this) = self.callee(&value.callee);
         let regexp_callee = Self::regexp_argument_call(value).then_some(callee);
         let (base, count) = self.arguments_with_regexp_callee(&value.arguments, regexp_callee);
         let dst = self.reg();
         let direct_eval = super::super::early::is_direct_eval_call(value);
-        if direct_eval
-            && self.parameter_context
-            && value.arguments.first().is_some_and(|argument| {
-                matches!(argument, Argument::StringLiteral(literal) if literal.value.contains("var arguments"))
-            })
-        {
-            self.parameter_eval_arguments_error = true;
-        }
-        let this = if direct_eval {
-            self.this_override.unwrap_or(this)
-        } else {
-            this
-        };
+        self.note_eval_arguments_error(value, direct_eval);
         if matches!(&value.callee, Expression::Super(_)) {
             self.emit(
                 Op::Construct,
@@ -178,28 +158,62 @@ impl FunctionCompiler<'_, '_> {
             );
             self.after_super_call(dst);
         } else {
-            let op = if self.forwards_arguments(value) {
-                Op::CallForwardingArguments
-            } else {
-                Op::Call
-            };
-            let pc = self.emit(
-                op,
-                dst,
-                callee,
-                this,
-                crate::bytecode::ImmediateLayout::call_immediate(
-                    base,
-                    count,
-                    direct_eval,
-                    direct_eval && self.parameter_context,
-                ),
-            );
-            if direct_eval {
-                self.record_lexical_binding_site(pc);
-            }
+            self.plain_call(value, dst, (callee, this), (base, count), direct_eval);
         }
         dst
+    }
+
+    fn spread_call_expression(&mut self, value: &CallExpression<'_>) -> Register {
+        if super::super::early::is_direct_eval_call(value) {
+            return self.direct_eval_spread_call(value);
+        }
+        if matches!(&value.callee, Expression::Super(_)) {
+            return self.spread_super_call(value);
+        }
+        let (callee, this) = self.callee(&value.callee);
+        self.spread_call(callee, this, &value.arguments)
+    }
+
+    /// A direct eval of `"var arguments"` in a parameter list is an error once it runs.
+    fn note_eval_arguments_error(&mut self, value: &CallExpression<'_>, direct_eval: bool) {
+        if direct_eval
+            && self.parameter_context
+            && value.arguments.first().is_some_and(|argument| {
+                matches!(argument, Argument::StringLiteral(literal) if literal.value.contains("var arguments"))
+            })
+        {
+            self.parameter_eval_arguments_error = true;
+        }
+    }
+
+    fn plain_call(
+        &mut self,
+        value: &CallExpression<'_>,
+        dst: Register,
+        (callee, this): (Register, Register),
+        (base, count): (Register, u16),
+        direct_eval: bool,
+    ) {
+        let this = if direct_eval {
+            self.this_override.unwrap_or(this)
+        } else {
+            this
+        };
+        let op = if self.forwards_arguments(value) {
+            Op::CallForwardingArguments
+        } else {
+            Op::Call
+        };
+        let immediate = crate::bytecode::ImmediateLayout::call_immediate(
+            base,
+            count,
+            direct_eval,
+            direct_eval && self.parameter_context,
+        );
+        let pc = self.emit(op, dst, callee, this, immediate);
+        if direct_eval {
+            self.record_lexical_binding_site(pc);
+        }
     }
 
     /// `super(...args)`: the superclass constructs with the spread arguments as one list.

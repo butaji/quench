@@ -72,9 +72,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
     #[inline(always)]
     fn export_activation(&mut self, _: &LaneExport) -> Option<Resumed> {
         let (cx, r, ip) = (self.cx, self.r, self.ip);
-        let Some((program, function, instance, ref encoded, result)) = self.call else {
-            return None;
-        };
+        let &(program, function, instance, ref encoded, result) = self.call.as_ref()?;
         let vm = unsafe { vm(cx) };
         let (shape, base) = export_shape(vm, program, function)?;
         let count = usize::from(shape.registers);

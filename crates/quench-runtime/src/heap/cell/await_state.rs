@@ -76,12 +76,8 @@ impl AwaitState {
         };
         let role = match kind {
             AwaitKind::AsyncFunction(_) => AwaitRole::Function,
-            AwaitKind::AsyncGeneratorAwait { generator } => {
-                AwaitRole::GeneratorAwait(*generator)
-            }
-            AwaitKind::AsyncGeneratorYield { generator } => {
-                AwaitRole::GeneratorYield(*generator)
-            }
+            AwaitKind::AsyncGeneratorAwait { generator } => AwaitRole::GeneratorAwait(*generator),
+            AwaitKind::AsyncGeneratorYield { generator } => AwaitRole::GeneratorYield(*generator),
         };
         Some((role, *realm, *promise))
     }
@@ -236,12 +232,10 @@ impl AwaitRole {
                 object: state,
                 kind: SuspendKind::AsyncFunction,
             },
-            Self::GeneratorAwait(generator) | Self::GeneratorYield(generator) => {
-                JobRoot {
-                    object: generator,
-                    kind: SuspendKind::AsyncGenerator,
-                }
-            }
+            Self::GeneratorAwait(generator) | Self::GeneratorYield(generator) => JobRoot {
+                object: generator,
+                kind: SuspendKind::AsyncGenerator,
+            },
         }
     }
 
@@ -249,9 +243,7 @@ impl AwaitRole {
     pub(crate) fn generator(self) -> Option<Value> {
         match self {
             Self::Function => None,
-            Self::GeneratorAwait(generator) | Self::GeneratorYield(generator) => {
-                Some(generator)
-            }
+            Self::GeneratorAwait(generator) | Self::GeneratorYield(generator) => Some(generator),
         }
     }
 }

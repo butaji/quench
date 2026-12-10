@@ -103,7 +103,7 @@ impl Analysis<'_> {
         }
         let bits = vm
             .decode_bits64(value)
-            .unwrap_or(u64::from(value.wasm_bits32()));
+            .unwrap_or_else(|| u64::from(value.wasm_bits32()));
         (naming.constant)(bits).then_some(bits)
     }
 

@@ -111,7 +111,7 @@ fn stitched_constant(vm: &Vm, program: quench_runtime::vm::ProgramId, at: usize)
     let value = vm.programs.constant(program, at)?;
     Some(
         vm.decode_bits64(value)
-            .unwrap_or(u64::from(value.wasm_bits32())),
+            .unwrap_or_else(|| u64::from(value.wasm_bits32())),
     )
 }
 

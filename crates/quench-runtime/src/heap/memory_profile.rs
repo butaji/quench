@@ -336,16 +336,7 @@ impl MemoryProfile {
         live_bytes: [usize; CellKind::COUNT],
         heap: &Heap,
     ) {
-        let variant_names = self
-            .allocated_variant_counts
-            .keys()
-            .copied()
-            .collect::<Vec<_>>();
-        let variant_counts = self
-            .allocated_variant_counts
-            .values()
-            .copied()
-            .collect::<Vec<_>>();
+        let (variant_names, variant_counts) = self.variant_columns();
         eprintln!(
             "{{\"kind\":\"quench-allocation-census\",\"phase\":\"{phase}\",\"kind_names\":{:?},\"cell_variant_names\":{:?},\"cell_variant_allocated_counts\":{:?},\"bucket_max\":[0,7,15,31,63,127,255,null],\"allocation_clock\":{},\"allocated_counts\":{:?},\"allocated_birth_bytes\":{:?},\"allocation_size_buckets\":{:?},\"first_allocation_order\":{:?},\"last_allocation_order\":{:?},\"freed_counts\":{:?},\"freed_birth_bytes\":{:?},\"freed_recently_allocated_counts_by_kind\":{:?},\"freed_recently_allocated_payload_bytes_by_kind\":{:?},\"freed_managed_bytes\":{},\"freed_recently_allocated_managed_bytes_by_kind\":{:?},\"lifetime_allocation_buckets\":{:?},\"live_counts\":{:?},\"live_current_bytes\":{:?},\"peak_live_counts\":{:?},\"peak_birth_bytes\":{:?}}}",
             CellKind::NAMES,
@@ -372,6 +363,20 @@ impl MemoryProfile {
         if phase == "complete" {
             self.report_object_lifetimes(phase, heap);
         }
+    }
+
+    fn variant_columns(&self) -> (Vec<&'static str>, Vec<u64>) {
+        let names = self
+            .allocated_variant_counts
+            .keys()
+            .copied()
+            .collect::<Vec<_>>();
+        let counts = self
+            .allocated_variant_counts
+            .values()
+            .copied()
+            .collect::<Vec<_>>();
+        (names, counts)
     }
 
     fn ensure_slot(&mut self, index: usize) {

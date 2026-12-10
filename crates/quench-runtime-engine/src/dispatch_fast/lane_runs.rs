@@ -159,7 +159,8 @@ impl Vm {
         let cx: *mut LaneContext = site.cx.cast();
         // The native runs from the lane's frame, the innermost, with no activation above it:
         // `call_native_in_lane` made them frames, and only this run makes more.
-        if self.native_callback_refused(site, cx) {
+        // SAFETY: the site's context lives while its native runs.
+        if unsafe { self.native_callback_refused(site, cx) } {
             return None;
         }
         // Each nested run takes native stack, as the general loop's would (`Vm::enter_stack`),
@@ -170,10 +171,27 @@ impl Vm {
             .enter_generation((self.cache_epochs.gc, self.realm.globals));
         let (target, crosses) = native_callback_target_in_lane(cx, callee)?;
         let this = call_this_in_lane(self, &target, receiver)?;
+        // SAFETY: as the refusal above: the site's context lives while its native runs.
+        unsafe { self.run_native_callback_in_lane(cx, site, &target, this, args, crosses) }
+    }
+
+    /// Starts and runs a native callback from `site` in `cx` over the lane's copy, then ends its run in the
+    /// lane (`end_callback_run`); `None` where the push found no room.
+    unsafe fn run_native_callback_in_lane(
+        &mut self,
+        cx: *mut LaneContext,
+        site: LaneNativeCall,
+        target: &ScriptCallTarget,
+        this: Value,
+        args: &[Value],
+        crosses: bool,
+    ) -> Option<Result<Value, JsError>> {
         let registers = self.active.registers;
+        // SAFETY: the site's context lives while its native runs.
         let (mut run, start) =
-            self.start_native_callback(cx, site, &target, this, args, crosses)?;
-        let outcome = self.run_native_callback(cx, &mut run, site, &target, crosses, start);
+            unsafe { self.start_native_callback(cx, site, target, this, args, crosses) }?;
+        let outcome =
+            unsafe { self.run_native_callback(cx, &mut run, site, target, crosses, start) };
         self.end_callback_run(run, registers);
         Some(outcome)
     }
@@ -198,7 +216,8 @@ impl Vm {
         }
         let deferred = self.lane.deferred?;
         let cx: *mut LaneContext = deferred.cx.cast();
-        if !self.deferred_callback_admitted(deferred, cx) {
+        // SAFETY: the deferred call's context lives while its native runs.
+        if !unsafe { self.deferred_callback_admitted(deferred, cx) } {
             return None;
         }
         let _stack = quench_runtime::stack::StackGuard::enter().ok()?;
@@ -211,9 +230,10 @@ impl Vm {
         }
         let this = call_this_in_lane(self, &target, receiver)?;
         let registers = self.active.registers;
+        // SAFETY: as the admission above: the deferred call's context lives while its native runs.
         let (run, lower, start) =
-            self.start_deferred_callback(cx, deferred, &target, this, args)?;
-        Some(self.run_deferred_callback(cx, deferred, run, lower, start, registers))
+            unsafe { self.start_deferred_callback(cx, deferred, &target, this, args) }?;
+        Some(unsafe { self.run_deferred_callback(cx, deferred, run, lower, start, registers) })
     }
 }
 

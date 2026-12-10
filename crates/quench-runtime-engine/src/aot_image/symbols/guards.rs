@@ -140,7 +140,7 @@ fn trace_guard(key: u32, access: GuardAccess, shape: Option<u32>, slot: u16, vm:
 }
 
 fn admit_access_class(vm: &mut Vm, shape: u32, slot: u16, access: GuardAccess) {
-    if let Some(stored) = access.stored().or(access.read()) {
+    if let Some(stored) = access.stored().or_else(|| access.read()) {
         vm.admit_slot_writes_as(shape, usize::from(slot), stored, false);
     }
 }

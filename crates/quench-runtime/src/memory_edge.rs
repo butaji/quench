@@ -1,21 +1,27 @@
 #[cfg(target_os = "macos")]
+use std::ffi::{c_int, c_uint, c_void};
+
+#[cfg(target_os = "macos")]
+#[repr(C)]
+#[derive(Default)]
+struct MallocStatistics {
+    blocks_in_use: u32,
+    size_in_use: usize,
+    max_size_in_use: usize,
+    size_allocated: usize,
+}
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn malloc_default_zone() -> *mut c_void;
+    fn malloc_zone_statistics(zone: *mut c_void, statistics: *mut MallocStatistics);
+    fn mach_task_self() -> c_uint;
+    fn task_info(task: c_uint, flavor: c_uint, info: *mut c_int, count: *mut c_uint) -> c_int;
+    fn getpagesize() -> c_int;
+}
+
+#[cfg(target_os = "macos")]
 pub fn report_allocator_memory(phase: &str) {
-    use std::ffi::{c_int, c_uint, c_void};
-    #[repr(C)]
-    #[derive(Default)]
-    struct MallocStatistics {
-        blocks_in_use: u32,
-        size_in_use: usize,
-        max_size_in_use: usize,
-        size_allocated: usize,
-    }
-    unsafe extern "C" {
-        fn malloc_default_zone() -> *mut c_void;
-        fn malloc_zone_statistics(zone: *mut c_void, statistics: *mut MallocStatistics);
-        fn mach_task_self() -> c_uint;
-        fn task_info(task: c_uint, flavor: c_uint, info: *mut c_int, count: *mut c_uint) -> c_int;
-        fn getpagesize() -> c_int;
-    }
     let mut malloc = MallocStatistics::default();
     let mut task = MachTaskBasicInfo::default();
     let mut count = (size_of::<MachTaskBasicInfo>() / size_of::<c_int>()) as c_uint;
@@ -53,32 +59,47 @@ mod code_residency;
     target_env = "gnu",
     any(feature = "profile-memory", feature = "profile-allocator")
 ))]
+#[repr(C)]
+struct MallInfo2 {
+    arena: usize,
+    ordblks: usize,
+    smblks: usize,
+    hblks: usize,
+    hblkhd: usize,
+    usmblks: usize,
+    fsmblks: usize,
+    uordblks: usize,
+    fordblks: usize,
+    keepcost: usize,
+}
+
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(feature = "profile-memory", feature = "profile-allocator")
+))]
+unsafe extern "C" {
+    fn mallinfo2() -> MallInfo2;
+}
+
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(feature = "profile-memory", feature = "profile-allocator")
+))]
+fn smaps_rollup_kilobytes(field: &str) -> Option<usize> {
+    let contents = std::fs::read_to_string("/proc/self/smaps_rollup").ok()?;
+    let line = contents.lines().find(|line| line.starts_with(field))?;
+    let kilobytes = line.split_whitespace().nth(1)?.parse::<usize>().ok()?;
+    Some(kilobytes * 1024)
+}
+
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(feature = "profile-memory", feature = "profile-allocator")
+))]
 pub fn report_allocator_memory(phase: &str) {
-    #[repr(C)]
-    struct MallInfo2 {
-        arena: usize,
-        ordblks: usize,
-        smblks: usize,
-        hblks: usize,
-        hblkhd: usize,
-        usmblks: usize,
-        fsmblks: usize,
-        uordblks: usize,
-        fordblks: usize,
-        keepcost: usize,
-    }
-
-    unsafe extern "C" {
-        fn mallinfo2() -> MallInfo2;
-    }
-
-    fn smaps_rollup_kilobytes(field: &str) -> Option<usize> {
-        let contents = std::fs::read_to_string("/proc/self/smaps_rollup").ok()?;
-        let line = contents.lines().find(|line| line.starts_with(field))?;
-        let kilobytes = line.split_whitespace().nth(1)?.parse::<usize>().ok()?;
-        Some(kilobytes * 1024)
-    }
-
     // SAFETY: mallinfo2 returns glibc allocator counters for the current process.
     let malloc = unsafe { mallinfo2() };
     let rss_bytes = smaps_rollup_kilobytes("Rss:");

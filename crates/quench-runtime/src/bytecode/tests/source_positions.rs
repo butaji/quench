@@ -63,6 +63,11 @@ fn source_lines_share_javascript_boundaries_and_preserve_wrapper_origins() {
     }
     assert_eq!(source.source_line(7), None);
     assert_eq!(source.source_line(0), None);
+    assert_wrapper_origins();
+}
+
+/// A wrapped source and a static body kept without its wrapper prefix keep their line origins.
+fn assert_wrapper_origins() {
     let wrapped = wrapped_source();
     assert_eq!(wrapped.source_line(1), Some("first"));
     assert_eq!(wrapped.source_line(2), Some("second"));

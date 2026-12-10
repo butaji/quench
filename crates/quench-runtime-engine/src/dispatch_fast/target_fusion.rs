@@ -266,6 +266,7 @@ pub(super) fn lone_target_handler(
 /// - a jump after one of `BACK_EDGE_PAIRS`' pairs: the pair's record becomes the pair, the jump and the
 ///   target run in one dispatch (`pair_target_forms`);
 /// - a jump with no pair before it: the jump's own record runs the target run (`lone_target_forms`).
+///
 /// Runs after `fuse_chains` and before `fuse_rows`, so the target records are still their own rows, and
 /// a lone jump is not rewritten where `fuse_rows` would fuse the record before it with the jump.
 ///

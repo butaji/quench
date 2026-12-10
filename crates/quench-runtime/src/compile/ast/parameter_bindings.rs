@@ -236,19 +236,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         }
         for (index, item) in params.items.iter().enumerate() {
             let atom = self.owner.atom(&parameter_names[index]);
-            let current = self.load_atom(atom);
-            if let Some(initializer) = &item.initializer {
-                self.emit_parameter_default(current, initializer, &item.pattern);
-            }
-            if matches!(&item.pattern, BindingPattern::BindingIdentifier(_)) {
-                let BindingPattern::BindingIdentifier(identifier) = &item.pattern else {
-                    unreachable!();
-                };
-                let binding = self.owner.atom(identifier.name.as_str());
-                self.initialize_atom(binding, current);
-            } else {
-                self.bind_pattern(&item.pattern, current);
-            }
+            self.emit_parameter_binding(item, atom);
         }
         if let Some(rest) = &params.rest {
             let atom = self.owner.atom(&Self::parameter_name(
@@ -258,6 +246,21 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             ));
             let current = self.load_atom(atom);
             self.bind_pattern(&rest.rest.argument, current);
+        }
+    }
+
+    /// Binds the formal parameter `item` from the local `atom` its argument arrives in, after
+    /// its default value.
+    fn emit_parameter_binding(&mut self, item: &oxc_ast::ast::FormalParameter<'_>, atom: Atom) {
+        let current = self.load_atom(atom);
+        if let Some(initializer) = &item.initializer {
+            self.emit_parameter_default(current, initializer, &item.pattern);
+        }
+        if let BindingPattern::BindingIdentifier(identifier) = &item.pattern {
+            let binding = self.owner.atom(identifier.name.as_str());
+            self.initialize_atom(binding, current);
+        } else {
+            self.bind_pattern(&item.pattern, current);
         }
     }
 }

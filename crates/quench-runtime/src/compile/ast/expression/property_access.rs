@@ -121,18 +121,8 @@ impl FunctionCompiler<'_, '_> {
             self.emit(Op::LoadThis, receiver, 0, 0, 0);
         }
         let object = self.computed_object(object);
-        match self.static_property_key(key) {
-            Some(StaticKey::Index(index)) => {
-                let (dst, index) = (self.reg(), self.literal(Constant::Number(f64::from(index))));
-                self.emit(Op::GetIndex, dst, object, index, 0);
-                return dst;
-            }
-            Some(StaticKey::Name(_)) => {
-                let dst = self.reg();
-                self.static_field_read(dst, object, key);
-                return dst;
-            }
-            None => {}
+        if let Some(dst) = self.static_key_get(object, key) {
+            return dst;
         }
         if let Some(state) = self.enumerated_state(object_expression, key) {
             let key = self.expression(key);
@@ -146,6 +136,23 @@ impl FunctionCompiler<'_, '_> {
         let dst = self.reg();
         self.emit(Op::GetIndex, dst, object, key, 0);
         dst
+    }
+
+    /// A computed read of `object` whose key is static: an integer index read or a named field
+    /// read. `None` when the key is dynamic.
+    fn static_key_get(&mut self, object: Register, key: &Expression<'_>) -> Option<Register> {
+        match self.static_property_key(key)? {
+            StaticKey::Index(index) => {
+                let (dst, index) = (self.reg(), self.literal(Constant::Number(f64::from(index))));
+                self.emit(Op::GetIndex, dst, object, index, 0);
+                Some(dst)
+            }
+            StaticKey::Name(_) => {
+                let dst = self.reg();
+                self.static_field_read(dst, object, key);
+                Some(dst)
+            }
+        }
     }
 
     /// The object a computed read addresses: a `super` base's prototype when the read has no

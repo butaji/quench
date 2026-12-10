@@ -146,16 +146,13 @@ fn walked_bound_call_in_lane(
         r.get(i.c),
         quench_runtime::vm::function::WindowArgs::<INLINE_ARGUMENTS>::Window(window),
     );
-    let Some(quench_runtime::vm::function::Forwarded {
+    let quench_runtime::vm::function::Forwarded {
         callee,
         receiver,
         args,
         kind,
         ..
-    }) = walked
-    else {
-        return None;
-    };
+    } = walked?;
     if !matches!(kind, Some(FunctionKind::User(..))) {
         return None;
     }

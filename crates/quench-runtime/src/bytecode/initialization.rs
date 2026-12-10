@@ -109,24 +109,34 @@ pub(crate) fn initialized_before_reads(
         superinstructions,
         uninitialized_at_entry,
     };
+    sweep_to_fixpoint(&inputs, &mut maybe_uninitialized, &mut proven, words);
+    proven
+}
+
+/// Sweeps every block of `inputs` until a sweep changes no block's states.
+fn sweep_to_fixpoint(
+    inputs: &SweepInputs<'_>,
+    maybe_uninitialized: &mut crate::bitset::BitRows,
+    proven: &mut BitSet,
+    words: usize,
+) {
     let mut state = vec![0; words];
     let mut abrupt = vec![0; words];
     let mut changed = true;
     while changed {
         changed = false;
-        for (block, &start) in blocks.starts.iter().enumerate() {
+        for (block, &start) in inputs.blocks.starts.iter().enumerate() {
             changed |= sweep_block(
-                &inputs,
+                inputs,
                 block,
                 start,
-                &mut maybe_uninitialized,
-                &mut proven,
+                maybe_uninitialized,
+                proven,
                 &mut state,
                 &mut abrupt,
             );
         }
     }
-    proven
 }
 
 /// The read-only facts of one sweep over a function's blocks.

@@ -318,6 +318,5 @@ fn shared_osr_append_growth_preserves_key_effects_and_rejected_receivers() {
 }
 
 /// The program of the hole-filling append test.
-
 #[path = "osr_array_growth/fills_and_windows.rs"]
 mod fills_and_windows;

@@ -233,22 +233,9 @@ impl FunctionCompiler<'_, '_> {
     ) {
         match reference {
             AssignmentReference::Abrupt(_) => {}
-            AssignmentReference::Name {
-                atom,
-                environment: Some(environment),
-            } => {
-                self.emit(
-                    Op::StoreResolvedName,
-                    value,
-                    environment,
-                    u16::from(self.strict),
-                    atom,
-                );
+            AssignmentReference::Name { atom, environment } => {
+                self.store_name_reference(atom, environment, value)
             }
-            AssignmentReference::Name {
-                atom,
-                environment: None,
-            } => self.store_atom(atom, value),
             AssignmentReference::ThisField(atom) => {
                 let site = self.owner.cache_site();
                 self.emit_set_this_field(value, site, atom);
@@ -275,6 +262,23 @@ impl FunctionCompiler<'_, '_> {
             AssignmentReference::Index { object, key } => {
                 self.emit(Op::SetIndex, value, object, key, u32::from(self.strict));
             }
+        }
+    }
+
+    /// Stores into the binding `atom`: through the resolved `environment` when the name resolves
+    /// at run time, otherwise as an ordinary name.
+    fn store_name_reference(&mut self, atom: Atom, environment: Option<Register>, value: Register) {
+        match environment {
+            Some(environment) => {
+                self.emit(
+                    Op::StoreResolvedName,
+                    value,
+                    environment,
+                    u16::from(self.strict),
+                    atom,
+                );
+            }
+            None => self.store_atom(atom, value),
         }
     }
 

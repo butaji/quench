@@ -1,143 +1,12 @@
 use super::*;
-use oxc_ast_visit::{Visit, walk};
-use oxc_syntax::scope::ScopeFlags;
+mod closure_finder;
+pub(super) use closure_finder::for_loop_may_capture_bindings;
+use closure_finder::iteration_may_capture_bindings;
 
 mod abrupt;
 mod left;
 
 use left::iteration_key_name;
-
-/// Finds whether a loop may make a closure that outlives the iteration it captured, so the
-/// loop's bindings need a copy of the environment per iteration (`CloneEnv`). A closure that is
-/// the initial value of a `let` or `const` declared in the loop's body, whose binding is only
-/// ever called (`Function::prototype_unobservable`), and that makes no closure itself, dies with
-/// its iteration in strict code: the binding is the value's only home and is out of scope at the
-/// next iteration, and no legacy `caller` hands it out. It reads the iteration's bindings while
-/// they are current, so it needs no copy.
-struct IterationClosureFinder<'s> {
-    found: bool,
-    /// The closures that may die with their iteration (`Compiler::prototype_unobservable`),
-    /// none in sloppy code.
-    call_only: Option<&'s FxHashSet<u32>>,
-    /// Inside the loop's head, whose bindings each iteration copies: any closure there counts.
-    head: bool,
-}
-
-impl<'s> IterationClosureFinder<'s> {
-    fn new(call_only: Option<&'s FxHashSet<u32>>) -> Self {
-        Self {
-            found: false,
-            call_only,
-            head: true,
-        }
-    }
-
-    fn body(&mut self, body: &Statement<'_>) {
-        self.head = false;
-        self.visit_statement(body);
-        self.head = true;
-    }
-
-    /// Whether `value`, a declarator's initial value, is a closure that dies with its iteration.
-    fn dies_with_iteration(&self, value: &Expression<'_>) -> bool {
-        let Some(call_only) = self.call_only else {
-            return false;
-        };
-        // Its body makes no closure (nor evaluates code that could): visited as a loop's whole
-        // head, any closure inside it counts.
-        let mut inner = IterationClosureFinder::new(None);
-        match value.without_parentheses() {
-            Expression::FunctionExpression(function)
-                if call_only.contains(&function.span.start) =>
-            {
-                inner.visit_formal_parameters(&function.params);
-                if let Some(body) = &function.body {
-                    inner.visit_function_body(body);
-                }
-            }
-            Expression::ArrowFunctionExpression(arrow) if call_only.contains(&arrow.span.start) => {
-                inner.visit_formal_parameters(&arrow.params);
-                inner.visit_arrow_function_body(&arrow.body);
-            }
-            _ => return false,
-        }
-        !inner.found
-    }
-}
-
-impl<'a> Visit<'a> for IterationClosureFinder<'_> {
-    fn visit_function(&mut self, _: &oxc_ast::ast::Function<'a>, _: ScopeFlags) {
-        self.found = true;
-    }
-
-    fn visit_arrow_function_expression(&mut self, _: &oxc_ast::ast::ArrowFunctionExpression<'a>) {
-        self.found = true;
-    }
-
-    fn visit_class(&mut self, _: &oxc_ast::ast::Class<'a>) {
-        self.found = true;
-    }
-
-    fn visit_variable_declaration(&mut self, it: &oxc_ast::ast::VariableDeclaration<'a>) {
-        let lexical = matches!(
-            it.kind,
-            VariableDeclarationKind::Let | VariableDeclarationKind::Const
-        );
-        for declarator in &it.declarations {
-            let plain = matches!(
-                declarator.id,
-                oxc_ast::ast::BindingPattern::BindingIdentifier(_)
-            );
-            match &declarator.init {
-                Some(init) if !self.head && lexical && plain && self.dies_with_iteration(init) => {}
-                _ => self.visit_variable_declarator(declarator),
-            }
-        }
-    }
-
-    fn visit_call_expression(&mut self, call: &oxc_ast::ast::CallExpression<'a>) {
-        if super::super::early::is_direct_eval_call(call) {
-            self.found = true;
-        } else {
-            walk::walk_call_expression(self, call);
-        }
-    }
-}
-
-fn iteration_may_capture_bindings(
-    left: &ForStatementLeft<'_>,
-    right: &Expression<'_>,
-    body: &Statement<'_>,
-    call_only: Option<&FxHashSet<u32>>,
-) -> bool {
-    let mut finder = IterationClosureFinder::new(call_only);
-    if let ForStatementLeft::VariableDeclaration(declaration) = left {
-        finder.visit_variable_declaration(declaration);
-    }
-    finder.visit_expression(right);
-    finder.body(body);
-    finder.found
-}
-
-/// Whether a `for (let ...; test; update) body` loop may make a closure that outlives the
-/// iteration it captured (`IterationClosureFinder`).
-pub(super) fn for_loop_may_capture_bindings(
-    item: &ForStatement<'_>,
-    call_only: Option<&FxHashSet<u32>>,
-) -> bool {
-    let mut finder = IterationClosureFinder::new(call_only);
-    if let Some(init) = &item.init {
-        finder.visit_for_statement_init(init);
-    }
-    if let Some(test) = &item.test {
-        finder.visit_expression(test);
-    }
-    if let Some(update) = &item.update {
-        finder.visit_expression(update);
-    }
-    finder.body(&item.body);
-    finder.found
-}
 
 impl FunctionCompiler<'_, '_> {
     /// The closures that may die with their iteration (`IterationClosureFinder`): in strict code
@@ -259,11 +128,7 @@ impl FunctionCompiler<'_, '_> {
         let key = self.reg();
         let end_edge = self.emit(Op::ForInNext, key, state, 0, 0);
         self.push_control(ControlKind::Loop, label);
-        let cloned = (clone_environment
-            && matches!(left, ForStatementLeft::VariableDeclaration(declaration)
-                if declaration.kind != VariableDeclarationKind::Var))
-        .then(|| self.clone_lexical_environment())
-        .flatten();
+        let cloned = self.iteration_environment_clone(left, clone_environment);
         self.bind_iteration_left(left, key);
         let enumerated = self.push_enumeration(left, listed, state_atom);
         self.iteration_body(body, cloned);
@@ -301,6 +166,20 @@ impl FunctionCompiler<'_, '_> {
         enumerated
     }
 
+    /// The environment copy each iteration of `left`'s loop takes, when the loop may capture its
+    /// lexical bindings (`clone_lexical_environment`).
+    fn iteration_environment_clone(
+        &mut self,
+        left: &ForStatementLeft<'_>,
+        clone_environment: bool,
+    ) -> Option<usize> {
+        (clone_environment
+            && matches!(left, ForStatementLeft::VariableDeclaration(declaration)
+                if declaration.kind != VariableDeclarationKind::Var))
+        .then(|| self.clone_lexical_environment())
+        .flatten()
+    }
+
     fn for_iterable(
         &mut self,
         left: &ForStatementLeft<'_>,
@@ -310,6 +189,16 @@ impl FunctionCompiler<'_, '_> {
         clone_environment: bool,
         label: Option<Atom>,
     ) {
+        let (iterator_atom, next_method_atom) = self.open_for_of_iterator(source, await_values);
+        let head = self.code.len() as u32;
+        let step = self.for_of_step(iterator_atom, next_method_atom, left, await_values);
+        let control = self.for_of_iteration(left, body, &step, clone_environment, label);
+        self.finish_for_of(control, &step, head);
+    }
+
+    /// Makes the iterator of `source` (`GetAsyncIterator` when awaiting, else `GetIterator`) and
+    /// keeps it and its `next` method in hidden locals, which the locals' atoms name.
+    fn open_for_of_iterator(&mut self, source: Register, await_values: bool) -> (Atom, Atom) {
         let iterator_atom = self.frame_temporary("for-of-iterator");
         let iterator = self.reg();
         self.emit(
@@ -337,7 +226,18 @@ impl FunctionCompiler<'_, '_> {
         );
         let next_method_atom = self.frame_temporary("for-of-next-method");
         self.store_atom(next_method_atom, next_method);
-        let head = self.code.len() as u32;
+        (iterator_atom, next_method_atom)
+    }
+
+    /// One step of the loop: calls `next` (awaiting its result for `for await`), requires an
+    /// object result and reads its `done`, and when the step is not done reads its `value`.
+    fn for_of_step(
+        &mut self,
+        iterator_atom: Atom,
+        next_method_atom: Atom,
+        left: &ForStatementLeft<'_>,
+        await_values: bool,
+    ) -> ForOfStep {
         let iterator = self.load_atom(iterator_atom);
         let next_method = self.load_atom(next_method_atom);
         let mut result = self.reg();
@@ -349,81 +249,101 @@ impl FunctionCompiler<'_, '_> {
         }
         let pattern_only = u16::from(!await_values && Self::value_only_to_array_pattern(left));
         self.emit(Op::RequireIteratorResult, pattern_only, result, 0, 0);
-        let done = self.reg();
-        let done_atom = self.owner.atom("done");
-        let done_cache = self.owner.cache_site();
-        self.emit(
-            Op::GetField,
-            done,
-            FieldBase::register(result).0,
-            done_cache,
-            done_atom,
-        );
+        let done = self.load_result_field(result, "done");
         let body_edge = self.emit(Op::JumpFalse, done, 0, 0, 0);
         let end_edge = self.emit(Op::Jump, 0, 0, 0, 0);
         self.patch(body_edge);
-        let value = self.reg();
-        let value_atom = self.owner.atom("value");
-        let value_cache = self.owner.cache_site();
+        let value = self.load_result_field(result, "value");
+        ForOfStep {
+            iterator_atom,
+            iterator,
+            done,
+            value,
+            await_values,
+            end_edge,
+        }
+    }
+
+    /// Reads the field `name` of the iterator result in `result` into a fresh register.
+    fn load_result_field(&mut self, result: Register, name: &str) -> Register {
+        let dst = self.reg();
+        let atom = self.owner.atom(name);
+        let cache = self.owner.cache_site();
         self.emit(
             Op::GetField,
-            value,
+            dst,
             FieldBase::register(result).0,
-            value_cache,
-            value_atom,
+            cache,
+            atom,
         );
+        dst
+    }
+
+    /// The body of one iteration, bound to the step's value, under the iterator cleanup record
+    /// that covers it and, for a `using` head, its disposal. Returns the loop's control target.
+    fn for_of_iteration(
+        &mut self,
+        left: &ForStatementLeft<'_>,
+        body: &Statement<'_>,
+        step: &ForOfStep,
+        clone_environment: bool,
+        label: Option<Atom>,
+    ) -> ControlTarget {
         let iteration_body_start = self.code.len() as u32;
-        self.emit(Op::IteratorCleanupPush, iterator, done, 0, 0);
-        let using_iteration = match left {
-            ForStatementLeft::VariableDeclaration(declaration)
-                if super::disposal::disposes(declaration.kind) =>
-            {
-                Some(declaration.kind)
-            }
-            _ => None,
-        };
+        self.emit(Op::IteratorCleanupPush, step.iterator, step.done, 0, 0);
         self.iterator_closures.push(IteratorClosure {
-            iterator: iterator_atom,
-            asynchronous: await_values,
+            iterator: step.iterator_atom,
+            asynchronous: step.await_values,
             control_depth: self.controls.len(),
         });
         self.push_control(ControlKind::Loop, label);
-        let disposal_error = using_iteration.map(|_| {
-            self.push_disposal_scope();
-            self.push_disposal_context();
-            self.frame_temporary("for-of-using-error")
-        });
-        let cloned = (clone_environment
-            && matches!(
-                left,
-                ForStatementLeft::VariableDeclaration(declaration)
-                    if declaration.kind != VariableDeclarationKind::Var
-            ))
-        .then(|| self.clone_lexical_environment())
-        .flatten();
+        let disposal_error = self.open_for_of_disposal(left);
+        let cloned = self.iteration_environment_clone(left, clone_environment);
         // The iterator cleanup record reads `iterator` and `done` until the body ends.
         self.with_registers_held(|compiler| {
-            compiler.bind_iteration_left(left, value);
+            compiler.bind_iteration_left(left, step.value);
             compiler.iteration_body(body, cloned);
         });
         if let Some(error) = disposal_error {
-            let end = self.code.len() as u32;
-            let context = self
-                .finally_contexts
-                .pop()
-                .expect("iteration disposal context");
-            self.emit_disposal_scope_exit(iteration_body_start, end, error, Some(context));
-            self.pop_disposal_scope();
+            self.close_for_of_disposal(error, iteration_body_start);
         }
         let iteration_body_end = self.code.len() as u32;
         self.emit_iterator_close_on_abrupt(
-            iterator_atom,
+            step.iterator_atom,
             iteration_body_start,
             iteration_body_end,
-            await_values,
+            step.await_values,
         );
-        let control = self.controls.pop().unwrap();
         self.iterator_closures.pop();
+        self.controls.pop().unwrap()
+    }
+
+    /// Opens the disposal scope and context of a `using` loop head, returning the hidden local
+    /// its error is caught in; `None` for any other head.
+    fn open_for_of_disposal(&mut self, left: &ForStatementLeft<'_>) -> Option<Atom> {
+        let using = matches!(left, ForStatementLeft::VariableDeclaration(declaration)
+            if super::disposal::disposes(declaration.kind));
+        using.then(|| {
+            self.push_disposal_scope();
+            self.push_disposal_context();
+            self.frame_temporary("for-of-using-error")
+        })
+    }
+
+    /// Ends the disposal of a `using` loop body that began at `start`, whose error is in `error`.
+    fn close_for_of_disposal(&mut self, error: Atom, start: u32) {
+        let end = self.code.len() as u32;
+        let context = self
+            .finally_contexts
+            .pop()
+            .expect("iteration disposal context");
+        self.emit_disposal_scope_exit(start, end, error, Some(context));
+        self.pop_disposal_scope();
+    }
+
+    /// The loop's exits: continues and the normal end run the iteration cleanup, breaks run the
+    /// break cleanup and close the iterator, and the step jumps back to `head`.
+    fn finish_for_of(&mut self, control: ControlTarget, step: &ForOfStep, head: u32) {
         let iteration_cleanup = self.code.len() as u32;
         self.patch_edges(&control.continues, iteration_cleanup);
         self.emit(Op::IteratorCleanupPop, 0, 0, 0, 0);
@@ -438,15 +358,26 @@ impl FunctionCompiler<'_, '_> {
         self.emit(Op::Jump, 0, 0, 0, head);
         let close = self.code.len() as u32;
         self.patch_instruction(break_close, close);
-        let iterator = self.load_atom(iterator_atom);
+        let iterator = self.load_atom(step.iterator_atom);
         let close_fn = self.load_name(crate::bytecode::ITERATOR_CLOSE_BINDING);
         let ignored = self.reg();
         self.emit(Op::Call, ignored, close_fn, iterator, 0);
-        if await_values {
+        if step.await_values {
             let awaited = self.reg();
             self.emit(Op::Await, awaited, ignored, 0, 0);
         }
         let end = self.code.len() as u32;
-        self.patch_to(end_edge, end);
+        self.patch_to(step.end_edge, end);
     }
+}
+
+/// One step of a `for (... of ...)` loop: the iterator and its `done` and `value` registers, and
+/// the edge that leaves the loop once the iterator is done.
+struct ForOfStep {
+    iterator_atom: Atom,
+    iterator: Register,
+    done: Register,
+    value: Register,
+    await_values: bool,
+    end_edge: usize,
 }

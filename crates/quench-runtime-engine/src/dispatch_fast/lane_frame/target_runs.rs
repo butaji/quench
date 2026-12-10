@@ -5,8 +5,8 @@ use super::*;
 /// The bits of a target run's back edge record's `mode` holding its test's code (`target_comparison`; written by `target_test_word`).
 pub(crate) const TARGET_TEST_SHIFT: u32 = 2;
 const _: () = assert!(
-    quench_runtime::staged::MODE_DEAD_FIRST | quench_runtime::staged::MODE_BACKWARD
-        < 1 << TARGET_TEST_SHIFT
+    quench_runtime::staged::MODE_DEAD_FIRST < 1 << TARGET_TEST_SHIFT
+        && quench_runtime::staged::MODE_BACKWARD < 1 << TARGET_TEST_SHIFT
         && 16 << TARGET_TEST_SHIFT <= quench_runtime::staged::raw_bit(0)
 );
 /// The comparisons a target run's test may fix at install (`target_comparison`), in code order.

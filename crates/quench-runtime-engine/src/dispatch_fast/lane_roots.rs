@@ -79,7 +79,7 @@ impl LaneRoot {
     /// empty stack. Nothing reads it: that frame enters as the general loop's entry frame, which
     /// no pending call names (`Completion::ResumesJob`).
     pub(crate) fn caller_of_first(self, frames: usize) -> usize {
-        self.frame().unwrap_or(frames.wrapping_sub(1))
+        self.frame().unwrap_or_else(|| frames.wrapping_sub(1))
     }
 }
 
@@ -132,7 +132,7 @@ impl Vm {
             .lane
             .deferred
             .map(|call| call.cx)
-            .or(self.lane.native.map(|call| call.cx));
+            .or_else(|| self.lane.native.map(|call| call.cx));
         // SAFETY: a native call's lane runs, so its context lives.
         cx.map_or([Value::UNDEFINED; INNERMOST_STATE_LEN], |cx| unsafe {
             let cx = cx.cast::<LaneContext>();

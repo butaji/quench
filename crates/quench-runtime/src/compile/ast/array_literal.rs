@@ -134,38 +134,38 @@ impl FunctionCompiler<'_, '_> {
         let element_temporaries = self.next_reg;
         let mut holes = 0u32;
         for (index, element) in elements.iter().enumerate() {
-            let (value, spread) = match *element {
+            let (expression, spread) = match *element {
                 AccumulatedElement::Hole => {
                     holes += u32::from(index >= prefix);
                     continue;
                 }
-                AccumulatedElement::Value(expression) => (self.expression(expression), false),
-                AccumulatedElement::Spread(source) => (self.expression(source), true),
+                AccumulatedElement::Value(expression) => (expression, false),
+                AccumulatedElement::Spread(source) => (source, true),
             };
+            let value = self.expression(expression);
             if index < prefix {
                 self.emit(Op::DefineArrayElement, value, dst, 0, index as u32);
             } else {
-                self.emit(
-                    Op::AppendArray,
-                    dst,
-                    crate::bytecode::encode_optional_register(Some(value)),
-                    u16::from(spread),
-                    holes,
-                );
+                self.append_array(dst, Some(value), spread, holes);
                 holes = 0;
             }
             self.next_reg = element_temporaries;
         }
         if holes > 0 {
-            self.emit(
-                Op::AppendArray,
-                dst,
-                crate::bytecode::encode_optional_register(None),
-                u16::from(false),
-                holes,
-            );
+            self.append_array(dst, None, false, holes);
         }
         dst
+    }
+
+    /// Appends `value` (or `holes` holes when it is `None`) to the array in `dst`.
+    fn append_array(&mut self, dst: Register, value: Option<Register>, spread: bool, holes: u32) {
+        self.emit(
+            Op::AppendArray,
+            dst,
+            crate::bytecode::encode_optional_register(value),
+            u16::from(spread),
+            holes,
+        );
     }
 }
 

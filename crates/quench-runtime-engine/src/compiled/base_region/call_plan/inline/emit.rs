@@ -96,8 +96,8 @@ impl Emitter<'_> {
         };
         let (left, right) = (renamed.operand_b(), renamed.operand_c());
         let source = nullish(right)
-            .and(left.register_index())
-            .or_else(|| nullish(left).and(right.register_index()))?;
+            .and_then(|_| left.register_index())
+            .or_else(|| nullish(left).and_then(|_| right.register_index()))?;
         let (strict, negated) =
             quench_runtime::vm::operations::equality_operator(renamed.binary_operator_field())?;
         let kind = if negated {

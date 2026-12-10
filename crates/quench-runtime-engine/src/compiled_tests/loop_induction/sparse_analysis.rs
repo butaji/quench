@@ -43,8 +43,8 @@ fn sparse_state(dense: &[Slot]) -> AnalysisState {
 }
 
 /// Checks that joining two sparse states matches the dense per-register join and reports change.
-fn assert_sparse_join_matches_dense(left: &Vec<Slot>, right: &Vec<Slot>) {
-    let mut expected = left.clone();
+fn assert_sparse_join_matches_dense(left: &[Slot], right: &[Slot]) {
+    let mut expected = left.to_vec();
     let mut changed = false;
     for (slot, incoming) in expected.iter_mut().zip(right) {
         let joined = slot.join(*incoming);

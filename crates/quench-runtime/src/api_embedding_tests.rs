@@ -17,6 +17,54 @@ fn property(runtime: &mut Runtime<TestHost>, object: RootId, name: &str) -> Root
     result
 }
 
+/// Every rooted call that takes `invalid` as an argument, with `invalid` in each position.
+fn invalid_root_errors(
+    runtime: &mut Runtime<TestHost>,
+    invalid: RootId,
+    roots: [RootId; 5],
+) -> Vec<RootedError> {
+    let [target, key, callback, receiver, replacement] = roots;
+    vec![
+        runtime.get_property_rooted(invalid, key).unwrap_err(),
+        runtime.get_property_rooted(target, invalid).unwrap_err(),
+        runtime.subtract_rooted(invalid, key).unwrap_err(),
+        runtime.subtract_rooted(key, invalid).unwrap_err(),
+        runtime.call_rooted(invalid, receiver, &[]).unwrap_err(),
+        runtime.call_rooted(callback, invalid, &[]).unwrap_err(),
+        runtime
+            .call_rooted(callback, receiver, &[replacement, invalid])
+            .unwrap_err(),
+        runtime
+            .construct_rooted(invalid, callback, &[])
+            .unwrap_err(),
+        runtime
+            .construct_rooted(callback, invalid, &[])
+            .unwrap_err(),
+        runtime
+            .construct_rooted(callback, callback, &[replacement, invalid])
+            .unwrap_err(),
+        runtime
+            .set_property_rooted(invalid, key, replacement, target)
+            .unwrap_err(),
+        runtime
+            .set_property_rooted(target, invalid, replacement, target)
+            .unwrap_err(),
+        runtime
+            .set_property_rooted(target, key, invalid, target)
+            .unwrap_err(),
+        runtime
+            .set_property_rooted(target, key, replacement, invalid)
+            .unwrap_err(),
+    ]
+}
+
+/// Every root in `roots` is released, so the program's collection frees it.
+fn assert_roots_dead(runtime: &Runtime<TestHost>, roots: &[RootId]) {
+    for &root in roots {
+        assert!(!runtime.root_is_live(root));
+    }
+}
+
 #[test]
 fn invalid_inputs_are_rejected_before_guest_effects() {
     let (mut runtime, _, host) = initialized(
@@ -37,38 +85,8 @@ fn invalid_inputs_are_rejected_before_guest_effects() {
     assert_ne!(stale, replacement);
 
     for invalid in [foreign, stale] {
-        for error in [
-            runtime.get_property_rooted(invalid, key).unwrap_err(),
-            runtime.get_property_rooted(target, invalid).unwrap_err(),
-            runtime.subtract_rooted(invalid, key).unwrap_err(),
-            runtime.subtract_rooted(key, invalid).unwrap_err(),
-            runtime.call_rooted(invalid, receiver, &[]).unwrap_err(),
-            runtime.call_rooted(callback, invalid, &[]).unwrap_err(),
-            runtime
-                .call_rooted(callback, receiver, &[replacement, invalid])
-                .unwrap_err(),
-            runtime
-                .construct_rooted(invalid, callback, &[])
-                .unwrap_err(),
-            runtime
-                .construct_rooted(callback, invalid, &[])
-                .unwrap_err(),
-            runtime
-                .construct_rooted(callback, callback, &[replacement, invalid])
-                .unwrap_err(),
-            runtime
-                .set_property_rooted(invalid, key, replacement, target)
-                .unwrap_err(),
-            runtime
-                .set_property_rooted(target, invalid, replacement, target)
-                .unwrap_err(),
-            runtime
-                .set_property_rooted(target, key, invalid, target)
-                .unwrap_err(),
-            runtime
-                .set_property_rooted(target, key, replacement, invalid)
-                .unwrap_err(),
-        ] {
+        let roots = [target, key, callback, receiver, replacement];
+        for error in invalid_root_errors(&mut runtime, invalid, roots) {
             assert!(error.exception.is_none());
             assert_eq!(error.to_string(), "released or foreign embedding root");
         }
@@ -86,6 +104,18 @@ fn invalid_inputs_are_rejected_before_guest_effects() {
         host.lines().as_slice(),
         ["key", "get", "key", "set", "call"]
     );
+}
+
+/// Each of `roots` keeps a `payload` property that holds the value of `payload`.
+fn assert_payloads_retained(runtime: &mut Runtime<TestHost>, roots: [RootId; 2], payload: RootId) {
+    for root in roots {
+        let retained_payload = property(runtime, root, "payload");
+        assert_eq!(
+            runtime.rooted_value(retained_payload),
+            runtime.rooted_value(payload)
+        );
+        assert!(runtime.release_root(retained_payload));
+    }
 }
 
 #[test]
@@ -108,27 +138,21 @@ fn constructed_results_and_exceptions_retain_dynamic_program_ownership() {
     let exception = error.exception.unwrap();
     runtime.collect(&program).unwrap();
     assert!(runtime.root_is_live(ordinary));
-    for root in [instance, exception] {
-        let retained_payload = property(&mut runtime, root, "payload");
-        assert_eq!(
-            runtime.rooted_value(retained_payload),
-            runtime.rooted_value(payload)
-        );
-        assert!(runtime.release_root(retained_payload));
-    }
+    assert_payloads_retained(&mut runtime, [instance, exception], payload);
     assert_eq!(runtime.rooted_value(exception), error.error.thrown_value());
     runtime.execute(&program).unwrap();
-    for root in [
-        ordinary,
-        instance,
-        exception,
-        payload,
-        target,
-        constructor,
-        throwing,
-    ] {
-        assert!(!runtime.root_is_live(root));
-    }
+    assert_roots_dead(
+        &runtime,
+        &[
+            ordinary,
+            instance,
+            exception,
+            payload,
+            target,
+            constructor,
+            throwing,
+        ],
+    );
 }
 
 #[test]
@@ -159,6 +183,15 @@ fn host_property_writes_preserve_receiver_roots_and_thrown_values() {
     assert_eq!(runtime.rooted_value(saved), Some(expected));
     let target_saved = property(&mut runtime, target, "saved");
     assert_eq!(runtime.rooted_value(target_saved), Some(Value::UNDEFINED));
+    thrown_host_input_is_retained(&mut runtime, &program, [rejecting, key, receiver, refused]);
+}
+
+/// A host write whose setter throws keeps the thrown payload, and the input it carried, alive.
+fn thrown_host_input_is_retained(
+    runtime: &mut Runtime<TestHost>,
+    program: &ResidualProgram,
+    [rejecting, key, receiver, refused]: [RootId; 4],
+) {
     let input = runtime.string_rooted("thrown host input");
     let expected = runtime.rooted_value(input).unwrap();
     let error = runtime
@@ -166,8 +199,8 @@ fn host_property_writes_preserve_receiver_roots_and_thrown_values() {
         .unwrap_err();
     let exception = error.exception.unwrap();
     assert!(runtime.release_root(input));
-    runtime.collect(&program).unwrap();
-    let payload = property(&mut runtime, exception, "payload");
+    runtime.collect(program).unwrap();
+    let payload = property(runtime, exception, "payload");
     assert_eq!(runtime.rooted_value(payload), Some(expected));
     assert_eq!(runtime.rooted_value(exception), error.error.thrown_value());
     assert!(
@@ -284,11 +317,8 @@ fn host_calls_use_callable_program_ownership_and_restore_the_realm() {
     }
 }
 
-#[test]
-fn initialization_and_reset_bound_embedding_roots() {
-    let mut runtime = Runtime::new(TestHost::default().with_test262());
-    assert!(runtime.global_root().is_err());
-    let pre_execution = runtime.string_rooted("before initialization");
+/// Rooted calls made before `execute` fail as uninitialized, with no guest exception.
+fn assert_uninitialized_calls_fail(runtime: &mut Runtime<TestHost>, pre_execution: RootId) {
     let undefined = runtime.root(Value::UNDEFINED);
     for result in [
         runtime.get_property_rooted(undefined, pre_execution),
@@ -303,6 +333,14 @@ fn initialization_and_reset_bound_embedding_roots() {
         .unwrap_err();
     assert_eq!(error.to_string(), "runtime is not initialized");
     assert!(error.exception.is_none());
+}
+
+#[test]
+fn initialization_and_reset_bound_embedding_roots() {
+    let mut runtime = Runtime::new(TestHost::default().with_test262());
+    assert!(runtime.global_root().is_err());
+    let pre_execution = runtime.string_rooted("before initialization");
+    assert_uninitialized_calls_fail(&mut runtime, pre_execution);
     let program = Engine::specialize("var callback = function() {};", "reset.js").unwrap();
     runtime.execute(&program).unwrap();
     assert!(!runtime.root_is_live(pre_execution));
@@ -313,9 +351,7 @@ fn initialization_and_reset_bound_embedding_roots() {
     let length = property(&mut runtime, key, "length");
     assert_eq!(runtime.rooted_value(length), Some(Value::number(3.0)));
     runtime.execute(&program).unwrap();
-    for root in [global, callback, key, length] {
-        assert!(!runtime.root_is_live(root));
-    }
+    assert_roots_dead(&runtime, &[global, callback, key, length]);
     let receiver = runtime.root(Value::UNDEFINED);
     assert!(
         runtime

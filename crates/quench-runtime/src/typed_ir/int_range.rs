@@ -225,6 +225,11 @@ mod tests {
 
     #[test]
     fn signed_width_encloses_bitwise_results_across_zero_and_word_boundaries() {
+        assert_small_ranges_enclose_bitwise_results();
+        assert_signed_width_ranges_enclose_bitwise_results();
+    }
+
+    fn assert_small_ranges_enclose_bitwise_results() {
         for a in -4..=4 {
             for b in a..=4 {
                 for c in -4..=4 {
@@ -242,6 +247,9 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn assert_signed_width_ranges_enclose_bitwise_results() {
         for width in 1..=i32::BITS {
             let half = 1_i64 << (width - 1);
             let range = IntRange::bounds(-half, half - 1).unwrap();

@@ -370,7 +370,7 @@ fn trace_lanes(program: &ResidualProgram, functions: &[AotFunction]) {
         }
     }
     let mut by_op: Vec<_> = by_op.into_iter().collect();
-    by_op.sort_by(|a, b| b.1.cmp(&a.1));
+    by_op.sort_by_key(|entry| std::cmp::Reverse(entry.1));
     eprintln!(
         "aot-lanes: {} leaves by opcode: {by_op:?}",
         program.source_name
