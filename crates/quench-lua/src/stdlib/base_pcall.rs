@@ -32,7 +32,7 @@ end
         let factory = cx.instantiate_program(ip_prog)?;
         let undef = cx.undefined();
         let aux = cx.call_rooted(factory, undef, &[])?;
-        let ki = cx.string_rooted("\0__qlua_ipairs_next");
+        let ki = cx.string_rooted("\0host:qlua_ipairs_next");
         cx.raw_set(globals, ki, aux)?;
     }
     Ok(())
@@ -161,7 +161,7 @@ fn build_pcall_closure(cx: &mut NativeContext<'_>) -> Result<RootId, RootedError
 
 fn emit_pcall_body(b: &mut ProgramBuilder, c: &mut Vec<Instr>, w: &mut Vec<WideInstruction>) {
     let (cu, ct, cf) = (b.const_undefined(), b.const_bool(true), b.const_bool(false));
-    let (a_ret, a_ret_tail) = (b.intern("\0__qlua_ret"), b.intern("\0__qlua_ret_tail"));
+    let (a_ret, a_ret_tail) = (b.intern("\0host:qlua_ret"), b.intern("\0host:qlua_ret_tail"));
     let (s1, s2) = (b.next_cache_site(), b.next_cache_site());
     push_ins(c, w, Op::LoadLocal, REG_CALLEE, 0, 0, 0);
     push_ins(c, w, Op::LoadConst, REG_THIS, 0, 0, cu);
@@ -215,7 +215,7 @@ fn build_xpcall_closure(cx: &mut NativeContext<'_>) -> Result<RootId, RootedErro
 fn emit_xpcall_body(b: &mut ProgramBuilder, c: &mut Vec<Instr>, w: &mut Vec<WideInstruction>) {
     let (cu, ct, cf) = (b.const_undefined(), b.const_bool(true), b.const_bool(false));
     let cerr = b.const_str("error in error handling");
-    let (a_ret, a_ret_tail) = (b.intern("\0__qlua_ret"), b.intern("\0__qlua_ret_tail"));
+    let (a_ret, a_ret_tail) = (b.intern("\0host:qlua_ret"), b.intern("\0host:qlua_ret_tail"));
     let (s1, s2, s3) = (b.next_cache_site(), b.next_cache_site(), b.next_cache_site());
     push_ins(c, w, Op::LoadLocal, REG_CALLEE, 0, 0, 0);
     push_ins(c, w, Op::LoadConst, REG_THIS, 0, 0, cu);

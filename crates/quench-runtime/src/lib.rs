@@ -168,8 +168,9 @@ pub use heap::{
     double_word, double_write_run, memory_mix_has, word_read_run, word_stores_present,
 };
 pub use host::{
-    CapabilityId, Host, HostContext, HostExecutionContext, HostGlobal, ModuleLoadError,
-    ModuleLoadErrorKind, ModuleSource, SystemHost, WasmFrontend, WasmHostFunctionId, WasmHostValue,
+    CapabilityId, Host, HostContext, HostExecutionContext, HostGlobal, HostIntrinsic,
+    ModuleLoadError, ModuleLoadErrorKind, ModuleSource, SystemHost, WasmFrontend,
+    WasmHostFunctionId, WasmHostValue,
 };
 #[cfg(any(feature = "profile-memory", feature = "profile-allocator"))]
 pub use memory_edge::report_allocator_memory;

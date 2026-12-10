@@ -8,13 +8,13 @@ use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 pub(crate) fn install_table_and_coroutine(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
     let tbl = cx.create_indexed_table(0, true);
     for &(pub_name, host_name) in &[
-        ("insert", "\0__qlua_tbl_insert"),
-        ("remove", "\0__qlua_tbl_remove"),
-        ("concat", "\0__qlua_tbl_concat"),
-        ("sort", "\0__qlua_tbl_sort"),
-        ("pack", "\0__qlua_tbl_pack"),
-        ("unpack", "\0__qlua_tbl_unpack"),
-        ("move", "\0__qlua_tbl_move"),
+        ("insert", "\0host:qlua_tbl_insert"),
+        ("remove", "\0host:qlua_tbl_remove"),
+        ("concat", "\0host:qlua_tbl_concat"),
+        ("sort", "\0host:qlua_tbl_sort"),
+        ("pack", "\0host:qlua_tbl_pack"),
+        ("unpack", "\0host:qlua_tbl_unpack"),
+        ("move", "\0host:qlua_tbl_move"),
     ] {
         bind_global_to_table(cx, globals, tbl, pub_name, host_name)?;
     }
@@ -23,13 +23,13 @@ pub(crate) fn install_table_and_coroutine(cx: &mut NativeContext<'_>, globals: R
 
     let co = cx.create_indexed_table(0, true);
     for &(pub_name, host_name) in &[
-        ("create", "\0__qlua_co_create"),
-        ("resume", "\0__qlua_co_resume"),
-        ("yield", "\0__qlua_co_yield"),
-        ("status", "\0__qlua_co_status"),
-        ("running", "\0__qlua_co_running"),
-        ("isyieldable", "\0__qlua_co_isyieldable"),
-        ("wrap", "\0__qlua_co_wrap"),
+        ("create", "\0host:qlua_co_create"),
+        ("resume", "\0host:qlua_co_resume"),
+        ("yield", "\0host:qlua_co_yield"),
+        ("status", "\0host:qlua_co_status"),
+        ("running", "\0host:qlua_co_running"),
+        ("isyieldable", "\0host:qlua_co_isyieldable"),
+        ("wrap", "\0host:qlua_co_wrap"),
     ] {
         bind_global_to_table(cx, globals, co, pub_name, host_name)?;
     }

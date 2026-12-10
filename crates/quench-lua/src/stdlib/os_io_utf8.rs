@@ -9,9 +9,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub(crate) fn install_io_os_utf8(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
     let io_tbl = cx.create_indexed_table(0, true);
     for &(k, h) in &[
-        ("write", "\0__qlua_io_write"),
-        ("flush", "\0__qlua_io_flush"),
-        ("read", "\0__qlua_io_read"),
+        ("write", "\0host:qlua_io_write"),
+        ("flush", "\0host:qlua_io_flush"),
+        ("read", "\0host:qlua_io_read"),
     ] {
         bind(cx, globals, io_tbl, k, h)?;
     }
@@ -19,10 +19,10 @@ pub(crate) fn install_io_os_utf8(cx: &mut NativeContext<'_>, globals: RootId) ->
 
     let os_tbl = cx.create_indexed_table(0, true);
     for &(k, h) in &[
-        ("clock", "\0__qlua_os_clock"),
-        ("time", "\0__qlua_os_time"),
-        ("getenv", "\0__qlua_os_getenv"),
-        ("exit", "\0__qlua_os_exit"),
+        ("clock", "\0host:qlua_os_clock"),
+        ("time", "\0host:qlua_os_time"),
+        ("getenv", "\0host:qlua_os_getenv"),
+        ("exit", "\0host:qlua_os_exit"),
     ] {
         bind(cx, globals, os_tbl, k, h)?;
     }
@@ -30,10 +30,10 @@ pub(crate) fn install_io_os_utf8(cx: &mut NativeContext<'_>, globals: RootId) ->
 
     let u8_tbl = cx.create_indexed_table(0, true);
     for &(k, h) in &[
-        ("char", "\0__qlua_utf8_char"),
-        ("len", "\0__qlua_utf8_len"),
-        ("codepoint", "\0__qlua_utf8_codepoint"),
-        ("codes", "\0__qlua_utf8_codes"),
+        ("char", "\0host:qlua_utf8_char"),
+        ("len", "\0host:qlua_utf8_len"),
+        ("codepoint", "\0host:qlua_utf8_codepoint"),
+        ("codes", "\0host:qlua_utf8_codes"),
     ] {
         bind(cx, globals, u8_tbl, k, h)?;
     }
@@ -177,7 +177,7 @@ pub(crate) fn host_utf8_codes(cx: &mut NativeContext<'_>, _this: RootId, args: &
     let s = check_arg(args, cx, "codes", 1)?;
     let _ = extract_lua_bytes(cx, s)?.ok_or_else(|| bad_arg(cx, "codes", 1, "string expected"))?;
     let g = cx.global_object();
-    let k = cx.string_rooted("\0__qlua_utf8_next");
+    let k = cx.string_rooted("\0host:qlua_utf8_next");
     let next_fn = cx.raw_get(g, k);
     let init = cx.exact_int64(0);
     cx.return_multiple(&[next_fn, s, init])

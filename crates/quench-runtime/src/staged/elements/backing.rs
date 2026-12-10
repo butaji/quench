@@ -142,7 +142,7 @@ pub(crate) fn any_backing_element<S: Stage>(
     index: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    use crate::heap::{LEN_FLAGS_MASK, NATIVE_ARRAY_LAYOUT as ARRAY};
+    use crate::heap::{ENCODED_LEN, LEN_FLAGS_MASK, NATIVE_ARRAY_LAYOUT as ARRAY, ORIGIN_ONE_SHIFT};
     let record = guarded_array_record(stage, record_base, base, miss)?;
     let object = stage.add_imm(record, ARRAY.object_offset as u64);
     let inline = super::super::object::inline_storage(stage, object);
@@ -153,13 +153,20 @@ pub(crate) fn any_backing_element<S: Stage>(
         #[inline(always)]
         |stage| {
             let Backing { values, length, .. } = record_backing(stage, record);
-            let encoded = stage.ugt_imm(length, u64::from(!LEN_FLAGS_MASK));
+            let flags = stage.and_imm(length, u64::from(ENCODED_LEN));
+            let encoded = stage.ne_imm(flags, 0u32);
             stage.choose_leaving(
                 encoded,
                 #[inline(always)]
                 |stage| inline_backing::encoded_element(stage, values, length, index, miss),
                 #[inline(always)]
-                |stage| dense_element(stage, values, length, index, miss).map(|(_, value)| value),
+                |stage| {
+                    let shifted = stage.shr_imm(length, ORIGIN_ONE_SHIFT);
+                    let origin = stage.and_imm(shifted, 1u32);
+                    let slot = stage.sub(index, origin);
+                    let count = stage.and_imm(length, u64::from(!LEN_FLAGS_MASK));
+                    dense_element(stage, values, count, slot, miss).map(|(_, value)| value)
+                },
             )
         },
     )

@@ -15,14 +15,14 @@ enum StrArithOp {
 }
 
 const STRING_ARITH_HOOKS: &[(&str, &str)] = &[
-    ("__add", "\0__qlua_str_mm_add"),
-    ("__sub", "\0__qlua_str_mm_sub"),
-    ("__mul", "\0__qlua_str_mm_mul"),
-    ("__div", "\0__qlua_str_mm_div"),
-    ("__idiv", "\0__qlua_str_mm_idiv"),
-    ("__mod", "\0__qlua_str_mm_mod"),
-    ("__pow", "\0__qlua_str_mm_pow"),
-    ("__unm", "\0__qlua_str_mm_unm"),
+    ("__add", "\0host:qlua_str_mm_add"),
+    ("__sub", "\0host:qlua_str_mm_sub"),
+    ("__mul", "\0host:qlua_str_mm_mul"),
+    ("__div", "\0host:qlua_str_mm_div"),
+    ("__idiv", "\0host:qlua_str_mm_idiv"),
+    ("__mod", "\0host:qlua_str_mm_mod"),
+    ("__pow", "\0host:qlua_str_mm_pow"),
+    ("__unm", "\0host:qlua_str_mm_unm"),
 ];
 
 pub(super) fn install_string_arith_mt(

@@ -152,7 +152,7 @@ impl ModuleSource {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct HostExecutionContext(pub u64);
 
-pub use interface::Host;
+pub use interface::{Host, HostIntrinsic};
 
 /// The host's associated functions, taken once when the VM is built for a host type, so the
 /// VM itself names no host type: every row and native in `quench-runtime` is compiled once,

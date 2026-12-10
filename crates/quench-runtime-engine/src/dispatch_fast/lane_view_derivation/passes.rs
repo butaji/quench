@@ -121,7 +121,13 @@ impl<'a, 'live> Lane<'a, 'live> {
             self.facts.constants,
             &mut self.scanned.records,
         );
-        specialize_frame_locals(self.facts.function, &mut self.scanned.records);
+        if !self.facts.wasm {
+            specialize_frame_locals(
+                &self.facts.decoded,
+                self.facts.function,
+                &mut self.scanned.records,
+            );
+        }
         specialize_captures(&mut self.scanned.records);
         // A Wasm view's records take no JavaScript context (`script_handler!`): it has no environment windows.
         self.spec.environment_window = if self.facts.wasm {

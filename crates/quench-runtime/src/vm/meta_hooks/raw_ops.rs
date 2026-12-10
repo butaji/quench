@@ -259,32 +259,55 @@ impl Vm {
     }
 
     fn next_from_shape(&mut self, target: Value, after: Option<Atom>) -> Option<(Value, Value)> {
-        let data = self.object_data(target)?;
-        let entries: Vec<(Atom, usize)> = self
-            .shape_entries(data.shape())
-            .filter_map(|(prop_key, slot)| match prop_key {
-                PropertyKey::String(atom) if !self.is_internal_property_name(atom) => {
-                    Some((atom, slot as usize))
-                }
-                _ => None,
-            })
-            .collect();
-        let mut seen = after.is_none();
-        for (atom, slot) in entries {
-            if !seen {
-                if Some(atom) == after {
-                    seen = true;
-                }
-                continue;
+        let shape = self.object_data(target)?.shape();
+        let start = match after {
+            Some(atom) => {
+                self.shape_lookup_index(shape)
+                    .entry_position(PropertyKey::string(atom))?
+                    + 1
             }
-            let val = self
-                .object_data(target)
-                .and_then(|d| self.slot_data_value(d, slot));
-            if let Some(val) = val.filter(|v| !v.is_undefined()) {
-                return Some((self.atom_string(atom), val));
-            }
+            None => 0,
+        };
+        self.next_from_shape_start(target, shape, start)
+    }
+
+    fn next_from_shape_start(
+        &mut self,
+        target: Value,
+        shape: u32,
+        start: usize,
+    ) -> Option<(Value, Value)> {
+        if let Some((atom, val)) = self.next_live_shape_entry(target, shape, start) {
+            return Some((self.atom_string(atom), val));
         }
         self.object_data(target).and_then(Object::value_key_first)
+    }
+
+    fn next_live_shape_entry(
+        &self,
+        target: Value,
+        shape: u32,
+        start: usize,
+    ) -> Option<(Atom, Value)> {
+        let data = self.object_data(target)?;
+        let entries = &self.shape_lookup_index(shape).entries;
+        for &(prop_key, slot) in entries.get(start..)? {
+            let PropertyKey::String(atom) = prop_key else {
+                continue;
+            };
+            if slot == super::super::shape_lookup::VACANT_SLOT
+                || self.is_internal_property_name(atom)
+            {
+                continue;
+            }
+            if let Some(val) = self
+                .slot_data_value(data, slot as usize)
+                .filter(|v| !v.is_undefined())
+            {
+                return Some((atom, val));
+            }
+        }
+        None
     }
 
     fn next_after_string_key(
@@ -307,12 +330,12 @@ impl Vm {
         target: Value,
         atom: Atom,
     ) -> Option<Option<(Value, Value)>> {
-        let data = self.object_data(target)?;
-        let in_shape = self.shape_entries(data.shape()).any(|(prop_key, _)| {
-            prop_key == PropertyKey::string(atom)
-        });
-        if in_shape {
-            return Some(self.next_from_shape(target, Some(atom)));
+        let shape = self.object_data(target)?.shape();
+        let pos = self
+            .shape_lookup_index(shape)
+            .entry_position(PropertyKey::string(atom));
+        if let Some(pos) = pos {
+            return Some(self.next_from_shape_start(target, shape, pos + 1));
         }
         if let Some(rest) = self.next_after_deleted_shape_atom(target, atom) {
             return Some(rest);

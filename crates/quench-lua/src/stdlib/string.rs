@@ -6,19 +6,19 @@ use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 pub(crate) fn install_string(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
     let tbl = cx.create_indexed_table(0, true);
     for &(pub_name, host_name) in &[
-        ("byte", "\0__qlua_str_byte"),
-        ("char", "\0__qlua_str_char"),
-        ("len", "\0__qlua_str_len"),
-        ("sub", "\0__qlua_str_sub"),
-        ("rep", "\0__qlua_str_rep"),
-        ("reverse", "\0__qlua_str_reverse"),
-        ("lower", "\0__qlua_str_lower"),
-        ("upper", "\0__qlua_str_upper"),
-        ("format", "\0__qlua_str_format"),
-        ("find", "\0__qlua_str_find"),
-        ("match", "\0__qlua_str_match"),
-        ("gmatch", "\0__qlua_str_gmatch"),
-        ("gsub", "\0__qlua_str_gsub"),
+        ("byte", "\0host:qlua_str_byte"),
+        ("char", "\0host:qlua_str_char"),
+        ("len", "\0host:qlua_str_len"),
+        ("sub", "\0host:qlua_str_sub"),
+        ("rep", "\0host:qlua_str_rep"),
+        ("reverse", "\0host:qlua_str_reverse"),
+        ("lower", "\0host:qlua_str_lower"),
+        ("upper", "\0host:qlua_str_upper"),
+        ("format", "\0host:qlua_str_format"),
+        ("find", "\0host:qlua_str_find"),
+        ("match", "\0host:qlua_str_match"),
+        ("gmatch", "\0host:qlua_str_gmatch"),
+        ("gsub", "\0host:qlua_str_gsub"),
     ] {
         let kh = cx.string_rooted(host_name);
         let fv = cx.raw_get(globals, kh);

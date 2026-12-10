@@ -172,41 +172,59 @@ pub(super) fn specialize_register_operands(records: &mut [LaneInstruction]) {
     }
 }
 
+/// Whether `record` (for decoded `instruction`) accesses a frame local slot (`Some(true)` for load,
+/// `Some(false)` for store).
+fn local_record_kind(record: &LaneInstruction, instruction: WideInstruction) -> Option<bool> {
+    let row_op = instruction.op() as u16;
+    if is_row::<{ quench_runtime::staged::LOAD_ENV_LOCAL_ROW }>(record.handler)
+        || (record.handler == general_step_in_lane as Handler as *const ()
+            && row_op == quench_runtime::staged::LOCAL_LOAD_ROW)
+    {
+        return Some(true);
+    }
+    if is_row::<{ quench_runtime::staged::STORE_ENV_LOCAL_ROW }>(record.handler)
+        || (record.handler == general_step_in_lane as Handler as *const ()
+            && row_op == quench_runtime::staged::LOCAL_STORE_ROW)
+    {
+        return Some(false);
+    }
+    None
+}
+
 /// Gives each frame `LoadLocal` record the handler of its slot's static binding facts
 /// (`LOCAL_LOAD_ROW`): a slot a mapped `arguments` mirrors, or a self binding, keeps the
 /// general handler. A `StoreLocal` keeps the row for every slot: its binding is resolved there
 /// (the row's frame, else the general step), which also covers a captured environment's slot.
-pub(super) fn specialize_frame_locals(function: &Function, records: &mut [LaneInstruction]) {
-    for record in records.iter_mut() {
+pub(super) fn specialize_frame_locals(
+    decoded: &[WideInstruction],
+    function: &Function,
+    records: &mut [LaneInstruction],
+) {
+    if function.parent.is_none() {
+        return;
+    }
+    let dynamic_scope = function.has_dynamic_scope_access();
+    for (record, &instruction) in records.iter_mut().zip(decoded) {
+        let Some(load) = local_record_kind(record, instruction) else {
+            continue;
+        };
         let slot = record.imm() as usize;
-        let load = is_row::<{ quench_runtime::staged::LOAD_ENV_LOCAL_ROW }>(record.handler);
-        let store = is_row::<{ quench_runtime::staged::STORE_ENV_LOCAL_ROW }>(record.handler);
-        if (!load && !store)
-            || quench_runtime::vm::arguments::mapped_arguments_slot(function, slot).is_some()
+        if quench_runtime::vm::arguments::mapped_arguments_slot(function, slot).is_some()
+            || function.local_slot_uses_environment(slot)
+            || (!load && (dynamic_scope || function.is_self_binding_slot(slot)))
         {
             continue;
         }
-        // A slot the frame's captured environment holds is read by its `Names` row; one it does not hold is the frame's own local, which the generated
-        // LoadLocal and StoreLocal rows read and write.
-        let environment = function.local_slot_uses_environment(slot);
-        let handler: Handler = match (load, environment) {
-            // A captured slot's load keeps its environment row (`LoadEnvLocal`'s `Names` row).
-            (true, true) => continue,
-            (true, false) => generated_row!(
-                quench_runtime::staged::LOCAL_LOAD_ROW,
-                ACC_NONE,
-                FLAG_UNREAD
-            ),
-            _ if function.is_self_binding_slot(slot) => continue,
-            // An environment slot's store keeps its row, which misses to the general store.
-            (false, true) => continue,
-            (false, false) => generated_row!(
+        let row = if load {
+            generated_row!(quench_runtime::staged::LOCAL_LOAD_ROW, ACC_NONE, FLAG_UNREAD)
+        } else {
+            generated_row!(
                 quench_runtime::staged::LOCAL_STORE_ROW,
                 ACC_NONE,
                 FLAG_UNREAD
-            ),
+            )
         };
-        record.handler = handler as *const ();
+        record.handler = row as *const ();
     }
 }
 

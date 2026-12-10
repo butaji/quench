@@ -2,6 +2,22 @@
 
 use super::*;
 
+/// Language-neutral runtime intrinsics that a `Host` may map specific host function indices onto
+/// for direct VM execution without host-callback boxing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostIntrinsic {
+    FloatSqrt,
+    ExactFloor,
+    ExactCeil,
+    ExactAbs,
+    ReturnMulti,
+    TakeExtraReturns,
+    RawNext,
+    SequenceConcatOneBased,
+    SequenceAppendOneBased,
+    StringSliceOneBased,
+}
+
 pub trait Host: core::any::Any {
     /// Whether this host's VM runs bodies in the lane (`dispatch_fast`). Every host type
     /// instantiates the VM, and the lane's generated handlers are most of it, so a test host
@@ -20,6 +36,11 @@ pub trait Host: core::any::Any {
     /// per-instance copy of the host's declared policy.
     fn host_function_runs_beside_activations(&self, _index: usize) -> bool {
         false
+    }
+
+    /// Optional runtime intrinsic implemented directly by the VM for host function `index`.
+    fn host_function_intrinsic(&self, _index: usize) -> Option<HostIntrinsic> {
+        None
     }
 
     /// Whether Promise lifecycle observers are active now. While none are,

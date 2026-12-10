@@ -18,7 +18,7 @@ pub(crate) mod table_co;
 
 pub(crate) use registry::{CO_WRAP_CALL_ID, GMATCH_NEXT_ID};
 use registry::{LUA_HOST_FUNCTIONS, METAMETHOD_NAMES};
-use quench_runtime::{Host, HostFunction, NativeContext, RootId, RootedError};
+use quench_runtime::{Host, HostFunction, HostIntrinsic, NativeContext, RootId, RootedError};
 use std::time::Instant;
 
 const PRNG_INIT_SEED_0: u64 = 0x853C_49E6_748F_EA9B;
@@ -88,6 +88,10 @@ impl Host for LuaHost {
 
     fn host_function_runs_beside_activations(&self, index: usize) -> bool {
         registry::runs_beside_activations(index)
+    }
+
+    fn host_function_intrinsic(&self, index: usize) -> Option<HostIntrinsic> {
+        registry::host_intrinsic(index)
     }
 
     fn initialize(cx: &mut NativeContext<'_>) -> Result<(), RootedError> {

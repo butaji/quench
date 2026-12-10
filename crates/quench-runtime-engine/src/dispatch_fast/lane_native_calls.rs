@@ -47,7 +47,7 @@ pub(super) fn native_value_in_lane(
 ) -> Option<Value> {
     // The Native argument carries the caller's function-kind proof. Each operation uses
     // its semantic fallback; the remaining natives try `string_or_native_call_in_lane`.
-    if let Some(value) = in_place_lane_native(cx, native, receiver, args) {
+    if let Some(value) = in_place_lane_native(cx, native, callee, receiver, args) {
         return Some(value);
     }
     match native {
@@ -70,15 +70,23 @@ pub(super) fn native_value_in_lane(
     }
 }
 
-/// The in-place value of a `DataView` Float64 access or of a `with` scope step, where the
-/// lane answers without a call; `None` leaves the native to the general route.
+/// The in-place value of a `HostFunction` intrinsic, a `DataView` Float64 access, or a `with`
+/// scope step, where the lane answers without boxing a `NativeContext`; `None` leaves to the
+/// general route.
 fn in_place_lane_native(
     cx: *mut LaneContext,
     native: Native,
+    callee: Value,
     receiver: Value,
     args: &[Value],
 ) -> Option<Value> {
     match native {
+        Native::HostFunction => {
+            let vm = unsafe { vm(cx) };
+            let value = vm.try_host_intrinsic(callee, args)?;
+            note_allocation(vm);
+            Some(value)
+        }
         // The DataView Float64 lane, in every mode: one read of the view and one of its
         // buffer; a miss takes the native, which coerces and throws.
         Native::DataViewGetFloat64 | Native::DataViewSetFloat64 => {

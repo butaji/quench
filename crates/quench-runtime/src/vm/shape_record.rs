@@ -81,12 +81,17 @@ impl ShapeLookupIndex {
         set_stored_attributes(&mut self.attributes, slot, stored);
     }
     #[inline(always)]
-    pub(in crate::vm) fn slot(&self, key: property_key::PropertyKey) -> Option<u32> {
+    pub(in crate::vm) fn entry_position(&self, key: property_key::PropertyKey) -> Option<usize> {
         self.positions
             .find(Self::key_hash(key), |&position| {
                 self.entries[position as usize].0 == key
             })
-            .map(|&position| self.entries[position as usize].1)
+            .map(|&position| position as usize)
+    }
+    #[inline(always)]
+    pub(in crate::vm) fn slot(&self, key: property_key::PropertyKey) -> Option<u32> {
+        self.entry_position(key)
+            .map(|position| self.entries[position].1)
     }
     #[cfg(feature = "profile-memory")]
     pub(in crate::vm) fn payload_capacity_bytes(&self) -> usize {

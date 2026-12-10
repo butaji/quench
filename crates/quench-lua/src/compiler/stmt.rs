@@ -7,21 +7,23 @@ use quench_runtime::bytecode::{Op, Register};
 
 impl Compiler {
     pub(super) fn compile_block_stmts(&mut self, stmts: &[Stmt]) -> bool {
+        let mut terminated = false;
         for stmt in stmts {
-            match stmt {
+            terminated = match stmt {
                 Stmt::Return { values, .. } => {
                     self.compile_return_flow(values);
                     return true;
                 }
-                _ => {
-                    if let Err(err) = self.compile_stmt(stmt) {
+                _ => match self.compile_stmt(stmt) {
+                    Ok(term) => term,
+                    Err(err) => {
                         self.error = Some(err);
                         return true;
                     }
-                }
-            }
+                },
+            };
         }
-        false
+        terminated
     }
 
     fn compile_return_flow(&mut self, values: &[Expr]) {
@@ -78,51 +80,58 @@ impl Compiler {
         self.emit_direct_call(helper, undef, base, regs.len() as u16, 0, true);
     }
 
-    fn compile_stmt(&mut self, stmt: &Stmt) -> Result<(), String> {
+    fn compile_stmt(&mut self, stmt: &Stmt) -> Result<bool, String> {
         match stmt {
             Stmt::Do { body } => self.compile_scoped_block(body),
-            Stmt::Assign { targets, values, .. } => self.compile_assign(targets, values),
+            Stmt::Assign { targets, values, .. } => {
+                self.compile_assign(targets, values)?;
+                Ok(false)
+            }
             Stmt::Local { names, values, .. } => {
                 self.compile_local_decl(names, values);
-                Ok(())
+                Ok(false)
             }
             Stmt::LocalFunc { name, func } => {
                 self.compile_local_func(name, func);
-                Ok(())
+                Ok(false)
             }
             Stmt::FuncDecl { path, method, func } => {
-                self.compile_func_decl(path, method.as_deref(), func)
+                self.compile_func_decl(path, method.as_deref(), func)?;
+                Ok(false)
             }
             Stmt::Call(call) => {
                 let r = self.fn_mut().alloc_reg();
                 self.compile_call_expr(call, r, false);
                 self.fn_mut().next_reg = r;
-                Ok(())
+                Ok(false)
             }
             _ => self.compile_control_stmt(stmt),
         }
     }
 
-    fn compile_control_stmt(&mut self, stmt: &Stmt) -> Result<(), String> {
+    fn compile_control_stmt(&mut self, stmt: &Stmt) -> Result<bool, String> {
         match stmt {
             Stmt::If { branches, else_block } => self.compile_if(branches, else_block.as_ref()),
             Stmt::While { cond, body } => {
                 self.compile_while(cond, body);
-                Ok(())
+                Ok(false)
             }
             Stmt::Repeat { body, cond } => {
                 self.compile_repeat(body, cond);
-                Ok(())
+                Ok(false)
             }
             Stmt::ForNum { var, start, stop, step, body, .. } => {
                 self.compile_for_num(var, start, stop, step.as_ref(), body);
-                Ok(())
+                Ok(false)
             }
             Stmt::ForIn { vars, iters, body, .. } => {
                 self.compile_for_in(vars, iters, body);
-                Ok(())
+                Ok(false)
             }
-            _ => self.compile_jump_stmt(stmt),
+            _ => {
+                self.compile_jump_stmt(stmt)?;
+                Ok(false)
+            }
         }
     }
 
@@ -139,7 +148,7 @@ impl Compiler {
         }
     }
 
-    fn compile_scoped_block(&mut self, body: &Block) -> Result<(), String> {
+    fn compile_scoped_block(&mut self, body: &Block) -> Result<bool, String> {
         self.push_scope(false);
         let term = self.compile_block_stmts(&body.stmts);
         if term {
@@ -147,30 +156,34 @@ impl Compiler {
         } else {
             self.pop_scope();
         }
-        Ok(())
+        Ok(term)
     }
 
     fn compile_if(
         &mut self,
         branches: &[(Expr, Block)],
         else_block: Option<&Block>,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let mut exit_jumps = Vec::new();
-        for (cond, body) in branches {
+        let mut all_terminated = else_block.is_some();
+        for (i, (cond, body)) in branches.iter().enumerate() {
             let j_false = self.emit_cond_jump_false(cond, 0);
-            self.compile_scoped_block(body)?;
-            exit_jumps.push(self.fn_mut().emit(Op::Jump, 0, 0, 0, 0));
+            let branch_term = self.compile_scoped_block(body)?;
+            all_terminated &= branch_term;
+            if !branch_term && (else_block.is_some() || i + 1 < branches.len()) {
+                exit_jumps.push(self.fn_mut().emit(Op::Jump, 0, 0, 0, 0));
+            }
             let next_pc = self.fn_mut().current_pc();
             self.fn_mut().patch_jump(j_false, next_pc);
         }
         if let Some(blk) = else_block {
-            self.compile_scoped_block(blk)?;
+            all_terminated &= self.compile_scoped_block(blk)?;
         }
         let end_pc = self.fn_mut().current_pc();
         for j in exit_jumps {
             self.fn_mut().patch_jump(j, end_pc);
         }
-        Ok(())
+        Ok(all_terminated)
     }
 
     fn compile_local_decl(&mut self, names: &[(String, LocalAttr)], values: &[Expr]) {

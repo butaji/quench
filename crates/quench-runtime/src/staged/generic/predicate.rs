@@ -23,13 +23,18 @@ pub fn decide<S: NumericStage>(
     [left, right]: [S::Word; 2],
     strict: bool,
 ) -> (S::Cond, S::Cond) {
-    finish_decide(stage, [left, right], |stage| {
-        if strict {
-            strict_apart_state(stage, [left, right])
-        } else {
-            loose_apart_state(stage, [left, right])
-        }
-    })
+    finish_decide(
+        stage,
+        [left, right],
+        #[inline(always)]
+        |stage| {
+            if strict {
+                strict_apart_state(stage, [left, right])
+            } else {
+                loose_apart_state(stage, [left, right])
+            }
+        },
+    )
 }
 
 /// The value-equality predicate (`BINARY_OP_VALUE_EQUAL` / `NOT_EQUAL`) where words decide it:
@@ -41,9 +46,12 @@ pub fn decide_value_equal<S: NumericStage>(
     stage: &mut S,
     [left, right]: [S::Word; 2],
 ) -> (S::Cond, S::Cond) {
-    finish_decide(stage, [left, right], |stage| {
-        value_equal_apart_state(stage, [left, right])
-    })
+    finish_decide(
+        stage,
+        [left, right],
+        #[inline(always)]
+        |stage| value_equal_apart_state(stage, [left, right]),
+    )
 }
 
 #[inline(always)]
@@ -80,9 +88,15 @@ fn value_equal_apart_state<S: NumericStage>(
         |stage| stage.constant(NOT_OPEN),
         #[inline(always)]
         |stage| {
-            numbers_or(stage, [left, right], [left_int, right_int], |stage| {
-                value_equal_non_number_state(stage, [left, right], [left_int, right_int])
-            })
+            numbers_or(
+                stage,
+                [left, right],
+                [left_int, right_int],
+                #[inline(always)]
+                |stage| {
+                    value_equal_non_number_state(stage, [left, right], [left_int, right_int])
+                },
+            )
         },
     )
 }
@@ -129,9 +143,13 @@ fn strict_apart_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2
         |stage| stage.constant(NOT_OPEN),
         #[inline(always)]
         |stage| {
-            numbers_or(stage, [left, right], [left_int, right_int], |stage| {
-                strict_heap_state(stage, [left, right])
-            })
+            numbers_or(
+                stage,
+                [left, right],
+                [left_int, right_int],
+                #[inline(always)]
+                |stage| strict_heap_state(stage, [left, right]),
+            )
         },
     )
 }
@@ -189,9 +207,13 @@ fn loose_non_int_state<S: NumericStage>(
                 |stage| nullish_against_state(stage, [left, right], left_nullish),
                 #[inline(always)]
                 |stage| {
-                    numbers_or(stage, [left, right], [left_int, right_int], |stage| {
-                        loose_records_state(stage, [left, right])
-                    })
+                    numbers_or(
+                        stage,
+                        [left, right],
+                        [left_int, right_int],
+                        #[inline(always)]
+                        |stage| loose_records_state(stage, [left, right]),
+                    )
                 },
             )
         },

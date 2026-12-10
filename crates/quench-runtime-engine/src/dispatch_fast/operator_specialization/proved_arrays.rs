@@ -34,7 +34,7 @@ pub(crate) unsafe fn proof_span(
     register: u16,
     base: Value,
     writable: bool,
-) -> Option<(std::ptr::NonNull<Value>, usize)> {
+) -> Option<(std::ptr::NonNull<Value>, usize, u8)> {
     // SAFETY: the context's proofs are the running lane's, live for the run.
     let proofs = unsafe { &(*context.cast::<LaneContext>()).proofs };
     if let Some(span) = proofs.span(register, base, writable) {
@@ -59,7 +59,7 @@ unsafe fn proved_span(
     register: u16,
     base: Value,
     writable: bool,
-) -> Option<(std::ptr::NonNull<Value>, usize)> {
+) -> Option<(std::ptr::NonNull<Value>, usize, u8)> {
     let cx = context.cast::<LaneContext>();
     // SAFETY: the context's proofs and its VM are distinct, both live for the run.
     let (proofs, vm) = unsafe { (&mut (*cx).proofs, vm(cx)) };

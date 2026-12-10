@@ -4,8 +4,8 @@ use super::expr::peel_parens;
 use crate::ast::{Expr, LValue, Stmt, TableField, UnOp};
 use quench_runtime::vm::operations::binary_operator;
 
-pub(super) const SAFE_FOR_LIMIT: i64 = 1_i64 << 60;
-const MAX_FAST_CONST_STEP: u64 = 1_000_000_000;
+pub(super) const SAFE_FOR_LIMIT: i64 = 1_i64 << 29;
+const MAX_FAST_CONST_STEP: u64 = 1_u64 << 28;
 
 fn signed_int_literal(expr: &Expr) -> Option<i64> {
     match peel_parens(expr) {

@@ -277,7 +277,7 @@ pub(crate) fn host_pairs(cx: &mut NativeContext<'_>, _this: RootId, args: &[Root
 
 pub(crate) fn host_ipairs(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let tbl = check_arg(args, cx, "ipairs", 1)?;
-    let step_fn = lookup_global_fn(cx, "\0__qlua_ipairs_next")?;
+    let step_fn = lookup_global_fn(cx, "\0host:qlua_ipairs_next")?;
     let zero = cx.exact_int64(0);
     cx.return_multiple(&[step_fn, tbl, zero])
 }

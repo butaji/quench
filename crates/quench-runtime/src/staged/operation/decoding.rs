@@ -219,9 +219,18 @@ impl<W, P> Operation<W, P> {
                 constant: instruction.constant(context)?,
             },
             Op::Jump => Self::Jump,
-            Op::JumpFalse | Op::JumpTrue => Self::JumpIf {
+            Op::JumpFalse => Self::JumpIf {
                 register: instruction.register_a(),
-                taken: instruction.op() == Op::JumpTrue,
+                taken: false,
+                truth: TruthRule::from_flag(u16::from(
+                    instruction
+                        .boolean_field(crate::bytecode::InstructionField::B)
+                        .unwrap_or(false),
+                )),
+            },
+            Op::JumpTrue => Self::JumpIf {
+                register: instruction.register_a(),
+                taken: true,
                 truth: TruthRule::from_flag(u16::from(
                     instruction
                         .boolean_field(crate::bytecode::InstructionField::B)

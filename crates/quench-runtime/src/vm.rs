@@ -2,6 +2,7 @@ pub mod builtin_table;
 pub mod engine_types;
 pub mod fact_edge;
 pub mod jit_backend;
+mod host_intrinsic;
 pub mod lazy_table;
 #[cfg(feature = "native-execution")]
 pub mod native_operands;

@@ -10,17 +10,17 @@ use quench_runtime::bytecode::{
 use rustc_hash::FxHashSet;
 
 /// Unique prefix for hidden VM helper bindings omitted during global table iteration.
-pub(crate) const INTERNAL_HELPER_PREFIX: &str = "\0__qlua_";
-pub(super) const HELPER_RET: &str = "\0__qlua_ret";
-pub(super) const HELPER_RET_TAIL: &str = "\0__qlua_ret_tail";
-pub(super) const HELPER_RET_SPREAD: &str = "\0__qlua_ret_spread";
-pub(super) const HELPER_TAKE_EXTRA: &str = "\0__qlua_take_extra";
-pub(super) const HELPER_PACK_TAIL: &str = "\0__qlua_pack_tail";
-pub(super) const HELPER_PACK_SPREAD: &str = "\0__qlua_pack_spread";
-pub(super) const HELPER_APPEND_TAIL: &str = "\0__qlua_append_tail";
-pub(super) const HELPER_APPEND_SPREAD: &str = "\0__qlua_append_spread";
-pub(super) const HELPER_FOR_PREP_CHECK: &str = "\0__qlua_for_prep";
-pub(super) const HELPER_CLOSE_VAR: &str = "\0__qlua_close_var";
+pub(crate) const INTERNAL_HELPER_PREFIX: &str = "\0host:qlua_";
+pub(super) const HELPER_RET: &str = "\0host:qlua_ret";
+pub(super) const HELPER_RET_TAIL: &str = "\0host:qlua_ret_tail";
+pub(super) const HELPER_RET_SPREAD: &str = "\0host:qlua_ret_spread";
+pub(super) const HELPER_TAKE_EXTRA: &str = "\0host:qlua_take_extra";
+pub(super) const HELPER_PACK_TAIL: &str = "\0host:qlua_pack_tail";
+pub(super) const HELPER_PACK_SPREAD: &str = "\0host:qlua_pack_spread";
+pub(super) const HELPER_APPEND_TAIL: &str = "\0host:qlua_append_tail";
+pub(super) const HELPER_APPEND_SPREAD: &str = "\0host:qlua_append_spread";
+pub(super) const HELPER_FOR_PREP_CHECK: &str = "\0host:qlua_for_prep";
+pub(super) const HELPER_CLOSE_VAR: &str = "\0host:qlua_close_var";
 pub(super) const HELPER_NAMES: [&str; 10] = [
     HELPER_RET,
     HELPER_RET_TAIL,
