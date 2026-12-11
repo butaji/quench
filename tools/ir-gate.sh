@@ -51,7 +51,7 @@ jones() { { for f in $FIXTURES; do echo "${f#*:}"; done; for b in richards delta
       split($0, a, "static_rows="); split(a[2], b, " "); split($0, c, "static_trips="); split(c[2], d, " "); n = b[1] + d[1]; if (n) print "JONES " js ": " $0; t += n }
       /^QUENCH_CHECKS/ && !seen[$0]++ { split($0, k, "checks="); split(k[2], v, " "); h += v[1] }
       /^QUENCH_BJIT_EXITS/ { key = $2 " " $3 " " $4; split($0, k, "exits="); split(k[2], v, " "); split($0, r, "rows="); split(r[2], w, " "); ex[key] = v[1]; ro[key] = w[1]; xs = 1 }
-      END {print "jones " t+0; print "checks " h+0; if (xs) { for (c in ex) { x += ex[c]; y += ro[c] } print "bjit-exits " x+0 " " y+0 } }'; done; done | awk '/^JONES/ {print; next} $1=="jones" {t += $2} $1=="checks" {h += $2} $1=="bjit-exits" {x += $2; y += $3; xs = 1}
+      END {print "jones " t+0; print "checks " h+0; if (xs) { for (code in ex) { x += ex[code]; y += ro[code] } print "bjit-exits " x+0 " " y+0 } }'; done; done | awk '/^JONES/ {print; next} $1=="jones" {t += $2} $1=="checks" {h += $2} $1=="bjit-exits" {x += $2; y += $3; xs = 1}
       END {print "jones total " t+0; print "checks total " h+0; if (xs) { print "bjit-exits installed " x+0 " of " y+0 " rows"; print "bjit-exits per-kilo-row " (y ? int(x * 1000 / y) : 0) } }'; }
 # Second purity certificate (QUENCH_CHECKS, compiled/checks_certificate.rs): the run-time checks the compiled code keeps, target 0.
 # Reported next to the Jones total; shrink-only once the baseline records it.
