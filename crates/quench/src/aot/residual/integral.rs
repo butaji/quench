@@ -1,10 +1,8 @@
 //! The ranges of `Val::Integer`, the integral binary64s with both infinities among them. A range bounds a Number's
 //! saturating 64-bit conversion (`closed_code::integer_key`), which is monotone: a bound at `i64::MIN` or `i64::MAX`
-//! stands for every Number past it, the infinity included, and every other bound is the integer itself. An integer
-//! `+`, `-` or `*` of Integers rounds to an Integer or overflows to an infinity, so it stays one unless it may be NaN.
+//! stands for every Number past it, the infinity included, and every other bound is the integer itself.
 
 use quench_runtime::typed_ir::IntRange;
-use quench_runtime::vm::operations::NumberArithmetic;
 
 /// The widest `Integer`: every integral binary64 and both infinities.
 pub(super) const INTEGRAL: IntRange = IntRange {
@@ -21,45 +19,6 @@ pub(super) fn bounds(range: IntRange) -> (f64, f64) {
         bound => bound as f64,
     };
     (bound(range.min), bound(range.max))
-}
-
-/// The `Integer` range of the binary64 `+`, `-` or `*` of Integers in `a` and `b`: each operation rounds monotonically
-/// in each operand (antitone in a subtrahend, by sign in a factor), so the box's corners bound every result, and the
-/// saturating conversion of a corner bounds the result's. `None` for another operator or where the result may be NaN:
-/// `∞ - ∞` lies at a corner, `0 × ∞` wherever a factor may be 0 and the other infinite.
-pub(super) fn arithmetic(
-    operation: NumberArithmetic,
-    a: IntRange,
-    b: IntRange,
-) -> Option<IntRange> {
-    let apply: fn(f64, f64) -> f64 = match operation {
-        NumberArithmetic::Add => |x, y| x + y,
-        NumberArithmetic::Subtract => |x, y| x - y,
-        NumberArithmetic::Multiply => |x, y| x * y,
-        _ => return None,
-    };
-    if matches!(operation, NumberArithmetic::Multiply) && zero_times_infinity(a, b) {
-        return None;
-    }
-    let ((a0, a1), (b0, b1)) = (bounds(a), bounds(b));
-    let corners = [apply(a0, b0), apply(a0, b1), apply(a1, b0), apply(a1, b1)];
-    if corners.iter().any(|corner| corner.is_nan()) {
-        return None;
-    }
-    let low = corners.iter().copied().fold(f64::INFINITY, f64::min);
-    let high = corners.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    Some(IntRange {
-        min: low as i64,
-        max: high as i64,
-    })
-}
-
-/// Whether a product of the boxes `a` and `b` may be `0 × ∞` (NaN): a factor may be 0 and the other factor's
-/// bounds infinite.
-fn zero_times_infinity(a: IntRange, b: IntRange) -> bool {
-    let zero = IntRange::singleton(0);
-    let infinite = |(low, high): (f64, f64)| low.is_infinite() || high.is_infinite();
-    a.contains(zero) && infinite(bounds(b)) || b.contains(zero) && infinite(bounds(a))
 }
 
 /// A widened join of `Integer` ranges `a` and `b`: each bound of `widened` that holds the join's, else saturated.
