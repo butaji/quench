@@ -23,28 +23,35 @@ pub(in crate::aot::residual) fn number(
         NumberOperation::Arithmetic(_) => arithmetic_kind(decoded, kinds, constants, truncated),
         // `a % b`: the int32 row where its operands rule out a zero divisor and a `-0` (so neither is tested),
         // else the binary64 row, which never leaves.
-        NumberOperation::Remainder(op) => Some(
-            match super::rows::remainder(Domain::Int32, kinds, constants) {
-                Some(kind) => (
-                    NumberOperation::Remainder(numeric::RemainderOperation {
-                        domain: Domain::Int32,
-                        zero: NegativeZero::Ignore,
-                        divisor_nonzero: true,
-                        ..op
-                    }),
-                    kind,
-                ),
-                None => (
-                    decoded,
-                    super::rows::remainder(Domain::Float64, kinds, constants)
-                        .unwrap_or(Val::Number),
-                ),
-            },
-        ),
+        NumberOperation::Remainder(op) => Some(remainder_kind(op, kinds, constants)),
         NumberOperation::Bitwise(numeric::BitwiseOperation { operation, .. }) => {
             Some((decoded, super::rows::bitwise(operation, kinds, constants)?))
         }
         _ => None,
+    }
+}
+
+/// `a % b`: the int32 row where its operands rule out a zero divisor and a `-0` (so neither is tested), else the binary64
+/// row, which never leaves.
+fn remainder_kind(
+    op: numeric::RemainderOperation,
+    kinds: (&Val, &Val),
+    constants: [Option<f64>; 2],
+) -> (NumberOperation, Val) {
+    match super::rows::remainder(Domain::Int32, kinds, constants) {
+        Some(kind) => (
+            NumberOperation::Remainder(numeric::RemainderOperation {
+                domain: Domain::Int32,
+                zero: NegativeZero::Ignore,
+                divisor_nonzero: true,
+                ..op
+            }),
+            kind,
+        ),
+        None => (
+            NumberOperation::Remainder(op),
+            super::rows::remainder(Domain::Float64, kinds, constants).unwrap_or(Val::Number),
+        ),
     }
 }
 
@@ -198,7 +205,11 @@ pub(in crate::aot::residual) fn numeric_pair(operator: u32, left: &Val, right: &
     if null_relation(operator, left, right) {
         let zero = Val::Int(IntRange::singleton(0));
         let convert = |kind: &Val| {
-            if *kind == Val::Null { zero } else { *kind }
+            if *kind == Val::Null {
+                zero
+            } else {
+                *kind
+            }
         };
         return (convert(left), convert(right));
     }

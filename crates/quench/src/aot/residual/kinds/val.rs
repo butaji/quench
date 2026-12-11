@@ -105,26 +105,6 @@ impl Val {
         )
     }
 
-    /// Whether the code holds it as a pointer: an object, or `null`.
-    pub(in crate::aot::residual) fn is_pointer(&self) -> bool {
-        matches!(
-            self,
-            Self::Null
-                | Self::Object(_)
-                | Self::Ref(_)
-                | Self::Nullish(_)
-                | Self::Array(..)
-                | Self::Arrays(_)
-                | Self::Union(..)
-                | Self::Bound(_)
-                | Self::Closures(..)
-                | Self::Failure
-                | Self::Str
-                | Self::NullishStr
-                | Self::Dynamic(..)
-        )
-    }
-
     /// Whether it is a method of a host prototype or namespace the build holds whole (`Math.floor`, a Number's
     /// `toFixed`, a string's `charAt`): a function no program writes.
     pub(in crate::aot::residual) fn host_method(&self) -> bool {
