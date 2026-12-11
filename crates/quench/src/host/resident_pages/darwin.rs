@@ -108,6 +108,7 @@ fn main_text_segment() -> Option<(usize, usize)> {
     let mut size = 0;
     // SAFETY: dyld owns the main image and getsegmentdata reads its load commands.
     let (header, start, page) = unsafe {
+        #[allow(deprecated)]
         let header = libc::_dyld_get_image_header(0);
         if header.is_null() {
             return None;
