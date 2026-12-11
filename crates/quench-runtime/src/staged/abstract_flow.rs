@@ -132,6 +132,9 @@ impl<'a> Flow<'a> {
         let mut control = None;
         for pc in range {
             frame.refinements.clear();
+            frame.bounds.clear();
+            frame.compared = super::abstract_frame::NOTHING_COMPARED;
+            self.stage.get_mut().take_pending();
             frame.at.1 = pc as u32;
             self.before[pc] = Some(frame.clone());
             control = step(self.stage.get_mut(), frame, &self.code[pc..], self.context);
@@ -265,6 +268,7 @@ impl<'a> Flow<'a> {
             let mut raised = input.clone();
             raised.join(self.stage.get_mut(), out);
             raised.refinements.clear();
+            raised.bounds.clear();
             push(target, raised);
         }
     }
@@ -276,6 +280,10 @@ fn refined(out: &AbstractFrame, edge: Edge) -> AbstractFrame {
     let proved = std::mem::take(&mut frame.refinements);
     for (register, ty, _) in proved.into_iter().filter(|refinement| refinement.2 == edge) {
         frame.narrow(register, ty);
+    }
+    let bounded = std::mem::take(&mut frame.bounds);
+    for (register, reals, _) in bounded.into_iter().filter(|bound| bound.2 == edge) {
+        frame.bound(register, reals);
     }
     frame
 }

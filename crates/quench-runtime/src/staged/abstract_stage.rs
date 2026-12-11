@@ -11,14 +11,18 @@
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::region::Access;
 use super::{Stage, Table};
+use crate::typed_ir::Reals;
 use std::collections::HashMap;
 
 #[path = "abstract_stage/numeric.rs"]
 mod numeric;
 #[path = "abstract_stage/points.rs"]
 mod points;
+#[path = "abstract_stage/refine.rs"]
+pub mod refine;
 #[path = "abstract_stage/store.rs"]
 mod store;
+pub use numeric::int_word;
 pub use points::{AbstractValue, Points, Site, SiteSet};
 use store::Cell;
 
@@ -42,6 +46,8 @@ pub struct Abstract {
     rounds: HashMap<Cell, u8>,
     /// The program's bindings (`abstract_bindings`).
     bindings: super::abstract_bindings::Bindings,
+    /// The relation the running row compared and did not decide, for its jump (`refine`).
+    pending: Option<refine::Pending>,
 }
 
 crate::projection!(Abstract => Emit);
@@ -55,6 +61,11 @@ impl Abstract {
     /// Whether the store grew since the last call, which resets the answer.
     pub fn grew(&mut self) -> bool {
         std::mem::take(&mut self.grew)
+    }
+
+    /// The relation the running row left undecided, which a jump reads once.
+    pub fn take_pending(&mut self) -> Option<refine::Pending> {
+        self.pending.take()
     }
 
     /// The program's bindings.
@@ -109,6 +120,7 @@ impl Abstract {
         AbstractValue {
             word,
             points: Points::record(self.sets.one(site), 0),
+            reals: Reals::ANY,
         }
     }
 
@@ -128,6 +140,7 @@ impl Abstract {
         AbstractValue {
             word: a.word.join(b.word),
             points: self.sets.join(a.points, b.points),
+            reals: a.reals().hull(b.reals()),
         }
     }
 
@@ -149,6 +162,7 @@ impl Abstract {
         AbstractValue {
             word: op(a.word, b.word),
             points: points(a.points, b.points, a.word, b.word),
+            reals: Reals::ANY,
         }
     }
 }
@@ -248,6 +262,7 @@ impl Stage for Abstract {
         AbstractValue {
             word: a.word.mul(AbstractWord::constant(imm)),
             points: a.points.scaled(),
+            reals: Reals::ANY,
         }
     }
     fn sar32_imm(&mut self, a: AbstractValue, shift: u32) -> AbstractValue {
@@ -316,10 +331,15 @@ impl Stage for Abstract {
     fn assumption(&mut self, _watch: u64) -> AbstractCond {
         AbstractCond::Unknown
     }
+    /// The negation of an undecided relation is its jump's other edge.
     fn not(&mut self, cond: AbstractCond) -> AbstractCond {
+        if let Some(pending) = self.pending.as_mut() {
+            pending.holds = !pending.holds;
+        }
         cond.not()
     }
     fn any(&mut self, a: AbstractCond, b: AbstractCond) -> AbstractCond {
+        self.pending = None;
         a.or(b)
     }
     fn pick(
@@ -328,6 +348,7 @@ impl Stage for Abstract {
         then: AbstractCond,
         otherwise: AbstractCond,
     ) -> AbstractCond {
+        self.pending = None;
         cond.pick(then, otherwise)
     }
     fn number_truthy(&mut self, bits: AbstractValue) -> AbstractCond {
@@ -407,6 +428,7 @@ impl Stage for Abstract {
         AbstractValue {
             word: AbstractWord::TOP,
             points: Points::table(table),
+            reals: Reals::ANY,
         }
     }
     /// The loop's state joined over every iteration until it stops growing; past the widening

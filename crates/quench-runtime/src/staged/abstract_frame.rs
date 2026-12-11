@@ -9,8 +9,12 @@ use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::{Constant, Edge, Float64, Frame, Int32, IntFact, IntOf, NumberFact, NumberOf};
 use crate::bytecode::{Operand, OperandKind, Register};
-use crate::typed_ir::{IntRange, Type};
+use crate::typed_ir::{IntRange, Reals, Type};
 use std::rc::Rc;
+
+#[path = "abstract_frame/edges.rs"]
+mod edges;
+pub use edges::{Compared, NOTHING_COMPARED, TableEntries};
 
 /// A register: its word and the type the rows proved of its value.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -24,7 +28,7 @@ impl Slot {
     pub fn join(self, stage: &mut Abstract, other: Self) -> Self {
         Self {
             value: stage.join(self.value, other.value),
-            ty: self.ty.widen(other.ty),
+            ty: self.ty.join(other.ty),
         }
     }
 
@@ -52,39 +56,6 @@ pub enum AbstractControl {
     Raise(Register),
 }
 
-/// The entries of a branch table a selector may pick: the inclusive range `first..=last` of entry
-/// indices (`Edge::Entry`), the last of which is the default.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TableEntries {
-    pub first: u32,
-    pub last: u32,
-}
-
-impl TableEntries {
-    /// The entries a selector within `range` picks of a table of `count` entries: a selector is an
-    /// unsigned index clamped to the default, so a negative one picks the default alone and a range
-    /// straddling zero may pick any entry from the first.
-    pub fn picked(range: IntRange, count: u32) -> Self {
-        let last = count.saturating_sub(1);
-        if range.max < 0 {
-            return Self { first: last, last };
-        }
-        if range.min < 0 {
-            return Self { first: 0, last };
-        }
-        let clamp = |selector: i64| selector.min(i64::from(last)) as u32;
-        Self {
-            first: clamp(range.min),
-            last: clamp(range.max),
-        }
-    }
-
-    /// Whether entry `index` is one the selector may pick.
-    pub fn contains(&self, index: usize) -> bool {
-        (self.first as usize..=self.last as usize).contains(&index)
-    }
-}
-
 /// The abstract register file of one activation, and what the running row proved for its edges.
 #[derive(Clone, Debug)]
 pub struct AbstractFrame {
@@ -103,6 +74,11 @@ pub struct AbstractFrame {
     /// The register whose tagged word a row read last, for a store that takes only the word
     /// (`Frame::store_capture`) to keep its type.
     pub tagged: Option<Slot>,
+    /// The last two Number operands the running row read, with the words it read them as: the
+    /// operands a relation compares (`edges`).
+    pub compared: Compared,
+    /// The Numbers rows proved of binary64 registers along the edges of their jump.
+    pub bounds: Vec<(Register, Reals, Edge)>,
 }
 
 /// A function's constant operands, indexed by pool index, shared by every frame of its solve.
@@ -135,6 +111,8 @@ impl AbstractFrame {
             at: (0, 0),
             called: None,
             tagged: None,
+            compared: NOTHING_COMPARED,
+            bounds: Vec::new(),
         }
     }
 
@@ -185,18 +163,23 @@ impl AbstractFrame {
     pub fn widen(&mut self, before: &Self) {
         for (slot, old) in self.slots.iter_mut().zip(&before.slots) {
             if slot.value != old.value {
+                slot.value.reals = slot.value.reals().widen(old.value.reals());
                 slot.value.word = AbstractWord::TOP;
             }
+            slot.ty = old.ty.widen(slot.ty);
         }
     }
 
     /// Narrows `register` to `ty` for the successor of `edge` (a row's refinement).
     pub fn narrow(&mut self, register: Register, ty: Type) {
         if let Some(slot) = self.slots.get_mut(usize::from(register)) {
-            slot.ty = match ty.is_subtype(slot.ty) {
-                true => ty,
-                false => slot.ty,
-            };
+            if !ty.is_subtype(slot.ty) {
+                return;
+            }
+            slot.ty = ty;
+            if let Some(range) = ty.int_range() {
+                slot.value.word = slot.value.word.meet(super::abstract_stage::int_word(range));
+            }
         }
     }
 }
@@ -328,7 +311,10 @@ impl Frame<Abstract> for AbstractFrame {
         }
         None
     }
-    fn branch(&mut self, _stage: &mut Abstract, condition: AbstractCond) -> AbstractControl {
+    fn branch(&mut self, stage: &mut Abstract, condition: AbstractCond) -> AbstractControl {
+        if let Some(pending) = stage.take_pending() {
+            self.relation_edges(pending);
+        }
         AbstractControl::Branch(condition)
     }
     fn jump(&mut self, _stage: &mut Abstract) -> AbstractControl {
@@ -363,10 +349,9 @@ impl super::ArithFrame<Abstract> for AbstractFrame {
         _miss: (),
     ) -> Option<IntOf<Abstract>> {
         let slot = self.operand_slot(operand)?;
-        Some(Int32::by_fact(
-            slot.value,
-            IntFact::of_type(slot.ty.machine())?,
-        ))
+        let int = Int32::by_fact(slot.value, IntFact::of_type(slot.ty.machine())?);
+        self.read_number(operand, slot.value);
+        Some(int)
     }
     /// An int32 register holds its machine int word, so the int it holds is what `int_operand` reads.
     fn held_int(&mut self, stage: &mut Abstract, operand: Operand) -> Option<IntOf<Abstract>> {
@@ -381,12 +366,20 @@ impl super::ArithFrame<Abstract> for AbstractFrame {
         let slot = self.operand_slot(operand)?;
         if slot.ty.is_int32() {
             let int = Int32::by_fact(slot.value, IntFact::of_type(Type::INT32)?);
-            return Some(Float64::of_int(stage, int));
+            let mut word = Float64::of_int(stage, int).word();
+            word.reals = Reals::of_ints(slot.ty.int_range().unwrap_or(IntRange::FULL));
+            self.read_number(operand, word);
+            return Some(Float64::by_fact(word, NumberFact::float64_home()));
         }
-        Some(Float64::by_fact(slot.value, NumberFact::of_type(slot.ty)?))
+        let number = Float64::by_fact(slot.value, NumberFact::of_type(slot.ty)?);
+        self.read_number(operand, slot.value);
+        Some(number)
     }
+    /// A constant operand's value, read as a compared operand too (its word is the stage's own).
     fn constant_operand(&mut self, operand: Operand) -> Option<crate::Value> {
-        self.pooled(operand).map(|constant| constant.value)
+        let constant = self.pooled(operand)?;
+        self.read_number(operand, AbstractValue::TOP);
+        Some(constant.value)
     }
     /// ToInt32 of a Number operand: an int32 as it is, a binary64 by the stage's truncation.
     fn int32_operand(

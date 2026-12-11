@@ -6,6 +6,7 @@
 
 use super::super::Table;
 use super::super::abstract_word::AbstractWord;
+use crate::typed_ir::Reals;
 
 /// An interned set of sites; 0 is the empty set.
 pub type SiteSet = u32;
@@ -194,11 +195,13 @@ impl Interner {
 /// An allocation site: the (function, instruction) that makes a record, or a host intrinsic's own.
 pub type Site = u32;
 
-/// A word a row computes on: its bits and interval, and the records it may name.
+/// A word a row computes on: its bits and interval, the records it may name, and the Numbers it
+/// may be where a row reads it as a binary64 (a constant's are its bits').
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct AbstractValue {
     pub word: AbstractWord,
     pub points: Points,
+    pub reals: Reals,
 }
 
 impl AbstractValue {
@@ -210,6 +213,24 @@ impl AbstractValue {
         Self {
             word,
             points: Points::NONE,
+            reals: Reals::ANY,
+        }
+    }
+
+    /// A binary64 word of the Numbers `reals`: its bits where it is one Number.
+    pub fn number(reals: Reals) -> Self {
+        let single = reals.low == reals.high && !reals.nan && !reals.negative_zero;
+        match single {
+            true => Self::constant(reals.low.to_bits()),
+            false => Self { reals, ..Self::TOP },
+        }
+    }
+
+    /// The Numbers the word may be as a binary64.
+    pub fn reals(self) -> Reals {
+        match self.word.as_constant() {
+            Some(bits) => Reals::of(f64::from_bits(bits)),
+            None => self.reals,
         }
     }
 

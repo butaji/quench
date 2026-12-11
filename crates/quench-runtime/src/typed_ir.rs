@@ -11,6 +11,8 @@ use crate::{Value, ValueType};
 mod int_range;
 mod int_type;
 mod lattice;
+mod reals;
+pub use reals::Reals;
 mod representation;
 pub use lattice::{ANY_LANGUAGES, Languages, Type, TypeKind, language_bit};
 pub use representation::Representation;

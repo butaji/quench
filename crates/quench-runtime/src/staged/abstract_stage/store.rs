@@ -76,6 +76,7 @@ impl Abstract {
         AbstractValue {
             word: loaded.word.meet(width),
             points: loaded.points,
+            reals: loaded.reals,
         }
     }
 
@@ -101,6 +102,7 @@ impl Abstract {
                 *rounds += 1;
                 if *rounds > crate::typed_ir::WIDENING_ROUNDS {
                     new.word = AbstractWord::TOP;
+                    new.reals = crate::typed_ir::Reals::ANY;
                 }
                 self.store.insert(cell, new);
                 self.grew = true;

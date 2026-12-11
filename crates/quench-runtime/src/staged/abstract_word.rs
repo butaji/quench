@@ -44,6 +44,14 @@ impl AbstractCond {
     }
 
     /// The outcome, where it is known.
+    /// The condition an answer that may be unknown decides.
+    pub const fn of_option(known: Option<bool>) -> Self {
+        match known {
+            Some(known) => Self::of(known),
+            None => Self::Unknown,
+        }
+    }
+
     pub const fn known(self) -> Option<bool> {
         match self {
             Self::True => Some(true),

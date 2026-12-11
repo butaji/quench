@@ -5,7 +5,7 @@
 use super::super::Concrete;
 use super::super::numeric::{Domain, NumericStage};
 use super::{AbstractCond, AbstractValue, AbstractWord};
-use crate::typed_ir::IntRange;
+use crate::typed_ir::{IntRange, Reals};
 use crate::vm::operations::{
     NumberArithmetic, NumberArithmeticStage, NumberBitwise, NumberRelation, NumberRelationStage,
 };
@@ -36,7 +36,7 @@ fn int_range(word: AbstractWord) -> IntRange {
 }
 
 /// The int32 word of every int32 in `range`.
-fn int_word(range: IntRange) -> AbstractWord {
+pub fn int_word(range: IntRange) -> AbstractWord {
     if !range.fits_int32() {
         return AbstractWord::width(u32::BITS);
     }
@@ -52,6 +52,18 @@ pub(super) fn float_unary_word(a: AbstractValue, operation: impl Fn(u64) -> u64)
     match a.word.as_constant() {
         Some(bits) => AbstractValue::constant(operation(bits)),
         None => AbstractValue::TOP,
+    }
+}
+
+/// A Number operation of one word: exact on a constant (the interpreter's), else on its Numbers.
+fn number_unary(
+    a: AbstractValue,
+    operation: impl Fn(u64) -> u64,
+    reals: impl Fn(Reals) -> Reals,
+) -> AbstractValue {
+    match a.word.as_constant() {
+        Some(bits) => AbstractValue::constant(operation(bits)),
+        None => AbstractValue::number(reals(a.reals())),
     }
 }
 
@@ -113,6 +125,44 @@ impl NumberArithmeticStage<IntRange> for Intervals {
     }
 }
 
+impl NumberRelationStage<Reals> for Intervals {
+    type Output = AbstractCond;
+    fn equal(&mut self, a: Reals, b: Reals) -> AbstractCond {
+        AbstractCond::of_option(a.equal(b))
+    }
+    fn not_equal(&mut self, a: Reals, b: Reals) -> AbstractCond {
+        self.equal(a, b).not()
+    }
+    fn less_than(&mut self, a: Reals, b: Reals) -> AbstractCond {
+        AbstractCond::of_option(a.less_than(b))
+    }
+    fn less_equal(&mut self, a: Reals, b: Reals) -> AbstractCond {
+        AbstractCond::of_option(a.less_equal(b))
+    }
+    fn greater_than(&mut self, a: Reals, b: Reals) -> AbstractCond {
+        self.less_than(b, a)
+    }
+    fn greater_equal(&mut self, a: Reals, b: Reals) -> AbstractCond {
+        self.less_equal(b, a)
+    }
+}
+
+impl NumberArithmeticStage<Reals> for Intervals {
+    type Output = Reals;
+    fn add(&mut self, a: Reals, b: Reals) -> Reals {
+        a.add(b)
+    }
+    fn subtract(&mut self, a: Reals, b: Reals) -> Reals {
+        a.subtract(b)
+    }
+    fn multiply(&mut self, a: Reals, b: Reals) -> Reals {
+        a.multiply(b)
+    }
+    fn divide(&mut self, a: Reals, b: Reals) -> Reals {
+        a.divide(b)
+    }
+}
+
 impl NumericStage for super::Abstract {
     fn relation(
         &mut self,
@@ -121,17 +171,25 @@ impl NumericStage for super::Abstract {
         left: AbstractValue,
         right: AbstractValue,
     ) -> AbstractCond {
+        self.pending = None;
         if let Some(known) = both_constant(left, right, |stage, a, b| {
             stage.relation(relation, domain, a, b)
         }) {
             return AbstractCond::of(known);
         }
-        match domain {
+        let cond = match domain {
             Domain::Int32 => {
                 relation.apply(&mut Intervals, int_range(left.word), int_range(right.word))
             }
-            Domain::Float64 => AbstractCond::Unknown,
-        }
+            Domain::Float64 => relation.apply(&mut Intervals, left.reals(), right.reals()),
+        };
+        self.pending = (cond == AbstractCond::Unknown).then_some(super::refine::Pending {
+            relation,
+            int32: matches!(domain, Domain::Int32),
+            holds: true,
+            words: [left, right],
+        });
+        cond
     }
     fn float_arithmetic(
         &mut self,
@@ -142,14 +200,19 @@ impl NumericStage for super::Abstract {
         both_constant(left, right, |stage, a, b| {
             stage.float_arithmetic(operation, a, b)
         })
-        .map_or(AbstractValue::TOP, AbstractValue::constant)
+        .map_or_else(
+            || AbstractValue::number(operation.apply(&mut Intervals, left.reals(), right.reals())),
+            AbstractValue::constant,
+        )
     }
     fn float_negate(&mut self, value: AbstractValue) -> AbstractValue {
-        float_unary_word(value, |bits| concrete().float_negate(bits))
+        number_unary(value, |bits| concrete().float_negate(bits), Reals::negate)
     }
     fn float_eq(&mut self, left: AbstractValue, right: AbstractValue) -> AbstractCond {
-        both_constant(left, right, |stage, a, b| stage.float_eq(a, b))
-            .map_or(AbstractCond::Unknown, AbstractCond::of)
+        both_constant(left, right, |stage, a, b| stage.float_eq(a, b)).map_or_else(
+            || AbstractCond::of_option(left.reals().equal(right.reals())),
+            AbstractCond::of,
+        )
     }
     fn int_arithmetic(
         &mut self,
@@ -171,8 +234,10 @@ impl NumericStage for super::Abstract {
         }
     }
     fn float_remainder(&mut self, left: AbstractValue, right: AbstractValue) -> AbstractValue {
-        both_constant(left, right, |stage, a, b| stage.float_remainder(a, b))
-            .map_or(AbstractValue::TOP, AbstractValue::constant)
+        both_constant(left, right, |stage, a, b| stage.float_remainder(a, b)).map_or_else(
+            || AbstractValue::number(left.reals().remainder(right.reals())),
+            AbstractValue::constant,
+        )
     }
     fn integral_remainder(
         &mut self,
@@ -230,15 +295,34 @@ impl NumericStage for super::Abstract {
         AbstractValue::plain(value.word.low32())
     }
     fn i32_to_f64(&mut self, value: AbstractValue) -> AbstractValue {
-        float_unary_word(value, |bits| concrete().i32_to_f64(bits))
+        let range = int_range(value.word);
+        number_unary(
+            value,
+            |bits| concrete().i32_to_f64(bits),
+            |_| Reals::of_ints(range),
+        )
     }
     fn u32_to_f64(&mut self, value: AbstractValue) -> AbstractValue {
-        float_unary_word(value, |bits| concrete().u32_to_f64(bits))
+        let low = value.word.low32();
+        let range = IntRange {
+            min: low.low() as i64,
+            max: low.high() as i64,
+        };
+        number_unary(
+            value,
+            |bits| concrete().u32_to_f64(bits),
+            |_| Reals::of_ints(range),
+        )
     }
     fn to_int32(&mut self, number: AbstractValue, _miss: ()) -> Option<AbstractValue> {
         Some(match number.word.as_constant() {
             Some(bits) => AbstractValue::constant(concrete().to_int32(bits, ())?),
-            None => AbstractValue::plain(AbstractWord::width(u32::BITS)),
+            None => AbstractValue::plain(
+                number
+                    .reals()
+                    .truncated()
+                    .map_or(AbstractWord::width(u32::BITS), int_word),
+            ),
         })
     }
     /// The bits of an int32 operation are the low 32 bits of the word operation on the
@@ -270,9 +354,11 @@ impl NumericStage for super::Abstract {
         AbstractCond::decided(range.max < 0, range.min >= 0)
     }
     fn both(&mut self, a: AbstractCond, b: AbstractCond) -> AbstractCond {
+        self.pending = None;
         a.and(b)
     }
     fn either(&mut self, a: AbstractCond, b: AbstractCond) -> AbstractCond {
+        self.pending = None;
         a.or(b)
     }
     fn cond_word(&mut self, cond: AbstractCond) -> AbstractValue {
