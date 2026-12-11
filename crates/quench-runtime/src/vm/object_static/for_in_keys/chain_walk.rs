@@ -74,6 +74,9 @@ impl Vm {
             if !self.shape_lists_enumerable_keys(current) {
                 return None;
             }
+            if self.holds_index_keys(current) {
+                return None;
+            }
             let data = self.object_data(current)?;
             let (shape, prototype) = (data.shape(), data.proto());
             let slots = self.shape_enumerable_slots(current);

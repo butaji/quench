@@ -33,6 +33,7 @@ impl Vm {
         if data.has_exotic_access()
             || data.has_side_descriptors()
             || data.boxed_primitive().is_some()
+            || data.holds_index_keys()
         {
             return None;
         }

@@ -112,14 +112,7 @@ impl Vm {
             return values;
         };
         let shape = data.shape();
-        let strings = self
-            .own_named_keys(object)
-            .into_iter()
-            .filter(|atom| {
-                include_indices
-                    || super::object_static::array_index(self.atom_name(*atom)).is_none()
-            })
-            .collect::<Vec<_>>();
+        let strings = self.own_named_keys(object);
         let symbols = self.ordinary_own_symbol_keys(object, shape);
         values.extend(strings.into_iter().map(|atom| self.atom_string(atom)));
         values.extend(symbols);

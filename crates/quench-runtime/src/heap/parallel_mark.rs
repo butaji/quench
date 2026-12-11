@@ -28,14 +28,13 @@ use super::{
     ArrayObject, AwaitState, Cell, CollectionRecord, EnvironmentRecord, EnvironmentTrace,
     FunctionRecord, GcTraceKind, Heap, IteratorRecord, MarkBits, Object, PARALLEL_MARK_MAX_THREADS,
     PARALLEL_MARK_SPLIT_THRESHOLD, PARALLEL_MARK_STACK_SIZE_BYTES, ParallelObjectRootTrace,
-    PromiseCell, PushedProtos, SlotArena, SmallParts, SparseElements, SymbolData, WasmGcRecord,
+    PromiseCell, PushedProtos, SlotArena, SmallParts, SymbolData, WasmGcRecord,
     mark_bits, mark_word_if_new, weak,
 };
 use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;
 use crate::vm::wtf16::JsString;
 use rayon::{Scope, ThreadPool, ThreadPoolBuilder};
-use rustc_hash::FxHashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -66,7 +65,6 @@ macro_rules! parallel_mark_view {
         struct ParallelMarkView<'heap> {
             slots: &'heap SlotArena,
             properties: &'heap ValueArena,
-            sparse_arrays: Option<&'heap FxHashMap<Value, SparseElements>>,
             marks: &'heap [AtomicU64],
             $($view: ParallelRecordMarks<'heap, $elem>,)*
             /// The keys weak map values wait for, which change only between rounds.
@@ -87,7 +85,6 @@ macro_rules! parallel_mark_view {
                 Self {
                     slots: &heap.slots,
                     properties: &heap.properties,
-                    sparse_arrays: heap.sparse_arrays.as_deref(),
                     marks: &heap.marks,
                     $($view: heap.$field.parallel_marks(),)*
                     ephemerons,
@@ -102,7 +99,7 @@ macro_rules! parallel_mark_view {
 for_each_record_space!(parallel_mark_view,);
 
 // SAFETY: the view is built from the collector's exclusive borrow of the heap and lives only
-// within one stop-the-world round. Slots, records, the property arena and sparse arrays are
+// within one stop-the-world round. Slots, records, and the property arena are
 // not mutated until all Rayon work joins; workers only read them, without touching reference
 // counts. The only shared writes are atomic mark bits.
 unsafe impl Send for ParallelMarkView<'_> {}
@@ -162,14 +159,6 @@ impl<'heap> ParallelMarkView<'heap> {
         mark_word_if_new(word, 1_u64 << (index % u64::BITS as usize))
     }
 
-    /// Pushes the elements a sparse `array` keeps beside its dense part.
-    #[inline]
-    fn sparse_elements(&self, array: Value, work: &mut Vec<Value>) {
-        if let Some(elements) = self.sparse_arrays.and_then(|arrays| arrays.get(&array)) {
-            work.extend(elements.values.values().copied());
-        }
-    }
-
     /// Leaves newly marked `value` for `EphemeronWork::newly_marked` when some weak map
     /// value waits for it. Pending keys change only between rounds, when the collector scans
     /// the weak maps marked in a round: a key marked in the same round is marked by then and
@@ -200,7 +189,7 @@ impl<'heap> ParallelMarkView<'heap> {
 
     /// Visits the array `id` (`value`) where an object's property finds it, when its visit
     /// pushes nothing but its prototype: no named properties or extras, int32 elements only,
-    /// a shape whose roots are already traced, no sparse part and no weak map waiting on it.
+    /// a shape whose roots are already traced (extras hold any sparse part) and no weak map waiting on it.
     /// Answers whether that was its whole visit; any other array goes to the work list.
     #[inline(always)]
     fn mark_leaf_array_if_new(
@@ -212,9 +201,6 @@ impl<'heap> ParallelMarkView<'heap> {
         last_proto: &mut PushedProtos,
         work: &mut Vec<Value>,
     ) -> bool {
-        if self.sparse_arrays.is_some() {
-            return false;
-        }
         let Some(roots) = roots else { return false };
         // SAFETY: an object holds live arrays, and no record is written while marking.
         let array = unsafe { self.arrays.get(id) };

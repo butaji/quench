@@ -172,7 +172,9 @@ impl Vm {
     /// no chain read answers.
     fn reflect_named_atom(&self, key: Value) -> Option<Atom> {
         let atom = self.lookup_string_atom(key)?;
-        (!self.is_private_name(atom)).then_some(atom)
+        // An index key is no shape's: the indexed store answers it.
+        (!self.is_private_name(atom) && !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX))
+            .then_some(atom)
     }
 
     /// The chain read a `Reflect.get` or `Reflect.has` of the string `key` on `target` makes

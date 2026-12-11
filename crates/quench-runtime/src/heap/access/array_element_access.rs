@@ -89,6 +89,16 @@ impl Heap {
         self.array(value).map(ArrayObject::elements)
     }
 
+    /// The dense indexed store of any object (`Object::elements`), an array record's tested
+    /// first.
+    #[inline(always)]
+    pub fn indexed_elements(&self, value: Value) -> Option<&super::super::ArrayElements> {
+        if let Some(array) = self.record_array(value) {
+            return Some(array.elements());
+        }
+        self.object(value).map(Object::elements)
+    }
+
     pub(crate) fn array_elements_mut(
         &mut self,
         value: Value,
@@ -108,7 +118,26 @@ impl Heap {
         array: Value,
         grow: impl FnOnce(&mut super::super::UniqueElements) -> R,
     ) -> Option<R> {
-        let elements = self.array_mut(array)?.elements_mut().make_mut();
+        self.grow_elements_where(|heap| heap.array_mut(array).map(ArrayObject::elements_mut), grow)
+    }
+
+    /// `grow_array_elements` of any object's indexed store (`Object::elements_mut`).
+    pub(crate) fn grow_elements<R>(
+        &mut self,
+        object: Value,
+        grow: impl FnOnce(&mut super::super::UniqueElements) -> R,
+    ) -> Option<R> {
+        self.grow_elements_where(|heap| heap.object_mut(object).map(Object::elements_mut), grow)
+    }
+
+    /// The growth `grow_array_elements` charges, of the elements `elements` finds.
+    #[inline(always)]
+    fn grow_elements_where<R>(
+        &mut self,
+        elements: impl FnOnce(&mut Self) -> Option<&mut super::super::ArrayElements>,
+        grow: impl FnOnce(&mut super::super::UniqueElements) -> R,
+    ) -> Option<R> {
+        let elements = elements(self)?.make_mut();
         let capacity = elements.capacity();
         let result = grow(elements);
         let grown = elements.capacity() - capacity;

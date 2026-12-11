@@ -46,14 +46,14 @@ impl Vm {
         if !self.is_object_like(object) {
             return Err(self.type_error(p, "right-hand side of 'in' is not an object".into()));
         }
-        // Array elements live outside the ordinary property table. Resolve both dense and
-        // sparse own elements directly, and avoid creating an atom for every absent index
-        // when the array and its prototype chain provably have no property there. This is
-        // especially important for methods such as `every` that perform HasProperty across
-        // long sparse ranges. Keep descriptors and exotic prototype chains on the general
-        // path so accessors, proxies and inherited indexed properties retain their behavior.
+        // Elements live outside the ordinary property table. Resolve both dense and sparse own
+        // elements directly, and avoid creating an atom for every absent index when the object
+        // and its prototype chain provably have no property there. This is especially important
+        // for methods such as `every` that perform HasProperty across long sparse ranges. Keep
+        // descriptors and exotic prototype chains on the general path so accessors, proxies and
+        // inherited indexed properties retain their behavior.
         if let Some(index) = self.array_index_key(key)
-            && self.heap.array(object).is_some()
+            && self.is_element_store_owner(object)
         {
             let index = index as usize;
             if self.own_element_present(object, index) {
@@ -217,9 +217,9 @@ impl Vm {
 
     /// Whether an ordinary object has an own property `atom`, read from its shape where the
     /// shape answers it (`shape_property_lookup`): a lazy data property holds its slot before
-    /// it materializes, so presence needs no materialization. An index key, which elements
-    /// may hold outside the shape, and an arguments object, which maps its indices, give
-    /// `None`, as does any other object: [[GetOwnProperty]] answers them.
+    /// it materializes, so presence needs no materialization. An index key, which no shape
+    /// holds (its elements live in the indexed store), and an arguments object, which maps its
+    /// indices, give `None`, as does any other object: [[GetOwnProperty]] answers them.
     pub(super) fn shape_own_presence(
         &self,
         object: Value,

@@ -50,10 +50,14 @@ impl Vm {
         source: Value,
         exclusions: Value,
     ) -> bool {
-        if self.adopt_source_shape(target, source, exclusions) {
+        if source.is_null() || source.is_undefined() {
             return true;
         }
-        if source.is_null() || source.is_undefined() {
+        // A source's index keys are in its indexed store, which the shape copy does not read.
+        if self.holds_index_keys(source) {
+            return false;
+        }
+        if self.adopt_source_shape(target, source, exclusions) {
             return true;
         }
         let excluded =
@@ -184,6 +188,9 @@ impl Vm {
         excluded: &[Value],
         kind: PropertyCopyKind,
     ) -> bool {
+        if self.holds_index_keys(source) {
+            return false;
+        }
         if self.adopt_source_shape_of_copy(target, source, excluded, kind) {
             return true;
         }

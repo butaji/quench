@@ -102,15 +102,15 @@ impl Vm {
         self.heap.string(value).map(|string| string.len())
     }
 
+    /// Whether the object `target` has an own element or indexed descriptor at `index`.
     pub(super) fn has_own_array_index(&self, target: Value, index: usize) -> bool {
-        self.array_descriptor(target, index).is_some()
-            || self.heap.array_elements(target).is_some() && self.own_element_present(target, index)
+        self.array_descriptor(target, index).is_some() || self.own_element_present(target, index)
     }
 
     /// Whether `holder` stores an element at `index`, densely or sparsely.
     pub(super) fn own_element_present(&self, holder: Value, index: usize) -> bool {
         self.heap
-            .array_elements(holder)
+            .indexed_elements(holder)
             .is_some_and(|elements| elements.get(index).is_some_and(|value| !value.is_deleted()))
             || self
                 .heap
@@ -159,35 +159,58 @@ impl Vm {
             .collect()
     }
 
+    /// The indices `target` holds as own properties, in ascending order: its present dense and
+    /// sparse elements, and the indices that only an indexed descriptor names.
     pub(super) fn array_present_indices(&self, target: Value) -> Vec<usize> {
-        let Some(elements) = self.heap.array_elements(target) else {
-            return Vec::new();
-        };
-        let length = self.heap.sparse_length(target).unwrap_or(elements.len());
-        let mut indices = (0..length)
-            .filter(|index| {
+        let dense = self
+            .heap
+            .indexed_elements(target)
+            .into_iter()
+            .flat_map(|elements| {
                 elements
-                    .get(*index)
-                    .filter(|value| !value.is_deleted())
-                    .or_else(|| {
-                        self.heap
-                            .sparse_get(target, *index)
-                            .filter(|value| !value.is_deleted())
-                    })
-                    .is_some()
-            })
-            .collect::<Vec<usize>>();
-        for (object, key) in self.descriptors.keys() {
-            if *object == target
-                && let PropertyKey::String(atom) = *key
-                && let Some(index) = super::object_static::array_index(self.atom_name(atom))
-                && !indices.contains(&(index as usize))
-            {
-                indices.push(index as usize);
-            }
-        }
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, value)| !value.is_deleted())
+                    .map(|(index, _)| index)
+            });
+        let sparse = self
+            .heap
+            .object(target)
+            .and_then(Object::sparse)
+            .into_iter()
+            .flat_map(|sparse| {
+                sparse
+                    .values
+                    .iter()
+                    .filter(|(_, value)| !value.is_deleted())
+                    .map(|(index, _)| *index)
+            });
+        let mut indices: Vec<usize> = dense.chain(sparse).collect();
+        indices.extend(self.described_indices(target));
         indices.sort_unstable();
+        indices.dedup();
         indices
+    }
+
+    /// The indices that the descriptor table gives `target` an attribute entry at, none of
+    /// which needs an element. An object without indexed descriptors has none.
+    fn described_indices(&self, target: Value) -> Vec<usize> {
+        if !self
+            .object_data(target)
+            .is_some_and(Object::has_indexed_descriptors)
+        {
+            return Vec::new();
+        }
+        self.descriptors
+            .keys()
+            .filter(|(object, _)| *object == target)
+            .filter_map(|(_, key)| {
+                let PropertyKey::String(atom) = *key else {
+                    return None;
+                };
+                super::object_static::array_index(self.atom_name(atom)).map(|index| index as usize)
+            })
+            .collect()
     }
 
     pub(super) fn array_descriptor(
@@ -258,20 +281,20 @@ impl Vm {
     }
 
     pub(super) fn array_is_integrity_level(&self, target: Value, freeze: bool) -> bool {
-        if !self.heap.array(target).is_some() {
-            return true;
-        }
         if self
             .object_data(target)
             .is_some_and(Object::is_arguments_object)
         {
             return true;
         }
-        let length_attributes = self
-            .property_attributes(target, PropertyKey::string(self.atom.length))
-            .expect("array length has attributes");
-        !length_attributes.configurable
-            && (!freeze || !length_attributes.writable)
+        // A real array's `length` is one more own property the level covers.
+        let length_holds = self.heap.array(target).is_none() || {
+            let length_attributes = self
+                .property_attributes(target, PropertyKey::string(self.atom.length))
+                .expect("array length has attributes");
+            !length_attributes.configurable && (!freeze || !length_attributes.writable)
+        };
+        length_holds
             && self.array_present_indices(target).into_iter().all(|index| {
                 let Some(atom) = self.lookup_array_index_atom(index) else {
                     return false;
@@ -288,7 +311,7 @@ impl Vm {
     /// The element of `target` at `index`, held in its elements or its sparse part, if present.
     fn array_existing_element(&self, target: Value, index: usize) -> Option<Value> {
         self.heap
-            .array_elements(target)
+            .indexed_elements(target)
             .and_then(|elements| elements.get(index).filter(|value| !value.is_deleted()))
             .or_else(|| {
                 self.heap
@@ -384,7 +407,7 @@ impl Vm {
     }
 
     pub(super) fn delete_array_index(&mut self, target: Value, index: usize) -> Value {
-        let present = self.heap.array_elements(target).is_some_and(|elements| {
+        let present = self.heap.indexed_elements(target).is_some_and(|elements| {
             elements
                 .get(index)
                 .filter(|value| !value.is_deleted())
@@ -403,12 +426,13 @@ impl Vm {
         }
         self.unmap_argument_index(target, index);
         if present {
-            if let Some(elements) = self.heap.array_elements_mut(target)
-                && index < elements.len()
-            {
-                elements.make_mut().set(index, Value::DELETED);
-            } else {
-                self.heap.sparse_set(target, index, Value::DELETED);
+            let dense = self
+                .heap
+                .indexed_elements(target)
+                .is_some_and(|elements| index < elements.len());
+            match self.heap.object_mut(target) {
+                Some(object) if dense => object.elements_mut().make_mut().set(index, Value::DELETED),
+                _ => self.heap.sparse_set(target, index, Value::DELETED),
             }
         }
         if let Some(key) = key {

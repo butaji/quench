@@ -414,7 +414,7 @@ impl Vm {
     }
 
     /// The member plan of `value`, an ordinary object of non-dictionary shape whose own
-    /// record holds no side-table descriptors, raw JSON or boxed primitive, when no replacer
+    /// record holds no side-table descriptors, raw JSON, boxed primitive or indexed element, when no replacer
     /// property list names its keys (`json_plain_members`).
     fn json_plain_plan(
         &mut self,
@@ -425,10 +425,12 @@ impl Vm {
             return None;
         }
         let data = self.heap.object_record(value)?;
-        // Shape facts decide the plan; these per-object facts do not.
+        // Shape facts decide the plan; these per-object facts do not. An index key lives in the
+        // indexed store, which the plan does not list.
         if data.is_raw_json()
             || data.has_side_descriptors()
             || self.boxed_primitive_data(value).is_some()
+            || self.holds_index_keys(value)
         {
             return None;
         }

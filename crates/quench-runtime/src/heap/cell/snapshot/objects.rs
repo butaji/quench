@@ -5,19 +5,16 @@ use super::*;
 impl ArrayObject {
     #[inline]
     pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        write_object(writer, &self.object)?;
-        writer.values(&self.elements().values_cow());
-        Ok(())
+        write_object(writer, &self.object)
     }
 
     pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-        let object = read_object(reader)?;
+        let (object, elements) = read_object_and_elements(reader)?;
         if !object.is_array() {
             return Err(SnapshotError(
                 "snapshot array without its array flag".into(),
             ));
         }
-        let elements = crate::heap::ArrayElements::from(reader.values()?);
         Ok(Self::attach(object, elements))
     }
 }

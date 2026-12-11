@@ -60,16 +60,22 @@ impl Vm {
         Some(self.array_of(&keys))
     }
 
+    /// The index names `object` owns as strings, ascending: a typed array's or String wrapper's
+    /// indices, else the indices its indexed store holds (`array_present_indices`). A real array
+    /// adds its `length` after them.
     pub(super) fn indexed_name_keys(&mut self, object: Value) -> Option<Vec<Value>> {
-        let (indices, array_length) = if self.heap.array(object).is_some() {
+        let (indices, array_length) = if matches!(
+            self.heap.get(object),
+            Some(Cell::TypedArray { .. })
+        ) {
+            ((0..self.typed_array_length(object)?).collect(), false)
+        } else if let Some(length) = self.string_wrapper_length(object) {
+            ((0..length).collect(), false)
+        } else {
             (
                 self.array_present_indices(object),
                 self.own_array_length(object).is_some(),
             )
-        } else if matches!(self.heap.get(object), Some(Cell::TypedArray { .. })) {
-            ((0..self.typed_array_length(object)?).collect(), false)
-        } else {
-            ((0..self.string_wrapper_length(object)?).collect(), false)
         };
         let mut keys = indices
             .into_iter()
@@ -158,6 +164,9 @@ impl Vm {
         object: Value,
         shape: u32,
     ) -> Option<std::rc::Rc<[Value]>> {
+        if self.holds_index_keys(object) {
+            return None;
+        }
         if let Some(Some(values)) = self.shape.enumerable_key_value_lists.get(shape as usize) {
             return Some(values.clone());
         }
@@ -238,13 +247,14 @@ impl Vm {
     }
 
     /// Whether `object`'s string keys all live in its shape: no Proxy, array, typed array,
-    /// String wrapper or module namespace.
+    /// String wrapper or module namespace, and no element in its indexed store.
     pub(super) fn shape_lists_enumerable_keys(&self, object: Value) -> bool {
         !matches!(
             self.heap.get(object),
             Some(Cell::Proxy { .. } | Cell::TypedArray { .. })
         ) && self.heap.array(object).is_none()
             && self.string_wrapper_primitive(object).is_none()
+            && !self.holds_index_keys(object)
             && self
                 .object_data(object)
                 .is_some_and(|data| !data.is_module_namespace())
