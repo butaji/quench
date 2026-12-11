@@ -60,68 +60,6 @@ pub(in crate::aot::residual) fn integral_remainder(
     Some((remainder, kind))
 }
 
-/// The Number a `/` of an integer range by an integer range of one sign (no 0) is, as the interval it lies in
-/// (`Val::Real`), or by a nonzero constant: for a divisor of one sign, `x / y` is monotone in `x` and, at each end of `x`, in `y`, and binary64
-/// rounding is monotone too, so the rounded quotients of the four corners bound every quotient. A constant divisor is
-/// the range of its one value, and so is a divisor whose kind is one integer (a global the program sets once). `-0`
-/// is the quotient of 0 by a negative divisor, and of no other integer (`negative_zero`).
-pub(in crate::aot::residual) fn quotient(
-    operation: NumberArithmetic,
-    (left, right): (&Val, &Val),
-    constants: [Option<f64>; 2],
-) -> Option<Val> {
-    if operation != NumberArithmetic::Divide {
-        return None;
-    }
-    let dividend = range(left, constants[0])?;
-    let (low, high) = divisor_bounds(right, constants[1])?;
-    if !(low.is_finite() && high.is_finite() && (low > 0.0 || high < 0.0)) {
-        return None;
-    }
-    let corners = [
-        dividend.min as f64 / low,
-        dividend.min as f64 / high,
-        dividend.max as f64 / low,
-        dividend.max as f64 / high,
-    ];
-    let negative_zero = high < 0.0 && dividend.min <= 0 && dividend.max >= 0;
-    Some(quotient_bounds(corners, negative_zero))
-}
-
-/// The range of a divisor: its constant, or else the bounds of its kind's integers.
-pub(in crate::aot::residual) fn divisor_bounds(
-    right: &Val,
-    constant: Option<f64>,
-) -> Option<(f64, f64)> {
-    match constant {
-        Some(divisor) => Some((divisor, divisor)),
-        None => right
-            .range()
-            .map(|divisor| (divisor.min as f64, divisor.max as f64)),
-    }
-}
-
-/// The real kind a quotient's corners bound: a corner's 0 is `+0` unless a negative divisor makes `-0` a quotient
-/// (`0 / -y`, the corner then `-0` already).
-pub(in crate::aot::residual) fn quotient_bounds(corners: [f64; 4], negative_zero: bool) -> Val {
-    let zero = |value: f64| {
-        if value == 0.0 && !negative_zero {
-            0.0
-        } else {
-            value
-        }
-    };
-    let low = corners
-        .iter()
-        .map(|corner| zero(*corner))
-        .fold(f64::INFINITY, super::super::kinds::total_min);
-    let high = corners
-        .iter()
-        .map(|corner| zero(*corner))
-        .fold(f64::NEG_INFINITY, super::super::kinds::total_max);
-    Val::real(low, high, negative_zero)
-}
-
 /// The integers an integer `+`, `-` or `*` of two kinds may be (`typed_ir::IntRange`'s own arithmetic), where `operand`
 /// reads each operand's integers.
 pub(in crate::aot::residual) fn integer_range(
@@ -136,32 +74,6 @@ pub(in crate::aot::residual) fn integer_range(
         NumberArithmetic::Subtract => a.subtract(b),
         NumberArithmetic::Multiply => a.multiply(b),
         _ => None,
-    }
-}
-
-/// The Number an integer `+`, `-` or `*` of integer operands (int32s or `Integer`s) is, as an `Integer`: binary64
-/// rounds it to an integer or overflows to an infinity (`integral::arithmetic`). `None` where it may be NaN.
-pub(in crate::aot::residual) fn exact_integer(
-    operation: NumberArithmetic,
-    (left, right): (&Val, &Val),
-    constants: [Option<f64>; 2],
-) -> Option<Val> {
-    let (a, b) = (
-        integer_operand(left, constants[0])?,
-        integer_operand(right, constants[1])?,
-    );
-    integral::arithmetic(operation, a, b).map(Val::Integer)
-}
-
-/// The integers an operand may be where an `Integer` counts: its constant where it is a whole one, else its kind's
-/// `integer` range.
-pub(in crate::aot::residual) fn integer_operand(
-    kind: &Val,
-    constant: Option<f64>,
-) -> Option<IntRange> {
-    match constant {
-        Some(_) => range(kind, constant),
-        None => kind.integer(),
     }
 }
 

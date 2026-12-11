@@ -7,8 +7,8 @@ use super::ops;
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
 use quench_runtime::staged::{Domain, NumberOperation};
 use quench_runtime::typed_ir::IntRange;
-use quench_runtime::vm::operations::NumberUnary;
 use quench_runtime::vm::operations::NumberArithmetic;
+use quench_runtime::vm::operations::NumberUnary;
 
 /// The open bounds a binary64's truncation is its ToInt32 within: a finite number strictly between them truncates to
 /// an int32 (`staged::int32`'s exact range), so its truncation needs no range or exactness test.
@@ -113,50 +113,6 @@ fn refine(
             Val::Real(low, high, zero, nan)
         },
     )
-}
-
-/// The interval an int32 range `+`, `-` or `*` a finite constant defines (`Val::Real`): each endpoint is the exact
-/// operation on the range's end (a monotone map of it), so the two ends bound every result. `None` for another
-/// operator, or operands that are not an integer and a constant.
-pub(super) fn scaled(
-    operation: NumberArithmetic,
-    (left, right): (&Val, &Val),
-    constants: [Option<f64>; 2],
-) -> Option<Val> {
-    let (range, constant, reversed) = match constants {
-        [None, Some(constant)] => (left.integer()?, constant, false),
-        [Some(constant), None] => (right.integer()?, constant, true),
-        _ => return None,
-    };
-    if !constant.is_finite() {
-        return None;
-    }
-    let (min, max) = super::integral::bounds(range);
-    let (a, b) = (
-        scaled_endpoint(operation, reversed, constant, min)?,
-        scaled_endpoint(operation, reversed, constant, max)?,
-    );
-    if a.is_nan() || b.is_nan() {
-        return None;
-    }
-    let (low, high) = (a.min(b), a.max(b));
-    Some(Val::Real(low, high, low <= 0.0 && high >= 0.0, false))
-}
-
-/// The image of `x` under the operation with the constant (`reversed`: the constant is the left operand).
-fn scaled_endpoint(
-    operation: NumberArithmetic,
-    reversed: bool,
-    constant: f64,
-    x: f64,
-) -> Option<f64> {
-    match (operation, reversed) {
-        (NumberArithmetic::Add, _) => Some(x + constant),
-        (NumberArithmetic::Subtract, false) => Some(x - constant),
-        (NumberArithmetic::Subtract, true) => Some(constant - x),
-        (NumberArithmetic::Multiply, _) => Some(x * constant),
-        _ => None,
-    }
 }
 
 /// A product with a factor that is exactly 1 (a constant, or a kind that holds 1 alone: a parameter of a copy a site

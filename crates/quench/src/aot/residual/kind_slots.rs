@@ -59,12 +59,20 @@ pub(super) fn kind_of(slot: Slot) -> Option<Val> {
         return Some(Val::Int(range));
     }
     let reals = slot.value.reals();
-    slot.ty
-        .is_subtype(Type::NUMBER)
-        .then(|| match reals == Reals::ANY {
-            true => Val::Number,
-            false => Val::Real(reals.low, reals.high, reals.negative_zero, reals.nan),
-        })
+    slot.ty.is_subtype(Type::NUMBER).then(|| reals_kind(reals))
+}
+
+/// The kind of a binary64 that is one of `reals`: every Number, the integers (or infinities) its
+/// saturating conversion bounds (`Val::Integer`), or its interval.
+fn reals_kind(reals: Reals) -> Val {
+    match (reals == Reals::ANY, reals.integral && !reals.nan) {
+        (true, _) => Val::Number,
+        (false, true) => Val::Integer(IntRange {
+            min: reals.low as i64,
+            max: reals.high as i64,
+        }),
+        (false, false) => Val::Real(reals.low, reals.high, reals.negative_zero, reals.nan),
+    }
 }
 
 /// The Numbers of a binary64 kind.

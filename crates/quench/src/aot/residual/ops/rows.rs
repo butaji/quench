@@ -9,8 +9,11 @@ use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::NumberOperation;
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_stage::Abstract;
-use quench_runtime::staged::numeric::{BitwiseOperation, Domain, UnaryOperation, kind, step_of};
-use quench_runtime::vm::operations::{NumberBitwise, NumberUnary};
+use quench_runtime::staged::numeric::{
+    ArithmeticOperation, BitwiseOperation, Domain, NegativeZero, Overflow, UnaryOperation, kind,
+    step_of,
+};
+use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberUnary};
 
 /// Where the row reads its operands and writes its result.
 const LEFT: Register = 0;
@@ -44,11 +47,39 @@ pub(in crate::aot::residual) fn bitwise(
         right: Operand::register(RIGHT),
         operation,
     });
-    let operands = [
+    row_kind(row, operands(kinds, constants))
+}
+
+/// The slots of two operands of `kinds`, or of the Numbers `constants` the build holds.
+fn operands(kinds: (&Val, &Val), constants: [Option<f64>; 2]) -> [Slot; 2] {
+    [
         operand_slot(kinds.0, constants[0]),
         operand_slot(kinds.1, constants[1]),
-    ];
-    row_kind(row, operands)
+    ]
+}
+
+/// The kind arithmetic `operation` defines in `domain` (its `-0` taken as `zero` says), where its row's
+/// operands rule out every exit: an int32 row no overflow reaches, or the binary64 row.
+pub(in crate::aot::residual) fn arithmetic(
+    operation: NumberArithmetic,
+    domain: Domain,
+    zero: NegativeZero,
+    kinds: (&Val, &Val),
+    constants: [Option<f64>; 2],
+) -> Option<Val> {
+    let row = NumberOperation::Arithmetic(ArithmeticOperation {
+        destination: RESULT,
+        left: Operand::register(LEFT),
+        right: Operand::register(RIGHT),
+        operation,
+        domain,
+        overflow: Overflow::Exit,
+        zero,
+    });
+    match (domain, row_kind(row, operands(kinds, constants))?) {
+        (Domain::Int32, kind @ Val::Int(_)) | (Domain::Float64, kind) => Some(kind),
+        (Domain::Int32, _) => None,
+    }
 }
 
 /// The kind `-x` defines on an operand of kind `kind`: the int32 row's, where its operand decides
