@@ -20,12 +20,12 @@ pub(crate) const BODY_ENTRY: u8 = 3;
 
 /// The miss body of a record of this family with static parameters `parameters`
 /// (`protocol_row!(OP, ACC, { protocol_family::ENTRY | parameters })`).
-pub(crate) const fn entry_miss_of(parameters: u8) -> Handler {
+pub(crate) const fn entry_miss_of(parameters: u8) -> LaneRow {
     match parameters {
-        SCRIPT_CALL_KEEPING => super::super::script_call_keeping_miss as Handler,
-        FORWARD_CALL => super::super::forward_call_miss as Handler,
-        CALL_MATH => super::super::call_math_miss as Handler,
-        CALL_ARRAY_CALLBACK => super::super::call_array_callback_miss as Handler,
-        _ => general_step_in_lane,
+        SCRIPT_CALL_KEEPING => lane_row!(super::super::script_call_keeping_miss),
+        FORWARD_CALL => lane_row!(super::super::forward_call_miss),
+        CALL_MATH => lane_row!(super::super::call_math_miss),
+        CALL_ARRAY_CALLBACK => lane_row!(super::super::call_array_callback_miss),
+        _ => lane_row!(general_step_in_lane),
     }
 }

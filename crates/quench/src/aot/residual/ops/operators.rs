@@ -91,7 +91,7 @@ fn unary_kind(op: u32, value: &Val) -> Option<Val> {
     }
     // `-undefined` is NaN, a Number, as `-` of an `undefined` element's NaN is (`NumberOptional`'s own read).
     if op == U::UnaryNegation as u32 && value.numeric_or_undefined() {
-        return Some(Val::Number);
+        return Some(super::rows::negation(value).unwrap_or(Val::Number));
     }
     if op == U::BitwiseNot as u32 {
         return bitwise_not_kind(value);

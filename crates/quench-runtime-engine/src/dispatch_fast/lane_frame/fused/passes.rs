@@ -21,22 +21,22 @@ pub(crate) use pairs::fuse_rows;
 const AFTER_PAIR: usize = 2;
 /// A window pair's install entry: its two row tests, the direction test of its second row, and its two window records.
 type WindowPair = (
-    fn(*const ()) -> bool,
-    fn(*const ()) -> bool,
-    fn(*const ()) -> bool,
-    [Handler; 2],
+    fn(RowKind) -> bool,
+    fn(RowKind) -> bool,
+    fn(RowKind) -> bool,
+    [LaneRow; 2],
 );
 /// A fused pair's install entry: the two row tests and direction test, its table mode, whether both rows (`numbers`)
 /// and whether `B` (`number_b`) are Number operators, and its two records.
 type FusedPair = (
-    fn(*const ()) -> bool,
-    fn(*const ()) -> bool,
-    fn(*const ()) -> bool,
+    fn(RowKind) -> bool,
+    fn(RowKind) -> bool,
+    fn(RowKind) -> bool,
     u8,
     bool,
     bool,
-    [Handler; 2],
+    [LaneRow; 2],
 );
 /// A chain's install entry: its link row tests, its length, its record handler, its raw-eligible and keyed link masks,
 /// and its last row.
-type ChainRow = ([fn(*const ()) -> bool; 4], usize, Handler, u8, u8, u16);
+type ChainRow = ([fn(RowKind) -> bool; 4], usize, LaneRow, u8, u8, u16);

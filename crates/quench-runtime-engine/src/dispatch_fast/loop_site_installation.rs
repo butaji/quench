@@ -32,15 +32,16 @@ pub(super) fn holds_no_call_link(op: Op) -> bool {
 
 /// The handler of a loop site's backward jump: the jump row in the loop's flag (`FLAG_LOOP`), which
 /// takes the jump while the site warms up and leaves any other to `loop_jump_miss`.
-pub(super) fn loop_jump_row() -> Handler {
-    row_jump!(
+pub(super) fn loop_jump_row() -> LaneRow {
+    lane_row!(
+        row_jump;
         JUMP,
         true,
         FLAG_LOOP,
-        { quench_runtime::staged::NO_LINK },
-        { quench_runtime::staged::NO_LINK },
-        { quench_runtime::staged::NO_LINK }
-    ) as Handler
+        quench_runtime::staged::NO_LINK,
+        quench_runtime::staged::NO_LINK,
+        quench_runtime::staged::NO_LINK
+    )
 }
 
 /// The inputs every loop site of a function shares (`install_loop_sites`).
@@ -50,7 +51,7 @@ struct SiteContext<'a> {
     decoded: &'a [WideInstruction],
     constants: &'a [Value],
     sites: &'a [quench_runtime::bytecode::FieldSite],
-    records: &'a [LaneInstruction],
+    records: &'a [RecordDraft],
     diagnostics: bool,
     tiers: &'static Tiers,
 }
@@ -75,7 +76,7 @@ pub(super) fn install_loop_sites<'live>(
     sites: &[quench_runtime::bytecode::FieldSite],
     live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
     (diagnostics, tiers): (bool, &'static Tiers),
-    records: &mut [LaneInstruction],
+    records: &mut [RecordDraft],
 ) -> (
     Box<[LoopSite]>,
     Vec<(crate::compiled::RegionRejection, usize)>,
@@ -110,12 +111,12 @@ fn collect_loop_sites<'live>(
     Vec<(usize, LoopSite)>,
     Vec<(crate::compiled::RegionRejection, usize)>,
 ) {
-    let backward = jump_row::<JUMP>(true) as *const ();
+    let backward = jump_row::<JUMP>(true).kind();
     let table_entries = branch_table_entry_records(ctx.decoded);
     let mut rejections = Vec::new();
     let sites: Vec<(usize, LoopSite)> = (0..ctx.records.len())
         .filter(|pc| {
-            ctx.records[*pc].handler == backward
+            ctx.records[*pc].kind() == backward
                 && quench_runtime::staged::meaning_facts::is_jump_operation(
                     crate::compiled::decoded(ctx.decoded[*pc]).as_ref(),
                 )
@@ -147,14 +148,14 @@ fn parked_sites<'live>(
     })
 }
 
-fn fused_into(records: &[LaneInstruction], table_entries: &InstructionSet, pc: usize) -> bool {
+fn fused_into(records: &[RecordDraft], table_entries: &InstructionSet, pc: usize) -> bool {
     // A fused record ahead of a jump runs that jump itself, reading its offset from the jump's
     // record: a site there would replace the offset those records read with the site (the eslint
     // npm scenario under --jit jumped to a site address read as an offset). The sites are backward
     // jumps, and a move or add never fuses into a hot OSR latch (`then_fuses`), so only a move
     // chain can sit ahead of one.
     let pair = pc >= MOVE_PAIR_SPAN
-        && records[pc - MOVE_PAIR_SPAN].handler == move_pair_jump_handler() as *const ();
+        && records[pc - MOVE_PAIR_SPAN].kind() == move_pair_jump_handler().kind();
     // A branch table takes its entry's jump offset the same way (`row_jump`, `Edge::Entry`):
     // babel-minify-wtb's generator `switch` under --jit jumped to a site read as an offset.
     pair || table_entries.contains(pc)
@@ -163,7 +164,7 @@ fn fused_into(records: &[LaneInstruction], table_entries: &InstructionSet, pc: u
 /// Settles the sites' hookable flags, encloses each in the admitted loops around it and places
 /// each in `records` (`place_loop_site`), those `parked` parked (`park_loop_site`).
 fn finish_sites(
-    records: &mut [LaneInstruction],
+    records: &mut [RecordDraft],
     mut sites: Vec<(usize, LoopSite)>,
     parked: &BitSet,
 ) -> Box<[LoopSite]> {
@@ -284,7 +285,7 @@ fn new_loop_site(
         header,
         backedge: pc as u32,
         jump: ctx.records[pc].jump(),
-        header_handler: std::cell::Cell::new(std::ptr::null()),
+        header_row: std::cell::Cell::new(LaneRow::NONE),
         hookable: holds_no_call_link(decoded[header as usize].op()),
         taken: std::cell::Cell::new(0),
         needed: std::cell::Cell::new(tiers.loops.warmup_taken),
@@ -356,8 +357,8 @@ fn set_enclosing(sites: &[LoopSite]) {
 
 /// Places `site` at its jump's record `jump`: the loop jump row and the site's address, and the
 /// header's `call_link` where the site is hookable.
-fn place_loop_site(jump: &mut LaneInstruction, header: &LaneInstruction, site: &LoopSite) {
-    jump.handler = loop_jump_row() as *const ();
+fn place_loop_site(jump: &mut RecordDraft, header: &LaneInstruction, site: &LoopSite) {
+    jump.set_row(loop_jump_row());
     let placed = jump.set_loop_site(site);
     debug_assert!(placed, "the site's address fits 48 bits");
     hook_header(header, site);
@@ -377,8 +378,8 @@ const PARKED: u32 = u32::MAX;
 /// address, as a placed site's, so no fusion runs the jump from another record, but a warm-up that
 /// never ends, and the header's `call_link` left to the loop's kernel (`install_loop_kernels`). The
 /// jump row takes the jump until the site is unparked (`unpark_loop_site`).
-fn park_loop_site(jump: &mut LaneInstruction, site: &LoopSite) {
-    jump.handler = loop_jump_row() as *const ();
+fn park_loop_site(jump: &mut RecordDraft, site: &LoopSite) {
+    jump.set_row(loop_jump_row());
     let placed = jump.set_loop_site(site);
     debug_assert!(placed, "the site's address fits 48 bits");
     site.needed.set(PARKED);

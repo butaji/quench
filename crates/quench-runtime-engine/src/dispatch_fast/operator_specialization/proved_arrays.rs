@@ -5,20 +5,26 @@ use super::*;
 /// The proved row of the element record running `handler` (`specialize_proved_arrays`): the row of
 /// the same opcode with `FLAG_SET`, which reads or replaces its base's element through the proof of
 /// the array's storage (`proof_span`) and runs its own full check where that declines.
-pub(crate) fn proved_row(handler: *const ()) -> Option<Handler> {
-    if plain_row::<ELEMENT_READ>(handler) {
-        return Some(generated_row!(ELEMENT_READ, ACC_NONE, FLAG_SET));
+pub(crate) fn proved_row(kind: RowKind) -> Option<LaneRow> {
+    if plain_row::<ELEMENT_READ>(kind) {
+        return Some(lane_row!(generated_row; ELEMENT_READ, ACC_NONE, FLAG_SET));
     }
     // A keyed record keeps its protocol row (its miss the general step) until a proof names it: neither
     // the read nor the store has a plain row of its own in the lane, so this is where their proved rows
     // are installed.
-    let proved: [(Handler, Handler); 2] = [
-        (element_protocol_row(true), generated_row!(ELEMENT_READ, ACC_NONE, FLAG_SET)),
-        (element_protocol_row(false), generated_row!(ELEMENT_WRITE, ACC_NONE, FLAG_SET)),
+    let proved: [(LaneRow, LaneRow); 2] = [
+        (
+            element_protocol_row(true),
+            lane_row!(generated_row; ELEMENT_READ, ACC_NONE, FLAG_SET),
+        ),
+        (
+            element_protocol_row(false),
+            lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, FLAG_SET),
+        ),
     ];
     proved
         .into_iter()
-        .find_map(|(protocol, row)| (protocol as *const () == handler).then_some(row))
+        .find_map(|(protocol, row)| (protocol.kind() == kind).then_some(row))
 }
 
 /// The span a proved element row reads or stores through (`ElementFrame::proved_view`): the proof in
@@ -84,10 +90,7 @@ unsafe fn proved_span(
 /// The proofs alone decide soundness, whatever control flow does: a base the loop
 /// redefines through a definition `defined_register` does not report only misses its
 /// proof, and its record takes the generic one.
-pub(crate) fn specialize_proved_arrays(
-    decoded: &[WideInstruction],
-    records: &mut [LaneInstruction],
-) {
+pub(crate) fn specialize_proved_arrays(decoded: &[WideInstruction], records: &mut [RecordDraft]) {
     let loops = loop_ranges(decoded);
     let candidates = proved_candidates(decoded, records, &loops);
     for &(pc, proved, base, index) in &candidates {
@@ -98,7 +101,7 @@ pub(crate) fn specialize_proved_arrays(
                 && quench_runtime::tier_surface::ArrayStorageProofs::slot(other) == slot
         });
         if !shared {
-            records[pc].handler = proved as *const ();
+            records[pc].set_row(proved);
         }
     }
 }
@@ -120,13 +123,13 @@ fn loop_ranges(decoded: &[WideInstruction]) -> Vec<std::ops::RangeInclusive<usiz
 /// base register.
 fn proved_candidates(
     decoded: &[WideInstruction],
-    records: &[LaneInstruction],
+    records: &[RecordDraft],
     loops: &[std::ops::RangeInclusive<usize>],
-) -> Vec<(usize, Handler, u16, usize)> {
+) -> Vec<(usize, LaneRow, u16, usize)> {
     // Each candidate: its record, proved row, base register and innermost loop.
     (0..records.len())
         .filter_map(|pc| {
-            let proved = proved_row(records[pc].handler)?;
+            let proved = proved_row(records[pc].kind())?;
             let base = records[pc].b;
             let (index, _) = loops
                 .iter()

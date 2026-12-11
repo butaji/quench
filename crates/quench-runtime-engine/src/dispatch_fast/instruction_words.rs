@@ -25,14 +25,14 @@ const _: () = {
 };
 
 /// One `FUSED_TARGET` form of a back edge: whether its target run holds (`holds(target, after)`, where
-/// `target` is the target record's handler and `after(k)` the handler of the record `k` places after it,
-/// read only by a form with a prefix row), the handler the back edge's record takes for it, and whether
+/// `target` is the target record's row kind and `after(k)` the kind of the record `k` places after it,
+/// read only by a form with a prefix row), the row the back edge's record takes for it, and whether
 /// that record is the `(IncDec, Jump)` pair's run of the loop's test alone, whose comparison the fusion
 /// fixes (`fixed_comparison`).
 #[derive(Clone, Copy)]
 pub(super) struct TargetForm {
-    pub(super) holds: fn(*const (), &dyn Fn(usize) -> *const ()) -> bool,
-    pub(super) handler: Handler,
+    pub(super) holds: fn(RowKind, &dyn Fn(usize) -> RowKind) -> bool,
+    pub(super) handler: LaneRow,
     pub(super) fixes_comparison: bool,
 }
 

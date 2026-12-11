@@ -69,12 +69,11 @@ impl Vm {
         while !current.is_null() && !visited_objects.contains_key(&current) {
             let current_root = self.heap.root(current);
             visited_objects.insert(current, current_root);
-            if self.shape_lists_enumerable_keys(self.heap.root_value(current_root).unwrap()) {
-                self.collect_ordinary_for_in_names(
-                    self.heap.root_value(current_root).unwrap(),
-                    visited_names,
-                    keys,
-                );
+            let current_value = self.heap.root_value(current_root).unwrap();
+            if self.shape_lists_enumerable_keys(current_value)
+                && !self.holds_index_keys(current_value)
+            {
+                self.collect_ordinary_for_in_names(current_value, visited_names, keys);
             } else {
                 self.collect_own_for_in_keys(p, current_root, visited_names, keys, own_keys)?;
             }

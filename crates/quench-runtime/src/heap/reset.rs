@@ -66,7 +66,6 @@ impl Heap {
         self.roots.clear();
         // the discarded heap's identities root nothing
         self.folded = Default::default();
-        self.sparse_arrays = None;
         // The shared unit strings name cells of the discarded heap.
         self.ascii_unit_strings = None;
         self.collection_state = CollectionState::Idle;

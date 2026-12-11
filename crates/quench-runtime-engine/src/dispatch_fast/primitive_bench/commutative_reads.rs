@@ -6,15 +6,15 @@ use crate::engine_prelude::operations::{
 };
 
 fn operator(destination: u16, left: u16, right: u16) -> LaneInstruction {
-    LaneInstruction {
-        handler: std::ptr::null(),
-        operand: LaneOperand { imm: 0 },
-        a: destination,
-        b: left,
-        c: right,
-        call_link: std::cell::Cell::new(NO_CALL_LINK),
-        mode: 0,
-    }
+    let mut record = LaneInstruction::detached(
+        std::ptr::null(),
+        destination,
+        LaneOperand { imm: 0 },
+        NO_CALL_LINK,
+    );
+    record.b = left;
+    record.c = right;
+    record
 }
 
 #[test]

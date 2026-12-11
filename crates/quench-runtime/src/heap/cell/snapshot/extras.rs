@@ -10,7 +10,7 @@ pub(super) fn write_extras(writer: &mut Writer, extras: &ObjectExtras) -> Snapsh
             ObjectExtrasHead {
                 inline_properties,
                 arena_start,
-                // An array's elements are written with its record (`ArrayObject::write_snapshot`).
+                // Every object's elements are written after its header (`write_object`).
                 elements: _,
             },
         prototype_lookup: lookup,
@@ -52,6 +52,7 @@ fn write_rare_extras(
         // Its code holds no global value; a restored heap runs no lane activation.
         global_values: _,
         window_depth: _,
+        sparse,
     } = rare;
     writer.bool(arguments_map.is_some());
     if let Some(map) = arguments_map {
@@ -67,7 +68,21 @@ fn write_rare_extras(
         writer.value(*realm);
     }
     structured_serialization::write(writer, *serialization);
+    write_sparse(writer, sparse);
     write_module_and_stack(writer, module_bindings, deferred_module, stack_data)
+}
+
+/// The sparse elements of an object's extras: a flag, then the length and the indexed values.
+fn write_sparse(writer: &mut Writer, sparse: &Option<Box<crate::heap::SparseElements>>) {
+    writer.bool(sparse.is_some());
+    if let Some(sparse) = sparse {
+        writer.len(sparse.length);
+        writer.len(sparse.values.len());
+        for (index, value) in &sparse.values {
+            writer.len(*index);
+            writer.value(*value);
+        }
+    }
 }
 
 /// An arguments mapping: its bound, then its membership words.
@@ -165,6 +180,7 @@ fn read_rare_extras(
         None
     };
     let structured_serialization = structured_serialization::read(reader)?;
+    let sparse = read_sparse(reader)?;
     let (module_bindings, deferred_module, stack_data) = read_module_and_stack(reader)?;
     Ok(RareExtras {
         arguments_map,
@@ -179,7 +195,23 @@ fn read_rare_extras(
         stack_data,
         global_values: None,
         window_depth: None,
+        sparse,
     })
+}
+
+/// The sparse elements of an object's extras, read in the order `write_sparse` writes them.
+fn read_sparse(
+    reader: &mut Reader<'_>,
+) -> SnapshotResult<Option<Box<crate::heap::SparseElements>>> {
+    if !reader.bool()? {
+        return Ok(None);
+    }
+    let length = reader.len()?;
+    let values = read_list(reader, |reader| Ok((reader.len()?, reader.value()?)))?;
+    Ok(Some(Box::new(crate::heap::SparseElements {
+        values: values.into_iter().collect(),
+        length,
+    })))
 }
 
 /// The module bindings, deferred module source and stack data that end an object's extras.

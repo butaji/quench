@@ -33,6 +33,9 @@ mod heap_emit;
 mod held;
 #[path = "residual/host.rs"]
 mod host;
+/// The input row's UTF-8 decoder, which the support object links (`replay_support/utf8.rs`).
+#[path = "replay_support/utf8.rs"]
+mod utf8;
 mod inline;
 mod instance;
 /// The ranges of `Val::Integer`: integral binary64s, both infinities among them.
@@ -70,6 +73,8 @@ mod regexp;
 mod regions;
 mod register_emit;
 mod reuse;
+/// A register's kind as the product stage's facts half reads it.
+mod kind_slots;
 mod splice;
 mod split_fold;
 mod states;

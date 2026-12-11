@@ -124,6 +124,8 @@ impl LiveCensus {
     }
 
     fn count_object_header(&mut self, heap: &Heap, object: &Object) {
+        self.composition.sparse_array_sidecar_bytes +=
+            object.sparse().map_or(0, SparseElements::allocated_bytes);
         let width = heap.properties.len(object.properties());
         self.composition.object_headers += 1;
         self.composition.embedded_object_headers += 1;
@@ -339,7 +341,7 @@ fn set_record_spaces(heap: &Heap, composition: &mut HeapMemoryComposition) {
     composition.object_header_size_bytes = size_of::<Object>();
 }
 
-/// Sets the property arena's used and capacity values and bytes, and the sparse-array sidecar.
+/// Sets the property arena's used and capacity values and bytes.
 fn set_property_and_sidecar_bytes(heap: &Heap, composition: &mut HeapMemoryComposition) {
     let (values_bytes, metadata_bytes) = heap.properties.memory_breakdown();
     let (used_values, capacity_values, _) = heap.properties.stats();
@@ -347,11 +349,4 @@ fn set_property_and_sidecar_bytes(heap: &Heap, composition: &mut HeapMemoryCompo
     composition.property_arena_metadata_bytes = metadata_bytes;
     composition.property_arena_used_values = used_values;
     composition.property_arena_capacity_values = capacity_values;
-    composition.sparse_array_sidecar_bytes = heap.sparse_arrays.as_ref().map_or(0, |arrays| {
-        arrays.capacity() * size_of::<(Value, SparseElements)>()
-            + arrays
-                .values()
-                .map(|elements| elements.values.capacity() * size_of::<(usize, Value)>())
-                .sum::<usize>()
-    });
 }

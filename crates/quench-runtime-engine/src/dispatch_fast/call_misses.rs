@@ -231,7 +231,7 @@ script_handler! {
             }) => *native,
             // A script callee runs by the frame call row.
             _ => match frame_call_row(cx, i) {
-                Some(row) => sibling!(row, r, ip, Carried::script_in(cx, view)),
+                Some(row) => sibling!(row.dispatch(), r, ip, Carried::script_in(cx, view)),
                 None => return exit(ip),
             },
         };
@@ -242,7 +242,7 @@ script_handler! {
             sibling!(apply_call_miss, r, ip, Carried::script_in(cx, view))
         }
         if native == Native::ReflectGet {
-            sibling!(reflect_get_call_handler(), r, ip, Carried::script_in(cx, view))
+            sibling!(reflect_get_call_handler().dispatch(), r, ip, Carried::script_in(cx, view))
         }
         if native == Native::AsyncGeneratorNext
             && let Some(resumed) = async_requests::async_generator_next_in_lane(cx, r, ip, i)

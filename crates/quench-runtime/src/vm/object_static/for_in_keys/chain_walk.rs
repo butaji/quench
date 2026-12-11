@@ -74,16 +74,13 @@ impl Vm {
             if !self.shape_lists_enumerable_keys(current) {
                 return None;
             }
+            if self.holds_index_keys(current) {
+                return None;
+            }
             let data = self.object_data(current)?;
             let (shape, prototype) = (data.shape(), data.proto());
             let slots = self.shape_enumerable_slots(current);
-            let enumerable = match &slots {
-                Some(slots) => !slots.is_empty(),
-                None => self
-                    .for_in_ordinary_names(current)
-                    .iter()
-                    .any(|&(_, enumerable)| enumerable),
-            };
+            let enumerable = self.has_enumerable_key(current, &slots);
             if chain.is_empty() {
                 receiver_slots.clone_from(&slots);
             }
@@ -100,6 +97,17 @@ impl Vm {
             receiver_slots,
             slots_known,
         })
+    }
+
+    /// Whether `object` has an enumerable key: one of its memoized `slots`, else one of its own names.
+    fn has_enumerable_key(&mut self, object: Value, slots: &Option<EnumerableSlots>) -> bool {
+        match slots {
+            Some(slots) => !slots.is_empty(),
+            None => self
+                .for_in_ordinary_names(object)
+                .iter()
+                .any(|&(_, enumerable)| enumerable),
+        }
     }
 
     /// Whether every object of `chain` has no side descriptors and no dictionary shape, so that its

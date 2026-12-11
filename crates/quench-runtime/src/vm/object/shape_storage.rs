@@ -209,8 +209,8 @@ impl Vm {
         self.descriptors.get(&(object, key)).copied()
     }
     /// The one place descriptors are recorded. Objects remember whether any index-keyed entry
-    /// exists, so plain arrays can skip the per-index descriptor proof, and whether a `length`
-    /// one does, so they can skip the lookup of their length's attributes.
+    /// exists, so they can skip the per-index descriptor proof, and whether a `length` one does,
+    /// so arrays can skip the lookup of their length's attributes.
     pub(in crate::vm) fn insert_descriptor(
         &mut self,
         object: Value,
@@ -245,7 +245,6 @@ impl Vm {
         index: usize,
     ) -> bool {
         !data.has_indexed_descriptors()
-            && !self.shape_has_index_key(data.shape())
             && !self.own_element_present(holder, index)
             && (data.boxed_primitive().is_none()
                 || self
@@ -271,22 +270,13 @@ impl Vm {
     #[inline(never)]
     pub(in crate::vm) fn prove_index_free_chain(&self, first: Value) -> bool {
         let mut subjects = Vec::new();
-        let mut array_holder = false;
         let mut current = first;
         while !current.is_null() {
             let Some(data) = self.object_data(current) else {
                 return false;
             };
-            let is_array = self.heap.array(current).is_some();
-            if self.may_hold_index(current, data, is_array) {
+            if self.holder_may_hold_index(current, data) {
                 return false;
-            }
-            if is_array {
-                // One array holder is proved empty; a chain of more is not proved.
-                if array_holder || !self.array_holds_no_element(current) {
-                    return false;
-                }
-                array_holder = true;
             }
             subjects.push(data.watched_subject());
             current = data.proto();

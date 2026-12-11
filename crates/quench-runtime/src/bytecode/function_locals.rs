@@ -173,12 +173,10 @@ impl Function {
         }
         let plain =
             crate::bitset::BitSet::from_fn(locals, |slot| self.plain_local_slot_is_safe(slot));
-        let mut dead_zone = crate::bitset::BitSet::new(locals);
-        for instruction in self.instructions_of(|op| op == Op::InitializeTdz) {
-            if plain.contains(instruction.local_slot()) {
-                dead_zone.insert(instruction.local_slot());
-            }
-        }
+        let opened = self.dead_zone_slots();
+        let dead_zone = crate::bitset::BitSet::from_fn(locals, |slot| {
+            plain.contains(slot) && opened.contains(slot)
+        });
         let initialized = initialization::initialized_before_reads(
             self,
             superinstructions,
@@ -189,6 +187,16 @@ impl Function {
         crate::bitset::BitSet::from_fn(locals, |slot| {
             plain.contains(slot) && (!dead_zone.contains(slot) || initialized.contains(slot))
         })
+    }
+
+    /// The local slots a scope opens in their dead zone (`InitializeTdz`): the `let`, `const` and
+    /// class bindings, which no read sees before their declaration stores them.
+    pub(crate) fn dead_zone_slots(&self) -> crate::bitset::BitSet {
+        let mut dead_zone = crate::bitset::BitSet::new(usize::from(self.locals));
+        for instruction in self.instructions_of(|op| op == Op::InitializeTdz) {
+            dead_zone.insert(instruction.local_slot());
+        }
+        dead_zone
     }
 
     pub(super) fn declared_atoms(&self) -> &DeclaredAtomSets {

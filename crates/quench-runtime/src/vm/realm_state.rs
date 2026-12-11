@@ -22,7 +22,7 @@ pub struct Realm {
     /// global name load makes (`name_row`).
     pub(in crate::vm) global_lexical_declarations: AtomSet,
     pub global_lexical_bindings: GlobalLexicalBindings,
-    pub(in crate::vm) immutable_global_lexical_bindings: FxHashSet<Atom>,
+    pub(in crate::vm) immutable_global_lexical_bindings: crate::bitset::BitSet,
     /// Every inactive realm's global lexical state, keyed by its global, except the realm
     /// last switched away from, which `parked` holds.
     pub(in crate::vm) global_lexical_states: FxHashMap<Value, GlobalLexicalState>,
@@ -126,7 +126,7 @@ pub(in crate::vm) struct PrivateHomeKey {
 pub(in crate::vm) struct GlobalLexicalState {
     pub(in crate::vm) declarations: AtomSet,
     pub(in crate::vm) bindings: GlobalLexicalBindings,
-    pub(in crate::vm) immutable_bindings: FxHashSet<Atom>,
+    pub(in crate::vm) immutable_bindings: crate::bitset::BitSet,
 }
 
 /// An inactive realm with its global lexical state and the prototypes the realm-following

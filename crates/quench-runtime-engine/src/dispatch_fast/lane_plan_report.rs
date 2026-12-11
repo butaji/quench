@@ -134,7 +134,7 @@ fn defers_first_call(code: &quench_runtime::bytecode::Function) -> bool {
     })
 }
 
-/// Print one `LANEPLAN` record: the handler of the fresh view at `pc` and of the settled one.
+/// Print one `LANEPLAN` record: the row kind of the fresh view at `pc` and of the settled one.
 #[cfg(feature = "jit")]
 fn report_lane_record(
     index: usize,
@@ -144,15 +144,13 @@ fn report_lane_record(
     settled: Option<&quench_runtime::vm::engine_types::LaneView>,
     text: impl std::fmt::Display,
 ) {
-    // SAFETY: `pc` names a record of each view (both derived from `code`); no
-    // lane runs while the report reads them.
-    let handler = unsafe { (*fresh.records[pc].get()).handler };
+    let kind = fresh.records.kind(pc);
     let settled = settled.map_or_else(
         || "-".to_owned(),
-        |view| format!("{:x}", unsafe { (*view.records[pc].get()).handler }.addr()),
+        |view| format!("{:x}", view.records.kind(pc).0),
     );
     eprintln!(
         "LANEPLAN {index} {function} {pc} {:x} {settled} | {text}",
-        handler.addr(),
+        kind.0,
     ); // merge: HEAD-only fused_width column dropped.
 }

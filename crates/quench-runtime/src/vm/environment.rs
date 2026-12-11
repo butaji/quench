@@ -129,20 +129,43 @@ fn root_binding_store(
         && programs.root_slot(program, slot) == crate::bytecode::RootSlotRule::Binding
 }
 
-/// The function owning an environment of `function` with `scope` whose slots
-/// `environment_admits_direct_store` may admit: not the root's, a function-less layer's or
-/// another program's.
-#[inline(always)]
 /// Whether a store to any captured slot of `owner`'s environment is the whole write: no slot
 /// is its own name's binding (`Function::self_binding_slot`) or a parameter a mapped
 /// `arguments` object aliases. A mapped object aliases every parameter or none, so parameter 0
 /// answers for all of them.
-pub fn owner_admits_every_direct_store(owner: &crate::bytecode::Function) -> bool {
+fn owner_admits_every_direct_store(owner: &crate::bytecode::Function) -> bool {
     owner.self_binding_slot.is_none()
         && (owner.params == 0 || super::arguments::mapped_arguments_slot(owner, 0).is_none())
 }
 
-pub fn direct_store_owner<'p>(
+/// Whether a store to any slot of an environment of `function` with `scope` is the whole write
+/// in `program`, a fact of the environment's function and program alone: a function
+/// environment of `program` (`direct_store_owner`), or the root of `program` whose every slot
+/// is its binding (`ProgramStore::root_slots_are_bindings`, as an import-free module's), whose
+/// owner aliases none of its slots (`owner_admits_every_direct_store`). Its holders decide it
+/// once, when they take the environment's dense slots (`dispatch_fast::CAPTURE_STORES`).
+pub fn environment_admits_every_direct_store(
+    p: &ResidualProgram,
+    programs: &super::program_store::ProgramStore,
+    program: super::ProgramId,
+    function: u32,
+    scope: &crate::heap::EnvironmentScopeRef,
+) -> bool {
+    let owner = if function == super::ROOT_FUNCTION_ID {
+        (scope.program() == Some(program.raw()) && programs.root_slots_are_bindings(program))
+            .then(|| p.function_get(function as usize))
+            .flatten()
+    } else {
+        direct_store_owner(p, program, function, scope)
+    };
+    owner.is_some_and(owner_admits_every_direct_store)
+}
+
+/// The function owning an environment of `function` with `scope` whose slots
+/// `environment_admits_direct_store` may admit: not the root's, a function-less layer's or
+/// another program's.
+#[inline(always)]
+fn direct_store_owner<'p>(
     p: &'p ResidualProgram,
     program: super::ProgramId,
     function: u32,

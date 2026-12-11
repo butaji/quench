@@ -169,7 +169,7 @@ pub(super) unsafe fn requicken_nested(
     // and the cache: the hops' guards are the check, so a stale word only misses.
     // SAFETY: as `requicken`; an unfused field record's `mode` is zero and no fusion names it.
     unsafe { (*ip.cast_mut()).mode = nested_mode(second_layout, slot, site.base) };
-    requicken(ip, handler);
+    requicken(cx, ip, handler);
 }
 
 /// The second hop's layout and the slot of the field cache entry `cache`, where the record `i` hints a
@@ -204,7 +204,7 @@ unsafe fn formed_nested_handler(
     ip: Ip,
     base: quench_runtime::bytecode::FieldBase,
     second_layout: u32,
-) -> Option<Handler> {
+) -> Option<LaneRow> {
     // Each hop's class is its object's layout's (a flat run of tagged words or packed inline values,
     // `nested_hop_class`), whose words the row then reads with no decode.
     let base = unsafe { field_base_in_lane(cx, r, base) }?;

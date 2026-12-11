@@ -426,8 +426,10 @@ impl Val {
                 integers(left, right, widen)
             }
             (left, right) if let Some(joined) = integer_hull(left, right, widen) => joined,
-            // Intervals join as their hull: a Number bounded by both (an int32 bounds as its own value).
-            (left, right) if let Some(joined) = crate::aot::residual::reals::hull(left, right) => {
+            // Intervals join as their hull, each bound that grew widened as an int32's is (`reals::hull`).
+            (left, right)
+                if let Some(joined) = crate::aot::residual::reals::hull(left, right, widen) =>
+            {
                 joined
             }
             _ => joined_fallback(self, other),

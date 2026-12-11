@@ -28,34 +28,22 @@ impl Vm {
         self.own_array_length(base).map(Value::length)
     }
 
-    /// Stores `value` at `key` of `object` when that replaces a present dense element of a
-    /// plain array (no indexed descriptors, not frozen) with no mapped `arguments` to mirror:
-    /// one array lookup serves the guards and the write. `false` leaves the store, unobserved,
-    /// to the general path.
+    /// Stores `value` at `key` of `object` when that replaces a present dense element of an
+    /// object (no indexed descriptors, not frozen) with no mapped `arguments` to mirror: one
+    /// lookup serves the guards and the write. `false` leaves the store, unobserved, to the
+    /// general path.
     #[inline(always)]
     pub fn try_replace_dense_element(&mut self, object: Value, key: Value, value: Value) -> bool {
         let Some(index) = key.as_int().and_then(|index| usize::try_from(index).ok()) else {
             return false;
         };
-        let Some(array) = self.heap.array_store_mut(object, value) else {
-            return false;
-        };
-        if array.has_indexed_descriptors() || array.is_frozen() || array.arguments_map().is_some() {
-            return false;
+        // An array record is its own family: its arm knows the store's home statically.
+        if let Some(array) = self.heap.array_store_mut(object, value) {
+            return replace_present_element::<true>(array, index, value);
         }
-        if !array
-            .elements()
-            .get(index)
-            .is_some_and(|value| !value.is_deleted())
-        {
-            return false;
-        }
-        // A backing the array owns alone is written in place, which changes no backing (so
-        // no array storage proof retires); a shared one is copied first.
-        if !array.replace_in_place(index, value) {
-            mutable_array_elements(array.elements_mut()).set(index, value);
-        }
-        true
+        self.heap
+            .object_store_mut(object, value)
+            .is_some_and(|data| replace_present_element::<false>(data, index, value))
     }
 
     /// `object[key] = value` that appends to a dense array at its length
@@ -165,13 +153,18 @@ impl Vm {
         index: usize,
         value: Value,
     ) {
-        let Some(array_object) = self.heap.array_store_mut(object, value) else {
-            unreachable!("dense element replacement requires an array")
+        if let Some(array) = self.heap.array_store_mut(object, value) {
+            array.announce_shrinking();
+            set_dense_element(array.elements_raw_mut_where(true), index, value);
+            return;
+        }
+        let Some(data) = self.heap.object_store_mut(object, value) else {
+            unreachable!("dense element replacement requires an object")
         };
         // Only a mapped arguments object mirrors its elements into parameter bindings.
-        let mapped = array_object.arguments_map().is_some();
-        let elements = array_object.elements_mut();
-        set_dense_element(elements, index, value);
+        let mapped = data.arguments_map().is_some();
+        data.announce_shrinking();
+        set_dense_element(data.elements_raw_mut_where(false), index, value);
         if mapped {
             self.sync_mapped_argument(object, index, value);
         }
@@ -186,4 +179,32 @@ impl Vm {
         self.heap.sparse_length(object).is_some()
             || index.saturating_sub(dense_length) > crate::heap::dense_write_gap_limit(index)
     }
+}
+
+/// Replaces the present dense element at `index` of `data`, an array's object when `ARRAY`
+/// (`Object::elements_where`), where no indexed descriptor, freeze or mapped `arguments`
+/// observes it; `false` changes nothing.
+#[inline(always)]
+fn replace_present_element<const ARRAY: bool>(
+    data: &mut crate::heap::Object,
+    index: usize,
+    value: Value,
+) -> bool {
+    if data.has_indexed_descriptors() || data.is_frozen() || data.arguments_map().is_some() {
+        return false;
+    }
+    if !data
+        .elements_where(ARRAY)
+        .get(index)
+        .is_some_and(|value| !value.is_deleted())
+    {
+        return false;
+    }
+    // A backing the object owns alone is written in place, which changes no backing (so no
+    // array storage proof retires); a shared one is copied first.
+    if !data.replace_element_in_place_where(ARRAY, index, value) {
+        data.announce_shrinking();
+        mutable_array_elements(data.elements_raw_mut_where(ARRAY)).set(index, value);
+    }
+    true
 }

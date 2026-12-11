@@ -33,22 +33,9 @@ pub(in crate::aot::residual) fn number(
                 .unwrap_or((decoded, Val::Number)),
         ),
         NumberOperation::Bitwise(numeric::BitwiseOperation { operation, .. }) => {
-            Some((decoded, bitwise_kind(operation, kinds, constants)?))
+            Some((decoded, super::rows::bitwise(operation, kinds, constants)?))
         }
         _ => None,
-    }
-}
-
-/// The kind of a bitwise operation: the int32 its folded operands are, else the range the bitwise operator bounds.
-fn bitwise_kind(
-    operation: NumberBitwise,
-    kinds: (&Val, &Val),
-    constants: [Option<f64>; 2],
-) -> Option<Val> {
-    match folded_bitwise(operation, kinds, constants) {
-        Some(value) => Some(Val::Int(IntRange::singleton(value))),
-        None => reals::bitwise_range(operation, kinds, constants)
-            .or_else(|| bitwise(operation, constants)),
     }
 }
 
@@ -74,8 +61,8 @@ fn arithmetic_kind(
     Some(arithmetic_row(decoded, op, kinds, constants, truncated))
 }
 
-/// The kind of an arithmetic row that is no unit factor: an integer range's int32 or wrapping int32 row, a checked
-/// int32 row, or else the binary64 row.
+/// The kind of an arithmetic row that is no unit factor: the int32 row where its operands rule out every exit, a
+/// wrapping int32 row, a checked int32 row, or else the binary64 row (each kind read off its row).
 fn arithmetic_row(
     decoded: NumberOperation,
     op: numeric::ArithmeticOperation,
@@ -84,13 +71,19 @@ fn arithmetic_row(
     truncated: bool,
 ) -> (NumberOperation, Val) {
     let zero = product_zero(truncated, constants);
+    let int32 = op.operation != NumberArithmetic::Divide;
+    if let Some(kind) = int32
+        .then(|| super::rows::arithmetic(op.operation, Domain::Int32, zero, kinds, constants))
+        .flatten()
+    {
+        return (
+            integral_row(op, Domain::Int32, Overflow::Impossible, zero),
+            kind,
+        );
+    }
     // Every integer of `IntRange::EXACT` is a binary64, so a truncated operation whose exact result stays
     // within it computes as the wrapping int32 one.
     match integer_range(op.operation, kinds, constants, range) {
-        Some(range) if range.fits_int32() => (
-            integral_row(op, Domain::Int32, Overflow::Impossible, zero),
-            Val::Int(range),
-        ),
         Some(range) if truncated && IntRange::EXACT.contains(range) && int32_words(kinds) => (
             integral_row(op, Domain::Int32, Overflow::Wrap, NegativeZero::Ignore),
             Val::Wrapped(range),
@@ -101,21 +94,14 @@ fn arithmetic_row(
             integral_row(op, Domain::Int32, Overflow::Exit, zero),
             Val::Int(IntRange::FULL),
         ),
-        _ => (decoded, binary64_kind(op.operation, kinds, constants)),
+        _ => (
+            decoded,
+            super::rows::arithmetic(op.operation, Domain::Float64, zero, kinds, constants)
+                .unwrap_or(Val::Number),
+        ),
     }
 }
 
-/// The kind of a binary64 row: the exact integer, the quotient, or the scaled real its operands give it.
-fn binary64_kind(
-    operation: NumberArithmetic,
-    kinds: (&Val, &Val),
-    constants: [Option<f64>; 2],
-) -> Val {
-    exact_integer(operation, kinds, constants)
-        .or_else(|| quotient(operation, (kinds.0, kinds.1), constants))
-        .or_else(|| reals::scaled(operation, kinds, constants))
-        .unwrap_or(Val::Number)
-}
 /// The sign of a product's zero: a product of an int32 and a positive constant is never -0; a truncated one's sign is
 /// never read.
 fn product_zero(truncated: bool, constants: [Option<f64>; 2]) -> NegativeZero {

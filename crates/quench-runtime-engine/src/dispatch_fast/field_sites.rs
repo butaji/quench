@@ -63,12 +63,12 @@ pub(crate) const fn typed_site_kind(site: u8) -> Option<u32> {
 }
 
 /// The typed keyed read or write row of the native kind at `index`, whose site fixes the kind.
-pub(crate) const fn element_typed_row(read: bool, index: u32) -> Handler {
+pub(crate) const fn element_typed_row(read: bool, index: u32) -> LaneRow {
     macro_rules! rows {
         ($($index:literal)*) => {
             match (read, index) {
-                $((true, $index) => generated_row!(ELEMENT_READ, ACC_NONE, TYPED_KIND_SITES[$index]),
-                (false, $index) => generated_row!(ELEMENT_WRITE, ACC_NONE, TYPED_KIND_SITES[$index]),)*
+                $((true, $index) => lane_row!(generated_row; ELEMENT_READ, ACC_NONE, TYPED_KIND_SITES[$index]),
+                (false, $index) => lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, TYPED_KIND_SITES[$index]),)*
                 _ => panic!("no native typed kind at this index"),
             }
         };
@@ -82,9 +82,10 @@ pub(crate) fn typed_element_kind(view: &LaneView, pc: usize) -> Option<TypedArra
     if pc >= view.records.len() {
         return None;
     }
+    let kind = view.records.kind(pc);
     // SAFETY: `pc` names a record of the view.
     let record = unsafe { &*view.records.base().add(pc) };
-    (is_typed_element_row(record.handler, true) || is_typed_element_row(record.handler, false))
+    (is_typed_element_row(kind, true) || is_typed_element_row(kind, false))
         // SAFETY: a typed element record's immediate is its native kind's index (`requicken_typed`).
         .then(|| {
             quench_runtime::staged::typed_elements::native_kind_at(unsafe { record.operand.imm })
@@ -92,10 +93,10 @@ pub(crate) fn typed_element_kind(view: &LaneView, pc: usize) -> Option<TypedArra
         })
 }
 
-/// Whether `handler` is a typed keyed read row (`read`) or write row, of any kind (`element_typed_row`).
-pub(crate) fn is_typed_element_row(handler: *const (), read: bool) -> bool {
-    (0..TYPED_KIND_SITES.len() as u32)
-        .any(|index| element_typed_row(read, index) as *const () == handler)
+/// Whether `kind` is the kind of a typed keyed read row (`read`) or write row, of any native kind
+/// (`element_typed_row`).
+pub(crate) fn is_typed_element_row(kind: RowKind, read: bool) -> bool {
+    (0..TYPED_KIND_SITES.len() as u32).any(|index| element_typed_row(read, index).kind() == kind)
 }
 
 /// The opcode of the catalog's named field store of `receiver`, strict or not (`Op::field_store`),
@@ -106,20 +107,20 @@ pub(super) const fn field_store_opcode(receiver: StoreReceiver, strict: bool) ->
 
 /// The generated own-field store (`generated_row` of the store opcode) of a store record whose
 /// receiver and strictness `store` names.
-pub(super) const fn field_store_row(store: FieldStore) -> Handler {
+pub(super) const fn field_store_row(store: FieldStore) -> LaneRow {
     field_store_row_at::<FLAG_UNREAD>(store)
 }
 
 /// `field_store_row` at site fact `FLAG`: `ADD_SITE` is the row of a store that may add its property.
-pub(super) const fn field_store_row_at<const FLAG: u8>(store: FieldStore) -> Handler {
+pub(super) const fn field_store_row_at<const FLAG: u8>(store: FieldStore) -> LaneRow {
     match (store.receiver, store.strict) {
-        (StoreReceiver::Register, false) => generated_row!(FIELD_STORE, ACC_NONE, FLAG_UNREAD),
+        (StoreReceiver::Register, false) => lane_row!(generated_row; FIELD_STORE, ACC_NONE, FLAG_UNREAD),
         (StoreReceiver::Register, true) => {
-            generated_row!(FIELD_STORE_STRICT, ACC_NONE, FLAG_UNREAD)
+            lane_row!(generated_row; FIELD_STORE_STRICT, ACC_NONE, FLAG_UNREAD)
         }
-        (StoreReceiver::This, false) => generated_row!(THIS_FIELD_STORE, ACC_NONE, FLAG_UNREAD),
+        (StoreReceiver::This, false) => lane_row!(generated_row; THIS_FIELD_STORE, ACC_NONE, FLAG_UNREAD),
         (StoreReceiver::This, true) => {
-            generated_row!(THIS_FIELD_STORE_STRICT, ACC_NONE, FLAG_UNREAD)
+            lane_row!(generated_row; THIS_FIELD_STORE_STRICT, ACC_NONE, FLAG_UNREAD)
         }
     }
 }
@@ -140,17 +141,17 @@ pub(crate) const fn store_formed_site(site: u8) -> bool {
 /// The store row of opcode `OP` at the instance of the storage form `form` (`own_form_index`): the flat run's
 /// (`1` untagged, `6` tagged, one instance since a store writes the same word either way) or packed inline
 /// values'. Extras and narrow runs have none: their stores stay plain.
-pub(super) fn store_formed_handler<const OP: u16>(form: usize) -> Option<Handler> {
+pub(super) fn store_formed_handler<const OP: u16>(form: usize) -> Option<LaneRow> {
     match form {
         PLAIN_TAGGED_FORM_INDEX => Some(if const { this_store_op(OP) } {
-            generated_row!(OP, ACC_NONE, own_site(true, STORE_FLAT))
+            lane_row!(generated_row; OP, ACC_NONE, own_site(true, STORE_FLAT))
         } else {
-            generated_row!(OP, ACC_NONE, own_site(false, STORE_FLAT))
+            lane_row!(generated_row; OP, ACC_NONE, own_site(false, STORE_FLAT))
         }),
         INLINE_FORM_INDEX => Some(if const { this_store_op(OP) } {
-            generated_row!(OP, ACC_NONE, own_site(true, STORE_INLINE))
+            lane_row!(generated_row; OP, ACC_NONE, own_site(true, STORE_INLINE))
         } else {
-            generated_row!(OP, ACC_NONE, own_site(false, STORE_INLINE))
+            lane_row!(generated_row; OP, ACC_NONE, own_site(false, STORE_INLINE))
         }),
         _ => None,
     }
@@ -168,7 +169,7 @@ pub(crate) fn requicken_store_form<const OP: u16>(script: *mut LaneContext, ip: 
         return;
     }
     if let Some(handler) = store_formed_handler::<OP>(own_form_index(Some(layout))) {
-        requicken(ip, handler);
+        requicken(script, ip, handler);
     }
 }
 
@@ -243,10 +244,10 @@ pub(super) fn nested_hop_class(layout: u32) -> Option<usize> {
 }
 
 /// The formed nested row of the classes `first` and `second` (`nested_hop_class`).
-pub(super) fn nested_formed_handler(first: usize, second: usize) -> Handler {
+pub(super) fn nested_formed_handler(first: usize, second: usize) -> LaneRow {
     macro_rules! row {
         ($site:expr) => {
-            generated_row!(FIELD_LEAF_READ, ACC_NONE, $site) as Handler
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, $site)
         };
     }
     [
@@ -263,16 +264,16 @@ pub(crate) const fn general_site(site: u8) -> bool {
 
 /// The generated general read of a `GetField` by its base: `GENERAL_THIS` for `this`,
 /// `GENERAL_REGISTER` for a register, and `general_step_in_lane` for a nested or local base.
-pub(super) fn general_handler(base: u16) -> Handler {
+pub(super) fn general_handler(base: u16) -> LaneRow {
     if base == quench_runtime::bytecode::FieldBase::THIS.0 {
-        generated_row!(FIELD_LEAF_READ, ACC_NONE, GENERAL_THIS)
+        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_THIS)
     } else if quench_runtime::bytecode::FieldBase(base)
         .register_index()
         .is_some()
     {
-        generated_row!(FIELD_LEAF_READ, ACC_NONE, GENERAL_REGISTER)
+        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_REGISTER)
     } else {
-        general_step_in_lane
+        lane_row!(general_step_in_lane)
     }
 }
 
@@ -385,14 +386,13 @@ pub(crate) const fn returning_leaf(site: u8) -> u8 {
     site.saturating_sub(RETURNING_BASE) / SITES_PER_FORM
 }
 
-/// Whether `handler` is the returning own-field row of no leaf form, at `this` or a register
+/// Whether `kind` is the kind of the returning own-field row of no leaf form, at `this` or a register
 /// (`returning_site`): the leaf call's reads recognise it as the own read it is.
-pub(super) fn returning_own_row(handler: *const ()) -> bool {
-    handler
-        == generated_row!(FIELD_LEAF_READ, ACC_NONE, returning_site(true, NOT_LEAF)) as *const ()
-        || handler
-            == generated_row!(FIELD_LEAF_READ, ACC_NONE, returning_site(false, NOT_LEAF))
-                as *const ()
+pub(super) fn returning_own_row(kind: RowKind) -> bool {
+    kind == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(true, NOT_LEAF)).kind()
+        || kind
+            == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(false, NOT_LEAF))
+                .kind()
 }
 
 pub(crate) const fn cell_own_site(site: u8) -> bool {

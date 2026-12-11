@@ -55,14 +55,7 @@ fn err(c: &mut Context<'_>, message: &str) -> Result<RootedError, RootedError> {
 }
 fn identity(c: &mut Context<'_>, r: RootId) -> Result<Option<u64>, RootedError> {
     let ids = node_state(c).borrow().native.pipe.identities.clone();
-    for (w, id) in ids {
-        if let Some(o) = c.resolve_host_weak_root(w) {
-            if c.strict_equal_rooted(o, r)? {
-                return Ok(Some(id));
-            }
-        }
-    }
-    Ok(None)
+    crate::modules::js::weak_id(c, ids, r)
 }
 fn id(c: &mut Context<'_>, r: RootId) -> Result<u64, RootedError> {
     identity(c, r)?.ok_or_else(|| RootedError::host("Illegal Pipe invocation"))

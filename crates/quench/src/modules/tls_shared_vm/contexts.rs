@@ -145,12 +145,8 @@ pub(crate) fn owner(
         .iter()
         .map(|entry| entry.identity)
         .collect::<Vec<_>>();
-    for (index, identity) in identities.into_iter().enumerate() {
-        if let Some(object) = context.resolve_host_weak_root(identity) {
-            if context.strict_equal_rooted(object, receiver)? {
-                return Ok(index);
-            }
-        }
+    if let Some(index) = crate::modules::js::weak_position(context, identities, receiver)? {
+        return Ok(index);
     }
     let error = context.type_error_rooted("Illegal invocation")?;
     Err(context.throw(error))

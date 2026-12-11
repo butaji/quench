@@ -4,19 +4,19 @@ use crate::bytecode::{ControlEdge, Successors};
 use std::ops::Range;
 
 /// A function's basic blocks, each a run of PCs entered at its first and left after its last.
-pub(super) struct Blocks {
+pub(crate) struct Blocks {
     /// The PCs of each block.
-    pub(super) ranges: Vec<Range<usize>>,
+    pub(crate) ranges: Vec<Range<usize>>,
     /// Each block's successor blocks.
-    pub(super) targets: Vec<Vec<usize>>,
+    pub(crate) targets: Vec<Vec<usize>>,
     /// How control reaches each of `targets`.
-    pub(super) kinds: Vec<Vec<ControlEdge>>,
+    pub(crate) kinds: Vec<Vec<ControlEdge>>,
 }
 
 impl Blocks {
     /// The blocks of a function of `len` instructions with control flow `successors`, split at
     /// the shared leaders (`Successors::leaders`).
-    pub(super) fn of(successors: &Successors, len: usize) -> Self {
+    pub(crate) fn of(successors: &Successors, len: usize) -> Self {
         let leader = successors.leaders(len);
         let starts: Vec<usize> = leader.iter().filter(|&pc| pc < len).collect();
         let ranges: Vec<Range<usize>> = starts

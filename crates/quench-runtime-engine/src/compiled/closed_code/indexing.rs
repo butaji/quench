@@ -1,8 +1,9 @@
 //! The bounds tests of an element access: an int32, a Number or a 64-bit key against an array's length, and
 //! the index each reads at, clamped where the access is absent.
 use super::*;
-use cranelift_codegen::ir::{InstBuilder, condcodes::IntCC};
+use crate::compiled::emit_machine::raw;
 use cranelift_frontend::FunctionBuilder;
+use quench_runtime::staged::machine::{Binary, Lane, MachineScalar, Relation, Unary};
 
 /// Whether the int32 `key` lies in `0..length` (words): the one comparison a read of an element tests.
 pub fn in_bounds(
@@ -10,7 +11,7 @@ pub fn in_bounds(
     key: ir::Value,
     length: ir::Value,
 ) -> ir::Value {
-    builder.ins().icmp(IntCC::UnsignedLessThan, key, length)
+    raw(builder).raw_compare(Relation::UnsignedLess, key, length)
 }
 
 /// An int32 `key` against an array of `length` words: the index it reads at (`key` where it lies in `0..length`, else
@@ -21,8 +22,9 @@ pub fn bounded_index(
     length: ir::Value,
 ) -> (ir::Value, ir::Value) {
     let within = in_bounds(builder, key, length);
-    let zero = builder.ins().iconst(ir::types::I32, 0);
-    (builder.ins().select(within, key, zero), within)
+    let machine = raw(builder);
+    let zero = machine.raw_const(Lane::I32, 0);
+    (machine.raw_select(within, key, zero), within)
 }
 
 /// A Number `key`'s int32 truncation, and whether it converts back to the key exactly (an integer: -0 names element 0,
@@ -31,14 +33,10 @@ fn integral_truncation(
     builder: &mut FunctionBuilder<'_>,
     key: ir::Value,
 ) -> (ir::Value, ir::Value) {
-    let truncated = builder.ins().fcvt_to_sint_sat(ir::types::I32, key);
-    let back = builder.ins().fcvt_from_sint(ir::types::F64, truncated);
-    (
-        truncated,
-        builder
-            .ins()
-            .fcmp(cranelift_codegen::ir::condcodes::FloatCC::Equal, back, key),
-    )
+    let machine = raw(builder);
+    let truncated = machine.raw_unary(Unary::ToSignedSaturating(Lane::I32), key);
+    let back = machine.raw_unary(Unary::FromSigned(Lane::F64), truncated);
+    (truncated, machine.raw_compare(Relation::FloatEqual, back, key))
 }
 
 /// A Number `key` against an array of `length` words, unclamped: the int32 index it reads at (valid where `present`)
@@ -50,7 +48,7 @@ pub fn number_test(
 ) -> (ir::Value, ir::Value) {
     let (truncated, integral) = integral_truncation(builder, key);
     let within = in_bounds(builder, truncated, length);
-    (truncated, builder.ins().band(integral, within))
+    (truncated, raw(builder).raw_binary(Binary::And, integral, within))
 }
 
 /// `number_test` with the index clamped to 0 where absent, so a fixed literal's load stays in the array.
@@ -60,8 +58,9 @@ pub fn bounded_number_index(
     length: ir::Value,
 ) -> (ir::Value, ir::Value) {
     let (truncated, present) = number_test(builder, key, length);
-    let zero = builder.ins().iconst(ir::types::I32, 0);
-    (builder.ins().select(present, truncated, zero), present)
+    let machine = raw(builder);
+    let zero = machine.raw_const(Lane::I32, 0);
+    (machine.raw_select(present, truncated, zero), present)
 }
 
 /// A Number `key` that is an integer or an infinity (`Val::Integer`), against an array of `length` words: the int32
@@ -75,14 +74,15 @@ pub fn integer_index(
     let wide = integer_key(builder, key);
     let within = wide_in_bounds(builder, wide, length);
     let index = narrowed_index(builder, wide);
-    let zero = builder.ins().iconst(ir::types::I32, 0);
-    (builder.ins().select(within, index, zero), within)
+    let machine = raw(builder);
+    let zero = machine.raw_const(Lane::I32, 0);
+    (machine.raw_select(within, index, zero), within)
 }
 
 /// The 64-bit key a Number that is an integer or an infinity (`Val::Integer`) names: its value, saturated past `i64`
 /// (an infinity or a magnitude past 2^63 lies past every array, as the saturated word does).
 pub fn integer_key(builder: &mut FunctionBuilder<'_>, key: ir::Value) -> ir::Value {
-    builder.ins().fcvt_to_sint_sat(ir::types::I64, key)
+    raw(builder).raw_unary(Unary::ToSignedSaturating(Lane::I64), key)
 }
 
 /// Whether the 64-bit key `wide` lies in `0..length` (an int32 count of words): one unsigned compare.
@@ -91,13 +91,14 @@ pub fn wide_in_bounds(
     wide: ir::Value,
     length: ir::Value,
 ) -> ir::Value {
-    let bound = builder.ins().uextend(ir::types::I64, length);
-    builder.ins().icmp(IntCC::UnsignedLessThan, wide, bound)
+    let machine = raw(builder);
+    let bound = machine.raw_unary(Unary::ZeroExtend(Lane::I64), length);
+    machine.raw_compare(Relation::UnsignedLess, wide, bound)
 }
 
 /// The int32 index of the 64-bit key `wide`, where it lies within an array's int32 length.
 pub fn narrowed_index(builder: &mut FunctionBuilder<'_>, wide: ir::Value) -> ir::Value {
-    builder.ins().ireduce(ir::types::I32, wide)
+    raw(builder).raw_unary(Unary::Narrow(Lane::I32), wide)
 }
 
 /// Whether every key `base + low` and `base + reach + high` lies in `0..length` (int64 words, signed): the entry
@@ -109,12 +110,11 @@ pub fn keys_within(
     (low, high): (i64, i64),
     length: ir::Value,
 ) -> ir::Value {
-    let first = builder.ins().iadd_imm_s(base, low);
-    let far = builder.ins().iadd(base, reach);
-    let far = builder.ins().iadd_imm_s(far, high);
-    let from_start = builder
-        .ins()
-        .icmp_imm_s(IntCC::SignedGreaterThanOrEqual, first, 0);
-    let before_end = builder.ins().icmp(IntCC::SignedLessThan, far, length);
-    builder.ins().band(from_start, before_end)
+    let machine = raw(builder);
+    let first = machine.raw_binary_imm(Binary::Add, base, low);
+    let far = machine.raw_binary(Binary::Add, base, reach);
+    let far = machine.raw_binary_imm(Binary::Add, far, high);
+    let from_start = machine.raw_compare_imm(Relation::SignedGreaterEqual, first, 0);
+    let before_end = machine.raw_compare(Relation::SignedLess, far, length);
+    machine.raw_binary(Binary::And, from_start, before_end)
 }

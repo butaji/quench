@@ -126,15 +126,9 @@ fn private_decrypt(
     input: &[u8],
     options: &RsaOptions<'_>,
 ) -> Result<Vec<u8>, KeyError> {
-    let mut output = Vec::new();
-    let key = key
-        .private_ref()
-        .ok_or(KeyError::Unsupported("private key required"))?;
-    let mut context = PkeyCtx::new(key)?;
-    context.decrypt_init()?;
-    configure_rsa(&mut context, options)?;
-    context.decrypt_to_vec(input, &mut output)?;
-    Ok(output)
+    with_private_context(key, options, |c| c.decrypt_init(), |context, output| {
+        context.decrypt_to_vec(input, output)
+    })
 }
 
 fn private_encrypt(
@@ -142,14 +136,31 @@ fn private_encrypt(
     input: &[u8],
     options: &RsaOptions<'_>,
 ) -> Result<Vec<u8>, KeyError> {
+    with_private_context(key, options, |c| c.sign_init(), |context, output| {
+        context.sign_to_vec(input, output)
+    })
+}
+
+/// A private-key RSA context: `init`, the padding and digest of `options`, then `run` into
+/// a fresh buffer.
+fn with_private_context<I, R, T>(
+    key: &OwnedKey,
+    options: &RsaOptions<'_>,
+    init: I,
+    run: R,
+) -> Result<Vec<u8>, KeyError>
+where
+    I: FnOnce(&mut PkeyCtx<openssl::pkey::Private>) -> Result<(), openssl::error::ErrorStack>,
+    R: FnOnce(&mut PkeyCtx<openssl::pkey::Private>, &mut Vec<u8>) -> Result<T, openssl::error::ErrorStack>,
+{
     let mut output = Vec::new();
     let key = key
         .private_ref()
         .ok_or(KeyError::Unsupported("private key required"))?;
     let mut context = PkeyCtx::new(key)?;
-    context.sign_init()?;
+    init(&mut context)?;
     configure_rsa(&mut context, options)?;
-    context.sign_to_vec(input, &mut output)?;
+    run(&mut context, &mut output)?;
     Ok(output)
 }
 

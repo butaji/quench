@@ -215,7 +215,8 @@ impl Vm {
             return self.define_array_length(p, object, descriptor).map(Some);
         }
         self.settle_string_key_lazy_state(p, object, property, descriptor)?;
-        if self.heap.array(object).is_some()
+        // Every object's index keys live in its indexed store, which `define_array_property` answers.
+        if self.is_element_store_owner(object)
             && let Some(index) = super::object_static::array_index(self.atom_name(atom))
         {
             return self

@@ -46,7 +46,7 @@ pub(crate) mod protocol_family {
 /// The body that completes protocol record `miss` (`protocol_row`) when its row leaves the record
 /// unresolved: the one place a former hand handler's body remains, named `x_miss`. Each family's
 /// table maps its parameters to the instantiation the record had.
-pub(crate) const fn protocol_miss(miss: u16) -> Handler {
+pub(crate) const fn protocol_miss(miss: u16) -> LaneRow {
     use protocol_family as F;
     match F::of(miss) {
         F::ELEMENT => super::super::element_miss_of(F::parameters(miss)),
@@ -60,7 +60,7 @@ pub(crate) const fn protocol_miss(miss: u16) -> Handler {
 }
 
 /// The families of `protocol_miss` past its first arms, which it hands on unchanged.
-pub(super) const fn later_protocol_miss(miss: u16) -> Handler {
+pub(super) const fn later_protocol_miss(miss: u16) -> LaneRow {
     use protocol_family as F;
     match F::of(miss) {
         F::RETURN => super::super::return_miss_of(F::parameters(miss)),
@@ -70,7 +70,7 @@ pub(super) const fn later_protocol_miss(miss: u16) -> Handler {
             super::super::protocol_misses::iteration::iteration_miss_of(F::parameters(miss))
         }
         F::PRIVATE => super::super::protocol_misses::private::private_miss_of(F::parameters(miss)),
-        _ => general_step_in_lane,
+        _ => lane_row!(general_step_in_lane),
     }
 }
 
@@ -101,15 +101,15 @@ pub(crate) const fn protocol_row_declines(op: Op) -> bool {
     }
 }
 
-/// The handler a protocol record of opcode `OP` at miss `MISS` is installed with: `protocol_row`, or, where
+/// The row a protocol record of opcode `OP` at miss `MISS` is installed with: `protocol_row`, or, where
 /// the row declines every record (`protocol_row_declines`), the record's protocol miss body itself, so the
 /// record skips the row's decode and its tail call.
-pub(crate) const fn protocol_handler<const OP: u16, const ACC: u8, const MISS: u16>() -> Handler {
+pub(crate) const fn protocol_handler<const OP: u16, const ACC: u8, const MISS: u16>() -> LaneRow {
     // A plain or leaf script call's row runs its call hooks (`call_form`), whatever its decoder.
     if protocol_row_declines(LaneFields::<OP>::OPCODE) && call_form(MISS).is_none() {
         protocol_miss(MISS)
     } else {
-        protocol_row!(OP, ACC, MISS) as Handler
+        lane_row!(protocol_row; OP, ACC, MISS)
     }
 }
 
@@ -138,7 +138,7 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
                 _ => None,
             };
             let Some(operation) = decoded else {
-                sibling!(const { protocol_miss(MISS) }, r, ip, view)
+                sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view)
             };
             let mut stage = Concrete::new(std::ptr::null());
             let mut frame = call_frame::<OP, ACC, MISS>(cx, r, ip, i, view);
@@ -158,16 +158,16 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
                 // The frame activated the callee (`CallFrame::call_hand_over`): its first record, as the
                 // proved handlers continue (`script_call_prove_miss`, `script_call_leaf_prove_miss`).
                 Step::Control(LaneControl::Resumed(resumed)) => resume!(cx, resumed),
-                Step::Control(_) | Step::Unresolved => sibling!(const { protocol_miss(MISS) }, r, ip, view),
+                Step::Control(_) | Step::Unresolved => sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view),
             }
         }
         // A record whose result carries flags is its miss's (`returning_row` completes a return).
         if const { LaneFields::<OP>::OPCODE.result_layout().allowed_flags() != 0 } && i.a > quench_runtime::bytecode::REGISTER_MASK {
-            sibling!(const { protocol_miss(MISS) }, r, ip, view)
+            sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view)
         }
         let fields = LaneFields::<OP>(i);
         let Some(operation) = row_step!(decode OP, FLAG_UNREAD, fields) else {
-            sibling!(const { protocol_miss(MISS) }, r, ip, view)
+            sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view)
         };
         let step = if const { literal_row(LaneFields::<OP>::OPCODE) } {
             literal_step::<OP, ACC, FLAG_UNREAD>(cx, r, ip, view, operation)
@@ -192,7 +192,7 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
             Step::Control(LaneControl::Edge(Edge::Leave)) => return exit(ip),
             // A transfer resumes the register file the frame switched to.
             Step::Control(LaneControl::Resumed(resumed)) => resume!(cx, resumed),
-            Step::Control(_) | Step::Unresolved => sibling!(const { protocol_miss(MISS) }, r, ip, view),
+            Step::Control(_) | Step::Unresolved => sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view),
         }
     }
 }

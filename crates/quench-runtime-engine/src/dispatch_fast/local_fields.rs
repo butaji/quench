@@ -9,7 +9,7 @@ use crate::ext_traits::*;
 /// entry answers (`field_site_tier_in_lane`): its generated row of the local-field site. `None` for any
 /// other record, tier or receiver, which the general read keeps: a name read through function
 /// information, a private name, a primitive or a receiver outside the object records.
-pub(crate) fn local_field_handler(cx: *mut LaneContext, i: &LaneInstruction) -> Option<Handler> {
+pub(crate) fn local_field_handler(cx: *mut LaneContext, i: &LaneInstruction) -> Option<LaneRow> {
     let slot = quench_runtime::bytecode::FieldBase(i.b).local_index()?;
     // SAFETY: the context outlives the lane run.
     let (vm, code) = unsafe { (vm(cx), &*(*cx).code) };
@@ -25,12 +25,12 @@ pub(crate) fn local_field_handler(cx: *mut LaneContext, i: &LaneInstruction) -> 
     // inherited cached read, a plain read of another shape, an array's or a string's length),
     // entered directly rather than through a row that always misses.
     Some(match field_site_tier_in_lane(vm, code, i) {
-        FieldSiteTier::Own if object => generated_row!(
+        FieldSiteTier::Own if object => lane_row!(generated_row;
             quench_runtime::staged::GET_FIELD_ROW,
             ACC_NONE,
             LOCAL_FIELD_SITE
-        ) as Handler,
-        _ => local_field_miss as Handler,
+        ),
+        _ => lane_row!(local_field_miss),
     })
 }
 
@@ -54,11 +54,12 @@ pub(super) fn bind_local_field_hint(cx: *mut LaneContext, ip: Ip, object: Value,
     }
     set_field_hint(ip, vm.form_hint(entry, object));
     requicken(
+        cx,
         ip,
-        generated_row!(
+        lane_row!(generated_row;
             quench_runtime::staged::GET_FIELD_ROW,
             ACC_NONE,
             LOCAL_FIELD_SITE
-        ) as Handler,
+        ),
     );
 }

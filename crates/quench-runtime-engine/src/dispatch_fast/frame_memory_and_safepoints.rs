@@ -110,7 +110,7 @@ pub(super) fn safepoint_writing(
 
 /// The head record of a move pair followed by a jump (`(Move, Move, Jump)`, a `FUSED_CHAINS`
 /// entry). The pair's two moves and the jump run as one record, whichever way the jump goes.
-pub(super) fn move_pair_jump_handler() -> Handler {
+pub(super) fn move_pair_jump_handler() -> LaneRow {
     lane_frame::chain_row::<
         { quench_runtime::staged::MOVE_ROW },
         { quench_runtime::staged::MOVE_ROW },
@@ -222,8 +222,7 @@ fn install_running_frame(
         r.set_this(this);
         r.set_env(Value::DELETED);
         (*cx).registers.set_capture(std::ptr::null());
-        (*cx).walks.outer = NO_OUTER_WALK;
-        (*cx).walks.root_walk = NO_OUTER_WALK;
+        forget_environment_walks(&mut (*cx).walks);
     }
     view
 }

@@ -240,13 +240,12 @@ macro_rules! own_sites {
 /// not try again.
 macro_rules! lane_at_header {
     ($cx:expr, $r:expr, $header:expr, $site:expr) => {{
-        let held = $site.header_handler.get();
-        if held.is_null() || held == RETIRED_HEADER {
+        let held = $site.header_row.get();
+        // No row, or a retired site's (`RETIRED_HEADER`): no record to run.
+        if held.kind() == RowKind::NONE || held.kind() == RETIRED_HEADER.kind() {
             next!($cx, $r, $header, Carried::script($cx))
         }
-        // SAFETY: the site holds the record's handler, which has the shared signature.
-        let handler: Handler = unsafe { std::mem::transmute::<*const (), Handler>(held) };
-        sibling!(handler, $r, $header, Carried::script($cx))
+        sibling!(held.dispatch(), $r, $header, Carried::script($cx))
     }};
 }
 

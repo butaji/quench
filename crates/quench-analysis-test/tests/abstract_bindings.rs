@@ -1,0 +1,73 @@
+//! Bindings solve from the rows' own capture, local and name steps: a script's functions and
+//! globals, and a function's environment slots its closures read and write.
+
+mod common;
+
+use common::{returns_number, solved_from_script};
+use quench_runtime::ValueType;
+use quench_runtime::typed_ir::Type;
+
+/// `name`, run from `source`'s script, returns `expected`.
+fn returns(source: &str, name: &str, expected: i32) {
+    returns_number(solved_from_script(source, name), name, expected);
+}
+
+#[test]
+fn a_script_function_calls_a_script_function() {
+    returns(
+        "function square(x) { return (x * x) | 0; } function nine() { return square(3); } nine();",
+        "nine",
+        9,
+    );
+}
+
+#[test]
+fn a_script_lexical_reaches_the_functions_that_read_it() {
+    returns(
+        "const k = 4; function five() { return (k + 1) | 0; } five();",
+        "five",
+        5,
+    );
+}
+
+#[test]
+fn a_script_var_read_holds_undefined_until_stored() {
+    let returned =
+        solved_from_script("var k = 2; function read() { return k; } read();", "read").returned;
+    assert!(
+        !returned.ty.is_subtype(Type::NUMBER)
+            && returned
+                .ty
+                .is_subtype(Type::NUMBER.widen(Type::language(ValueType::Undefined))),
+        "read returns {returned:?}"
+    );
+}
+
+#[test]
+fn a_function_constant_reaches_its_closure() {
+    returns(
+        "function outer() { const q = 7; function inner() { return q; } return inner(); } outer();",
+        "outer",
+        7,
+    );
+}
+
+#[test]
+fn a_closure_store_joins_into_the_owner_read() {
+    let source = "function owner() { let n = 1; const set = () => { n = 8; }; set(); return n | 0; } owner();";
+    let returned = solved_from_script(source, "owner").returned;
+    let range = returned.ty.int_range().expect("an int32");
+    assert!(
+        range.min <= 1 && range.max >= 8,
+        "owner returns {returned:?}"
+    );
+}
+
+#[test]
+fn a_called_script_function_is_entered_with_its_arguments() {
+    returns(
+        "function add(a, b) { return (a + b) | 0; } function ten() { return add(4, 6); } ten();",
+        "add",
+        10,
+    );
+}

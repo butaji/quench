@@ -4,27 +4,14 @@ use super::*;
 
 impl Heap {
     #[inline]
-    pub(crate) fn sparse_get(&self, array: Value, index: usize) -> Option<Value> {
-        self.sparse_arrays
-            .as_ref()?
-            .get(&array)?
-            .values
-            .get(&index)
-            .copied()
+    pub(crate) fn sparse_get(&self, object: Value, index: usize) -> Option<Value> {
+        self.object(object)?.sparse()?.values.get(&index).copied()
     }
-    /// The length an array's sparse elements give it, if it has any. Inline where no array
-    /// has any, which every `length` read meets first.
+    /// The length an object's sparse elements give it, if it has any: one past their highest
+    /// index, or an array's length past its dense part.
     #[inline(always)]
-    pub(crate) fn sparse_length(&self, array: Value) -> Option<usize> {
-        let arrays = self.sparse_arrays.as_ref()?;
-        Self::sparse_entry_length(arrays, array)
-    }
-    #[inline(never)]
-    pub(super) fn sparse_entry_length(
-        arrays: &FxHashMap<Value, SparseElements>,
-        array: Value,
-    ) -> Option<usize> {
-        arrays.get(&array).map(|elements| elements.length)
+    pub(crate) fn sparse_length(&self, object: Value) -> Option<usize> {
+        self.object(object)?.sparse().map(|sparse| sparse.length)
     }
     /// The write barrier for an edge stored outside `owner`'s own storage (sparse elements,
     /// owner-attached VM tables): `owner` is logged as if it had been written.
