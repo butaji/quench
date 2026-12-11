@@ -350,7 +350,7 @@ impl Vm {
         let held =
             crate::heap::global_value_fact(table, GlobalCell::Binding(u32::try_from(index).ok()?))
                 .is_some();
-        if store && (held || self.realm.immutable_global_lexical_bindings.contains(&atom)) {
+        if store && (held || self.realm.immutable_global_lexical_bindings.contains(atom as usize)) {
             return None;
         }
         let (_, word) = self.realm.global_lexical_bindings.get_index(index)?;

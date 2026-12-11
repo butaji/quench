@@ -190,7 +190,7 @@ impl Vm {
         value: Value,
     ) -> Result<(), JsError> {
         self.load_global_lexical_binding(p, atom)?;
-        if self.realm.immutable_global_lexical_bindings.contains(&atom) {
+        if self.realm.immutable_global_lexical_bindings.contains(atom as usize) {
             return Err(self.type_error(p, "Assignment to constant variable.".into()));
         }
         self.bind_global_lexical(atom, value);

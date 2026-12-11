@@ -132,7 +132,7 @@ impl Vm {
         };
         if *bound != atom
             || current.is_deleted()
-            || self.realm.immutable_global_lexical_bindings.contains(&atom)
+            || self.realm.immutable_global_lexical_bindings.contains(atom as usize)
         {
             return false;
         }

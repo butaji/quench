@@ -174,13 +174,7 @@ pub(super) fn capture_origin(cx: *mut LaneContext) -> Option<Value> {
 #[inline(never)]
 pub(super) fn outer_capture_store(depth: u16, slot: u16, value: Value) -> bool {
     let cx = context_in_lane();
-    let env = unsafe { (*cx).registers }.env();
-    let (env, captured) = if env.is_deleted() {
-        let frame = &unsafe { vm(cx) }.frames[unsafe { (*cx).frame() }];
-        (frame.env, frame.captured)
-    } else {
-        (env, false)
-    };
+    let (env, captured) = store_environment(cx);
     let target = match outer_store_slots(cx, env, captured, depth) {
         // SAFETY: as `LaneWalks::outer_store`: the slots of a live environment this collection,
         // admitted and barriered; no collection runs in the lane. A slot in its dead zone or shared
@@ -203,6 +197,18 @@ pub(super) fn outer_capture_store(depth: u16, slot: u16, value: Value) -> bool {
         Err(target) => target,
     };
     target.is_some_and(|target| direct_capture_store(cx, target, slot, value))
+}
+
+/// The environment a lane store starts its walk from, with the frame's captured flag: the
+/// register's, or the frame's where the register holds none.
+fn store_environment(cx: *mut LaneContext) -> (Value, bool) {
+    let env = unsafe { (*cx).registers }.env();
+    if env.is_deleted() {
+        let frame = &unsafe { vm(cx) }.frames[unsafe { (*cx).frame() }];
+        (frame.env, frame.captured)
+    } else {
+        (env, false)
+    }
 }
 
 /// The slots a store `depth` scopes out from the environment `env` (with the frame's `captured`
