@@ -1,5 +1,6 @@
 //! Shared Lua value conversions, string byte codecs, error raising, and compiler runtime helpers.
 
+use quench_runtime::vm::wtf16::Units;
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
 pub(crate) fn alloc_lua_bytes(cx: &mut NativeContext<'_>, bytes: &[u8]) -> RootId {
@@ -11,17 +12,48 @@ pub(crate) fn alloc_lua_bytes(cx: &mut NativeContext<'_>, bytes: &[u8]) -> RootI
     cx.string_units_rooted(&units)
 }
 
-pub(crate) fn extract_lua_bytes(
+/// `read` of the Lua bytes of the string at `root`, in place for a one-byte string; a wide
+/// one's are its units where each fits a byte, else its UTF-8. `None` for a non-string.
+pub(crate) fn with_lua_bytes<R>(
     cx: &mut NativeContext<'_>,
     root: RootId,
-) -> Result<Option<Vec<u8>>, RootedError> {
-    let Some(units) = cx.string_code_units(root)? else {
-        return Ok(None);
-    };
-    if units.iter().all(|&u| u <= u16::from(u8::MAX)) {
-        return Ok(Some(units.into_iter().map(|u| u as u8).collect()));
+    read: impl FnOnce(&[u8]) -> R,
+) -> Result<Option<R>, RootedError> {
+    cx.string_units_with(root, |units| match units {
+        Units::Ascii(bytes) | Units::Latin1(bytes) => read(bytes),
+        Units::Wide(wide) if wide.iter().all(|&u| u <= u16::from(u8::MAX)) => {
+            read(&wide.iter().map(|&u| u as u8).collect::<Vec<u8>>())
+        }
+        Units::Wide(wide) => read(String::from_utf16_lossy(wide).as_bytes()),
+    })
+}
+
+pub(crate) fn extract_lua_bytes(cx: &mut NativeContext<'_>, root: RootId) -> Result<Option<Vec<u8>>, RootedError> {
+    with_lua_bytes(cx, root, <[u8]>::to_vec)
+}
+
+/// `read` of argument `idx` of `fn_name` as Lua bytes: a string's (`with_lua_bytes`) or a
+/// Number's text; a "string expected" error for any other value.
+pub(crate) fn with_bytes_arg<R>(
+    cx: &mut NativeContext<'_>,
+    arg: RootId,
+    fn_name: &str,
+    idx: usize,
+    read: impl FnOnce(&[u8]) -> R,
+) -> Result<R, RootedError> {
+    let mut read = Some(read);
+    if let Some(result) = with_lua_bytes(cx, arg, |bytes| (read.take().expect("read once"))(bytes))? {
+        return Ok(result);
     }
-    Ok(cx.string_utf8(root)?)
+    let read = read.expect("string read none");
+    if let Some(n) = cx.from_exact_int64(arg) {
+        return Ok(read(n.to_string().as_bytes()));
+    }
+    if cx.value_type_rooted(arg) == Some(ValueType::Number) {
+        let f = cx.to_number(arg)?;
+        return Ok(read(format_lua_float(f).as_bytes()));
+    }
+    Err(bad_arg(cx, fn_name, idx, "string expected"))
 }
 
 pub(crate) fn coerce_bytes_arg(
@@ -30,17 +62,7 @@ pub(crate) fn coerce_bytes_arg(
     fn_name: &str,
     idx: usize,
 ) -> Result<Vec<u8>, RootedError> {
-    if let Some(bytes) = extract_lua_bytes(cx, arg)? {
-        return Ok(bytes);
-    }
-    if let Some(n) = cx.from_exact_int64(arg) {
-        return Ok(n.to_string().into_bytes());
-    }
-    if cx.value_type_rooted(arg) == Some(ValueType::Number) {
-        let f = cx.to_number(arg)?;
-        return Ok(format_lua_float(f).into_bytes());
-    }
-    Err(bad_arg(cx, fn_name, idx, "string expected"))
+    with_bytes_arg(cx, arg, fn_name, idx, <[u8]>::to_vec)
 }
 
 pub(crate) fn format_lua_float(v: f64) -> String {

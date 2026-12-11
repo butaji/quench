@@ -28,6 +28,10 @@ pub(crate) const DENSE_ORIGIN_ONE: u32 = 1 << DENSE_ORIGIN_ONE_SHIFT;
 pub(crate) const VALUE_VEC_INTEGRITY_BITS: u32 = NON_EXTENSIBLE | FROZEN;
 /// The meta bit of a frozen array's elements (`value_vec::VALUE_VEC_FROZEN`).
 pub(crate) const VALUE_VEC_FROZEN: u32 = FROZEN;
+/// The extras head's element fact of an index-keyed descriptor (`ElementFacts::INDEXED_DESCRIPTORS`).
+pub const INDEXED_DESCRIPTORS_FACT: u8 = 1 << 0;
+/// The extras head's element fact of an object used as a prototype (`ElementFacts::PROTOTYPE`).
+pub const PROTOTYPE_FACT: u8 = 1 << 4;
 /// Properties an object keeps in its record (`value_vec::INLINE_PROPERTY_COUNT`).
 pub const INLINE_PROPERTY_COUNT: usize = 2;
 

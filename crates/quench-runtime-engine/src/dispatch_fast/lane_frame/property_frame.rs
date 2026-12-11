@@ -316,6 +316,14 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
             .map(|heap| unsafe { &*heap }.heap_reads().live_array_records() as u64)
     }
 
+    /// The object records of the same heap, where a direct object's elements live.
+    #[inline(always)]
+    fn indexed_object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
+        // SAFETY: as in `array_records`.
+        self.heap
+            .map(|heap| unsafe { &*heap }.heap_reads().live_object_records() as u64)
+    }
+
     /// The lane keeps no views: a read takes the element of any backing in place.
     #[inline(always)]
     fn reads_any_backing(&self) -> bool {

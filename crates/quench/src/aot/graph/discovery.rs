@@ -156,9 +156,8 @@ impl Discovery<'_> {
             let text = commonjs::source_text(bytes);
             self.host.record_prepared_module(path, &text)?;
         }
-        let entry = path == self.entry.as_path();
         self.manifest
-            .insert_key(commonjs::native_commonjs_source(path, bytes, entry)?);
+            .insert_key(commonjs::native_commonjs_source(path, bytes)?);
         let typescript = extension.and_then(TypeScriptFile::of_extension).is_some();
         Ok((
             path.to_string_lossy().into_owned(),

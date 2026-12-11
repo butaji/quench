@@ -232,7 +232,6 @@ fn swap_in(
         filename: path,
         parent,
         declared: swap.declared,
-        is_main: swap.entry,
     };
     let exports = execute_module(context, source)?;
     for &parent in parents {

@@ -252,6 +252,13 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for OperatorF
         Some(unsafe { vm(self.cx) }.heap_reads().live_array_records() as u64)
     }
 
+    /// The live object record table of the lane's heap, where a direct object's elements live.
+    #[inline(always)]
+    fn indexed_object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
+        // SAFETY: as in `array_records`.
+        Some(unsafe { vm(self.cx) }.heap_reads().live_object_records() as u64)
+    }
+
     #[inline(always)]
     fn reads_any_backing(&self) -> bool {
         true

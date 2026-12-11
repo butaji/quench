@@ -5,7 +5,6 @@ use super::*;
 use crate::staged::value::{
     is_direct_array, is_direct_object, is_double, is_heap, is_int, is_legacy_slot,
 };
-use crate::value::ValueLayout;
 
 /// `decide`'s states of a pair its words leave: the VM's (`OPEN`), apart, or two Numbers equal or not.
 const OPEN: u64 = 0;
@@ -123,11 +122,16 @@ fn value_equal_non_number_state<S: NumericStage>(
 }
 
 /// The state of an identical word: `NUMBERS_EQUAL` unless the word is NaN, which equals nothing.
+/// Any NaN double, not only the canonical one: arithmetic keeps the NaN it makes
+/// (`Value::from_float_bits64`), so a NaN is a double word whose magnitude is past infinity's.
 #[inline(always)]
 fn identical_state<S: NumericStage>(stage: &mut S, left: S::Word) -> S::Word {
-    let ordered = stage.ne_imm(left, ValueLayout::CANONICAL_NAN);
+    let double = is_double(stage, left);
+    let magnitude = stage.and_imm(left, !(1u64 << 63));
+    let past_infinity = stage.ugt_imm(magnitude, f64::INFINITY.to_bits());
+    let unordered = stage.both(double, past_infinity);
     let (equal, apart) = (stage.constant(NUMBERS_EQUAL), stage.constant(NOT_OPEN));
-    stage.select(ordered, equal, apart)
+    stage.select(unordered, apart, equal)
 }
 
 /// `===` of a pair that is not identical. Two int32s are apart; two Numbers compare as binary64;
