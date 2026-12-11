@@ -67,12 +67,12 @@ pub const GRANULE_BYTES: usize = 16;
 pub const MAX_SMALL_BYTES: usize = 1024;
 /// Address space a heap takes at a time; pages are faulted in only when first used.
 const CHUNK_BYTES: usize = 64 << 20;
-/// Address space reserved once, inaccessible until carved into chunks: every page this
-/// allocator hands out lies inside it (`owns`). It reserves addresses, not memory; a process
-/// that needs more than this many chunks serves the rest from the system allocator. A host
-/// that refuses this much address space (an address-space limit, or an instrumenting
-/// emulator such as Valgrind) is asked for half as much, down to one chunk.
-const REGION_BYTES: usize = 1 << 36;
+// `REGION_BYTES`: address space reserved once, inaccessible until carved into chunks: every
+// page this allocator hands out lies inside it (`owns`). It reserves addresses, not memory; a
+// process that needs more than this many chunks serves the rest from the system allocator. A
+// host that refuses this much address space (an address-space limit, or an instrumenting
+// emulator such as Valgrind) is asked for half as much, down to one chunk.
+include!("region_bytes.rs");
 const _: () = assert!(REGION_BYTES.is_multiple_of(CHUNK_BYTES));
 const _: () = assert!(REGION_BYTES.is_power_of_two() && CHUNK_BYTES.is_power_of_two());
 /// Space before a page's first block, a multiple of the granule.
