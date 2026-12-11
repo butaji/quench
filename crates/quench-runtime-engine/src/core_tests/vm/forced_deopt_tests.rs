@@ -158,17 +158,18 @@ const GENERATED: &[(&str, &str)] = &[
     ),
 ];
 
-/// Every fourth generated program, with at most 16 forced guards each, each held to the interpreter.
+/// 68 s: run with `--ignored`.
 #[test]
+#[ignore]
 fn forced_guards_hold_across_generated_programs() {
     let mut total = (0, 0);
-    for (name, source) in GENERATED.iter().step_by(4) {
-        let guards = forced_everywhere(source, 16);
+    for (name, source) in GENERATED {
+        let guards = forced_everywhere(source, 250);
         eprintln!(
             "forced deopt {name}: {guards} guards, {} forced",
-            guards.min(16)
+            guards.min(250)
         );
-        total = (total.0 + guards, total.1 + guards.min(16));
+        total = (total.0 + guards, total.1 + guards.min(250));
     }
     eprintln!(
         "forced deopt generated: {} guards, {} forced",
