@@ -56,6 +56,8 @@ pub(super) struct Module<'a> {
     pub(super) pointer: ir::Type,
     pub(super) entry_path: Vec<u8>,
     pub(super) frontend: ir::TargetFrontendConfig,
+    /// Per function, the parameters and `this` it confines to its caller's frame (`param_escape`).
+    pub(super) confined: Vec<quench_runtime::bitset::BitSet>,
 }
 
 impl Module<'_> {
@@ -225,6 +227,7 @@ pub(super) fn functions<T>(
         pointer: isa.pointer_type(),
         entry_path: entry_path.as_bytes().to_vec(),
         frontend: isa.frontend_config(),
+        confined: super::param_escape::confined(program, analysis),
     };
     let reached: Vec<(u32, &FunctionKinds)> = analysis
         .functions
