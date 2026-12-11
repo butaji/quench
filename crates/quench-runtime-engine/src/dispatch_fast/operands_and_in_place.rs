@@ -176,7 +176,7 @@ unsafe fn clone_frame_environment_of(cx: *mut LaneContext, vm: &mut Vm, plan: u3
         note_allocation(vm);
         handler_edges::drop_environment_caches(cx);
     }
-    return true;
+    true
 }
 
 /// The iteration copy of `clone_environment_of`, written into the window at `entries`: the
@@ -294,7 +294,7 @@ pub(super) fn step_beside_activations_in_lane(cx: *mut LaneContext, ip: Ip) -> R
     };
     // SAFETY: the context's program outlives the lane run, and `ip` is a record of the
     // innermost activation's view.
-    let (code, pc) = unsafe { (&*(*cx).code, record_pc(cx, ip) as usize) };
+    let (code, pc) = unsafe { (&*(*cx).code, record_pc(cx, ip)) };
     let body = code.function(function as usize);
     let instruction = body.widened(body.code[pc]);
     let r = match beside_call_out(cx, code, ip, (function, pc), instruction) {
@@ -414,7 +414,7 @@ pub(super) fn raised_in_place(
         unwind && made != InPlaceMade::Materialized && handler_edges::unwinds_in_lane(&error);
     if made == InPlaceMade::Beside && !unwinds {
         // SAFETY: `ip` is a record of the running function's view.
-        let pc = unsafe { record_pc(cx, ip) as usize };
+        let pc = unsafe { record_pc(cx, ip) };
         defer_beside_record(cx, vm, pc);
         vm.materialize_deferred_lane();
     }
@@ -438,7 +438,7 @@ pub(super) fn made_in_place<T>(
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run, and `ip` is a record of the
     // running function's view.
-    let (code, pc) = unsafe { (&*(*cx).code, record_pc(cx, ip) as usize) };
+    let (code, pc) = unsafe { (&*(*cx).code, record_pc(cx, ip)) };
     // A Wasm activation the operation runs beside is at `pc` while it runs (`extend_wasm_roots`).
     vm.lane_stack.note_wasm_pc(pc);
     let beside = vm.lane_stack.has_frames();

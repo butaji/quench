@@ -218,7 +218,7 @@ fn lower_walk_list_module(
     name: &str,
     operators: Vec<Operator<'static>>,
 ) -> quench_runtime::WasmModule {
-    let module = quench_runtime::Engine::lower_wasm_module_with_state(
+    quench_runtime::Engine::lower_wasm_module_with_state(
         name,
         [quench_runtime::WasmFunctionBody {
             ty: quench_runtime::WasmCallableType::Embedded(quench_runtime::WasmSignature {
@@ -242,8 +242,7 @@ fn lower_walk_list_module(
         }],
         &[],
     )
-    .unwrap();
-    module
+    .unwrap()
 }
 
 const WALK_MEMARG: wasmparser::MemArg = wasmparser::MemArg {

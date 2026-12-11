@@ -247,6 +247,21 @@ impl ProgramStore {
             return true;
         }
         let bytes = compiled.mapped_bytes();
+        if !self.retain_wasm_tier_bytes(bytes) {
+            return false;
+        }
+        let entry = self.entry_mut(id).expect("entry checked above");
+        let Some(tiers) = entry.jit_tiers.wasm_tiers_mut() else {
+            self.jit_code_cache
+                .release(JitArtifactKind::WasmTierRoot, 1, bytes);
+            return false;
+        };
+        tiers.install(root, compiled);
+        true
+    }
+
+    /// Charges `bytes` of a Wasm tier root to the shared JIT budget when it fits.
+    fn retain_wasm_tier_bytes(&mut self, bytes: usize) -> bool {
         if !self
             .jit_code_cache
             .can_retain(JitArtifactKind::WasmTierRoot, bytes)
@@ -257,13 +272,6 @@ impl ProgramStore {
             .jit_code_cache
             .retain(JitArtifactKind::WasmTierRoot, bytes);
         debug_assert!(retained, "shared JIT budget changed during Wasm admission");
-        let entry = self.entry_mut(id).expect("entry checked above");
-        let Some(tiers) = entry.jit_tiers.wasm_tiers_mut() else {
-            self.jit_code_cache
-                .release(JitArtifactKind::WasmTierRoot, 1, bytes);
-            return false;
-        };
-        tiers.install(root, compiled);
         true
     }
 

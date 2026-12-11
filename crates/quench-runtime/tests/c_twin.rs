@@ -19,10 +19,10 @@ fn corpus_kernels() -> BTreeSet<String> {
     let source = std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{path}: {error}"));
     let mut names = BTreeSet::new();
     for entry in source.split("{\"").skip(1) {
-        if let Some((name, rest)) = entry.split_once("\", op_") {
-            if rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
-                names.insert(name.to_string());
-            }
+        if let Some((name, rest)) = entry.split_once("\", op_")
+            && rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+        {
+            names.insert(name.to_string());
         }
     }
     names

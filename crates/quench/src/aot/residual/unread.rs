@@ -10,10 +10,10 @@
 //! field of a class the base's kind does not name, and a literal writes its keys at its row.
 use super::heap::Facts;
 use super::kinds::{Analysis, Val};
-use quench_runtime::bytecode::{FieldLookup, Register, Traits};
-use quench_runtime::bytecode::unfold::parameter_homes;
-use quench_runtime::compile::aot_facts::may_read;
 use quench_runtime::ResidualProgram;
+use quench_runtime::bytecode::unfold::parameter_homes;
+use quench_runtime::bytecode::{FieldLookup, Register, Traits};
+use quench_runtime::compile::aot_facts::may_read;
 use quench_runtime::staged::meaning_residual::is_get_field_opcode;
 
 /// What the reached named reads take: the (class, atom) pairs, and the atoms read of an object of no known class.
@@ -28,7 +28,9 @@ impl Reads {
     /// (`Top`) may hold a class's fields: a closure's, `Math`'s or an array's fields are their own records'.
     fn note(&mut self, base: &Val, atom: u32) {
         match base {
-            Val::Union(classes, _) => self.pairs.extend(classes.get().iter().map(|class| (*class, atom))),
+            Val::Union(classes, _) => self
+                .pairs
+                .extend(classes.get().iter().map(|class| (*class, atom))),
             Val::Top => self.wide.push(atom),
             base => self.pairs.extend(base.class().map(|class| (class, atom))),
         }
@@ -44,12 +46,15 @@ pub(super) fn fold_unread(program: &ResidualProgram, analysis: &mut Analysis) {
     let reads = reads(analysis);
     let facts = &mut analysis.facts;
     for class in 0..facts.classes.len() as u32 {
-        if facts.prototype_objects.contains(&class)
-            || analysis.bodies.literal_site(class).is_some()
+        if facts.prototype_objects.contains(&class) || analysis.bodies.literal_site(class).is_some()
         {
             continue;
         }
-        let defaults = facts.defaults.get(analysis.bodies.origin(class)).cloned().unwrap_or_default();
+        let defaults = facts
+            .defaults
+            .get(analysis.bodies.origin(class))
+            .cloned()
+            .unwrap_or_default();
         for (atom, kind) in &mut facts.classes[class as usize] {
             if !reads.reads(class, *atom) && !defaults.contains(atom) {
                 *kind = Val::Undefined;
@@ -78,7 +83,9 @@ fn fold_unread_params(program: &ResidualProgram, analysis: &mut Analysis) {
             .collect();
         if let Some(kinds) = &mut analysis.functions[function] {
             for argument in unread {
-                kinds.params.get_mut(usize::from(argument)).map(|param| *param = Val::Undefined);
+                if let Some(param) = kinds.params.get_mut(usize::from(argument)) {
+                    *param = Val::Undefined;
+                }
             }
         }
     }
@@ -87,24 +94,36 @@ fn fold_unread_params(program: &ResidualProgram, analysis: &mut Analysis) {
 /// Whether the code of `function` never writes `register` and reads it only as the value a reached named store
 /// writes to a field folded to `undefined`.
 fn only_folded_stores(analysis: &Analysis, function: u32, register: Register) -> bool {
-    let Some(kinds) = &analysis.functions[function as usize] else { return false };
-    analysis.bodies.code(function).iter().enumerate().all(|(pc, instruction)| {
-        if instruction.written_registers().any(|written| written == register) {
-            return false;
-        }
-        if !kinds.states.reached(pc) || !may_read(*instruction, register) {
-            return true;
-        }
-        let base = super::heap::written_object(*instruction);
-        let target = match base {
-            Some(base) => kinds.states.slot(pc, usize::from(base)).cloned(),
-            None => Some(kinds.this.clone()),
-        };
-        instruction.op().traits().has(Traits::OWN_FIELD_WRITE)
-            && instruction.register_a() == register
-            && base != Some(register)
-            && target.is_some_and(|target| folded(&analysis.facts, &target, instruction.atom_index()))
-    })
+    let Some(kinds) = &analysis.functions[function as usize] else {
+        return false;
+    };
+    analysis
+        .bodies
+        .code(function)
+        .iter()
+        .enumerate()
+        .all(|(pc, instruction)| {
+            if instruction
+                .written_registers()
+                .any(|written| written == register)
+            {
+                return false;
+            }
+            if !kinds.states.reached(pc) || !may_read(*instruction, register) {
+                return true;
+            }
+            let base = super::heap::written_object(*instruction);
+            let target = match base {
+                Some(base) => kinds.states.slot(pc, usize::from(base)).cloned(),
+                None => Some(kinds.this),
+            };
+            instruction.op().traits().has(Traits::OWN_FIELD_WRITE)
+                && instruction.register_a() == register
+                && base != Some(register)
+                && target.is_some_and(|target| {
+                    folded(&analysis.facts, &target, instruction.atom_index())
+                })
+        })
 }
 
 /// Whether field `atom` of every class `object` may be holds `undefined` alone (`fold_unread`).
@@ -126,12 +145,15 @@ fn reads(analysis: &Analysis) -> Reads {
         let Some(kinds) = kinds else { continue };
         let registers = analysis.bodies.registers(function as u32);
         for (pc, instruction) in analysis.bodies.code(function as u32).iter().enumerate() {
-            let Some(FieldLookup::Atom { atom, base, .. }) =
-                is_get_field_opcode(*instruction).then(|| instruction.field_lookup()).flatten()
+            let Some(FieldLookup::Atom { atom, base, .. }) = is_get_field_opcode(*instruction)
+                .then(|| instruction.field_lookup())
+                .flatten()
             else {
                 continue;
             };
-            let Some(state) = kinds.states.get(pc) else { continue };
+            let Some(state) = kinds.states.get(pc) else {
+                continue;
+            };
             match read_base((&kinds.this, registers), &state, base) {
                 Ok(object) => reads.note(&object, atom),
                 Err(_) => reads.wide.push(atom),
@@ -150,7 +172,7 @@ pub(super) fn read_base(
 ) -> Result<Val, String> {
     match base.register_index() {
         Some(register) => super::kinds::register(state, register),
-        None if base == quench_runtime::bytecode::FieldBase::THIS => Ok(this.clone()),
+        None if base == quench_runtime::bytecode::FieldBase::THIS => Ok(*this),
         None => match base.local_index() {
             Some(slot) => state
                 .get(registers + usize::from(slot))

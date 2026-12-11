@@ -31,7 +31,7 @@ const LOG_SPLIT_LOW: i32 = 0x6147A;
 /// The upper high-word bound of the series' correction term.
 const LOG_SPLIT_HIGH: i32 = 0x6B851;
 /// `1/3` as fdlibm's `log` writes it in the tiny-`f` case.
-const LOG_TAYLOR_THIRD: f64 = 0.33333333333333333;
+const LOG_TAYLOR_THIRD: f64 = 0.333_333_333_333_333_3;
 /// The offset added to `f`'s high word before the tiny-`f` test.
 const LOG_TINY_OFFSET: i32 = 2;
 /// The bound below which the offset mantissa marks `f` as tiny.

@@ -94,7 +94,7 @@ pub(super) fn prove(
     ctx: &Proofs<'_>,
     (prototypes, shapes): (&[ClassProto], &[ShapeProto]),
     homes: &Homes,
-    decoded: &mut Vec<Decoded>,
+    decoded: &mut [Decoded],
 ) -> bool {
     let shaped: Vec<Register> = prototypes.iter().map(|proto| proto.register).collect();
     // The entry seeds the direct objects it checks: the declared ones, and each shape-checked receiver (`Heap::Shape`).

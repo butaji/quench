@@ -1,53 +1,69 @@
 //! Native UTF-8 operations used by Node's encoding algorithms.
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{define, get, node_state, Context};
+use crate::modules::js::{Context, define, get, node_state};
 use quench_runtime::{BuiltinData, RootId, RootedError};
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     const CACHE_KEY: &str = "\0binding:encoding";
     let shared = node_state(c);
-    if let Some(value) = shared.borrow().builtin_cache.get(CACHE_KEY).copied() {
+    if let Some(value) = shared.borrow().apis.builtin_cache.get(CACHE_KEY).copied() {
         return Ok(value);
     }
-    let binding = c.with_startup_intrinsics(|c| {
-        let global = c.global_root()?;
-        let u32 = get(c, global, "Uint32Array")?;
-        let two = c.number(2.0);
-        let results = c.construct_rooted(u32, u32, &[two])?;
-        let u8 = get(c, global, "Uint8Array")?;
-        let prototype = get(c, u8, "prototype")?;
-        let typed = c.prototype_rooted(prototype)?;
-        let set = get(c, typed, "set")?;
-        let key = c.string_rooted("length");
-        let descriptor = c.own_property_descriptor_rooted(typed, key)?;
-        let length = get(c, descriptor, "get")?;
-        let data = c.object_rooted()?;
-        define(c, data, "set", set)?;
-        define(c, data, "length", length)?;
-        define(c, data, "results", results)?;
-        let binding = c.object_rooted()?;
-        define(c, binding, "encodeIntoResults", results)?;
-        for (name, operation) in [
-            ("encodeUtf8String", marked_operation!("encodingUtf8")),
-            ("encodeInto", marked_operation!("encodingInto")),
-            ("decodeUTF8", marked_operation!("encodingDecodeUtf8")),
-            ("toASCII", marked_operation!("encodingToAscii")),
-            ("toUnicode", marked_operation!("encodingToUnicode")),
-        ] {
-            let function = c.host_function_with_data(operation.id(), data)?;
-            let key = c.string_rooted("name");
-            let value = c.string_rooted(name);
-            c.define_data_property_rooted(function, key, value, false, false, true)?;
-            define(c, binding, name, function)?;
-        }
-        Ok(binding)
-    })?;
+    let binding = c.with_startup_intrinsics(build_binding)?;
     let retained = c.retain(binding)?;
     shared
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(CACHE_KEY.to_owned(), retained);
     Ok(binding)
 }
+
+/// The counts an `encodeIntoResults` array holds: the code units read and the bytes written.
+const ENCODE_INTO_RESULTS_LENGTH: f64 = 2.0;
+
+fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
+    let global = c.global_root()?;
+    let u32 = get(c, global, "Uint32Array")?;
+    let length = c.number(ENCODE_INTO_RESULTS_LENGTH);
+    let results = c.construct_rooted(u32, u32, &[length])?;
+    let u8 = get(c, global, "Uint8Array")?;
+    let prototype = get(c, u8, "prototype")?;
+    let typed = c.prototype_rooted(prototype)?;
+    let set = get(c, typed, "set")?;
+    let key = c.string_rooted("length");
+    let descriptor = c.own_property_descriptor_rooted(typed, key)?;
+    let length = get(c, descriptor, "get")?;
+    let data = c.object_rooted()?;
+    define(c, data, "set", set)?;
+    define(c, data, "length", length)?;
+    define(c, data, "results", results)?;
+    let binding = c.object_rooted()?;
+    define(c, binding, "encodeIntoResults", results)?;
+    define_operations(c, binding, data)?;
+    Ok(binding)
+}
+
+fn define_operations(
+    c: &mut Context<'_>,
+    binding: RootId,
+    data: RootId,
+) -> Result<(), RootedError> {
+    for (name, operation) in [
+        ("encodeUtf8String", marked_operation!("encodingUtf8")),
+        ("encodeInto", marked_operation!("encodingInto")),
+        ("decodeUTF8", marked_operation!("encodingDecodeUtf8")),
+        ("toASCII", marked_operation!("encodingToAscii")),
+        ("toUnicode", marked_operation!("encodingToUnicode")),
+    ] {
+        let function = c.host_function_with_data(operation.id(), data)?;
+        let key = c.string_rooted("name");
+        let value = c.string_rooted(name);
+        c.define_data_property_rooted(function, key, value, false, false, true)?;
+        define(c, binding, name, function)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn encode(
     c: &mut Context<'_>,
     _: RootId,

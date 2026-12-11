@@ -191,9 +191,8 @@ pub fn step_returning_chain_of<S: ReturningChain>(
     let frames = stage.frames();
     let (above, outermost, crossed) = returning_chain::<S>(frames)?;
     stage.discard(above, outermost);
-    match S::completion(&outermost) {
-        ChainCompletion::Cross => return step_cross_return_of(stage, value),
-        _ => {}
+    if S::completion(&outermost) == ChainCompletion::Cross {
+        return step_cross_return_of(stage, value);
     }
     if crossed {
         stage.reenter_caller(outermost);

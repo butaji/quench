@@ -2,7 +2,7 @@
 
 use proc_macro::TokenStream;
 use quote::{format_ident, quote};
-use syn::{Expr, FnArg, ImplItemFn, Pat, Stmt, parse_macro_input};
+use syn::{Arm, Expr, ExprMatch, FnArg, ImplItemFn, Pat, Signature, Stmt, parse_macro_input};
 
 #[path = "native_exports.rs"]
 mod native_exports;
@@ -37,6 +37,34 @@ fn derive_operations(
     selector: syn::Ident,
     mut method: ImplItemFn,
 ) -> syn::Result<proc_macro2::TokenStream> {
+    let dispatch = checked_dispatch(&method)?;
+    let (arguments, types) = operand_names_and_types(&method.sig)?;
+    let completion = &method.block.stmts[1..];
+    let scrutinee = &dispatch.expr;
+    let mut helpers = Vec::new();
+    let mut dispatch_arms = Vec::new();
+    let mut selector_arms = Vec::new();
+    for (index, arm) in dispatch.arms.iter().enumerate() {
+        let (helper, dispatch_arm, selector_arm) =
+            operation_arm(&method, completion, index, arm, &arguments)?;
+        helpers.push(helper);
+        dispatch_arms.push(dispatch_arm);
+        selector_arms.push(selector_arm);
+    }
+    let visibility = &method.vis;
+    let output = &method.sig.output;
+    let selector_method = quote! {
+        #[inline(always)]
+        #visibility const fn #selector(op: Op) -> fn(#(#types),*) #output {
+            match op { #(#selector_arms)* }
+        }
+    };
+    method.block = syn::parse_quote!({ match #scrutinee { #(#dispatch_arms)* } });
+    Ok(quote! { #method #selector_method #(#helpers)* })
+}
+
+/// The dispatch `match` a semantic method begins with, for a synchronous, safe, non-generic method.
+fn checked_dispatch(method: &ImplItemFn) -> syn::Result<&ExprMatch> {
     let Some(Stmt::Expr(Expr::Match(dispatch), _)) = method.block.stmts.first() else {
         return Err(syn::Error::new_spanned(
             &method.block,
@@ -52,9 +80,16 @@ fn derive_operations(
             "semantic method must be synchronous, safe and non-generic",
         ));
     }
+    Ok(dispatch)
+}
+
+/// The operand names and types of a semantic method, its receiver first (`&mut self`).
+fn operand_names_and_types(
+    sig: &Signature,
+) -> syn::Result<(Vec<proc_macro2::TokenStream>, Vec<proc_macro2::TokenStream>)> {
     let mut arguments = Vec::new();
     let mut types = Vec::new();
-    for argument in &method.sig.inputs {
+    for argument in &sig.inputs {
         match argument {
             FnArg::Receiver(receiver)
                 if receiver.reference.is_some() && receiver.mutability.is_some() =>
@@ -81,43 +116,42 @@ fn derive_operations(
             }
         }
     }
-    let completion = &method.block.stmts[1..];
-    let scrutinee = &dispatch.expr;
-    let mut helpers = Vec::new();
-    let mut dispatch_arms = Vec::new();
-    let mut selector_arms = Vec::new();
-    for (index, arm) in dispatch.arms.iter().enumerate() {
-        if arm.guard.is_some() {
-            return Err(syn::Error::new_spanned(
-                arm,
-                "semantic dispatch guards must live inside the operation",
-            ));
-        }
-        let name = format_ident!("{}_operation_{}", method.sig.ident, index);
-        let mut signature = method.sig.clone();
-        signature.ident = name.clone();
-        let body = &arm.body;
-        let pattern = &arm.pat;
-        helpers.push(quote! {
-            // Every operation has the same ABI, even when it does not use
-            // every operand. Abrupt completions bypass the common epilogue.
-            #[allow(unused_variables, unreachable_code)]
-            #[inline(always)]
-            #signature { #body; #(#completion)* }
-        });
-        dispatch_arms.push(quote!(#pattern => self.#name(#(#arguments),*),));
-        selector_arms.push(quote!(#pattern => Self::#name,));
+    Ok((arguments, types))
+}
+
+/// The helper operation of one arm of the dispatch, with its dispatch arm and selector arm.
+fn operation_arm(
+    method: &ImplItemFn,
+    completion: &[Stmt],
+    index: usize,
+    arm: &Arm,
+    arguments: &[proc_macro2::TokenStream],
+) -> syn::Result<(
+    proc_macro2::TokenStream,
+    proc_macro2::TokenStream,
+    proc_macro2::TokenStream,
+)> {
+    if arm.guard.is_some() {
+        return Err(syn::Error::new_spanned(
+            arm,
+            "semantic dispatch guards must live inside the operation",
+        ));
     }
-    let visibility = &method.vis;
-    let output = &method.sig.output;
-    let selector_method = quote! {
+    let name = format_ident!("{}_operation_{}", method.sig.ident, index);
+    let mut signature: Signature = method.sig.clone();
+    signature.ident = name.clone();
+    let body = &arm.body;
+    let pattern = &arm.pat;
+    let helper = quote! {
+        // Every operation has the same ABI, even when it does not use
+        // every operand. Abrupt completions bypass the common epilogue.
+        #[allow(unused_variables, unreachable_code)]
         #[inline(always)]
-        #visibility const fn #selector(op: Op) -> fn(#(#types),*) #output {
-            match op { #(#selector_arms)* }
-        }
+        #signature { #body; #(#completion)* }
     };
-    method.block = syn::parse_quote!({ match #scrutinee { #(#dispatch_arms)* } });
-    Ok(quote! { #method #selector_method #(#helpers)* })
+    let dispatch_arm = quote!(#pattern => self.#name(#(#arguments),*),);
+    let selector_arm = quote!(#pattern => Self::#name,);
+    Ok((helper, dispatch_arm, selector_arm))
 }
 
 /// Turns an inherent `impl Type { .. }` into a public extension trait named by the attribute

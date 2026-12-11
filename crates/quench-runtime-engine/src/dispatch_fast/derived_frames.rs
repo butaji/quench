@@ -121,7 +121,7 @@ pub(crate) fn push_construction_frame(
 /// and gives that call's PC.
 fn record_construct_call(cx: *mut LaneContext, ip: Ip, vm: &mut Vm, frame: usize) -> usize {
     // SAFETY: the call record lies in the running view.
-    let call_pc = unsafe { record_pc(cx, ip) } as usize;
+    let call_pc = unsafe { record_pc(cx, ip) };
     vm.frames[frame].pc = call_pc + 1;
     vm.frames[frame].pc_is_resume = true;
     call_pc

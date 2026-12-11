@@ -8,7 +8,7 @@
 //! A context's bookkeeping is a record kept on its sandbox under a private symbol, so it
 //! lives exactly as long as the sandbox.
 use crate::host::NodeHost;
-use crate::modules::js::{arg, functions, get, is_null, node_state, Context};
+use crate::modules::js::{Context, arg, functions, get, is_null, node_state};
 use quench_runtime::{CompiledScript, DescriptorFields, HostWeakRoot, RootId, RootedError};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -43,9 +43,10 @@ pub(crate) use realm::{
 use realm::{disallow_code_generation, install_console};
 pub(crate) use scripts::create_cached_data;
 use scripts::{
-    compile, context_extensions, decorate, function_result, magic_comment, parameter_names,
-    parsing_global, parsing_record, register_script, registered_script, report_cache, source_hash,
-    wrapped_function, wrapper_prefix, Offsets, SOURCE_MAP_URL_DIRECTIVE, SOURCE_URL_DIRECTIVE,
+    Offsets, SOURCE_MAP_URL_DIRECTIVE, SOURCE_URL_DIRECTIVE, compile, context_extensions, decorate,
+    function_result, magic_comment, parameter_names, parsing_global, parsing_record,
+    register_script, registered_script, report_cache, source_hash, wrapped_function,
+    wrapper_prefix,
 };
 
 /// The private symbols the binding keeps its facts under, built once per VM.
@@ -171,6 +172,7 @@ pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
     let dead: Vec<u64> = shared
         .borrow()
+        .modules
         .vm_scripts
         .scripts
         .iter()
@@ -178,7 +180,7 @@ pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) {
         .map(|(id, _)| *id)
         .collect();
     for id in dead {
-        let removed = shared.borrow_mut().vm_scripts.scripts.remove(&id);
+        let removed = shared.borrow_mut().modules.vm_scripts.scripts.remove(&id);
         if let Some(script) = removed {
             runtime.release_host_weak_root(script.identity);
         }

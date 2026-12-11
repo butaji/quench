@@ -2,7 +2,7 @@
 //! name and hot object each ES module holds.
 
 use super::watch::{WatchRole, Watched};
-use crate::modules::js::{node_state, Context};
+use crate::modules::js::{Context, node_state};
 use quench_runtime::RootId;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Path, PathBuf};
@@ -175,6 +175,7 @@ pub(crate) fn with_state<R>(
     let mut shared_state = shared_state.borrow_mut();
     operate(
         shared_state
+            .loader
             .hmr
             .as_mut()
             .expect("HMR operations run only with HMR enabled"),

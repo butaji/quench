@@ -35,7 +35,10 @@ impl Emitter<'_, '_> {
         // The object is the class of the copy that runs (`heap::construct`), whose origin's prototype holds its defaults.
         let body = self.module.analysis.bodies.callee(self.index, pc, class);
         // A bound construction runs its own constructor: its record is the forwarded method's maker, not the class's.
-        let constructor = record.map_or_else(|| self.forwarded_constructor(body).unwrap_or(body), |_| body);
+        let constructor = record.map_or_else(
+            || self.forwarded_constructor(body).unwrap_or(body),
+            |_| body,
+        );
         let object = self.constructed(pc, body, (constructor, record.is_none()));
         self.null_defaults(object, body)?;
         self.call_function(state, constructor, record, Some(object), window)?;
@@ -52,11 +55,7 @@ impl Emitter<'_, '_> {
             .flatten()
             .filter_map(|&atom| facts.field(body, atom).map(|field| (atom, field)))
             .map(|(atom, (index, kind))| {
-                (
-                    atom,
-                    self.module.analysis.field_offset(body, index),
-                    kind.clone(),
-                )
+                (atom, self.module.analysis.field_offset(body, index), *kind)
             })
             .collect::<Vec<_>>();
         for (atom, offset, kind) in defaults {

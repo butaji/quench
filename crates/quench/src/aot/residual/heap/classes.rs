@@ -38,7 +38,7 @@ impl Facts {
         };
         match fields.iter_mut().find(|(field, _)| *field == atom) {
             Some((_, kind)) => *kind = kind.join(value),
-            None => fields.push((atom, value.clone())),
+            None => fields.push((atom, *value)),
         }
     }
 
@@ -52,13 +52,19 @@ impl Facts {
             Val::Constructor(intrinsic) => super::super::ops::INTRINSICS
                 .iter()
                 .position(|(_, at)| at == intrinsic)
-                .map(|at| (self.statics.len() - 1 - super::super::ops::INTRINSICS.len() + at) as u32),
+                .map(|at| {
+                    (self.statics.len() - 1 - super::super::ops::INTRINSICS.len() + at) as u32
+                }),
             _ => None,
         }
     }
 
     /// The index and kind of own field `atom` of closure `function`.
-    pub(in crate::aot::residual) fn static_field(&self, function: u32, atom: u32) -> Option<(usize, &Val)> {
+    pub(in crate::aot::residual) fn static_field(
+        &self,
+        function: u32,
+        atom: u32,
+    ) -> Option<(usize, &Val)> {
         self.statics
             .get(function as usize)?
             .iter()
@@ -74,7 +80,7 @@ impl Facts {
         };
         match methods.iter_mut().find(|(method, _)| *method == atom) {
             Some((_, kind)) => *kind = kind.join(value),
-            None => methods.push((atom, value.clone())),
+            None => methods.push((atom, *value)),
         }
     }
 
@@ -170,13 +176,22 @@ impl Facts {
 
     /// The index among the prototypes of intrinsic constructor `intrinsic`'s (`PROTOTYPED`), before `Object.prototype`'s,
     /// its chain's next link.
-    pub(in crate::aot::residual) fn intrinsic_prototype(&self, intrinsic: Intrinsic) -> Option<u32> {
-        let at = PROTOTYPED.iter().position(|prototyped| *prototyped == intrinsic)?;
+    pub(in crate::aot::residual) fn intrinsic_prototype(
+        &self,
+        intrinsic: Intrinsic,
+    ) -> Option<u32> {
+        let at = PROTOTYPED
+            .iter()
+            .position(|prototyped| *prototyped == intrinsic)?;
         Some(self.object_prototype() - (PROTOTYPED.len() - at) as u32)
     }
 
     /// Joins a replacement of `class`'s prototype (`C.prototype = value`): an object, or another class's prototype.
-    pub(in crate::aot::residual) fn store_prototype(&mut self, class: u32, value: &Val) -> Result<(), String> {
+    pub(in crate::aot::residual) fn store_prototype(
+        &mut self,
+        class: u32,
+        value: &Val,
+    ) -> Result<(), String> {
         let objects = match value {
             Val::Object(object) => vec![*object],
             Val::Union(classes, _) => classes.get().to_vec(),
@@ -232,7 +247,10 @@ impl Facts {
 
 /// Each specialized copy of a constructor shares its origin's prototype (`protos`): its methods are the origin's, while
 /// its fields are its own (`construct`). A closure a copy makes keeps its own prototype, as its own replacement joins.
-pub(in crate::aot::residual) fn share_prototypes(facts: &mut Facts, origins: impl Iterator<Item = (usize, usize)>) {
+pub(in crate::aot::residual) fn share_prototypes(
+    facts: &mut Facts,
+    origins: impl Iterator<Item = (usize, usize)>,
+) {
     for (function, origin) in origins.filter(|(function, origin)| function != origin) {
         if let Some(proto) = facts.protos.get_mut(function) {
             *proto = Val::Prototype(origin as u32);

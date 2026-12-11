@@ -5,7 +5,7 @@ use super::{EventKind, KernelEvent, WatchDescriptor};
 mod ffi;
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
-use std::ffi::{c_void, CStr, CString};
+use std::ffi::{CStr, CString, c_void};
 use std::fs::File;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -118,31 +118,12 @@ impl Kernel {
         }
     }
     pub(crate) fn next_event(&mut self) -> io::Result<Option<KernelEvent>> {
-        if let Some(event) = self
-            .pending
-            .as_ref()
-            .and_then(|pending| pending.borrow_mut().pop_front())
-        {
+        if let Some(event) = self.take_pending() {
             return Ok(Some(event));
         }
-        if let Some(api) = self.subscriptions.values().find_map(|entry| match entry {
-            Subscription::Directory { _stream } => Some(_stream.api),
-            Subscription::File(_) => None,
-        }) {
-            // SAFETY: streams are scheduled only on the VM's current thread.
-            // Apple specifies seconds=0 as one nonblocking pass through ready sources.
-            unsafe {
-                (api.run_loop_run)(
-                    api.default_mode,
-                    ffi::POLL_WITHOUT_WAIT_SECONDS,
-                    u8::from(true),
-                );
-            }
-            if let Some(event) = self
-                .pending
-                .as_ref()
-                .and_then(|pending| pending.borrow_mut().pop_front())
-            {
+        if let Some(api) = self.directory_api() {
+            pump_run_loop(api);
+            if let Some(event) = self.take_pending() {
                 return Ok(Some(event));
             }
         }
@@ -150,34 +131,10 @@ impl Kernel {
             return Ok(None);
         };
         let queue = queue.as_raw_fd();
-        for (id, subscription) in &mut self.subscriptions {
-            if let Subscription::File(file) = subscription {
-                if !file.armed {
-                    arm(queue, file.file.as_raw_fd(), *id)?;
-                    file.armed = true;
-                }
-            }
-        }
-        let timeout = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        };
-        // SAFETY: zero initializes every field in the platform kevent ABI.
-        let mut event: libc::kevent = unsafe { std::mem::zeroed() };
-        let count = loop {
-            // SAFETY: live kqueue, one writable event, nonblocking timeout.
-            let count = unsafe { libc::kevent(queue, ptr::null(), 0, &mut event, 1, &timeout) };
-            if count >= 0 {
-                break count;
-            }
-            let error = io::Error::last_os_error();
-            if error.kind() != io::ErrorKind::Interrupted {
-                return Err(error);
-            }
-        };
-        if count == 0 {
+        arm_file_subscriptions(&mut self.subscriptions, queue)?;
+        let Some(event) = wait_for_kevent(queue)? else {
             return Ok(None);
-        }
+        };
         if event.flags & libc::EV_ERROR != 0 {
             return Err(io::Error::from_raw_os_error(event.data as i32));
         }
@@ -186,26 +143,6 @@ impl Kernel {
             return Ok(None);
         };
         file.armed = false;
-        let mut path = [0_u8; libc::PATH_MAX as usize];
-        // SAFETY: F_GETPATH writes a PATH_MAX-sized, NUL-terminated path on success.
-        let name =
-            if unsafe { libc::fcntl(file.file.as_raw_fd(), libc::F_GETPATH, path.as_mut_ptr()) }
-                == 0
-            {
-                let end = path
-                    .iter()
-                    .position(|byte| *byte == 0)
-                    .unwrap_or(path.len());
-                Some(
-                    path[..end]
-                        .rsplit(|byte| *byte == b'/')
-                        .next()
-                        .unwrap_or_default()
-                        .to_vec(),
-                )
-            } else {
-                None
-            };
         Ok(Some(KernelEvent {
             descriptor: id,
             kind: if event.fflags & VNODE_CHANGE != 0 {
@@ -213,8 +150,19 @@ impl Kernel {
             } else {
                 EventKind::Rename
             },
-            name,
+            name: event_name(file.file.as_raw_fd()),
         }))
+    }
+    fn take_pending(&self) -> Option<KernelEvent> {
+        self.pending
+            .as_ref()
+            .and_then(|pending| pending.borrow_mut().pop_front())
+    }
+    fn directory_api(&self) -> Option<&'static ffi::FsEvents> {
+        self.subscriptions.values().find_map(|entry| match entry {
+            Subscription::Directory { _stream } => Some(_stream.api),
+            Subscription::File(_) => None,
+        })
     }
     pub(crate) fn reset(&mut self) {
         self.subscriptions.clear();
@@ -230,6 +178,77 @@ impl Kernel {
                 .is_none_or(|pending| pending.borrow().is_empty())
     }
 }
+/// One nonblocking pass of the run loop, so directory streams deliver their ready events.
+fn pump_run_loop(api: &ffi::FsEvents) {
+    // SAFETY: streams are scheduled only on the VM's current thread.
+    // Apple specifies seconds=0 as one nonblocking pass through ready sources.
+    unsafe {
+        (api.run_loop_run)(
+            api.default_mode,
+            ffi::POLL_WITHOUT_WAIT_SECONDS,
+            u8::from(true),
+        );
+    }
+}
+
+/// Arms every file subscription that is not already waiting on the kqueue.
+fn arm_file_subscriptions(
+    subscriptions: &mut HashMap<WatchDescriptor, Subscription>,
+    queue: i32,
+) -> io::Result<()> {
+    for (id, subscription) in subscriptions {
+        if let Subscription::File(file) = subscription {
+            if !file.armed {
+                arm(queue, file.file.as_raw_fd(), *id)?;
+                file.armed = true;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// One nonblocking kevent; `None` when nothing is ready.
+fn wait_for_kevent(queue: i32) -> io::Result<Option<libc::kevent>> {
+    let timeout = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: zero initializes every field in the platform kevent ABI.
+    let mut event: libc::kevent = unsafe { std::mem::zeroed() };
+    let count = loop {
+        // SAFETY: live kqueue, one writable event, nonblocking timeout.
+        let count = unsafe { libc::kevent(queue, ptr::null(), 0, &mut event, 1, &timeout) };
+        if count >= 0 {
+            break count;
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    };
+    Ok((count != 0).then_some(event))
+}
+
+/// The last path component of the watched file, as the kernel reports its current path.
+fn event_name(fd: i32) -> Option<Vec<u8>> {
+    let mut path = [0_u8; libc::PATH_MAX as usize];
+    // SAFETY: F_GETPATH writes a PATH_MAX-sized, NUL-terminated path on success.
+    if unsafe { libc::fcntl(fd, libc::F_GETPATH, path.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    let end = path
+        .iter()
+        .position(|byte| *byte == 0)
+        .unwrap_or(path.len());
+    Some(
+        path[..end]
+            .rsplit(|byte| *byte == b'/')
+            .next()
+            .unwrap_or_default()
+            .to_vec(),
+    )
+}
+
 fn arm(queue: i32, file: i32, id: WatchDescriptor) -> io::Result<()> {
     let event = libc::kevent {
         ident: file as usize,
@@ -264,46 +283,63 @@ impl Directory {
             release: None,
             description: None,
         };
-        // SAFETY: terminated canonical filesystem path; CF objects are released on
-        // all branches. The array retains its strings through the canonical CF type callbacks.
-        let stream = unsafe {
-            let string = (api.string_create)(ptr::null(), c_path.as_ptr());
-            if string.is_null() {
-                return Err(io::Error::from_raw_os_error(libc::ENOMEM));
-            }
-            let paths = (api.array_create)(ptr::null(), &string, 1, api.array_callbacks.cast());
-            if paths.is_null() {
-                (api.cf_release)(string);
-                return Err(io::Error::from_raw_os_error(libc::ENOMEM));
-            }
-            let stream = (api.create)(
-                ptr::null(),
-                directory_callback,
-                &mut abi_context,
-                paths,
-                ffi::SINCE_NOW,
-                ffi::DELIVERY_LATENCY_SECONDS,
-                ffi::CREATE_NO_DEFER | ffi::CREATE_FILE_EVENTS,
-            );
-            (api.cf_release)(paths);
-            (api.cf_release)(string);
-            if stream.is_null() {
-                return Err(io::Error::from_raw_os_error(libc::ENOMEM));
-            }
-            (api.schedule)(stream, (api.run_loop_current)(), api.default_mode);
-            if (api.start)(stream) == 0 {
-                (api.invalidate)(stream);
-                (api.release)(stream);
-                return Err(io::Error::from_raw_os_error(libc::EMFILE));
-            }
-            stream
-        };
+        let stream = create_directory_stream(api, &c_path, &mut abi_context)?;
+        start_directory_stream(api, stream)?;
         Ok(Self {
             stream,
             api,
             _context: context,
         })
     }
+}
+/// Creates, schedules and starts the FSEvents stream for one canonical path.
+fn create_directory_stream(
+    api: &ffi::FsEvents,
+    c_path: &CStr,
+    abi_context: &mut ffi::Context,
+) -> io::Result<ffi::Stream> {
+    // SAFETY: terminated canonical filesystem path; CF objects are released on
+    // all branches. The array retains its strings through the canonical CF type callbacks.
+    unsafe {
+        let string = (api.string_create)(ptr::null(), c_path.as_ptr());
+        if string.is_null() {
+            return Err(io::Error::from_raw_os_error(libc::ENOMEM));
+        }
+        let paths = (api.array_create)(ptr::null(), &string, 1, api.array_callbacks.cast());
+        if paths.is_null() {
+            (api.cf_release)(string);
+            return Err(io::Error::from_raw_os_error(libc::ENOMEM));
+        }
+        let stream = (api.create)(
+            ptr::null(),
+            directory_callback,
+            abi_context,
+            paths,
+            ffi::SINCE_NOW,
+            ffi::DELIVERY_LATENCY_SECONDS,
+            ffi::CREATE_NO_DEFER | ffi::CREATE_FILE_EVENTS,
+        );
+        (api.cf_release)(paths);
+        (api.cf_release)(string);
+        if stream.is_null() {
+            return Err(io::Error::from_raw_os_error(libc::ENOMEM));
+        }
+        Ok(stream)
+    }
+}
+
+/// Schedules a created stream on this thread's run loop and starts it.
+fn start_directory_stream(api: &ffi::FsEvents, stream: ffi::Stream) -> io::Result<()> {
+    // SAFETY: the stream was created on this thread and is released on failure.
+    unsafe {
+        (api.schedule)(stream, (api.run_loop_current)(), api.default_mode);
+        if (api.start)(stream) == 0 {
+            (api.invalidate)(stream);
+            (api.release)(stream);
+            return Err(io::Error::from_raw_os_error(libc::EMFILE));
+        }
+    }
+    Ok(())
 }
 fn directory_event(base: &[u8], path: &[u8], mut flags: u32) -> Option<(EventKind, Vec<u8>)> {
     if flags & ffi::SYSTEM_EVENTS != 0 {

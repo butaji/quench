@@ -103,7 +103,7 @@ pub(crate) fn capture_word(values: *const Value, len: usize, stores: bool) -> u6
             && len >> (u64::BITS - CAPTURE_ADDRESS_BITS) == 0
     );
     values.addr() as u64
-        | u64::from(stores) * CAPTURE_STORES_BIT
+        | (u64::from(stores) * CAPTURE_STORES_BIT)
         | (len as u64) << CAPTURE_ADDRESS_BITS
 }
 

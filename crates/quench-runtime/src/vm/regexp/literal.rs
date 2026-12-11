@@ -239,7 +239,9 @@ impl Vm {
             Some(proof) => Some(proof),
             None => self.regexp_argument_share_proof(object),
         };
-        let receiver = self.object_data(object).map(|data| (data.shape(), data.proto()));
+        let receiver = self
+            .object_data(object)
+            .map(|data| (data.shape(), data.proto()));
         match proof.zip(receiver) {
             Some(((constructor, watch), receiver)) => {
                 let realm = self.realm.globals;
@@ -321,7 +323,9 @@ impl Vm {
         let share = self.programs.regexp_literal_argument(program, site_index)?;
         let (receiver, realm, constructor) = (share.receiver, share.realm, share.constructor);
         let watch = share.watch.clone();
-        let layout = self.object_data(object).map(|data| (data.shape(), data.proto()));
+        let layout = self
+            .object_data(object)
+            .map(|data| (data.shape(), data.proto()));
         let fuses = self.heap.dependencies().fuses();
         let holds = layout == Some(receiver)
             && realm == self.realm.globals

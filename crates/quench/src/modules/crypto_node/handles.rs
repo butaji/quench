@@ -61,7 +61,7 @@ fn release_each(
     mut release: impl FnMut(HostWeakRoot),
 ) {
     for index in dead {
-        let owner = shared.borrow_mut().crypto.release(index);
+        let owner = shared.borrow_mut().modules.crypto.release(index);
         if let Some(owner) = owner {
             release(owner);
         }
@@ -91,22 +91,26 @@ pub(crate) fn attach(
     let symbol = intrinsics(c)?.handle;
     let shared = state(c);
     let due = {
-        let table = &shared.borrow().crypto;
+        let table = &shared.borrow().modules.crypto;
         table.live() >= SWEEP_FLOOR.max(table.live_after_sweep * SWEEP_GROWTH)
     };
     if due {
         let dead = shared
             .borrow()
+            .modules
             .crypto
             .dead(|owner| c.host_weak_root_is_live(owner));
         release_each(&shared, dead, |owner| {
             c.release_host_weak_root(owner);
         });
-        let live = shared.borrow().crypto.live();
-        shared.borrow_mut().crypto.live_after_sweep = live;
+        let live = shared.borrow().modules.crypto.live();
+        shared.borrow_mut().modules.crypto.live_after_sweep = live;
     }
     let owner = c.host_weak_root(object)?;
-    let index = insert(&mut shared.borrow_mut().crypto, Handle { owner, native });
+    let index = insert(
+        &mut shared.borrow_mut().modules.crypto,
+        Handle { owner, native },
+    );
     let index = c.number(index as f64);
     c.define_data_property_rooted(object, symbol, index, false, false, false)?;
     Ok(())
@@ -153,6 +157,7 @@ pub(crate) fn with_native<R>(
     let shared = state(c);
     let mut table = shared.borrow_mut();
     Ok(table
+        .modules
         .crypto
         .handles
         .get_mut(index)
@@ -164,8 +169,8 @@ pub(crate) fn with_native<R>(
 impl crate::host::Teardown for State {
     fn teardown(runtime: &mut Runtime<NodeHost>) {
         let shared = runtime.host_mut().shared_state();
-        let handles = std::mem::take(&mut shared.borrow_mut().crypto.handles);
-        shared.borrow_mut().crypto.vacant.clear();
+        let handles = std::mem::take(&mut shared.borrow_mut().modules.crypto.handles);
+        shared.borrow_mut().modules.crypto.vacant.clear();
         for handle in handles.into_iter().flatten() {
             runtime.release_host_weak_root(handle.owner);
         }
@@ -176,6 +181,7 @@ impl crate::host::Teardown for State {
         let shared = runtime.host_mut().shared_state();
         let dead = shared
             .borrow()
+            .modules
             .crypto
             .dead(|owner| runtime.host_weak_root_is_live(owner));
         release_each(&shared, dead, |owner| {

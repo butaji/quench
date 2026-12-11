@@ -1,8 +1,13 @@
-use std::{env, ffi::OsString, path::PathBuf, process::ExitCode};
+use std::{
+    env,
+    ffi::OsString,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
 use quench_test262::{
-    take_dynamic_source, take_execution_mode, HarnessCache, Test262Runner, Test262RuntimeHost,
-    TestOutcome, TestVariant, AOT_FLAG, NO_JIT_FLAG,
+    AOT_FLAG, HarnessCache, NO_JIT_FLAG, Test262Runner, Test262RuntimeHost, TestOutcome,
+    TestVariant, VariantOutcome, take_dynamic_source, take_execution_mode,
 };
 
 fn main() -> ExitCode {
@@ -43,18 +48,27 @@ fn run() -> ExitCode {
     };
     let mut runner = Test262Runner::new(host);
     let mut harness = HarnessCache::new(root.join("harness"));
-    let outcomes = match selected {
-        Some(variant) => runner
-            .run_file_variant_with_cache(&path, &mut harness, variant)
-            .map(|outcome| vec![outcome]),
-        None => runner.run_file_variants_with_cache(&path, &mut harness),
-    };
-    match outcomes {
+    match run_outcomes(&mut runner, &mut harness, &path, selected) {
         Ok(outcomes) => match quench_test262::aggregate_variants(&outcomes) {
             TestOutcome::Pass => ExitCode::SUCCESS,
             TestOutcome::Fail { reason } => fail(reason),
         },
         Err(error) => fail(error),
+    }
+}
+
+/// The outcomes of the one selected variant, or of every declared variant when none is named.
+fn run_outcomes(
+    runner: &mut Test262Runner<Test262RuntimeHost>,
+    harness: &mut HarnessCache,
+    path: &Path,
+    selected: Option<TestVariant>,
+) -> Result<Vec<VariantOutcome>, String> {
+    match selected {
+        Some(variant) => runner
+            .run_file_variant_with_cache(path, harness, variant)
+            .map(|outcome| vec![outcome]),
+        None => runner.run_file_variants_with_cache(path, harness),
     }
 }
 

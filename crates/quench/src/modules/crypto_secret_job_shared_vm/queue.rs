@@ -106,6 +106,7 @@ fn release_resource(c: &mut Context<'_>, id: u64) {
     let shared = node_state(c);
     let index = shared
         .borrow()
+        .modules
         .crypto_secret_jobs
         .resources
         .iter()
@@ -113,6 +114,7 @@ fn release_resource(c: &mut Context<'_>, id: u64) {
     if let Some(index) = index {
         let resource = shared
             .borrow_mut()
+            .modules
             .crypto_secret_jobs
             .resources
             .remove(index);

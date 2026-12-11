@@ -1,6 +1,6 @@
 //! Admission and connection counts follow the original net.Server callback.
 use crate::modules::js::{get, node_state, set};
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 fn emit(
     context: &mut NativeContext<'_>,
@@ -68,53 +68,111 @@ pub(crate) fn on_connection(
     let owner_key = super::net_reference_shared_vm::owner_symbol(context)?;
     let server = context.get_property_rooted(receiver, owner_key)?;
     if context.truthy_rooted(error)? {
-        let errno = context
-            .rooted_value(error)
-            .and_then(|value| value.as_number())
-            .unwrap_or(0.0);
-        let code = super::util_system_error_shared_vm::system_error_name(errno);
-        let exception = plain_coded(context, Plain::Error, &code, &format!("accept {code}"))?;
-        set(context, exception, "errno", error)?;
-        let syscall = context.string_rooted("accept");
-        set(context, exception, "syscall", syscall)?;
-        emit(context, server, "error", &[exception])?;
+        report_accept_error(context, server, error)?;
         return Ok(context.undefined());
     }
+    if is_over_limit(context, server)? {
+        return drop_connection(context, server, handle);
+    }
+    if is_blocked(context, server, handle)? {
+        close_handle(context, handle)?;
+        return Ok(context.undefined());
+    }
+    let socket = adopt_socket(context, server, handle, owner_key)?;
+    emit(context, server, "connection", &[socket])?;
+    let message = context.object_rooted()?;
+    let key = context.string_rooted("socket");
+    context.define_data_property_rooted(message, key, socket, true, true, true)?;
+    super::diagnostics_channel_shared_vm::publish_named(context, "net.server.socket", message)?;
+    Ok(context.undefined())
+}
+
+fn report_accept_error(
+    context: &mut NativeContext<'_>,
+    server: RootId,
+    error: RootId,
+) -> Result<(), RootedError> {
+    let errno = context
+        .rooted_value(error)
+        .and_then(|value| value.as_number())
+        .unwrap_or(0.0);
+    let code = super::util_system_error_shared_vm::system_error_name(errno);
+    let exception = plain_coded(context, Plain::Error, &code, &format!("accept {code}"))?;
+    set(context, exception, "errno", error)?;
+    let syscall = context.string_rooted("accept");
+    set(context, exception, "syscall", syscall)?;
+    emit(context, server, "error", &[exception])?;
+    Ok(())
+}
+
+fn is_over_limit(context: &mut NativeContext<'_>, server: RootId) -> Result<bool, RootedError> {
     let maximum = get(context, server, "maxConnections")?;
-    if !context
+    if context
         .rooted_value(maximum)
         .is_some_and(|value| value.is_null() || value.is_undefined())
     {
-        let count = get(context, server, "_connections")?;
-        let maximum = get(context, server, "maxConnections")?;
-        if context.greater_equal_rooted(count, maximum)? {
-            return drop_connection(context, server, handle);
-        }
+        return Ok(false);
+    }
+    let count = get(context, server, "_connections")?;
+    let maximum = get(context, server, "maxConnections")?;
+    context.greater_equal_rooted(count, maximum)
+}
+
+fn is_blocked(
+    context: &mut NativeContext<'_>,
+    server: RootId,
+    handle: RootId,
+) -> Result<bool, RootedError> {
+    let block = get(context, server, "blockList")?;
+    if !context.truthy_rooted(block)? {
+        return Ok(false);
+    }
+    let peer = get(context, handle, "getpeername")?;
+    if !context.is_callable_rooted(peer)? {
+        return Ok(false);
+    }
+    let info = context.null_object_rooted()?;
+    let peer = get(context, handle, "getpeername")?;
+    context.call_rooted(peer, handle, &[info])?;
+    let address = get(context, info, "address")?;
+    let undefined = context.undefined();
+    let family = super::net_shared_vm::is_ip(context, undefined, &[address])?;
+    if !context.truthy_rooted(family)? {
+        return Ok(false);
     }
     let block = get(context, server, "blockList")?;
-    if context.truthy_rooted(block)? {
-        let peer = get(context, handle, "getpeername")?;
-        if context.is_callable_rooted(peer)? {
-            let info = context.null_object_rooted()?;
-            let peer = get(context, handle, "getpeername")?;
-            context.call_rooted(peer, handle, &[info])?;
-            let address = get(context, info, "address")?;
-            let undefined = context.undefined();
-            let family = super::net_shared_vm::is_ip(context, undefined, &[address])?;
-            if context.truthy_rooted(family)? {
-                let block = get(context, server, "blockList")?;
-                let check = get(context, block, "check")?;
-                let address = get(context, info, "address")?;
-                let family = context.to_string(family)?;
-                let family = context.string_rooted(&format!("ipv{family}"));
-                let blocked = context.call_rooted(check, block, &[address, family])?;
-                if context.truthy_rooted(blocked)? {
-                    close_handle(context, handle)?;
-                    return Ok(context.undefined());
-                }
-            }
-        }
-    }
+    let check = get(context, block, "check")?;
+    let address = get(context, info, "address")?;
+    let family = context.to_string(family)?;
+    let family = context.string_rooted(&format!("ipv{family}"));
+    let blocked = context.call_rooted(check, block, &[address, family])?;
+    context.truthy_rooted(blocked)
+}
+
+fn adopt_socket(
+    context: &mut NativeContext<'_>,
+    server: RootId,
+    handle: RootId,
+    owner_key: RootId,
+) -> Result<RootId, RootedError> {
+    let (socket, id) = create_accepted_socket(context, server, handle, owner_key)?;
+    track_socket(context, socket, id)?;
+    super::net_socket_options::apply_accepted(context, server, socket, handle)?;
+    let count = get(context, server, "_connections")?;
+    let count = context.numeric_update_rooted(count, false)?;
+    set(context, server, "_connections", count)?;
+    link_server(context, server, id)?;
+    set(context, socket, "server", server)?;
+    set(context, socket, "_server", server)?;
+    Ok(socket)
+}
+
+fn create_accepted_socket(
+    context: &mut NativeContext<'_>,
+    server: RootId,
+    handle: RootId,
+    owner_key: RootId,
+) -> Result<(RootId, u64), RootedError> {
     let undefined = context.undefined();
     let options = super::net_socket_options::accepted_options(context, undefined, &[server])?;
     set(context, options, "handle", handle)?;
@@ -132,8 +190,16 @@ pub(crate) fn on_connection(
     let id_value = context.number(id as f64);
     set(context, socket, "__quenchNetSocketId", id_value)?;
     context.set_property_rooted(handle, owner_key, socket, handle)?;
+    Ok((socket, id))
+}
+
+fn track_socket(
+    context: &mut NativeContext<'_>,
+    socket: RootId,
+    id: u64,
+) -> Result<(), RootedError> {
     let retained = context.retain(socket)?;
-    shared.borrow_mut().net.sockets.insert(
+    node_state(context).borrow_mut().net.sockets.insert(
         id,
         crate::host::node_host::NetSocket {
             root: retained,
@@ -145,16 +211,21 @@ pub(crate) fn on_connection(
     // Socket construction can request reads before public ownership is tagged.
     // Transfer that read interest without retaining a second raw callback owner.
     super::stream_binding::release_reader(context, id);
-    super::net_socket_options::apply_accepted(context, server, socket, handle)?;
-    let count = get(context, server, "_connections")?;
-    let count = context.numeric_update_rooted(count, false)?;
-    set(context, server, "_connections", count)?;
+    Ok(())
+}
+
+fn link_server(
+    context: &mut NativeContext<'_>,
+    server: RootId,
+    id: u64,
+) -> Result<(), RootedError> {
     let server_id = get(context, server, "__quenchNetServerId")?;
     let server_id = context
         .rooted_value(server_id)
         .and_then(|value| value.as_number())
         .map(|value| value as u64);
     if let Some(server_id) = server_id {
+        let shared = node_state(context);
         let mut state = shared.borrow_mut();
         if let Some(endpoint) = state.net.sockets.get_mut(&id) {
             endpoint.parent_server = Some(server_id);
@@ -163,14 +234,7 @@ pub(crate) fn on_connection(
             owner.connections.insert(id);
         }
     }
-    set(context, socket, "server", server)?;
-    set(context, socket, "_server", server)?;
-    emit(context, server, "connection", &[socket])?;
-    let message = context.object_rooted()?;
-    let key = context.string_rooted("socket");
-    context.define_data_property_rooted(message, key, socket, true, true, true)?;
-    super::diagnostics_channel_shared_vm::publish_named(context, "net.server.socket", message)?;
-    Ok(context.undefined())
+    Ok(())
 }
 
 pub(crate) fn get_connections(

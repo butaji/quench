@@ -2,9 +2,9 @@
 //! callee): made over the values the records name in the registers and the program's constants, as `Vm::step` makes
 //! them in a frame, so the activations stay the lane's unless guest code the step ran made them frames.
 use super::body_calls::left_at;
+use super::vm_steps::raised_step_status;
 use super::*;
 use crate::compiled::{LANE_CALL_BRANCHED, LANE_CALL_COMPLETED, LANE_CALL_MISSED};
-use super::vm_steps::raised_step_status;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::ValueStep;
@@ -260,11 +260,8 @@ unsafe fn activation_field_write(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let decoded = Operation::<(), ()>::decode(instruction, DecodeContext::of(code));
-    let Some((value, object, atom, site, strict)) =
-        quench_runtime::staged::meaning_fast::set_field_store(decoded.as_ref())
-    else {
-        return None;
-    };
+    let (value, object, atom, site, strict) =
+        quench_runtime::staged::meaning_fast::set_field_store(decoded.as_ref())?;
     let r = unsafe { (*cx).registers };
     unsafe { set_field_in_lane(cx, call_pc, r, object, value, (atom, site, strict)) }
 }

@@ -7,8 +7,9 @@ use oxc_ast::ast::{
     CallExpression, ComputedMemberExpression, Expression, IdentifierReference, ImportExpression,
     LogicalExpression, StaticMemberExpression, UnaryExpression,
 };
-use oxc_ast_visit::{walk, Visit};
+use oxc_ast_visit::{Visit, walk};
 use oxc_span::GetSpan;
+use quench_runtime::bitset::BitSet;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
@@ -151,7 +152,7 @@ struct Requests<'s> {
     reads_this: bool,
     bindings: BTreeSet<String>,
     /// Binding loader reads that call it with a literal name, by their offsets.
-    classified_bindings: BTreeSet<u32>,
+    classified_bindings: BitSet,
     dynamic_bindings: bool,
 }
 
@@ -171,7 +172,7 @@ impl<'s> Requests<'s> {
             global_names: BTreeSet::new(),
             reads_this: false,
             bindings: BTreeSet::new(),
-            classified_bindings: BTreeSet::new(),
+            classified_bindings: BitSet::default(),
             dynamic_bindings: false,
         }
     }
@@ -265,14 +266,14 @@ impl Requests<'_> {
         };
         if let Some(binding) = literal {
             self.bindings.insert(binding);
-            self.classified_bindings.insert(offset);
+            self.classified_bindings.insert_growing(offset as usize);
         }
     }
 
     /// A read of a binding loader no literal call classified loads bindings by names first
     /// known as the program runs.
     fn note_binding_loader(&mut self, name: &str, offset: u32) {
-        if BINDING_LOADERS.contains(&name) && !self.classified_bindings.contains(&offset) {
+        if BINDING_LOADERS.contains(&name) && !self.classified_bindings.contains(offset as usize) {
             self.dynamic_bindings = true;
         }
     }

@@ -12,9 +12,9 @@ fn the_row_reads_the_length_of_every_flat_form_through_the_record() {
     let mut heap = Heap::new();
     let long = "k".repeat(SHORT_ASCII_CAPACITY + 5);
     let forms = [
-        (heap.alloc_string(JsString::from_str("")), 0),
-        (heap.alloc_string(JsString::from_str("hello")), 5),
-        (heap.alloc_string(JsString::from_str(&long)), long.len()),
+        (heap.alloc_string(JsString::from_text("")), 0),
+        (heap.alloc_string(JsString::from_text("hello")), 5),
+        (heap.alloc_string(JsString::from_text(&long)), long.len()),
     ];
     for (value, units) in forms {
         assert_eq!(
@@ -37,7 +37,7 @@ fn the_row_reads_the_length_of_every_flat_form_through_the_record() {
 #[test]
 fn a_slice_leaves() {
     let mut heap = Heap::new();
-    let base = heap.alloc_string(JsString::from_str(&"s".repeat(SHORT_ASCII_CAPACITY * 3)));
+    let base = heap.alloc_string(JsString::from_text(&"s".repeat(SHORT_ASCII_CAPACITY * 3)));
     let sliced = heap.string(base).unwrap().substring(1..40);
     let slice = heap.alloc_string(sliced);
     assert_eq!(length(&heap, slice), None);

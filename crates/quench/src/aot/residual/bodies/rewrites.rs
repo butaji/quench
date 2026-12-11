@@ -2,10 +2,10 @@
 //! `unrolled`, `enumerated`, `overwriting`, `split_folded`): each changes one function's code and keeps its sites,
 //! truncation, index and literals in step with it.
 
-use super::index::Index;
-use super::{literals, Bodies};
 use super::super::kinds::{Analysis, Val};
-use quench_runtime::bytecode::{unfold, ResidualProgram, Traits, WideInstruction};
+use super::index::Index;
+use super::{Bodies, literals};
+use quench_runtime::bytecode::{ResidualProgram, Traits, WideInstruction, unfold};
 use quench_runtime::compile::aot_facts::truncated;
 
 impl Bodies {
@@ -87,13 +87,21 @@ impl Bodies {
     }
 
     /// These bodies with the literal fields `overwrites` names held dead (`overwritten`).
-    pub(in crate::aot::residual) fn overwriting(mut self, overwrites: &[super::super::overwritten::Overwritten]) -> Self {
+    pub(in crate::aot::residual) fn overwriting(
+        mut self,
+        overwrites: &[super::super::overwritten::Overwritten],
+    ) -> Self {
         self.overwrites = overwrites.to_vec();
         self
     }
 
     /// Whether literal `site` of `function` defines field `atom` only for a callee to overwrite it first.
-    pub(in crate::aot::residual) fn overwritten(&self, function: u32, site: usize, atom: u32) -> bool {
+    pub(in crate::aot::residual) fn overwritten(
+        &self,
+        function: u32,
+        site: usize,
+        atom: u32,
+    ) -> bool {
         self.overwrites
             .iter()
             .any(|o| (o.function, o.site as usize) == (function, site) && o.atoms.contains(&atom))
@@ -125,8 +133,16 @@ impl Bodies {
 
     /// Gives `function` the code `spliced` unfolds (`splice::unfolded_into`); each call of it that runs a copy names the
     /// pc its instruction moved to.
-    pub(in crate::aot::residual) fn set_spliced(&mut self, function: usize, spliced: super::super::splice::Spliced) {
-        for clone in self.clones.iter_mut().filter(|clone| clone.caller as usize == function) {
+    pub(in crate::aot::residual) fn set_spliced(
+        &mut self,
+        function: usize,
+        spliced: super::super::splice::Spliced,
+    ) {
+        for clone in self
+            .clones
+            .iter_mut()
+            .filter(|clone| clone.caller as usize == function)
+        {
             clone.pc = spliced.starts[clone.pc as usize];
         }
         self.truncated[function] = truncated(&spliced.code);

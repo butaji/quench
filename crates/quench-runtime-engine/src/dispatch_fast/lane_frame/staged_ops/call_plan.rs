@@ -87,11 +87,11 @@ pub(super) fn getter_entry(
 /// call record's link names from then on. `None` where no way holds the callee.
 #[cold]
 #[inline(never)]
-pub(super) fn relink_callee<'a>(
+pub(super) fn relink_callee(
     record: *const LaneInstruction,
-    stack: &'a LaneStack,
+    stack: &LaneStack,
     callee: Value,
-) -> Option<&'a ScriptCallTarget> {
+) -> Option<&ScriptCallTarget> {
     let entries = &stack.resolved.script_targets.entries;
     let set = stack.resolved.script_targets.set(callee)?;
     let (way, entry) = [set, set | 1].into_iter().find_map(|way| {

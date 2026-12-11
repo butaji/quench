@@ -10,12 +10,12 @@ impl NodeHost {
     pub fn with_native_programs(
         mut self,
         resolver: impl FnMut(
-                &str,
-                &[&str],
-            ) -> Result<
-                Option<quench_runtime::NativeJsProgram>,
-                quench_runtime::NativeSourceError,
-            > + 'static,
+            &str,
+            &[&str],
+        ) -> Result<
+            Option<quench_runtime::NativeJsProgram>,
+            quench_runtime::NativeSourceError,
+        > + 'static,
     ) -> Self {
         self.native_program_resolver = Some(Box::new(resolver));
         self
@@ -62,7 +62,7 @@ impl NodeHost {
         shared.config.node_options = env_node_options;
         shared.config.report =
             crate::modules::report_configuration_shared_vm::State::from_options(&shared.config.cli);
-        shared.trace.configure(&exec_argv);
+        shared.modules.trace.configure(&exec_argv);
         shared.exec_argv = exec_argv;
         shared.unhandled_rejection_mode = mode;
         if let Some(enabled) = net_family {

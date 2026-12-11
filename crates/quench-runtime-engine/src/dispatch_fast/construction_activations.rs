@@ -118,11 +118,11 @@ fn planned_construction_in_lane(
 
 /// The script target `callee` constructs with, held in `slot`, when it constructs and forwards.
 #[inline(always)]
-fn constructing_forwarder_in_lane<'a>(
+fn constructing_forwarder_in_lane(
     cx: *mut LaneContext,
     callee: Value,
-    slot: &'a mut Option<ScriptCallTarget>,
-) -> Option<&'a ScriptCallTarget> {
+    slot: &mut Option<ScriptCallTarget>,
+) -> Option<&ScriptCallTarget> {
     let target = slot.insert(script_target_in_lane(cx, callee)?);
     (target.constructs() && target.forwards()).then_some(target)
 }

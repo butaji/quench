@@ -320,6 +320,56 @@ fn fatal_error_text(
 
 /// Build fatal output only after exception handlers decline it. Source text is
 /// the compiler snapshot; a guest can rewrite or remove its file after loading.
+fn exception_stack(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    exception: RootId,
+) -> Option<String> {
+    if !runtime.is_error_rooted(exception).ok()? {
+        return None;
+    }
+    if let Some(text) = fatal_error_text(runtime, exception) {
+        return Some(text);
+    }
+    let key = runtime.string_rooted("stack");
+    let value = runtime.get_property_rooted(exception, key);
+    runtime.release_root(key);
+    match value {
+        Ok(value) => {
+            let text = runtime.string_text_rooted(value).ok().flatten();
+            runtime.release_root(value);
+            text
+        }
+        Err(error) => {
+            if let Some(exception) = error.exception {
+                runtime.release_root(exception);
+            }
+            None
+        }
+    }
+}
+
+/// The source line's tabs are kept and every other character becomes spaces up to the column.
+fn caret_line(source: &str, column: usize) -> String {
+    let mut output = String::new();
+    let mut remaining = column;
+    for character in source.chars() {
+        if remaining == 0 {
+            break;
+        }
+        if character == '\t' {
+            output.push('\t');
+        } else {
+            output.extend(std::iter::repeat_n(
+                ' ',
+                character.len_utf16().min(remaining),
+            ));
+        }
+        remaining = remaining.saturating_sub(character.len_utf16());
+    }
+    output.push_str("^\n");
+    output
+}
+
 pub(crate) fn format_uncaught_error(
     runtime: &mut quench_runtime::Runtime<NodeHost>,
     program: &quench_runtime::ResidualProgram,
@@ -327,30 +377,9 @@ pub(crate) fn format_uncaught_error(
 ) -> String {
     // A worker hands its fatal exception to the parent's 'error' event.
     crate::modules::worker_shared_vm::capture_fatal(runtime, error.exception);
-    let stack = error.exception.and_then(|exception| {
-        if !runtime.is_error_rooted(exception).ok()? {
-            return None;
-        }
-        if let Some(text) = fatal_error_text(runtime, exception) {
-            return Some(text);
-        }
-        let key = runtime.string_rooted("stack");
-        let value = runtime.get_property_rooted(exception, key);
-        runtime.release_root(key);
-        match value {
-            Ok(value) => {
-                let text = runtime.string_text_rooted(value).ok().flatten();
-                runtime.release_root(value);
-                text
-            }
-            Err(error) => {
-                if let Some(exception) = error.exception {
-                    runtime.release_root(exception);
-                }
-                None
-            }
-        }
-    });
+    let stack = error
+        .exception
+        .and_then(|exception| exception_stack(runtime, exception));
     let body = stack.unwrap_or_else(|| runtime.format_rooted_error(program, error));
     let mut output = String::new();
     if let Some((file, line, column, source)) = error.error.source_location() {
@@ -358,22 +387,7 @@ pub(crate) fn format_uncaught_error(
         if let Some(source) = source {
             output.push_str(source);
             output.push('\n');
-            let mut remaining = column.saturating_sub(1) as usize;
-            for character in source.chars() {
-                if remaining == 0 {
-                    break;
-                }
-                if character == '\t' {
-                    output.push('\t');
-                } else {
-                    output.extend(std::iter::repeat_n(
-                        ' ',
-                        character.len_utf16().min(remaining),
-                    ));
-                }
-                remaining = remaining.saturating_sub(character.len_utf16());
-            }
-            output.push_str("^\n");
+            output.push_str(&caret_line(source, column.saturating_sub(1) as usize));
         }
         output.push('\n');
     }

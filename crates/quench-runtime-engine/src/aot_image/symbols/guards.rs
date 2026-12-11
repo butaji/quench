@@ -129,7 +129,7 @@ pub(crate) fn guarded_shape(
 }
 
 fn admit_access_class(vm: &mut Vm, shape: u32, slot: u16, access: GuardAccess) {
-    if let Some(stored) = access.stored().or(access.read()) {
+    if let Some(stored) = access.stored().or_else(|| access.read()) {
         vm.admit_slot_writes(shape, usize::from(slot), stored);
     }
 }

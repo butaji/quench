@@ -129,7 +129,7 @@ impl Vm {
 
     /// The position of the innermost frame with a source location, `None` when no frame has one.
     fn innermost_source_position(&mut self) -> Option<crate::ErrorSourcePosition> {
-        let Some((mut record, module, source_line)) = self.frames.iter().rev().find_map(|frame| {
+        let (mut record, module, source_line) = self.frames.iter().rev().find_map(|frame| {
             let (record, module) = self.source_call_site_record(frame, false)?;
             let CallSiteLocation::Source { line, .. } = &record.location else {
                 return None;
@@ -142,9 +142,7 @@ impl Vm {
                 .and_then(|source| source.source_line(*line))
                 .map(str::to_owned);
             Some((record, module, source_line))
-        }) else {
-            return None;
-        };
+        })?;
         Self::map_call_site_source(&mut *self.host, &mut record, module);
         let CallSiteLocation::Source {
             file_name,

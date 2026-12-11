@@ -2,7 +2,7 @@
 //! `isDeepStrictEqual` and `isPartialStrictEqual`) and its line diff (`util.diff`,
 //! internal/assert/myers_diff.js). Keys, arrays, collections, object kinds and the diff are
 //! child modules.
-use crate::modules::js::{get, node_state, Context};
+use crate::modules::js::{Context, get, node_state};
 use quench_runtime::{BuiltinBrand, BuiltinData, RootId, RootedError, ValueType};
 
 #[path = "util_comparisons_shared_vm/arrays.rs"]
@@ -275,6 +275,7 @@ fn equal_boxed(c: &mut Context<'_>, left: RootId, right: RootId) -> Result<bool,
 fn well_known_constructors(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     if let Some(list) = node_state(c)
         .borrow()
+        .apis
         .builtin_cache
         .get(WELL_KNOWN_KEY)
         .copied()
@@ -294,6 +295,7 @@ fn well_known_constructors(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let list = c.retain(list)?;
     node_state(c)
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(WELL_KNOWN_KEY.into(), list);
     Ok(list)

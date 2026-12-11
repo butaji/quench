@@ -6,9 +6,13 @@
 //! be read at all, since the frame keeps one object per site, which the next construction overwrites. The object is
 //! then reachable only through the frame while its function runs (allocation sinking: Kotzmann and Mössenböck, VEE
 //! 2005), and Cranelift forwards its fields from the stores to the reads.
-use quench_runtime::bytecode::{for_each_instruction_successor, unfold, FieldLookup, Register, WideInstruction};
 use quench_layers::engine::closed_code::ir;
-use quench_runtime::staged::meaning_residual::{is_get_field_opcode, is_move_opcode, is_set_field_opcode};
+use quench_runtime::bytecode::{
+    FieldLookup, Register, WideInstruction, for_each_instruction_successor, unfold,
+};
+use quench_runtime::staged::meaning_residual::{
+    is_get_field_opcode, is_move_opcode, is_set_field_opcode,
+};
 
 /// The registers that may hold the site's object at a pc.
 #[derive(Clone, Default, PartialEq)]
@@ -50,7 +54,9 @@ pub(super) fn stays_in_frame(code: &[WideInstruction], site: usize) -> bool {
         };
         for_each_instruction_successor(pc, code[pc], |target| {
             if let Some(entry) = entered.get_mut(target) {
-                let joined = entry.as_ref().map_or_else(|| after.clone(), |entry| entry.joined(&after));
+                let joined = entry
+                    .as_ref()
+                    .map_or_else(|| after.clone(), |entry| entry.joined(&after));
                 if entry.as_ref() != Some(&joined) {
                     *entry = Some(joined);
                     work.push(target);
@@ -96,14 +102,21 @@ fn confined(instruction: WideInstruction, fresh: &[Register]) -> bool {
         return matches!(instruction.field_lookup(), Some(FieldLookup::Atom { base, .. })
             if base.register_index().is_some_and(held));
     }
-    is_set_field_opcode(instruction) && held(instruction.register_b()) && !held(instruction.register_a())
+    is_set_field_opcode(instruction)
+        && held(instruction.register_b())
+        && !held(instruction.register_a())
 }
 
 impl super::emit::Emitter<'_, '_> {
     /// The object a construction at `pc` of `class` makes, tagged: in the frame where it stays there (`stays_in_frame`)
     /// and its constructor, run unbound (`own`), does nothing but store fields; its words the tag or the constructor
     /// writes first are left as the cell holds them (`stored_first`).
-    pub(super) fn constructed(&mut self, pc: usize, class: u32, (constructor, own): (u32, bool)) -> ir::Value {
+    pub(super) fn constructed(
+        &mut self,
+        pc: usize,
+        class: u32,
+        (constructor, own): (u32, bool),
+    ) -> ir::Value {
         let stored = self.stored_words(class, constructor);
         let tagged = self.tagged(class);
         let written = |word| tagged(word) || stored.contains(&word);
@@ -124,7 +137,12 @@ impl super::emit::Emitter<'_, '_> {
     /// the object out (`stays_in_frame`).
     fn in_frame(&self, pc: usize, constructor: u32) -> bool {
         let bodies = &self.module.analysis.bodies;
-        let catches = !self.module.program.function(bodies.origin(self.index)).handlers.is_empty();
+        let catches = !self
+            .module
+            .program
+            .function(bodies.origin(self.index))
+            .handlers
+            .is_empty();
         !catches
             && super::stored_first::entry(bodies.code(constructor)).only_stores
             && stays_in_frame(bodies.code(self.index), pc)

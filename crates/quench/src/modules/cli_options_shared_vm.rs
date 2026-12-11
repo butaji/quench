@@ -1,5 +1,6 @@
 //! Native option queries project the same startup state used by feature gates.
 use crate::host::shared_vm::marked_operation;
+use crate::modules::cli_options::CliOptions;
 use crate::modules::js::{functions, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 pub(crate) mod internal;
@@ -7,7 +8,7 @@ mod schema;
 const CACHE_KEY: &str = "\0native:options";
 pub(crate) fn binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(context);
-    if let Some(root) = shared.borrow().builtin_cache.get(CACHE_KEY).copied() {
+    if let Some(root) = shared.borrow().apis.builtin_cache.get(CACHE_KEY).copied() {
         return Ok(root);
     }
     let module = context.object_rooted()?;
@@ -31,6 +32,7 @@ pub(crate) fn binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedE
     let root = context.retain(module)?;
     shared
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(CACHE_KEY.into(), root);
     Ok(module)
@@ -206,6 +208,37 @@ pub(crate) fn values(
 ) -> Result<RootId, RootedError> {
     let options = node_state(context).borrow().config.cli.clone();
     let result = context.null_object_rooted()?;
+    define_flags(context, result, &options)?;
+    for (name, value) in options.strings() {
+        let value = context.string_rooted(value);
+        define_value(context, result, name, value)?;
+    }
+    for (name, value) in options.numbers() {
+        let value = match value.parse::<f64>() {
+            Ok(value) => context.number(value),
+            Err(_) => context.string_rooted(value),
+        };
+        define_value(context, result, name, value)?;
+    }
+    let value = context.boolean(options.was_provided("--test-random-seed"));
+    define_value(context, result, "[has_test_random_seed]", value)?;
+    for (name, values) in options.repeated_values() {
+        let values = values
+            .iter()
+            .map(|value| context.string_rooted(value))
+            .collect::<Vec<_>>();
+        let array = context.array_rooted(&values)?;
+        define_value(context, result, name, array)?;
+    }
+    Ok(result)
+}
+
+/// Defines each boolean option under its name, and its `--no-` negation.
+fn define_flags(
+    context: &mut NativeContext<'_>,
+    result: RootId,
+    options: &CliOptions,
+) -> Result<(), RootedError> {
     for (name, enabled) in options.values() {
         for (name, enabled) in [
             (name.to_owned(), enabled),
@@ -214,38 +247,24 @@ pub(crate) fn values(
                 !enabled,
             ),
         ] {
-            let key = context.string_rooted(&name);
             let value = context.boolean(enabled);
-            context.define_data_property_rooted(result, key, value, true, true, true)?;
+            define_value(context, result, &name, value)?;
         }
     }
-    for (name, value) in options.strings() {
-        let key = context.string_rooted(name);
-        let value = context.string_rooted(value);
-        context.define_data_property_rooted(result, key, value, true, true, true)?;
-    }
-    for (name, value) in options.numbers() {
-        let key = context.string_rooted(name);
-        let value = match value.parse::<f64>() {
-            Ok(value) => context.number(value),
-            Err(_) => context.string_rooted(value),
-        };
-        context.define_data_property_rooted(result, key, value, true, true, true)?;
-    }
-    let key = context.string_rooted("[has_test_random_seed]");
-    let value = context.boolean(options.was_provided("--test-random-seed"));
-    context.define_data_property_rooted(result, key, value, true, true, true)?;
-    for (name, values) in options.repeated_values() {
-        let values = values
-            .iter()
-            .map(|value| context.string_rooted(value))
-            .collect::<Vec<_>>();
-        let array = context.array_rooted(&values)?;
-        let key = context.string_rooted(name);
-        context.define_data_property_rooted(result, key, array, true, true, true)?;
-    }
-    Ok(result)
+    Ok(())
 }
+
+fn define_value(
+    context: &mut NativeContext<'_>,
+    result: RootId,
+    name: &str,
+    value: RootId,
+) -> Result<(), RootedError> {
+    let key = context.string_rooted(name);
+    context.define_data_property_rooted(result, key, value, true, true, true)?;
+    Ok(())
+}
+
 pub(crate) fn parse_environment(
     context: &mut NativeContext<'_>,
     _: RootId,

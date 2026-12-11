@@ -1,6 +1,7 @@
 //! Node child-process conformance tests: tracing.
 
 use super::*;
+use quench_node_test::case_process::CaseObservation;
 
 #[test]
 fn emitter_listener_store_tracks_nested_emission_and_copy_on_mutation() {
@@ -18,14 +19,12 @@ const duplicate=new EE();duplicate.on('x',a).on('x',b).on('x',a);duplicate.remov
 const once=new EE();once.once('x',a).once('x',a);const wrappers=once.rawListeners('x');once.removeListener('x',a);result.push(once.rawListeners('x')[0]===wrappers[0],once.listenerCount('x'));
 console.log(JSON.stringify(result));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -61,59 +60,36 @@ let unreachable=api.createTracing({categories:['retained']});unreachable.enable(
 const warnings=[];process.emitWarning=message=>warnings.push(message);const objects=[];for(let i=0;i<11;i++){const t=api.createTracing({categories:['x']});t.enable();objects.push(t)}result.push(warnings);for(const t of objects)t.disable();
 console.log(JSON.stringify(result));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let directory = tempfile::tempdir().unwrap();
-        let mut command = Command::new(executable);
-        command
-            .current_dir(directory.path())
-            .args(["--expose-gc", "--no-warnings", "-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-        assert!(!observation.stdout.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    let directory = tempfile::tempdir().unwrap();
+    compare_node_command(
+        |command| {
+            command.current_dir(directory.path()).args([
+                "--expose-gc",
+                "--no-warnings",
+                "-e",
+                SOURCE,
+            ]);
+        },
+        Duration::from_secs(5),
+    );
 }
+
+const TRACING_WRITES_CONSOLE_EVENTS_TO_EXPANDED_FILE_PATTERN_SOURCE: &str = "console.count('x');console.count('x');console.countReset('x');console.time('a');setImmediate(()=>{console.timeLog('a');setImmediate(()=>console.timeEnd('a'))})";
 
 #[test]
 fn tracing_writes_console_events_to_expanded_file_pattern() {
-    const SOURCE: &str = "console.count('x');console.count('x');console.countReset('x');console.time('a');setImmediate(()=>{console.timeLog('a');setImmediate(()=>console.timeEnd('a'))})";
     let projections = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let directory = tempfile::tempdir().unwrap();
-        let mut command = Command::new(executable);
-        command.current_dir(directory.path()).args([
-            "--trace-event-categories",
-            "node.console",
-            "--trace-event-file-pattern",
-            "${pid}-${rotation}.trace.json",
-            "-e",
-            SOURCE,
-        ]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        let observation =
-            quench_node_test::case_process::observe_command(command, Duration::from_secs(5))
-                .unwrap();
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
+        let (directory, _) = observe_traced_run(
+            executable,
+            &[
+                "--trace-event-categories",
+                "node.console",
+                "--trace-event-file-pattern",
+                "${pid}-${rotation}.trace.json",
+                "-e",
+                TRACING_WRITES_CONSOLE_EVENTS_TO_EXPANDED_FILE_PATTERN_SOURCE,
+            ],
         );
-        assert!(observation.stderr.is_empty());
         let paths: Vec<_> = std::fs::read_dir(directory.path())
             .unwrap()
             .map(|e| e.unwrap().path())
@@ -139,9 +115,7 @@ fn tracing_writes_console_events_to_expanded_file_pattern() {
     assert_eq!(projections[0], projections[1]);
 }
 
-#[test]
-fn tracing_intrinsics_validate_in_order_and_serialize_with_original_json() {
-    const SOURCE: &str = r#"
+const TRACING_INTRINSICS_VALIDATE_IN_ORDER_AND_SERIALIZE_WITH_ORIGINAL_JSON_SOURCE: &str = r#"
 const {internalBinding}=require('internal/test/binding'),{trace,isTraceCategoryEnabled}=internalBinding('trace_events'),original=JSON.stringify,result=[],calls=[];
 for(const args of [[0,1,'x'],['bad','disabled',null],['bad','custom','x'],[98,'custom',1],[98,'custom','x','id'],[98,'custom','']])try{result.push(trace(...args))}catch(e){result.push([e.name,e.message])}
 try{isTraceCategoryEnabled({toString(){throw 'coercion'}})}catch(e){result.push([e.name,e.message])}
@@ -152,30 +126,20 @@ const data={toJSON(key){calls.push(['toJSON',key]);return {get value(){calls.pus
 result.push(trace(98,'custom','payload',-1,data),trace(101,'custom','payload',-1),isTraceCategoryEnabled('custom'),isTraceCategoryEnabled('disabled'));
 console.log(original({result,calls}));
 "#;
+
+#[test]
+fn tracing_intrinsics_validate_in_order_and_serialize_with_original_json() {
     let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let directory = tempfile::tempdir().unwrap();
-        let mut command = Command::new(executable);
-        command.current_dir(directory.path()).args([
-            "--no-warnings",
-            "--expose-internals",
-            "--trace-event-categories=custom",
-            "-e",
-            SOURCE,
-        ]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        let observation =
-            quench_node_test::case_process::observe_command(command, Duration::from_secs(5))
-                .unwrap();
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
+        let (directory, observation) = observe_traced_run(
+            executable,
+            &[
+                "--no-warnings",
+                "--expose-internals",
+                "--trace-event-categories=custom",
+                "-e",
+                TRACING_INTRINSICS_VALIDATE_IN_ORDER_AND_SERIALIZE_WITH_ORIGINAL_JSON_SOURCE,
+            ],
         );
-        assert!(observation.stderr.is_empty());
         let file: serde_json::Value = serde_json::from_slice(
             &std::fs::read(directory.path().join("node_trace.1.log")).unwrap(),
         )
@@ -201,91 +165,120 @@ const first=api.createTracing({categories:['custom']}),second=api.createTracing(
 for(let i=0;i<20;i++)binding.getCategoryEnabledBuffer('unreachable');gc();first.enable();result.push(a[0],b[0]);first.disable();
 console.log(JSON.stringify(result));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let directory = tempfile::tempdir().unwrap();
-        let mut command = Command::new(executable);
-        command.current_dir(directory.path()).args([
-            "--expose-gc",
-            "--expose-internals",
-            "--no-warnings",
-            "-e",
-            SOURCE,
-        ]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
+    let directory = tempfile::tempdir().unwrap();
+    compare_node_command(
+        |command| {
+            command.current_dir(directory.path()).args([
+                "--expose-gc",
+                "--expose-internals",
+                "--no-warnings",
+                "-e",
+                SOURCE,
+            ]);
+        },
+        Duration::from_secs(5),
+    );
+}
+
+const ENVIRONMENT_TRACE_SOURCE: &str = "setImmediate(()=>{});setTimeout(()=>{},1)";
+
+/// Runs `executable` with `args` inside a fresh directory, which the caller keeps alive while it
+/// reads what the run wrote, and asserts a clean exit with no stderr.
+fn observe_traced_run(executable: &str, args: &[&str]) -> (tempfile::TempDir, CaseObservation) {
+    let directory = tempfile::tempdir().unwrap();
+    let mut command = Command::new(executable);
+    command.current_dir(directory.path()).args(args);
+    if executable != "node" {
+        command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
     }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    let observation =
+        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap();
+    assert!(!observation.timed_out);
+    assert_eq!(
+        observation.exit_code,
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&observation.stderr)
+    );
+    assert!(observation.stderr.is_empty());
+    (directory, observation)
+}
+
+/// Runs `executable` with environment tracing and returns the `(name, phase)` pairs of its
+/// non-metadata trace events, after checking the environment lifetime and timing fields.
+fn environment_trace_projection(executable: &str) -> std::collections::BTreeSet<(String, String)> {
+    let directory = tempfile::tempdir().unwrap();
+    let mut command = Command::new(executable);
+    command.current_dir(directory.path()).args([
+        "--trace-event-categories=node.environment",
+        "-e",
+        ENVIRONMENT_TRACE_SOURCE,
+    ]);
+    if executable != "node" {
+        command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
+    }
+    let observation =
+        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap();
+    assert!(!observation.timed_out);
+    assert_eq!(
+        observation.exit_code,
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&observation.stderr)
+    );
+    assert!(observation.stderr.is_empty());
+    let file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(directory.path().join("node_trace.1.log")).unwrap())
+            .unwrap();
+    let events = file["traceEvents"].as_array().unwrap();
+    let pid = assert_environment_lifetime(events);
+    project_trace_events(events, pid)
+}
+
+/// Checks the matching begin and end of the environment lifetime and returns its process id.
+fn assert_environment_lifetime(events: &[serde_json::Value]) -> u64 {
+    let lifetime: Vec<_> = events
+        .iter()
+        .filter(|e| e["name"] == "Environment")
+        .collect();
+    assert_eq!(lifetime.len(), 2);
+    assert_eq!(lifetime[0]["id"], lifetime[1]["id"]);
+    assert_eq!(lifetime[0]["ph"], "b");
+    assert_eq!(lifetime[1]["ph"], "e");
+    assert_eq!(
+        lifetime[0]["args"]["args"]["exec_args"],
+        serde_json::json!([
+            "--trace-event-categories=node.environment",
+            "-e",
+            ENVIRONMENT_TRACE_SOURCE
+        ])
+    );
+    lifetime[0]["pid"].as_u64().unwrap()
+}
+
+fn project_trace_events(
+    events: &[serde_json::Value],
+    pid: u64,
+) -> std::collections::BTreeSet<(String, String)> {
+    let mut projected = std::collections::BTreeSet::new();
+    for event in events.iter().filter(|e| e["cat"] != "__metadata") {
+        assert_eq!(event["pid"].as_u64(), Some(pid));
+        assert!(event["ts"].as_u64().is_some());
+        assert!(event["tts"].as_u64().is_some());
+        assert!(event["dur"].as_u64().is_some());
+        assert!(event["tdur"].as_u64().is_some());
+        projected.insert((
+            event["name"].as_str().unwrap().to_owned(),
+            event["ph"].as_str().unwrap().to_owned(),
+        ));
+    }
+    projected
 }
 
 #[test]
 fn environment_tracing_records_real_spans_and_matching_lifetime_ids() {
-    const SOURCE: &str = "setImmediate(()=>{});setTimeout(()=>{},1)";
-    let projections = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let directory = tempfile::tempdir().unwrap();
-        let mut command = Command::new(executable);
-        command.current_dir(directory.path()).args([
-            "--trace-event-categories=node.environment",
-            "-e",
-            SOURCE,
-        ]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        let observation =
-            quench_node_test::case_process::observe_command(command, Duration::from_secs(5))
-                .unwrap();
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-        let file: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(directory.path().join("node_trace.1.log")).unwrap(),
-        )
-        .unwrap();
-        let events = file["traceEvents"].as_array().unwrap();
-        let lifetime: Vec<_> = events
-            .iter()
-            .filter(|e| e["name"] == "Environment")
-            .collect();
-        assert_eq!(lifetime.len(), 2);
-        assert_eq!(lifetime[0]["id"], lifetime[1]["id"]);
-        assert_eq!(lifetime[0]["ph"], "b");
-        assert_eq!(lifetime[1]["ph"], "e");
-        assert_eq!(
-            lifetime[0]["args"]["args"]["exec_args"],
-            serde_json::json!(["--trace-event-categories=node.environment", "-e", SOURCE])
-        );
-        let pid = lifetime[0]["pid"].as_u64().unwrap();
-        let mut projected = std::collections::BTreeSet::new();
-        for event in events.iter().filter(|e| e["cat"] != "__metadata") {
-            assert_eq!(event["pid"].as_u64(), Some(pid));
-            assert!(event["ts"].as_u64().is_some());
-            assert!(event["tts"].as_u64().is_some());
-            assert!(event["dur"].as_u64().is_some());
-            assert!(event["tdur"].as_u64().is_some());
-            projected.insert((
-                event["name"].as_str().unwrap().to_owned(),
-                event["ph"].as_str().unwrap().to_owned(),
-            ));
-        }
-        projected
-    });
+    let projections =
+        ["node", env!("CARGO_BIN_EXE_run-parallel")].map(environment_trace_projection);
     assert_eq!(projections[0], projections[1]);
 }
 
@@ -296,25 +289,12 @@ fn local_abstract_socket_uses_kernel_namespace_and_releases_on_close() {
 const net=require('net'),assert=require('assert');const path='\0quench-abstract-'+process.pid;
 const server=net.createServer(socket=>socket.end('abstract'));server.listen(path,()=>{assert.strictEqual(server.address(),path);const client=net.connect(path);let result='';client.setEncoding('utf8');client.on('data',chunk=>result+=chunk);client.on('end',()=>{assert.strictEqual(result,'abstract');client.end()});client.on('close',()=>server.close(()=>{const again=net.createServer();again.listen(path,()=>again.close(()=>console.log('kernel abstract close and rebind')))}));});
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(10)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(10),
+    );
 }
 
 #[test]

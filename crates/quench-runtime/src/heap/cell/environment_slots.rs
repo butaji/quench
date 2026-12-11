@@ -158,7 +158,7 @@ impl EnvironmentSlots {
     pub fn len(&self) -> usize {
         self.sparse().map_or(self.0.len(), |(length, _)| length)
     }
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
     /// What `slot` holds: a value this environment owns, or the owner it shares the slot with.

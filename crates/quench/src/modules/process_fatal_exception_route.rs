@@ -1,5 +1,6 @@
 //! Dynamic C++ fatal-exception boundary, separated from the replaceable default.
-use crate::modules::js::{get, node_state, Context};
+use crate::modules::js::{Context, get, node_state};
+use crate::modules::process_state::ProcessControl;
 use quench_runtime::{RootId, RootedError, Value};
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     node_state(c)
@@ -28,7 +29,7 @@ fn discard(c: &mut Context<'_>, error: RootedError) -> Result<(), RootedError> {
     Ok(())
 }
 pub(crate) fn install(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
-    let name = if node_state(c).borrow().messaging.is_worker() {
+    let name = if node_state(c).borrow().modules.messaging.is_worker() {
         "workerOnGlobalUncaughtException"
     } else {
         ""
@@ -65,15 +66,7 @@ pub(crate) fn dispatch(
         );
         return Ok(c.boolean(false));
     }
-    let value = match c.call_rooted(hook, process, &[exception, from_promise]) {
-        Ok(value) => value,
-        Err(error) => {
-            if !error.error.is_execution_terminated() && control.requested_exit_code().is_none() {
-                control.fail_fatal_exception_handler();
-            }
-            return Err(error);
-        }
-    };
+    let value = call_hook(c, hook, process, exception, from_promise, &control)?;
     let handled = c.rooted_value(value).and_then(Value::as_bool) != Some(false);
     if !handled && control.requested_exit_code().is_none() {
         let code = control
@@ -83,6 +76,26 @@ pub(crate) fn dispatch(
     }
     Ok(c.boolean(handled))
 }
+/// Calls the fatal-exception hook; a throw that is not termination also marks the handler failed.
+fn call_hook(
+    c: &mut Context<'_>,
+    hook: RootId,
+    process: RootId,
+    exception: RootId,
+    from_promise: RootId,
+    control: &ProcessControl,
+) -> Result<RootId, RootedError> {
+    match c.call_rooted(hook, process, &[exception, from_promise]) {
+        Ok(value) => Ok(value),
+        Err(error) => {
+            if !error.error.is_execution_terminated() && control.requested_exit_code().is_none() {
+                control.fail_fatal_exception_handler();
+            }
+            Err(error)
+        }
+    }
+}
+
 /// Node's default `process._fatalException`: route to the exception listeners, else mark
 /// the process exiting and emit 'exit'. A worker's fatal exception then reaches its parent
 /// through the uncaught-error report (`worker_shared_vm::capture_fatal`).

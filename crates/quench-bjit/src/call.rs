@@ -165,7 +165,7 @@ mod tests {
     fn every_call_row_is_built_with_its_contract_holes() {
         for row in rows() {
             let stencil = stencil(row).unwrap_or_else(|e| panic!("{row:?}: {e}"));
-            let (successors, values) = edges_and_holes(&stencil);
+            let (successors, values) = edges_and_holes(stencil);
             match row {
                 CallRow::Helper | CallRow::HelperPacked => {
                     assert_helper_contract(row, &successors, &values);

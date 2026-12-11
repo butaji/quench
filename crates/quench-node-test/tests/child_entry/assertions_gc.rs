@@ -2,9 +2,7 @@
 
 use super::*;
 
-#[test]
-fn assertion_exception_objects_share_strict_property_comparison() {
-    let source = r#"const assert=require('assert');
+const ASSERTION_EXCEPTION_OBJECTS_SOURCE: &str = r#"const assert=require('assert');
 function check(actual,expected){
   try{assert.throws(()=>{throw actual},expected);console.log('match')}
   catch(error){console.log(error.name,error.code,error.operator,error.actual===actual,error.expected===expected)}
@@ -23,14 +21,15 @@ const a=new Proxy({value:'hello'},{get(target,key){events.push('get:'+String(key
 const e={get value(){events.push('expected');return 'hello'}};
 check(a,e);console.log(JSON.stringify(events));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+
+#[test]
+fn assertion_exception_objects_share_strict_property_comparison() {
+    let observations = compare_node_command(
+        |command| {
+            command.args(["-e", ASSERTION_EXCEPTION_OBJECTS_SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -60,25 +59,12 @@ setTimeout(()=>{gc();console.log('timer',first.deref()===undefined);
  setTimeout(()=>{const value=target.deref();gc();console.log('deref',value===undefined||target.deref()===value)},0);
 },10);
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["--expose-gc", "-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["--expose-gc", "-e", source]);
+        },
+        Duration::from_secs(5),
+    );
 }
 
 #[test]

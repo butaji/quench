@@ -1,8 +1,8 @@
 //! `node:v8` heap snapshots: V8's format holding only its synthetic root.
 
 use super::{validate_boolean_option, validate_object};
-use crate::modules::js::{arg, call_method, get, is_undefined, node_state, put, Context};
-use crate::modules::node_errors_shared_vm::{throw_coded, ErrorClass};
+use crate::modules::js::{Context, arg, call_method, get, is_undefined, node_state, put};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 use quench_runtime::{RootId, RootedError};
 
 const NOT_BUILDING_SNAPSHOT: &str =
@@ -70,6 +70,7 @@ fn snapshot_filename(c: &mut Context<'_>) -> String {
     let sequence = SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let thread = node_state(c)
         .borrow()
+        .modules
         .messaging
         .context
         .as_ref()

@@ -1,8 +1,8 @@
 //! Objects, arrays and property access.
 
-use super::abi::{node_api, PropertyDescriptor};
+use super::abi::{PropertyDescriptor, node_api};
 use super::values::value_type;
-use super::{api, c_text, js_api, out, Context, Env, NapiValue, Status, Thrown};
+use super::{Context, Env, NapiValue, Status, Thrown, api, c_text, js_api, out};
 use quench_runtime::{RootId, ValueType};
 use std::ffi::c_char;
 
@@ -143,62 +143,17 @@ fn collect_keys(
     loop {
         for key in c.own_keys_rooted(holder).napi(env, c)? {
             let symbol = c.is_symbol_rooted(key).napi(env, c)?;
-            let mut duplicate = false;
-            for &previous in &seen {
-                if c.strict_equal_rooted(previous, key).napi(env, c)? {
-                    duplicate = true;
-                    break;
-                }
-            }
-            if duplicate {
+            if is_duplicate(env, c, &seen, key)? {
                 continue;
             }
             seen.push(key);
-            if (symbol && filter & KEY_SKIP_SYMBOLS != 0)
-                || (!symbol && filter & KEY_SKIP_STRINGS != 0)
-            {
+            if skips_kind(filter, symbol) {
                 continue;
             }
-            let descriptor = c.own_property_descriptor_rooted(holder, key).napi(env, c)?;
-            if value_type(c, descriptor)? == ValueType::Undefined {
+            if !has_required_flags(env, c, holder, key, filter)? {
                 continue;
             }
-            // V8's ONLY_WRITABLE excludes read-only data properties; accessors pass.
-            let accessor_key = c.string_rooted("get");
-            let accessor = c
-                .has_property_rooted(descriptor, accessor_key)
-                .napi(env, c)?;
-            let required = [
-                (KEY_WRITABLE, "writable"),
-                (KEY_ENUMERABLE, "enumerable"),
-                (KEY_CONFIGURABLE, "configurable"),
-            ];
-            let mut accepted = true;
-            for (bit, name) in required {
-                if filter & bit != 0
-                    && !(bit == KEY_WRITABLE && accessor)
-                    && !descriptor_flag(env, c, descriptor, name)?
-                {
-                    accepted = false;
-                    break;
-                }
-            }
-            if !accepted {
-                continue;
-            }
-            let key = match (
-                conversion == KEY_NUMBERS_TO_STRINGS,
-                c.string_text(key).ok().flatten(),
-            ) {
-                (false, Some(text)) => match text.parse::<u32>() {
-                    Ok(index) if index != u32::MAX && index.to_string() == text => {
-                        c.number(f64::from(index))
-                    }
-                    _ => key,
-                },
-                _ => key,
-            };
-            keys.push(key);
+            keys.push(index_key(c, key, conversion));
         }
         if mode != KEY_INCLUDE_PROTOTYPES {
             break;
@@ -209,6 +164,70 @@ fn collect_keys(
         }
     }
     c.array_rooted(&keys).napi(env, c)
+}
+
+fn is_duplicate(
+    env: &Env,
+    c: &mut Context<'_>,
+    seen: &[RootId],
+    key: RootId,
+) -> Result<bool, Status> {
+    for &previous in seen {
+        if c.strict_equal_rooted(previous, key).napi(env, c)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn skips_kind(filter: i32, symbol: bool) -> bool {
+    (symbol && filter & KEY_SKIP_SYMBOLS != 0) || (!symbol && filter & KEY_SKIP_STRINGS != 0)
+}
+
+/// Whether the own property exists and carries every flag the filter demands.
+fn has_required_flags(
+    env: &Env,
+    c: &mut Context<'_>,
+    holder: RootId,
+    key: RootId,
+    filter: i32,
+) -> Result<bool, Status> {
+    let descriptor = c.own_property_descriptor_rooted(holder, key).napi(env, c)?;
+    if value_type(c, descriptor)? == ValueType::Undefined {
+        return Ok(false);
+    }
+    // V8's ONLY_WRITABLE excludes read-only data properties; accessors pass.
+    let accessor_key = c.string_rooted("get");
+    let accessor = c
+        .has_property_rooted(descriptor, accessor_key)
+        .napi(env, c)?;
+    let required = [
+        (KEY_WRITABLE, "writable"),
+        (KEY_ENUMERABLE, "enumerable"),
+        (KEY_CONFIGURABLE, "configurable"),
+    ];
+    for (bit, name) in required {
+        if filter & bit != 0
+            && !(bit == KEY_WRITABLE && accessor)
+            && !descriptor_flag(env, c, descriptor, name)?
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn index_key(c: &mut Context<'_>, key: RootId, conversion: i32) -> RootId {
+    let text = c.string_text(key).ok().flatten();
+    match (conversion == KEY_NUMBERS_TO_STRINGS, text) {
+        (false, Some(text)) => match text.parse::<u32>() {
+            Ok(index) if index != u32::MAX && index.to_string() == text => {
+                c.number(f64::from(index))
+            }
+            _ => key,
+        },
+        _ => key,
+    }
 }
 
 pub(super) fn define_properties(

@@ -111,7 +111,7 @@ impl Heap {
     }
 
     /// The pacing of a collection: the live weight it leaves, the budgets of the young generation
-    /// and of external bytes, the plan of the next collection, and its traces.
+    /// and of external bytes, and the plan of the next collection.
     fn pace_collection(&mut self, cycle: &Cycle, swept: &Swept, has_closure_reads: bool) {
         let live = swept.live;
         // Live weight in the units allocation is charged in: one per cell or record plus its
@@ -163,8 +163,7 @@ impl Heap {
         }
     }
 
-    /// The plan of the next collection: the pacing's, or the reference-counting plan while that
-    /// is active.
+    /// The plan of the next collection, from the pacing.
     fn plan_next_collection(
         &mut self,
         cycle: &Cycle,
@@ -179,7 +178,7 @@ impl Heap {
         }
         let (resident_at_start, resident_live, since_previous_full) =
             self.full_collection_figures(cycle.full);
-        let next = self.pacing().plan(
+        self.pacing().plan(
             &mut self.pacing_state,
             pacing::CollectionOutcome {
                 full: cycle.full,
@@ -195,8 +194,7 @@ impl Heap {
                 resident_live,
                 since_previous_full,
             },
-        );
-        next
+        )
     }
 
     /// The end of a collection: its survivors' peak, its dead prototypes, the memory it frees, and

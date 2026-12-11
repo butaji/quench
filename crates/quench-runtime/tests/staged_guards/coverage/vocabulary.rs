@@ -113,10 +113,10 @@ fn op_predicate_methods(source: &str, into: &mut BTreeSet<String>) {
     if let Some(list) = source.split("op_predicates! {").nth(1) {
         for line in list.split("\n}").next().unwrap().lines() {
             let line = line.trim();
-            if let Some((name, _)) = line.split_once(" =>") {
-                if name.starts_with("is_") {
-                    into.insert(name.to_owned());
-                }
+            if let Some((name, _)) = line.split_once(" =>")
+                && name.starts_with("is_")
+            {
+                into.insert(name.to_owned());
             }
         }
     }

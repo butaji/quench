@@ -93,12 +93,19 @@ extern "C" fn start(table: usize, roots: *const usize, entry: usize) {
     super::collector::heap_start(roots, entry);
 }
 
+/// Words in the x86-64 callee-saved set: rbx, rbp, r12-r15.
+#[cfg(target_arch = "x86_64")]
+const X86_64_CALLEE_SAVED_WORDS: usize = 6;
+/// Words in the aarch64 callee-saved set: x19-x29, stored in pairs.
+#[cfg(target_arch = "aarch64")]
+const AARCH64_CALLEE_SAVED_WORDS: usize = 12;
+
 /// The registers a callee keeps for its caller (System V: rbx, rbp, r12-r15; AAPCS64: x19-x29), as words: a residual
 /// frame's value may live in one across the call into a collecting row, which the marking reads with the stack
 /// (`collector::Heap::mark_stack`).
 #[cfg(target_arch = "x86_64")]
-pub(super) fn callee_saved() -> [usize; 6] {
-    let mut words = [0usize; 6];
+pub(super) fn callee_saved() -> [usize; X86_64_CALLEE_SAVED_WORDS] {
+    let mut words = [0usize; X86_64_CALLEE_SAVED_WORDS];
     // SAFETY: the stores write the six words of `words`.
     unsafe {
         core::arch::asm!(
@@ -113,8 +120,8 @@ pub(super) fn callee_saved() -> [usize; 6] {
 
 /// `callee_saved` on aarch64.
 #[cfg(target_arch = "aarch64")]
-pub(super) fn callee_saved() -> [usize; 12] {
-    let mut words = [0usize; 12];
+pub(super) fn callee_saved() -> [usize; AARCH64_CALLEE_SAVED_WORDS] {
+    let mut words = [0usize; AARCH64_CALLEE_SAVED_WORDS];
     // SAFETY: the stores write the twelve words of `words`.
     unsafe {
         core::arch::asm!(

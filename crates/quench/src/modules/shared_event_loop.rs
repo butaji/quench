@@ -84,7 +84,7 @@ fn tick_invocation(
         .is_some_and(|value| value.is_undefined());
     let shared = node_state(context);
     let cached = receiverless
-        .then(|| shared.borrow().tick_invocation)
+        .then(|| shared.borrow().apis.tick_invocation)
         .flatten();
     match cached {
         Some(invocation) => Ok(invocation),
@@ -94,7 +94,7 @@ fn tick_invocation(
                 receiver,
             )?;
             if receiverless {
-                shared.borrow_mut().tick_invocation = Some(context.retain(invocation)?);
+                shared.borrow_mut().apis.tick_invocation = Some(context.retain(invocation)?);
             }
             Ok(invocation)
         }
@@ -259,8 +259,14 @@ impl SharedEventLoop {
     }
 
     pub fn shared_active_timer_counts(&self) -> (usize, usize) {
-        let firing = self.firing_timers().filter(|timer| timer.refed && !timer.cancelled).count();
-        (self.shared.refed_queued_timers + firing, self.shared.immediate_ref_count as usize)
+        let firing = self
+            .firing_timers()
+            .filter(|timer| timer.refed && !timer.cancelled)
+            .count();
+        (
+            self.shared.refed_queued_timers + firing,
+            self.shared.immediate_ref_count as usize,
+        )
     }
 
     pub fn shared_guest_immediate_handles(&self) -> Vec<(u64, quench_runtime::RootId)> {
@@ -313,12 +319,18 @@ impl SharedEventLoop {
 
     /// Whether an immediate other than a worker poll is pending: the loop runs it without waiting.
     pub fn has_runnable_shared_immediates(&self) -> bool {
-        self.shared.immediates.iter().any(|immediate| immediate.owner != SharedImmediateOwner::Worker)
+        self.shared
+            .immediates
+            .iter()
+            .any(|immediate| immediate.owner != SharedImmediateOwner::Worker)
     }
 
     /// Whether a worker poll is pending: a polled source the loop's wait stays bounded for.
     pub fn has_shared_worker_polls(&self) -> bool {
-        self.shared.immediates.iter().any(|immediate| immediate.owner == SharedImmediateOwner::Worker)
+        self.shared
+            .immediates
+            .iter()
+            .any(|immediate| immediate.owner == SharedImmediateOwner::Worker)
     }
 
     pub fn take_all_shared_immediates(&mut self) -> Vec<SharedImmediate> {

@@ -1,7 +1,7 @@
 //! embedding API: property mutation.
 
-use crate::api::DescriptorFields;
 use super::*;
+use crate::api::DescriptorFields;
 
 impl Vm {
     /// The checks of `ToPropertyDescriptor` that a descriptor object would have passed, for a descriptor `record` given as fields.
@@ -98,7 +98,7 @@ impl Vm {
         let object = self.embedding_value(object)?;
         let program = self.embedding_program()?;
         if super::super::object_static::array_index(name).is_some() {
-            let key = self.heap.alloc_string(JsString::from_str(name));
+            let key = self.heap.alloc_string(JsString::from_text(name));
             return self.get_index(&program, object, key);
         }
         let atom = self.intern_atom(name);
@@ -117,7 +117,7 @@ impl Vm {
         let value = self.embedding_value(value)?;
         let program = self.embedding_program()?;
         if super::super::object_static::array_index(name).is_some() {
-            let key = self.heap.alloc_string(JsString::from_str(name));
+            let key = self.heap.alloc_string(JsString::from_text(name));
             return self.set_index_mode(&program, object, key, value, true);
         }
         let atom = self.intern_atom(name);

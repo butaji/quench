@@ -14,13 +14,14 @@ fn recursive_state(c: &mut Context<'_>, this: RootId) -> Outcome {
 fn state_key(c: &mut Context<'_>) -> Outcome {
     const KEY: &str = "\0fs:recursiveWatcherState";
     let shared = node_state(c);
-    if let Some(symbol) = shared.borrow().builtin_cache.get(KEY).copied() {
+    if let Some(symbol) = shared.borrow().apis.builtin_cache.get(KEY).copied() {
         return Ok(symbol);
     }
     let symbol = c.private_symbol_rooted(Some("#state"));
     let retained = c.retain(symbol)?;
     shared
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(KEY.to_owned(), retained);
     Ok(symbol)

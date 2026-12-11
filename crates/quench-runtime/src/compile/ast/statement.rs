@@ -215,52 +215,62 @@ impl FunctionCompiler<'_, '_> {
 
     fn variables(&mut self, declaration: &VariableDeclaration<'_>) {
         if super::disposal::disposes(declaration.kind) {
-            if declaration.kind == VariableDeclarationKind::AwaitUsing && !self.async_function {
-                self.owner
-                    .reject(declaration.span, "await using requires an async function");
-                return;
-            }
-            let stack = self
-                .ensure_disposable_stack(declaration.kind == VariableDeclarationKind::AwaitUsing);
-            for item in &declaration.declarations {
-                let value = if let Some(init) = &item.init {
-                    self.initializer_value(init, &item.id)
-                } else {
-                    self.literal(Constant::Undefined)
-                };
-                let method = if declaration.kind == VariableDeclarationKind::AwaitUsing {
-                    "useAsync"
-                } else {
-                    "use"
-                };
-                let registered = self.call_disposable_method(stack, method, value);
-                self.bind_pattern(&item.id, registered);
-            }
+            self.using_variables(declaration);
             return;
         }
         for item in &declaration.declarations {
-            // The alias's reads read `arguments` itself (`arguments_alias`).
-            if let BindingPattern::BindingIdentifier(name) = &item.id
-                && self.arguments_alias.as_deref() == Some(name.name.as_str())
-            {
-                continue;
-            }
-            if let Some(init) = &item.init {
-                let reference = (declaration.kind == VariableDeclarationKind::Var
-                    && self.with_depth != self.inherited_with_depth)
-                    .then(|| self.resolve_binding_pattern(&item.id))
-                    .flatten();
-                let value = self.initializer_value(init, &item.id);
-                self.bind_pattern_with_reference(&item.id, value, reference);
-                self.record_static_constant(declaration.kind, &item.id, init);
-            } else if declaration.kind == VariableDeclarationKind::Let {
-                // `let x;` initializes the binding to undefined at this point.
-                // Leaving the slot in its hoisted TDZ state makes later
-                // expressions (including computed class keys) observe a
-                // spurious ReferenceError.
-                let value = self.literal(Constant::Undefined);
-                self.bind_pattern(&item.id, value);
-            }
+            self.variable_declarator(declaration.kind, item);
+        }
+    }
+
+    /// `using` and `await using`: each value is registered with the scope's disposable stack
+    /// and bound to its pattern.
+    fn using_variables(&mut self, declaration: &VariableDeclaration<'_>) {
+        let asynchronous = declaration.kind == VariableDeclarationKind::AwaitUsing;
+        if asynchronous && !self.async_function {
+            self.owner
+                .reject(declaration.span, "await using requires an async function");
+            return;
+        }
+        let stack = self.ensure_disposable_stack(asynchronous);
+        let method = if asynchronous { "useAsync" } else { "use" };
+        for item in &declaration.declarations {
+            let value = if let Some(init) = &item.init {
+                self.initializer_value(init, &item.id)
+            } else {
+                self.literal(Constant::Undefined)
+            };
+            let registered = self.call_disposable_method(stack, method, value);
+            self.bind_pattern(&item.id, registered);
+        }
+    }
+
+    fn variable_declarator(
+        &mut self,
+        kind: VariableDeclarationKind,
+        item: &oxc_ast::ast::VariableDeclarator<'_>,
+    ) {
+        // The alias's reads read `arguments` itself (`arguments_alias`).
+        if let BindingPattern::BindingIdentifier(name) = &item.id
+            && self.modes.arguments_alias.as_deref() == Some(name.name.as_str())
+        {
+            return;
+        }
+        if let Some(init) = &item.init {
+            let reference = (kind == VariableDeclarationKind::Var
+                && self.with_depth != self.modes.inherited_with_depth)
+                .then(|| self.resolve_binding_pattern(&item.id))
+                .flatten();
+            let value = self.initializer_value(init, &item.id);
+            self.bind_pattern_with_reference(&item.id, value, reference);
+            self.record_static_constant(kind, &item.id, init);
+        } else if kind == VariableDeclarationKind::Let {
+            // `let x;` initializes the binding to undefined at this point.
+            // Leaving the slot in its hoisted TDZ state makes later
+            // expressions (including computed class keys) observe a
+            // spurious ReferenceError.
+            let value = self.literal(Constant::Undefined);
+            self.bind_pattern(&item.id, value);
         }
     }
 
@@ -268,7 +278,7 @@ impl FunctionCompiler<'_, '_> {
     /// Numbers alone (`DeclaredTypes::declared_local_elements`).
     fn declares_number_elements(&self, name: &str) -> bool {
         let numbers = crate::typed_ir::Languages::of(crate::ValueType::Number).bits();
-        self.declared_key.and_then(|key| {
+        self.bookkeeping.declared_key.and_then(|key| {
             self.owner
                 .script
                 .declared_types

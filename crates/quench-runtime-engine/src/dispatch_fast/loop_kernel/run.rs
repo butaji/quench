@@ -40,7 +40,7 @@ impl LoopKernel {
     pub(crate) unsafe fn run(&self, cx: *mut LaneContext, r: Registers, ip: Ip) -> bool {
         // SAFETY: the kernel's state, used by one run at a time (the body calls nothing).
         let state: &mut State =
-            unsafe { &mut **(*self.state.get()).get_or_insert_with(|| Box::new(State::EMPTY)) };
+            unsafe { (*self.state.get()).get_or_insert_with(|| Box::new(State::EMPTY)) };
         let Some(()) = self.enter(cx, r, state) else {
             // Every declined entry counts, whatever declined it: a loop whose kernel never enters
             // stands down (`KERNEL_SHORT_DECLINES`) rather than trying again at each iteration's head.

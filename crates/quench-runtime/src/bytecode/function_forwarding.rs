@@ -242,15 +242,15 @@ impl Function {
         else {
             return false;
         };
-        let shaped = self.params == 1
+
+        self.params == 1
             && list.op() == Op::LoadLocalPlain
             && list.local_slot() == 0
             && parent_of(active, base, receiver, call)
             && rest_super_construct(construct, list, call)
             && binds_this(binds, construct)
             && completion.op() == Op::Return
-            && completion.register_a() == construct.result_register();
-        shaped
+            && completion.register_a() == construct.result_register()
     }
 
     /// The parameter form's records: a `super(...)` of exactly the parameter loads, then the

@@ -1,7 +1,7 @@
 //! execFile output collection and its single terminal callback transition.
 use crate::modules::js::call_method;
 
-use crate::modules::node_errors_shared_vm::{plain_coded, throw_plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) const DEFAULT_MAX_BUFFER: f64 = (1024 * 1024) as f64;
@@ -10,6 +10,8 @@ use super::util_shared_vm::MAX_SAFE_INTEGER;
 #[path = "child_process_exec_shared_vm/output.rs"]
 mod output;
 use output::{chunk_event, close_streams, collected_output, kill};
+mod exec_file_call;
+pub(crate) use exec_file_call::exec_file;
 
 pub(crate) fn function(
     context: &mut NativeContext<'_>,
@@ -155,139 +157,6 @@ fn reject_null_bytes(
         crate::modules::codes::INVALID_ARG_VALUE,
         &format!("The argument 'command' must be a string without null bytes. Received {received}"),
     ))
-}
-
-pub(crate) fn exec_file(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let undefined = context.undefined();
-    let file = args.first().copied().unwrap_or(undefined);
-    let mut arguments = args.get(1).copied().unwrap_or(undefined);
-    let mut options = args.get(2).copied().unwrap_or(undefined);
-    let mut callback = args.get(3).copied().unwrap_or(undefined);
-    if context.is_callable_rooted(arguments)? {
-        callback = arguments;
-        arguments = undefined;
-        options = undefined;
-    } else if !nullish(context, arguments)
-        && context.is_object_rooted(arguments)?
-        && !context.is_array_rooted(arguments)?
-    {
-        callback = options;
-        options = arguments;
-        arguments = undefined;
-    }
-    if context.is_callable_rooted(options)? {
-        callback = options;
-        options = undefined;
-    }
-    if !nullish(context, options)
-        && (!context.is_object_rooted(options)? || context.is_array_rooted(options)?)
-    {
-        return Err(super::util_shared_vm::argument_type_error(
-            context, options, "options", "object",
-        )?);
-    }
-    if !nullish(context, callback) && !context.is_callable_rooted(callback)? {
-        return Err(super::util_shared_vm::argument_type_error(
-            context, callback, "callback", "function",
-        )?);
-    }
-    if nullish(context, arguments) {
-        arguments = context.array_rooted(&[])?;
-    } else if context.is_array_rooted(arguments)? {
-        let length = get(context, arguments, "length")?;
-        let length = number(context, length).unwrap_or(0.0) as usize;
-        let values = (0..length)
-            .map(|index| get(context, arguments, &index.to_string()))
-            .collect::<Result<Vec<_>, _>>()?;
-        arguments = context.array_rooted(&values)?;
-    }
-    let source_options = options;
-    options = context.null_object_rooted()?;
-    let utf8 = context.string_rooted("utf8");
-    let zero = context.number(0.0);
-    let max = context.number(DEFAULT_MAX_BUFFER);
-    let sigterm = context.string_rooted("SIGTERM");
-    for (name, value) in [
-        ("encoding", utf8),
-        ("timeout", zero),
-        ("maxBuffer", max),
-        ("killSignal", sigterm),
-    ] {
-        set(context, options, name, value)?;
-    }
-    if !nullish(context, source_options) {
-        for key in context.enumerable_own_keys_rooted(source_options, true, true)? {
-            let value = context.get_property_rooted(source_options, key)?;
-            context.set_property_rooted(options, key, value, options)?;
-        }
-    }
-    let timeout = get(context, options, "timeout")?;
-    let max_buffer = get(context, options, "maxBuffer")?;
-    validate_limit(context, timeout, "timeout", true)?;
-    validate_limit(context, max_buffer, "options.maxBuffer", false)?;
-    let kill_signal = get(context, options, "killSignal")?;
-    // execFile owns the timeout transition; the underlying spawn has none.
-    set(context, options, "timeout", zero)?;
-    let data = context.host_function_data()?;
-    let spawn = get(context, data, "0")?;
-    let buffer = get(context, data, "1")?;
-    let signal = get(context, options, "signal")?;
-    super::util_shared_vm::validate_abort_signal(context, signal, "options.signal")?;
-    let child = context.call_rooted(spawn, undefined, &[file, arguments, options])?;
-    let mut encoding = get(context, options, "encoding")?;
-    let is_encoding = call_method(context, buffer, "isEncoding", &[encoding])?;
-    if !context.truthy_rooted(is_encoding)? {
-        encoding = context.null();
-    }
-    let state = context.null_object_rooted()?;
-    let stdout = context.array_rooted(&[])?;
-    let stderr = context.array_rooted(&[])?;
-    for (name, value) in [
-        ("callback", callback),
-        ("Buffer", buffer),
-        ("encoding", encoding),
-        ("stdout", stdout),
-        ("stderr", stderr),
-        ("file", file),
-        ("arguments", arguments),
-        ("child", child),
-        ("maxBuffer", max_buffer),
-        ("killSignal", kill_signal),
-    ] {
-        set(context, state, name, value)?;
-    }
-    for event in ["stdout", "stderr", "error", "close"] {
-        let kind = context.string_rooted(event);
-        let data = context.array_rooted(&[state, kind])?;
-        let handler = context
-            .host_function_with_data(crate::host::shared_vm::operation!("execFileEvent"), data)?;
-        let (emitter, name) = if matches!(event, "stdout" | "stderr") {
-            (get(context, child, event)?, "data")
-        } else {
-            (child, event)
-        };
-        if !nullish(context, emitter) {
-            if matches!(event, "stdout" | "stderr") && !nullish(context, encoding) {
-                call_method(context, emitter, "setEncoding", &[encoding])?;
-            }
-            let name = context.string_rooted(name);
-            call_method(context, emitter, "on", &[name, handler])?;
-        }
-    }
-    if number(context, timeout).is_some_and(|timeout| timeout > 0.0) {
-        let kind = context.string_rooted("timeout");
-        let data = context.array_rooted(&[state, kind])?;
-        let handler = context
-            .host_function_with_data(crate::host::shared_vm::operation!("execFileEvent"), data)?;
-        let global = context.global_root()?;
-        let timer = call_method(context, global, "setTimeout", &[handler, timeout])?;
-        set(context, state, "timer", timer)?;
-    }
-    Ok(child)
 }
 
 pub(crate) fn event(
@@ -436,17 +305,8 @@ pub(crate) fn validate_limit(
             context, value, name, "number",
         )?);
     };
-    if number.is_nan()
-        || number < 0.0
-        || (integer && (number.fract() != 0.0 || number > MAX_SAFE_INTEGER))
-    {
-        let range = if integer && (!number.is_finite() || number.fract() != 0.0) {
-            "an integer"
-        } else if integer {
-            ">= 0 && <= 9007199254740991"
-        } else {
-            ">= 0"
-        };
+    if is_out_of_limit(number, integer) {
+        let range = limit_range(number, integer);
         let received = super::util_shared_vm::range_error_received(context, value)?;
         return Err(throw_plain_coded(
             context,
@@ -458,6 +318,23 @@ pub(crate) fn validate_limit(
         ));
     }
     Ok(())
+}
+
+fn is_out_of_limit(number: f64, integer: bool) -> bool {
+    number.is_nan()
+        || number < 0.0
+        || (integer && (number.fract() != 0.0 || number > MAX_SAFE_INTEGER))
+}
+
+/// The range a limit must lie in, as Node words it.
+fn limit_range(number: f64, integer: bool) -> &'static str {
+    if integer && (!number.is_finite() || number.fract() != 0.0) {
+        "an integer"
+    } else if integer {
+        ">= 0 && <= 9007199254740991"
+    } else {
+        ">= 0"
+    }
 }
 
 fn nullish(context: &NativeContext<'_>, value: RootId) -> bool {

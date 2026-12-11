@@ -65,7 +65,10 @@ impl JitMode {
     pub fn select(chosen: &mut Option<Self>, flag: &str) -> Result<(), String> {
         match (chosen.is_some(), Self::from_flag(flag)) {
             (true, _) => Err("only one of --no-jit, --b-jit and --u-jit can be used".into()),
-            (false, Some(mode)) => Ok(*chosen = Some(mode)),
+            (false, Some(mode)) => {
+                let _: () = *chosen = Some(mode);
+                Ok(())
+            }
             (false, None) if flag == "--jit" => Err(
                 "--jit was removed: JIT is the default, and --no-jit selects the interpreter"
                     .into(),

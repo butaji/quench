@@ -111,7 +111,7 @@ impl Vm {
     /// resumptions keep the program alone.
     fn resumption_run(run: QueuedRun, in_other_realm: bool, role: AwaitRole) -> QueuedRun {
         match run {
-            QueuedRun::Chains if in_other_realm || !matches!(role, AwaitRole::AsyncFunction) => {
+            QueuedRun::Chains if in_other_realm || !matches!(role, AwaitRole::Function) => {
                 QueuedRun::KeepsProgram
             }
             run => run,
@@ -156,7 +156,7 @@ impl Vm {
         value: Value,
         run: QueuedRun,
     ) -> Result<(), JsError> {
-        if let AwaitRole::AsyncGeneratorYield(generator) = resume.role
+        if let AwaitRole::GeneratorYield(generator) = resume.role
             && !resume.rejected
         {
             return self.settle_yield_await(p, (state, generator), resume.promise, value);
@@ -203,7 +203,7 @@ impl Vm {
         let resume = AwaitResume {
             state: None,
             promise,
-            role: AwaitRole::AsyncGeneratorAwait(generator),
+            role: AwaitRole::GeneratorAwait(generator),
             rejected: matches!(how, JobResume::Throws(_)),
         };
         self.with_call_roots(

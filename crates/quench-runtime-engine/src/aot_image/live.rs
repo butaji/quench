@@ -373,12 +373,11 @@ fn place(
             &mut address,
             veneers,
         )?;
-        if let (Some(lane), Some(at)) = (&body.lane, layout.lanes[function]) {
-            if require_placed(&lane.code, unresolved).is_ok()
-                && link_into(out, start, at, &lane.code, &mut address, veneers).is_ok()
-            {
-                linked.insert(function);
-            }
+        if let (Some(lane), Some(at)) = (&body.lane, layout.lanes[function])
+            && require_placed(&lane.code, unresolved).is_ok()
+            && link_into(out, start, at, &lane.code, &mut address, veneers).is_ok()
+        {
+            linked.insert(function);
         }
     }
     Ok(())
@@ -441,14 +440,11 @@ fn resolve(
 /// The address of a value-table symbol (`Symbol::Atom`, `HeapValue`, `Shape`) in `places`'s value table.
 fn value_symbol_address(image: &AotImage, places: &Places<'_>, symbol: Symbol) -> Option<u64> {
     match symbol {
-        Symbol::Atom(atom) => value_slot(
-            places,
-            image.atoms.get(atom as usize).map(|_| u32::from(atom))?,
-        ),
-        Symbol::HeapValue(key) => value_slot(places, u32::from(key) + image.atoms.len() as u32),
+        Symbol::Atom(atom) => value_slot(places, image.atoms.get(atom as usize).map(|_| atom)?),
+        Symbol::HeapValue(key) => value_slot(places, key + image.atoms.len() as u32),
         Symbol::Shape(key) => value_slot(
             places,
-            u32::from(key) + (image.atoms.len() + image.heap_values.len()) as u32,
+            key + (image.atoms.len() + image.heap_values.len()) as u32,
         ),
         _ => None,
     }

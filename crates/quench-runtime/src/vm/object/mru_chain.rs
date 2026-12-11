@@ -8,7 +8,7 @@ pub(in crate::vm) const MRU_CHAIN_END: u32 = u32::MAX;
 /// An entry of a site's most-recently-recorded chain: entries link newest to oldest through
 /// `next`, ending at `MRU_CHAIN_END`, and a site keeps one entry per receiver shape.
 pub(super) trait MruEntry {
-    fn receiver(&self) -> u32;
+    fn key(&self) -> u32;
     fn next(&self) -> u32;
     fn set_next(&mut self, next: u32);
 }
@@ -35,7 +35,7 @@ pub(super) fn record_mru_entry<P: MruPool>(
     while index != MRU_CHAIN_END {
         let cached = pool.entry(index);
         let next = cached.next();
-        if cached.receiver() == entry.receiver() {
+        if cached.key() == entry.key() {
             entry.set_next(next);
             *pool.entry_mut(index) = entry;
             return None;
@@ -61,7 +61,7 @@ pub(super) fn record_mru_entry<P: MruPool>(
 impl MruEntry for AccessorFieldCache {
     // An entry stands for a receiver layout, which holds its shape: two layouts of one shape
     // (a frozen instance beside a plain one) keep an entry each.
-    fn receiver(&self) -> u32 {
+    fn key(&self) -> u32 {
         self.layout
     }
     fn next(&self) -> u32 {
@@ -87,7 +87,7 @@ impl MruPool for Vec<AccessorFieldCache> {
 }
 
 impl MruEntry for InheritedFieldCache {
-    fn receiver(&self) -> u32 {
+    fn key(&self) -> u32 {
         self.receiver
     }
     fn next(&self) -> u32 {

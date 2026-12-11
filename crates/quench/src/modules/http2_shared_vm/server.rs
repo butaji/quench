@@ -2,13 +2,15 @@
 //! `tls.Server` whose connections become `ServerHttp2Session`s, falling back to HTTP/1 for
 //! TLS clients that negotiate it when `allowHTTP1` is set.
 
+#[path = "server/members.rs"]
+mod members;
 #[path = "server/options.rs"]
 mod options;
 pub(super) use options::{initialize_options, tls_options, validate_session_options};
 
-use super::{class, closure, get_slot, put_slot, Class, Slot};
+use super::{Class, Slot, class, closure, get_slot, put_slot};
 use crate::modules::host_members::{captured, constructor, current, members};
-use crate::modules::js::{call_method, get, is_undefined, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, call_method, get, is_undefined, put};
 use crate::modules::stream_shared_vm::{
     emit, on, once, put_number, remove_listener, truthy_member,
 };
@@ -119,186 +121,7 @@ fn build_secure_server(c: &mut Context<'_>) -> Result<(), RootedError> {
     super::set_class(c, Class::SetupCompat, setup)
 }
 
-pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let undefined = c.undefined();
-    let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
-    match current::<Member>(c)? {
-        Member::Construct => {
-            let options = initialize_options(c, at(0))?;
-            let net = crate::host::shared_vm::commonjs::net_module(c)?;
-            let net_server = get(c, net, "Server")?;
-            let connection = closure(c, Member::Connection, &[])?;
-            c.call_rooted(net_server, this, &[options, connection])?;
-            initialize(c, this, options, at(1))?;
-            Ok(undefined)
-        }
-        Member::SecureConstruct => {
-            let options = tls_options(c, at(0), None)?;
-            let tls = crate::host::shared_vm::commonjs::tls_module(c)?;
-            let tls_server = get(c, tls, "Server")?;
-            let connection = closure(c, Member::Connection, &[])?;
-            c.call_rooted(tls_server, this, &[options, connection])?;
-            initialize(c, this, options, at(1))?;
-            if allow_http1(c, this)? {
-                let http_options = super::spread(c, options)?;
-                let http1 = get(c, options, "http1Options")?;
-                super::assign(c, http_options, http1)?;
-                crate::modules::http_shared_vm::server::store_options(c, this, http_options)?;
-                let should_upgrade = closure(c, Member::ShouldUpgrade, &[])?;
-                put(c, this, "shouldUpgradeCallback", should_upgrade)?;
-            }
-            let client_error = closure(c, Member::TlsClientError, &[])?;
-            on(c, this, "tlsClientError", client_error)?;
-            Ok(undefined)
-        }
-        Member::SetTimeout => {
-            let (msecs, callback) = (at(0), at(1));
-            put(c, this, "timeout", msecs)?;
-            if !is_undefined(c, callback) {
-                super::validate_function(c, callback, "callback")?;
-                on(c, this, "timeout", callback)?;
-            }
-            Ok(this)
-        }
-        Member::UpdateSettings => {
-            let settings = at(0);
-            super::assert_is_object(c, settings, "settings", "Object")?;
-            super::settings::validate(c, settings)?;
-            let options = get_slot(c, this, Slot::Options)?;
-            let current = get(c, options, "settings")?;
-            let merged = super::spread(c, current)?;
-            super::assign(c, merged, settings)?;
-            put(c, options, "settings", merged)?;
-            Ok(undefined)
-        }
-        Member::SecureClose => {
-            if allow_http1(c, this)? {
-                crate::modules::http_shared_vm::server::pre_close(c, this)?;
-            }
-            let tls = crate::host::shared_vm::commonjs::tls_module(c)?;
-            let tls_server = get(c, tls, "Server")?;
-            let prototype = get(c, tls_server, "prototype")?;
-            let close = get(c, prototype, "close")?;
-            let result = c.call_rooted(close, this, args)?;
-            close_all_sessions(c, this)?;
-            Ok(result)
-        }
-        Member::Close => {
-            let net = crate::host::shared_vm::commonjs::net_module(c)?;
-            let net_server = get(c, net, "Server")?;
-            let prototype = get(c, net_server, "prototype")?;
-            let close = get(c, prototype, "close")?;
-            let result = c.call_rooted(close, this, args)?;
-            close_all_sessions(c, this)?;
-            Ok(result)
-        }
-        Member::CloseIdleConnections => {
-            if allow_http1(c, this)? {
-                let http = crate::modules::http_shared_vm::module(c)?;
-                let server = get(c, http, "Server")?;
-                let prototype = get(c, server, "prototype")?;
-                let close = get(c, prototype, "closeIdleConnections")?;
-                c.call_rooted(close, this, args)?;
-            }
-            Ok(undefined)
-        }
-        Member::AsyncDispose => {
-            let promise = c.pending_promise_rooted()?;
-            let done = closure(c, Member::Disposed, &[promise])?;
-            let net = crate::host::shared_vm::commonjs::net_module(c)?;
-            let net_server = get(c, net, "Server")?;
-            let prototype = get(c, net_server, "prototype")?;
-            let close = get(c, prototype, "close")?;
-            c.call_rooted(close, this, &[done])?;
-            Ok(promise)
-        }
-        Member::Disposed => {
-            let [promise] = captured(c)?;
-            let error = at(0);
-            if c.truthy_rooted(error)? {
-                c.reject_promise_rooted(promise, error)?;
-            } else {
-                c.resolve_promise_rooted(promise, undefined)?;
-            }
-            Ok(undefined)
-        }
-        Member::CaptureRejection => {
-            capture_rejection(c, this, args)?;
-            Ok(undefined)
-        }
-        Member::Connection => {
-            connection(c, this, at(0))?;
-            Ok(undefined)
-        }
-        Member::SetupCompat => {
-            if c.string_text(at(0))?.as_deref() == Some("request") {
-                let setup = class(c, Class::SetupCompat)?;
-                remove_listener(c, this, "newListener", setup)?;
-                let options = get_slot(c, this, Slot::Options)?;
-                let request = get(c, options, "Http2ServerRequest")?;
-                let response = get(c, options, "Http2ServerResponse")?;
-                let listener = closure(c, Member::ServerStream, &[this, request, response])?;
-                on(c, this, "stream", listener)?;
-            }
-            Ok(undefined)
-        }
-        Member::ServerStream => {
-            let [server, request, response] = captured(c)?;
-            super::compat::on_server_stream(c, server, request, response, at(0), at(1), at(3))?;
-            Ok(undefined)
-        }
-        Member::SessionStream => {
-            let server = get_slot(c, this, Slot::Server)?;
-            if !is_undefined(c, server) {
-                let event = c.string_rooted("stream");
-                let mut values = vec![event];
-                values.extend_from_slice(args);
-                call_method(c, server, "emit", &values)?;
-            }
-            Ok(undefined)
-        }
-        Member::SessionError => {
-            let server = get_slot(c, this, Slot::Server)?;
-            if !is_undefined(c, server) {
-                emit(c, server, "sessionError", &[at(0), this])?;
-            }
-            Ok(undefined)
-        }
-        Member::SessionTimeout => {
-            if truthy_member(c, this, "destroyed")? || truthy_member(c, this, "closed")? {
-                return Ok(undefined);
-            }
-            let server = get_slot(c, this, Slot::Server)?;
-            if !emit(c, server, "timeout", &[this])? {
-                call_method(c, this, "destroy", &[])?;
-            }
-            Ok(undefined)
-        }
-        Member::TlsClientError => {
-            let (error, socket) = (at(0), at(1));
-            if !emit(c, this, "clientError", &[error, socket])? {
-                call_method(c, socket, "destroy", &[error])?;
-            }
-            Ok(undefined)
-        }
-        Member::UnknownProtocolTimeout => {
-            let [socket] = captured(c)?;
-            if !truthy_member(c, socket, "destroyed")? {
-                call_method(c, socket, "destroy", &[])?;
-            }
-            Ok(undefined)
-        }
-        Member::ClearUnknownProtocolTimeout => {
-            let [timer] = captured(c)?;
-            crate::modules::timers_shared_vm::clear_timer(c, undefined, &[timer])?;
-            Ok(undefined)
-        }
-        Member::ShouldUpgrade => {
-            let count = crate::modules::stream_shared_vm::listener_count(c, this, "upgrade")?;
-            Ok(c.boolean(count > 0.0))
-        }
-    }
-}
+pub(crate) use members::member;
 
 /// `closeAllSessions(server)`: close every live session gracefully.
 fn close_all_sessions(c: &mut Context<'_>, server: RootId) -> Result<(), RootedError> {

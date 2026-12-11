@@ -376,8 +376,8 @@ impl InlineSite {
         };
         emitter.lay_out(&unfolded)?;
         context.reserve(callee.code.len());
-        let proof = callee.stable.map_or(
-            Proof::Guard(shape.callee, callee.identity.to_bits()),
+        let proof = callee.stable.map_or_else(
+            || Proof::Guard(shape.callee, callee.identity.to_bits()),
             Proof::Held,
         );
         let copies = emitter

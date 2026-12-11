@@ -1,6 +1,6 @@
 //! Native key slot ownership for the configured Node key classes.
 use super::crypto_secret_material::Material;
-use crate::modules::js::{define, get, node_state, Context};
+use crate::modules::js::{Context, define, get, node_state};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
 
@@ -58,7 +58,13 @@ fn function(
 }
 
 fn state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    if let Some(value) = node_state(c).borrow().builtin_cache.get(CACHE).copied() {
+    if let Some(value) = node_state(c)
+        .borrow()
+        .apis
+        .builtin_cache
+        .get(CACHE)
+        .copied()
+    {
         return Ok(value);
     }
     let state = c.null_object_rooted()?;
@@ -81,6 +87,7 @@ fn state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let root = c.retain(state)?;
     node_state(c)
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(CACHE.into(), root);
     Ok(state)
@@ -121,51 +128,73 @@ fn key_slots(c: &mut Context<'_>, state: RootId, key: RootId) -> Result<RootId, 
         if !c.is_object_rooted(data)? {
             continue;
         }
-        let (kind, bytes) = if secret {
-            (KEY_TYPE_SECRET, data)
-        } else {
-            let kind = get(c, data, "type")?;
-            let kind = c.to_string(kind)?;
-            (
-                if kind == "public" {
-                    KEY_TYPE_PUBLIC
-                } else {
-                    KEY_TYPE_PRIVATE
-                },
-                get(c, data, "der")?,
-            )
-        };
-        let constructor = super::buffer_shared_vm::fast_buffer_constructor(c)?;
-        let bytes = c.construct_rooted(constructor, constructor, &[bytes])?;
-        let handle_ctor = get(c, state, "handleConstructor")?;
-        let handle_ctor = if c.is_callable_rooted(handle_ctor)? {
-            handle_ctor
-        } else {
-            binding(c)?;
-            get(c, state, "handleConstructor")?
-        };
-        let handle = c.construct_rooted(handle_ctor, handle_ctor, &[])?;
-        let record = lookup(c, state, "handles", handle)?;
-        let kind = c.number(kind);
-        define(c, record, "type", kind)?;
-        if secret {
-            let bytes = c
-                .bytes_prefix_rooted(bytes, usize::MAX)
-                .ok_or_else(|| fail(c, "Legacy secret bytes are unavailable"))?;
-            super::crypto_key_material_shared_vm::register_secret(
-                c,
-                handle,
-                Arc::new(Material::new(bytes)),
-            )?;
-        } else {
-            define(c, record, "bytes", bytes)?;
-        }
-
-        let slots = c.array_rooted(&[kind, handle])?;
-        store(c, state, "keys", key, slots)?;
-        return Ok(slots);
+        return new_slots(c, state, key, secret, data);
     }
     Ok(c.undefined())
+}
+
+fn new_slots(
+    c: &mut Context<'_>,
+    state: RootId,
+    key: RootId,
+    secret: bool,
+    data: RootId,
+) -> Result<RootId, RootedError> {
+    let (kind, bytes) = key_kind_and_bytes(c, secret, data)?;
+    let constructor = super::buffer_shared_vm::fast_buffer_constructor(c)?;
+    let bytes = c.construct_rooted(constructor, constructor, &[bytes])?;
+    let handle = new_handle(c, state)?;
+    let record = lookup(c, state, "handles", handle)?;
+    let kind = c.number(kind);
+    define(c, record, "type", kind)?;
+    if secret {
+        register_slot_secret(c, handle, bytes)?;
+    } else {
+        define(c, record, "bytes", bytes)?;
+    }
+    let slots = c.array_rooted(&[kind, handle])?;
+    store(c, state, "keys", key, slots)?;
+    Ok(slots)
+}
+
+fn key_kind_and_bytes(
+    c: &mut Context<'_>,
+    secret: bool,
+    data: RootId,
+) -> Result<(f64, RootId), RootedError> {
+    if secret {
+        return Ok((KEY_TYPE_SECRET, data));
+    }
+    let kind = get(c, data, "type")?;
+    let kind = c.to_string(kind)?;
+    let kind = if kind == "public" {
+        KEY_TYPE_PUBLIC
+    } else {
+        KEY_TYPE_PRIVATE
+    };
+    Ok((kind, get(c, data, "der")?))
+}
+
+fn register_slot_secret(
+    c: &mut Context<'_>,
+    handle: RootId,
+    bytes: RootId,
+) -> Result<(), RootedError> {
+    let bytes = c
+        .bytes_prefix_rooted(bytes, usize::MAX)
+        .ok_or_else(|| fail(c, "Legacy secret bytes are unavailable"))?;
+    super::crypto_key_material_shared_vm::register_secret(c, handle, Arc::new(Material::new(bytes)))
+}
+
+fn new_handle(c: &mut Context<'_>, state: RootId) -> Result<RootId, RootedError> {
+    let handle_ctor = get(c, state, "handleConstructor")?;
+    let handle_ctor = if c.is_callable_rooted(handle_ctor)? {
+        handle_ctor
+    } else {
+        binding(c)?;
+        get(c, state, "handleConstructor")?
+    };
+    c.construct_rooted(handle_ctor, handle_ctor, &[])
 }
 
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -187,28 +216,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let f = function(c, state, op, ctor)?;
         define(c, module, name, f)?;
         if name == "KeyObjectHandle" {
-            define(c, state, "handleConstructor", f)?;
-            let proto = get(c, f, "prototype")?;
-            for name in [
-                "init",
-                "export",
-                "equals",
-                "getKeyType",
-                "getSymmetricKeySize",
-                "getAsymmetricKeyType",
-                "keyDetail",
-                "exportJwk",
-                "rawPublicKey",
-                "rawPrivateKey",
-                "rawSeed",
-                "exportECPublicRaw",
-                "exportECPrivateRaw",
-                "exportECPrivatePkcs8",
-                "checkEcKeyData",
-            ] {
-                let method = function(c, state, name, false)?;
-                define(c, proto, name, method)?;
-            }
+            define_handle_methods(c, state, f)?;
         }
     }
     for &(name, n) in super::crypto_key_layout::CONSTANTS {
@@ -217,6 +225,36 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     }
     define(c, state, "binding", module)?;
     Ok(module)
+}
+
+fn define_handle_methods(
+    c: &mut Context<'_>,
+    state: RootId,
+    handle: RootId,
+) -> Result<(), RootedError> {
+    define(c, state, "handleConstructor", handle)?;
+    let proto = get(c, handle, "prototype")?;
+    for name in [
+        "init",
+        "export",
+        "equals",
+        "getKeyType",
+        "getSymmetricKeySize",
+        "getAsymmetricKeyType",
+        "keyDetail",
+        "exportJwk",
+        "rawPublicKey",
+        "rawPrivateKey",
+        "rawSeed",
+        "exportECPublicRaw",
+        "exportECPrivateRaw",
+        "exportECPrivatePkcs8",
+        "checkEcKeyData",
+    ] {
+        let method = function(c, state, name, false)?;
+        define(c, proto, name, method)?;
+    }
+    Ok(())
 }
 /// Build actual generated-key handles using the same secret ownership/slot path.
 /// No new brand map, global key IDs, or duplicated key material representation.

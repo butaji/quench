@@ -16,8 +16,6 @@ const ASCII_LETTERS: u64 = 26;
 /// The bit that separates an ASCII letter's upper and lower case: 32.
 const ASCII_CASE_BIT: u64 = 32;
 
-/// Bytes in a wide (16-bit) code unit.
-
 /// How a span's units are stored: one byte a unit, all ASCII (`Ascii`) or any Latin-1 (`Latin1`), or
 /// two bytes a unit (`Wide`). A static value, so each form's code is its own in a specializer's output.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -6,12 +6,12 @@
 //! named field read and store of that key. The body must be straight-line code of copies, constants and those reads
 //! and stores, so nothing it runs can delete a key or add one. The solve that follows proves the class keeps those
 //! keys (`kept`): a store that adds a field elsewhere declines the program.
-use super::bodies::{retargeted, ProgramPc};
+use super::bodies::{ProgramPc, retargeted};
 use super::kinds::{Context, Val};
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::unfold::{constant_load, named_read, named_store};
 use quench_runtime::bytecode::{
-    for_each_instruction_successor, Register, ResidualProgram, WideInstruction,
+    Register, ResidualProgram, WideInstruction, for_each_instruction_successor,
 };
 use quench_runtime::staged::meaning_residual::{
     is_define_field_opcode, is_for_in_next_opcode, is_for_in_start_opcode,
@@ -70,12 +70,9 @@ fn enumeration(
     };
     let (function, at) = cx.bodies.literal_site(*class)?;
     let atoms = literal_keys(cx, cx.bodies.code(function), at as usize)?;
-    let indexed = atoms.iter().any(|atom| {
-        cx.program
-            .atoms
-            .get(*atom as usize)
-            .is_none_or(|name| is_index(name))
-    });
+    let indexed = atoms
+        .iter()
+        .any(|atom| cx.program.atoms.get(*atom as usize).is_none_or(is_index));
     let prototype = cx
         .facts
         .methods

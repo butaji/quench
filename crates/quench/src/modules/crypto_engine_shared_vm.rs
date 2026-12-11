@@ -1,5 +1,5 @@
 //! Shared OpenSSL engine loading and errors for crypto and TLS.
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) const ENGINE_METHOD_ALL: u32 = 0xffff;
@@ -110,7 +110,7 @@ mod native {
     use super::Failure;
     use foreign_types::ForeignType;
     use std::{
-        ffi::{c_char, c_int, c_uint, c_void, CString},
+        ffi::{CString, c_char, c_int, c_uint, c_void},
         ptr::NonNull,
         sync::{Once, OnceLock},
     };
@@ -224,6 +224,17 @@ mod native {
         unsafe {
             ENGINE_free(engine.pointer.as_ptr());
         }
+        let key = load_private_key(&engine, id)?;
+        configuration
+            .set_private_key(&key)
+            .map_err(Failure::Operation)?;
+        retain_engine(configuration, engine)
+    }
+
+    fn load_private_key(
+        engine: &Engine,
+        id: &str,
+    ) -> Result<openssl::pkey::PKey<openssl::pkey::Private>, Failure> {
         let id = name(id);
         let key = unsafe {
             ENGINE_load_private_key(
@@ -236,11 +247,14 @@ mod native {
         if key.is_null() {
             return Err(Failure::Operation(openssl::error::ErrorStack::get()));
         }
-        let key: openssl::pkey::PKey<openssl::pkey::Private> =
-            unsafe { openssl::pkey::PKey::from_ptr(key) };
-        configuration
-            .set_private_key(&key)
-            .map_err(Failure::Operation)?;
+        Ok(unsafe { openssl::pkey::PKey::from_ptr(key) })
+    }
+
+    /// Ties the engine's lifetime to the context, which owns its reference.
+    fn retain_engine(
+        configuration: &mut openssl::ssl::SslContextBuilder,
+        engine: Engine,
+    ) -> Result<(), Failure> {
         type OwnerIndex = openssl::ex_data::Index<openssl::ssl::SslContext, Engine>;
         static INDEX: OnceLock<Result<OwnerIndex, openssl::error::ErrorStack>> = OnceLock::new();
         let index = *INDEX

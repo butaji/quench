@@ -48,14 +48,14 @@ fn entry_function_addresses(
         offset: 0,
         function: ABI_DECLARATION,
     }];
-    for id in 0..count {
+    for (id, &base) in bases.iter().enumerate() {
         addresses.push(NativeFunctionAddress {
             offset: entry_offset(header + id, pointer_bytes)?,
             function: first + id as u32,
         });
         addresses.push(NativeFunctionAddress {
             offset: entry_offset(header + count + id, pointer_bytes)?,
-            function: bases[id],
+            function: base,
         });
     }
     Ok(addresses)

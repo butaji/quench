@@ -57,7 +57,7 @@ impl Proven {
                 .iter()
                 .enumerate()
                 .map(|(k, (stencil, _))| Placed {
-                    stencil: *stencil,
+                    stencil,
                     hole: &holes[at + k],
                     taken: None,
                     cold: true,

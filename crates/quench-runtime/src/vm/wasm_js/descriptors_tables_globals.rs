@@ -10,7 +10,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let descriptor = self.object();
         for &(name, text) in fields {
-            let value = self.heap.alloc_string(JsString::from_str(text));
+            let value = self.heap.alloc_string(JsString::from_text(text));
             self.set_named(p, descriptor, name, value)?;
         }
         Ok(descriptor)

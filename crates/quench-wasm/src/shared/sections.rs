@@ -125,7 +125,7 @@ fn data_mode(
                         .ty
                         .index_type(),
                 )?,
-                &globals,
+                globals,
                 offset_expr.get_operators_reader(),
             )
             .map_err(|error| Error::Unsupported(error.to_string()))?;
@@ -167,7 +167,7 @@ pub(super) fn decode_table_section(
         let initializer = match table.init {
             wasmparser::TableInit::RefNull => quench_runtime::WasmReferenceInitializer::Null,
             wasmparser::TableInit::Expr(expression) => {
-                reference_initializer(table.ty.element_type, expression, &globals, &types)?
+                reference_initializer(table.ty.element_type, expression, globals, types)?
             }
         };
         tables.push(quench_runtime::WasmTable {
@@ -190,10 +190,14 @@ pub(super) fn reference_initializer(
         .collect::<Result<Vec<_>, _>>()
         .map_err(parse_error)?;
     match operators.as_slice() {
-        [wasmparser::Operator::RefNull { .. }, wasmparser::Operator::End] => {
-            return Ok(quench_runtime::WasmReferenceInitializer::Null)
-        }
-        [wasmparser::Operator::RefFunc { function_index }, wasmparser::Operator::End] => {
+        [
+            wasmparser::Operator::RefNull { .. },
+            wasmparser::Operator::End,
+        ] => return Ok(quench_runtime::WasmReferenceInitializer::Null),
+        [
+            wasmparser::Operator::RefFunc { function_index },
+            wasmparser::Operator::End,
+        ] => {
             return Ok(quench_runtime::WasmReferenceInitializer::Function(
                 *function_index,
             ));

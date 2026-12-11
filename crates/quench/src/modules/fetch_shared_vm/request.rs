@@ -5,10 +5,10 @@ mod init;
 
 use super::body::{self, Consume};
 use super::headers::{self, Guard};
-use super::{private_slot, required, type_error, Slot};
+use super::{Slot, private_slot, required, type_error};
 use crate::modules::host_members::{captured, current, function, members};
-use crate::modules::js::{arg, get, is_nullish, put, Context, Outcome};
-use crate::modules::webstreams_shared_vm::{custom_inspect, install, literal, record, ClassMember};
+use crate::modules::js::{Context, Outcome, arg, get, is_nullish, put};
+use crate::modules::webstreams_shared_vm::{ClassMember, custom_inspect, install, literal, record};
 use quench_runtime::{RootId, RootedError};
 
 members!(
@@ -247,22 +247,27 @@ fn clone(c: &mut Context<'_>, this: RootId) -> Outcome {
     Ok(object)
 }
 
+/// The stored field each member reads, for the getters that read a field verbatim.
+const FIELD_GETTERS: [(Member, &str); 12] = [
+    (Member::Method, METHOD),
+    (Member::Url, URL),
+    (Member::Headers, HEADERS),
+    (Member::ReferrerPolicy, REFERRER_POLICY),
+    (Member::Mode, MODE),
+    (Member::Credentials, CREDENTIALS),
+    (Member::Cache, CACHE),
+    (Member::Redirect, REDIRECT),
+    (Member::Integrity, INTEGRITY),
+    (Member::Keepalive, KEEPALIVE),
+    (Member::Signal, SIGNAL),
+    (Member::Duplex, DUPLEX),
+];
+
 fn field_getter(member: Member) -> Option<&'static str> {
-    Some(match member {
-        Member::Method => METHOD,
-        Member::Url => URL,
-        Member::Headers => HEADERS,
-        Member::ReferrerPolicy => REFERRER_POLICY,
-        Member::Mode => MODE,
-        Member::Credentials => CREDENTIALS,
-        Member::Cache => CACHE,
-        Member::Redirect => REDIRECT,
-        Member::Integrity => INTEGRITY,
-        Member::Keepalive => KEEPALIVE,
-        Member::Signal => SIGNAL,
-        Member::Duplex => DUPLEX,
-        _ => return None,
-    })
+    FIELD_GETTERS
+        .iter()
+        .find(|(entry, _)| *entry == member)
+        .map(|(_, name)| *name)
 }
 
 /// The `referrer` getter: `no-referrer` reads as the empty string.

@@ -260,7 +260,6 @@ pub struct RegionLoop {
 
 impl LoopRegion {
     #[inline]
-
     pub fn call_boundary_pcs(&self) -> Vec<u32> {
         self.instructions
             .iter()
@@ -273,7 +272,6 @@ impl LoopRegion {
 
 impl LoopSite {
     #[inline]
-
     pub fn active_region(&self) -> Option<&LoopRegion> {
         self.inline_region
             .get()
@@ -282,7 +280,6 @@ impl LoopSite {
     }
 
     #[inline]
-
     pub fn is_admitted(&self) -> bool {
         !self.promotion_only
             && self
@@ -301,7 +298,6 @@ impl LoopSite {
 
 impl LoopTier {
     #[inline]
-
     pub fn is_published(&self) -> bool {
         self.code.as_ref().is_some_and(|code| code.is_published())
     }

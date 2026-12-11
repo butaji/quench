@@ -1,12 +1,12 @@
 //! The unfolding of calls into their callers (`unfolded`): each function's code with every call `inline`
 //! unfolds replaced by its callee's code, the callee's own calls unfolded first, so one splicing reaches every level a
 //! cycle-free call chain has.
-use super::bodies::{relocate, starts_of, Bodies, ProgramPc};
+use super::bodies::{Bodies, ProgramPc, relocate, starts_of};
 use super::inline::{self, CalleeFacts, SiteFact};
 use super::kinds::{Analysis, Val};
 use quench_runtime::bytecode::unfold::{self, Body, Site, Unfolded};
 use quench_runtime::bytecode::{
-    ControlFlowLayout, ImmediateLayout, Register, ResidualProgram, WideInstruction, RETURN_REGISTER,
+    ControlFlowLayout, ImmediateLayout, RETURN_REGISTER, Register, ResidualProgram, WideInstruction,
 };
 use quench_runtime::staged::meaning;
 
@@ -86,10 +86,10 @@ fn spliced_body(
     let code = analysis.bodies.code(function);
     let (base, mut window) = (analysis.bodies.registers(function) as u16, 0);
     let mut unfolded: Vec<Option<(Vec<WideInstruction>, Vec<ProgramPc>)>> = vec![None; code.len()];
-    for pc in 0..code.len() {
+    for (pc, slot) in unfolded.iter_mut().enumerate() {
         if let Some((done, sites, registers)) = unfolded_call(cx, (function, pc), base, spliced) {
             window = window.max(registers);
-            unfolded[pc] = Some((done, sites));
+            *slot = Some((done, sites));
         }
     }
     unfolded.iter().any(Option::is_some).then(|| {
@@ -116,7 +116,12 @@ fn unfolded_call(
     if copied.contains(&(function, pc as u32)) {
         return None;
     }
-    let state = analysis.functions.get(function as usize)?.as_ref()?.states.get(pc)?;
+    let state = analysis
+        .functions
+        .get(function as usize)?
+        .as_ref()?
+        .states
+        .get(pc)?;
     let planned = call_site(facts, &state, analysis.bodies.code(function)[pc], base)?;
     splice(cx, planned.callee, spliced);
     let callee = callee_body(analysis, planned.callee, spliced);

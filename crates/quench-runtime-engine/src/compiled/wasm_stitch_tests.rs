@@ -111,7 +111,7 @@ fn stitched_constant(vm: &Vm, program: quench_runtime::vm::ProgramId, at: usize)
     let value = vm.programs.constant(program, at)?;
     Some(
         vm.decode_bits64(value)
-            .unwrap_or(u64::from(value.wasm_bits32())),
+            .unwrap_or_else(|| u64::from(value.wasm_bits32())),
     )
 }
 
@@ -219,58 +219,48 @@ fn a_stitched_function_computes_and_traps_as_the_interpreter() {
 }
 
 fn sum_and_divide_agree(
-    mut vm: &mut Vm,
+    vm: &mut Vm,
     module: &quench_runtime::WasmModule,
     instance: &quench_runtime::WasmInstance,
 ) {
-    let (_sum_code, sum) = stitched(&vm, &module, 0);
+    let (_sum_code, sum) = stitched(vm, module, 0);
     for n in [0, 1, 10, 1000, -5] {
         assert_eq!(
             run(sum, &[u64::from(n as u32)]),
-            interpreted(&mut vm, &instance, 0, &[WasmValue::I32(n)]),
+            interpreted(vm, instance, 0, &[WasmValue::I32(n)]),
             "sum {n}"
         );
     }
-    let (_divide_code, divide) = stitched(&vm, &module, 1);
+    let (_divide_code, divide) = stitched(vm, module, 1);
     for (a, b) in [(7, 2), (-7, 2), (1, 0), (i32::MIN, -1), (i32::MIN, 1)] {
         let words = [u64::from(a as u32), u64::from(b as u32)];
         assert_eq!(
             run(divide, &words),
-            interpreted(
-                &mut vm,
-                &instance,
-                1,
-                &[WasmValue::I32(a), WasmValue::I32(b)]
-            ),
+            interpreted(vm, instance, 1, &[WasmValue::I32(a), WasmValue::I32(b)]),
             "{a} / {b}"
         );
     }
 }
 
 fn wide_and_bits_agree(
-    mut vm: &mut Vm,
+    vm: &mut Vm,
     module: &quench_runtime::WasmModule,
     instance: &quench_runtime::WasmInstance,
 ) {
-    let (_wide_code, wide) = stitched(&vm, &module, 2);
+    let (_wide_code, wide) = stitched(vm, module, 2);
     for (a, b) in [(3_i64, 5_i64), (-1, i64::MAX), (0x1234_5678_9abc, 77)] {
         let words = [a as u64, b as u64];
         assert_eq!(
             run(wide, &words),
-            interpreted(
-                &mut vm,
-                &instance,
-                2,
-                &[WasmValue::I64(a), WasmValue::I64(b)]
-            ),
+            interpreted(vm, instance, 2, &[WasmValue::I64(a), WasmValue::I64(b)]),
             "{a} {b}"
         );
     }
-    let (_bits_code, bits) = stitched(&vm, &module, 3);
+    let (_bits_code, bits) = stitched(vm, module, 3);
     for n in [0, 1, -1, 0x100] {
         assert_eq!(
             run(bits, &[u64::from(n as u32)]),
-            interpreted(&mut vm, &instance, 3, &[WasmValue::I32(n)]),
+            interpreted(vm, instance, 3, &[WasmValue::I32(n)]),
             "bits {n}"
         );
     }

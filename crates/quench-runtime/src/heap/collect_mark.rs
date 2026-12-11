@@ -103,7 +103,7 @@ impl Heap {
         work.extend(self.roots.values());
         #[cfg(debug_assertions)]
         {
-            cycle.verify_roots = work.clone();
+            cycle.verify_roots.clone_from(&work);
             if !cycle.full {
                 for (family, handle) in self.record_families() {
                     family.for_each_marked(&mut |id| cycle.pinned.push(handle(id)));
@@ -267,7 +267,6 @@ impl Heap {
         let mut work = std::mem::take(&mut cycle.work);
         work.clear();
         self.mark_stack = work;
-        let finalization_jobs = self.prune_weak_entries(cycle.full, cycle.age);
-        finalization_jobs
+        self.prune_weak_entries(cycle.full, cycle.age)
     }
 }

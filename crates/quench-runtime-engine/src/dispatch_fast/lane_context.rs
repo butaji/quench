@@ -397,13 +397,13 @@ pub(crate) const fn numeric_row(ops: &[u16]) -> bool {
     use quench_runtime::staged::RowStep;
     let mut index = 0;
     while index < ops.len() {
-        if let Some(op) = quench_runtime::bytecode::Op::from_index(ops[index] as usize) {
-            if matches!(
+        if let Some(op) = quench_runtime::bytecode::Op::from_index(ops[index] as usize)
+            && matches!(
                 quench_runtime::staged::row_step(op),
                 RowStep::Number | RowStep::Arith | RowStep::Generic
-            ) {
-                return true;
-            }
+            )
+        {
+            return true;
         }
         index += 1;
     }

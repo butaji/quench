@@ -5,6 +5,8 @@ use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 mod ascii;
+mod escape;
+use escape::escape_regexp_string;
 mod steady;
 mod steady_ascii;
 mod steady_strings;
@@ -115,10 +117,12 @@ pub(super) struct ExecProofs {
 const EXEC_PROOFS: usize = 4;
 
 impl ExecProofs {
-    pub(super) const EMPTY: Self = Self {
-        entries: [const { std::cell::Cell::new(None) }; EXEC_PROOFS],
-        next: std::cell::Cell::new(0),
-    };
+    pub(super) fn empty() -> Self {
+        Self {
+            entries: [const { std::cell::Cell::new(None) }; EXEC_PROOFS],
+            next: std::cell::Cell::new(0),
+        }
+    }
 
     /// The proof for RegExps of `shape` whose cell still holds.
     #[inline(always)]
@@ -201,7 +205,7 @@ impl RegExpIntrinsics {
             prototype,
             legacy: LegacyStatics::EMPTY,
             result_template: None,
-            exec_proof: ExecProofs::EMPTY,
+            exec_proof: ExecProofs::empty(),
             builtin_exec: std::cell::Cell::new(None),
         }
     }
@@ -286,7 +290,7 @@ impl Vm {
             && self.regexp_builtin_layout_proof(receiver).is_some()
             && let Some(Cell::RegExp { meta, .. }) = self.heap.get(receiver)
         {
-            return Ok(JsString::from_str(&meta.flags.text()));
+            return Ok(JsString::from_text(&meta.flags.text()));
         }
         let atom = self.atom.runtime.regexp_flags;
         let value = self.get_property(p, receiver, atom)?;
@@ -327,69 +331,6 @@ pub(super) fn regexp_named_capture_ranges(
         }
     }
     groups
-}
-
-fn escape_regexp_string(input: &JsString) -> JsString {
-    let units = input.units();
-    let mut escaped = String::new();
-    let mut index = 0;
-    while let Some(unit) = units.get(index) {
-        if (HIGH_SURROGATE_START..=HIGH_SURROGATE_END).contains(&unit)
-            && units
-                .get(index + 1)
-                .is_some_and(|next| (LOW_SURROGATE_START..=LOW_SURROGATE_END).contains(&next))
-        {
-            let scalar = 0x1_0000
-                + ((u32::from(unit) - u32::from(HIGH_SURROGATE_START)) << 10)
-                + u32::from(units.at(index + 1))
-                - u32::from(LOW_SURROGATE_START);
-            if let Some(character) = char::from_u32(scalar) {
-                escape_regexp_character(&mut escaped, character, index == 0);
-            }
-            index += 2;
-        } else if (HIGH_SURROGATE_START..=LOW_SURROGATE_END).contains(&unit) {
-            escaped.push_str(&format!("\\u{unit:04x}"));
-            index += 1;
-        } else {
-            if let Some(character) = char::from_u32(u32::from(unit)) {
-                escape_regexp_character(&mut escaped, character, index == 0);
-            }
-            index += 1;
-        }
-    }
-    JsString::from(escaped)
-}
-
-fn escape_regexp_character(output: &mut String, character: char, first: bool) {
-    if first && character.is_ascii_alphanumeric() {
-        output.push_str(&format!("\\x{:02x}", u32::from(character)));
-    } else if let Some(escape) = regexp_escape_control(character) {
-        output.push_str(escape);
-    } else if "^$\\.*+?()[]{}|/".contains(character) {
-        output.push('\\');
-        output.push(character);
-    } else if ",-=<>#&!%:;@~'`\"".contains(character) || character == ' ' {
-        output.push_str(&format!("\\x{:02x}", u32::from(character)));
-    } else if character.is_control() || character.is_whitespace() || character == '\u{FEFF}' {
-        if u32::from(character) <= 0xFF {
-            output.push_str(&format!("\\x{:02x}", u32::from(character)));
-        } else {
-            output.push_str(&format!("\\u{:04x}", u32::from(character)));
-        }
-    } else {
-        output.push(character);
-    }
-}
-
-fn regexp_escape_control(character: char) -> Option<&'static str> {
-    match character {
-        '\n' => Some("\\n"),
-        '\r' => Some("\\r"),
-        '\t' => Some("\\t"),
-        '\u{000B}' => Some("\\v"),
-        '\u{000C}' => Some("\\f"),
-        _ => None,
-    }
 }
 
 /// A RegExp's flags (its [[OriginalFlags]]) as the set of letters they name. A valid flags

@@ -252,7 +252,6 @@ impl ProgramStore {
 }
 
 /// The module's import table: each slot with its value or its binding.
-
 fn write_module_imports(writer: &mut Writer, module_imports: &[(u16, ModuleImport)]) {
     writer.len(module_imports.len());
     for (slot, import) in module_imports {

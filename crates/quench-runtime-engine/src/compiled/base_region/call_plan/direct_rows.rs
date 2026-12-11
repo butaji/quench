@@ -1,6 +1,7 @@
 //! The direct rows of a call chain: the call record each one reads and the row that calls the callee by its entry.
 
 use super::*;
+use quench_runtime::vm::pinned::Pinned;
 
 /// The call record of a direct call of `facts` at `shape`, with its arguments' places and proven Numbers.
 fn direct_record(
@@ -8,12 +9,12 @@ fn direct_record(
     facts: &DirectFacts,
     arguments: [u8; PLACED_ARGUMENTS],
     proven_args: u64,
-) -> Box<CallRecord> {
+) -> Pinned<CallRecord> {
     // The callee's plain header: a native frame (NATIVE, as the u-jit's `push_native` writes it) of `argc`
     // arguments in the callee's function, which `native_frames::link_header` links by its descriptor.
     let packed =
         u64::from(facts.function) | PLAIN_FLAG | NATIVE_FLAG | ((shape.argc as u64) << ARGC_SHIFT);
-    Box::new(CallRecord {
+    Pinned::new(CallRecord {
         proven_args,
         callee: facts.callee,
         cell: facts.cell as u64,
@@ -41,7 +42,7 @@ pub(super) fn direct_part(
     facts: &DirectFacts,
     arguments: [u8; PLACED_ARGUMENTS],
     proven_args: u64,
-) -> Result<(CallPart, Box<CallRecord>), String> {
+) -> Result<(CallPart, Pinned<CallRecord>), String> {
     let record = direct_record(shape, facts, arguments, proven_args);
     let argc = u8::try_from(shape.argc).map_err(|e| e.to_string())?;
     let this = if facts.lexical {

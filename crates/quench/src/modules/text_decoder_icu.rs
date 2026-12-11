@@ -1,7 +1,7 @@
 //! ICU converters with Node's streaming, error and BOM lifecycle.
 //! Converter ownership stays in Rust; each successful open is closed exactly once.
 use std::{
-    ffi::{c_char, c_void, CString},
+    ffi::{CString, c_char, c_void},
     ptr,
 };
 type Callback = unsafe extern "C" fn(*const c_void, *mut c_void, *const c_char, i32, i32, *mut i32);
@@ -9,6 +9,8 @@ const UCNV_UTF8: i32 = 4;
 const UCNV_UTF16_BIG_ENDIAN: i32 = 5;
 const UCNV_UTF16_LITTLE_ENDIAN: i32 = 6;
 const MAX_UTF16_UNITS_PER_SCALAR: usize = 2;
+/// The UTF-16 byte-order mark that Node drops from the start of a stream.
+const BYTE_ORDER_MARK: u16 = 0xfeff;
 extern "C" {
     #[link_name = concat!("ucnv_open_", env!("QUENCH_ICU_MAJOR"))]
     fn open(name: *const c_char, status: *mut i32) -> *mut c_void;
@@ -88,36 +90,10 @@ pub(crate) struct Converter {
 impl Converter {
     pub(crate) fn new(name: &str, fatal: bool, ignore_bom: bool) -> Result<Self, ()> {
         let raw = Handle::open(name).map_err(|_| ())?;
-        let mut status = 0;
         if fatal {
-            // SAFETY: the converter is live; the ICU STOP callback has the
-            // declared ABI and needs no context or previous callback outputs.
-            unsafe {
-                callback(
-                    raw.as_ptr(),
-                    Some(stop),
-                    ptr::null(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    &mut status,
-                )
-            };
-            if status > 0 {
-                return Err(());
-            }
+            set_stop_callback(&raw)?;
         }
-        // SAFETY: the uniquely owned converter is live for both queries.
-        let minimum = unsafe { min_char_size(raw.as_ptr()) };
-        if minimum <= 0 {
-            return Err(());
-        }
-        let bytes = vec![b'?'; minimum as usize];
-        status = 0;
-        // SAFETY: the substitution buffer covers ICU's checked minimum width.
-        unsafe { substitute(raw.as_ptr(), bytes.as_ptr().cast(), minimum, &mut status) };
-        if status > 0 {
-            return Err(());
-        }
+        let minimum = substitution_width(&raw)?;
         // SAFETY: converter type is an ICU enum returned for this live handle.
         let unicode = matches!(
             unsafe { kind(raw.as_ptr()) },
@@ -125,7 +101,7 @@ impl Converter {
         );
         Ok(Self {
             raw,
-            minimum: minimum as usize,
+            minimum,
             unicode,
             ignore_bom,
             bom_seen: false,
@@ -143,20 +119,22 @@ impl Converter {
         result
     }
 
-    fn decode_chunk(&mut self, bytes: &[u8], flush: bool) -> Result<Vec<u16>, ()> {
+    /// Units ICU still holds from earlier input; only a flush asks for them.
+    fn pending_units(&self, flush: bool) -> Result<usize, ()> {
+        if !flush {
+            return Ok(0);
+        }
         let mut status = 0;
-        let pending = if flush {
-            usize::try_from(unsafe { pending(self.raw.as_ptr(), &mut status) }).map_err(|_| ())?
-        } else {
-            0
-        };
+        let pending =
+            usize::try_from(unsafe { pending(self.raw.as_ptr(), &mut status) }).map_err(|_| ())?;
         if status > 0 {
             return Err(());
         }
-        let limit = MAX_UTF16_UNITS_PER_SCALAR
-            .checked_mul(self.minimum)
-            .and_then(|n| n.checked_mul(bytes.len().max(pending)))
-            .ok_or(())?;
+        Ok(pending)
+    }
+
+    /// One `ucnv_toUnicode` pass into a buffer of `limit` units.
+    fn convert_units(&self, bytes: &[u8], flush: bool, limit: usize) -> Result<Vec<u16>, ()> {
         let mut output = vec![0_u16; limit];
         let mut empty = [0_u16; 1];
         let begin = if limit == 0 {
@@ -166,7 +144,7 @@ impl Converter {
         };
         let mut target = begin;
         let mut source = bytes.as_ptr().cast();
-        status = 0;
+        let mut status = 0;
         unsafe {
             to_unicode(
                 self.raw.as_ptr(),
@@ -179,25 +157,76 @@ impl Converter {
                 &mut status,
             )
         };
+        if status > 0 {
+            return Err(());
+        }
+        let written = unsafe { target.offset_from(begin) };
+        if written < 0 || written as usize > limit {
+            return Err(());
+        }
+        output.truncate(written as usize);
+        Ok(output)
+    }
 
-        if status <= 0 {
-            let written = unsafe { target.offset_from(begin) };
-            if written < 0 || written as usize > limit {
-                Err(())
-            } else {
-                output.truncate(written as usize);
-                if !output.is_empty() && self.unicode && !self.ignore_bom && !self.bom_seen {
-                    self.bom_seen = true;
-                    if output[0] == 0xfeff {
-                        output.remove(0);
-                    }
-                }
-                Ok(output)
+    /// Node drops a leading byte-order mark once per stream, for Unicode encodings.
+    fn strip_bom(&mut self, output: &mut Vec<u16>) {
+        if !output.is_empty() && self.unicode && !self.ignore_bom && !self.bom_seen {
+            self.bom_seen = true;
+            if output[0] == BYTE_ORDER_MARK {
+                output.remove(0);
             }
-        } else {
-            Err(())
         }
     }
+
+    fn decode_chunk(&mut self, bytes: &[u8], flush: bool) -> Result<Vec<u16>, ()> {
+        let pending = self.pending_units(flush)?;
+        let limit = MAX_UTF16_UNITS_PER_SCALAR
+            .checked_mul(self.minimum)
+            .and_then(|n| n.checked_mul(bytes.len().max(pending)))
+            .ok_or(())?;
+        let mut output = self.convert_units(bytes, flush, limit)?;
+        self.strip_bom(&mut output);
+        Ok(output)
+    }
+}
+
+/// Makes ICU's STOP callback the converter's error policy, for fatal decoding.
+fn set_stop_callback(raw: &Handle) -> Result<(), ()> {
+    let mut status = 0;
+    // SAFETY: the converter is live; the ICU STOP callback has the
+    // declared ABI and needs no context or previous callback outputs.
+    unsafe {
+        callback(
+            raw.as_ptr(),
+            Some(stop),
+            ptr::null(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut status,
+        )
+    };
+    if status > 0 {
+        return Err(());
+    }
+    Ok(())
+}
+
+/// The substitution width of the converter: its minimum character size, filled
+/// with the substitution character.
+fn substitution_width(raw: &Handle) -> Result<usize, ()> {
+    // SAFETY: the uniquely owned converter is live for both queries.
+    let minimum = unsafe { min_char_size(raw.as_ptr()) };
+    if minimum <= 0 {
+        return Err(());
+    }
+    let bytes = vec![b'?'; minimum as usize];
+    let mut status = 0;
+    // SAFETY: the substitution buffer covers ICU's checked minimum width.
+    unsafe { substitute(raw.as_ptr(), bytes.as_ptr().cast(), minimum, &mut status) };
+    if status > 0 {
+        return Err(());
+    }
+    Ok(minimum as usize)
 }
 
 /// A complete conversion uses the same converter configuration as streaming.
@@ -221,6 +250,8 @@ const FORMAT: i8 = 16;
 const AMBIGUOUS: i32 = 1;
 const FULLWIDTH: i32 = 3;
 const WIDE: i32 = 5;
+/// Columns that a wide or fullwidth code point occupies.
+const WIDE_CHARACTER_COLUMNS: u32 = 2;
 extern "C" {
     #[link_name = concat!("u_getIntPropertyValue_", env!("QUENCH_ICU_MAJOR"))]
     fn property(codepoint: i32, property: i32) -> i32;
@@ -230,37 +261,54 @@ extern "C" {
     fn category(codepoint: i32) -> i8;
 }
 
+/// The properties of one code point that determine its terminal width.
+struct CodepointProps {
+    east_asian: i32,
+    emoji: bool,
+    modifier: bool,
+    category: i8,
+}
+
+fn codepoint_props(codepoint: u32) -> CodepointProps {
+    // SAFETY: the public ICU property APIs accept every Unicode code point,
+    // including surrogate values, and all property selectors are uchar.h enums.
+    unsafe {
+        CodepointProps {
+            east_asian: property(codepoint as i32, EAST_ASIAN_WIDTH),
+            emoji: binary_property(codepoint as i32, EMOJI_PRESENTATION) != 0,
+            modifier: binary_property(codepoint as i32, EMOJI_MODIFIER) != 0,
+            category: category(codepoint as i32),
+        }
+    }
+}
+
+/// Columns that one code point occupies.
+fn column_width(props: &CodepointProps, codepoint: u32, ambiguous: bool) -> u32 {
+    match props.east_asian {
+        FULLWIDTH | WIDE => WIDE_CHARACTER_COLUMNS,
+        AMBIGUOUS if ambiguous => WIDE_CHARACTER_COLUMNS,
+        0 | AMBIGUOUS if props.emoji => WIDE_CHARACTER_COLUMNS,
+        _ if codepoint != SOFT_HYPHEN
+            && (matches!(
+                props.category,
+                NONSPACING_MARK | ENCLOSING_MARK | CONTROL | FORMAT
+            ) || props.modifier) =>
+        {
+            0
+        }
+        _ => 1,
+    }
+}
+
 pub(crate) fn string_width(units: &[u16], ambiguous: bool, expand_emoji: bool) -> u32 {
     let mut previous = 0;
     let mut width = 0;
     // Lone surrogates remain code points, as in ICU's U16_NEXT macro.
     for decoded in char::decode_utf16(units.iter().copied()) {
         let codepoint = decoded.map_or_else(|e| u32::from(e.unpaired_surrogate()), u32::from);
-        // SAFETY: the public ICU property APIs accept every Unicode code point,
-        // including surrogate values, and all property selectors are uchar.h enums.
-        let (east_asian, emoji, modifier, category) = unsafe {
-            (
-                property(codepoint as i32, EAST_ASIAN_WIDTH),
-                binary_property(codepoint as i32, EMOJI_PRESENTATION) != 0,
-                binary_property(codepoint as i32, EMOJI_MODIFIER) != 0,
-                category(codepoint as i32),
-            )
-        };
-        if expand_emoji || previous != ZERO_WIDTH_JOINER || !(emoji || modifier) {
-            width += match east_asian {
-                FULLWIDTH | WIDE => 2,
-                AMBIGUOUS if ambiguous => 2,
-                0 | AMBIGUOUS if emoji => 2,
-                _ if codepoint != SOFT_HYPHEN
-                    && (matches!(
-                        category,
-                        NONSPACING_MARK | ENCLOSING_MARK | CONTROL | FORMAT
-                    ) || modifier) =>
-                {
-                    0
-                }
-                _ => 1,
-            };
+        let props = codepoint_props(codepoint);
+        if expand_emoji || previous != ZERO_WIDTH_JOINER || !(props.emoji || props.modifier) {
+            width += column_width(&props, codepoint, ambiguous);
         }
         previous = codepoint;
     }
@@ -308,87 +356,91 @@ pub(crate) fn status_name(status: i32) -> String {
         .into_owned()
 }
 
-pub(crate) fn transcode(bytes: &[u8], from: &str, to: &str) -> Result<Vec<u8>, i32> {
-    let encoding = |name| match name {
-        "ascii" => Some("us-ascii"),
-        "latin1" => Some("iso8859-1"),
-        "utf8" => Some("utf-8"),
-        "utf16le" => Some("utf16le"),
-        _ => None,
-    };
-    let from_name = encoding(from).ok_or(ILLEGAL_ARGUMENT)?;
-    let to_name = encoding(to).ok_or(ILLEGAL_ARGUMENT)?;
-    if matches!(from, "ascii" | "latin1") && to == "utf16le" {
-        // Node's SIMD Latin-1 path preserves all eight bits even for ASCII input.
-        return Ok(bytes.iter().flat_map(|b| [*b, 0]).collect());
+/// The UTF-16LE code units of a byte buffer; a trailing odd byte is dropped.
+fn utf16le_units(bytes: &[u8]) -> Vec<u16> {
+    bytes
+        .as_chunks::<{ std::mem::size_of::<u16>() }>()
+        .0
+        .iter()
+        .map(|b| u16::from_le_bytes(*b))
+        .collect()
+}
+
+fn utf8_to_utf16le(bytes: &[u8]) -> Result<Vec<u8>, i32> {
+    let text = std::str::from_utf8(bytes).map_err(|_| INVALID_CHARACTER)?;
+    if text.is_empty() {
+        return Err(INVALID_CHARACTER);
     }
-    if from == "utf8" && to == "utf16le" {
-        let text = std::str::from_utf8(bytes).map_err(|_| INVALID_CHARACTER)?;
-        if text.is_empty() {
-            return Err(INVALID_CHARACTER);
-        }
-        return Ok(text.encode_utf16().flat_map(u16::to_le_bytes).collect());
+    Ok(text.encode_utf16().flat_map(u16::to_le_bytes).collect())
+}
+
+fn utf16le_to_utf8(bytes: &[u8]) -> Result<Vec<u8>, i32> {
+    let text = String::from_utf16(&utf16le_units(bytes)).map_err(|_| INVALID_CHARACTER)?;
+    if text.is_empty() {
+        return Err(INVALID_CHARACTER);
     }
-    if from == "utf16le" && to == "utf8" {
-        let units = bytes
-            .as_chunks::<{ std::mem::size_of::<u16>() }>()
-            .0
-            .iter()
-            .map(|b| u16::from_le_bytes(*b))
-            .collect::<Vec<_>>();
-        let text = String::from_utf16(&units).map_err(|_| INVALID_CHARACTER)?;
-        if text.is_empty() {
-            return Err(INVALID_CHARACTER);
-        }
-        return Ok(text.into_bytes());
-    }
-    let target_converter = Converter::new(to_name, false, true).map_err(|_| ILLEGAL_ARGUMENT)?;
+    Ok(text.into_bytes())
+}
+
+/// Encodes UTF-16LE code units through ICU's `ucnv_fromUChars`.
+fn utf16le_to_converter(to: &Converter, bytes: &[u8]) -> Result<Vec<u8>, i32> {
+    let units = utf16le_units(bytes);
+    let length = i32::try_from(units.len()).map_err(|_| ILLEGAL_ARGUMENT)?;
+    let mut output = vec![0_u8; units.len()];
     let mut status = 0;
-    if from == "utf16le" && to != "utf16le" {
-        let units = bytes
-            .as_chunks::<{ std::mem::size_of::<u16>() }>()
-            .0
-            .iter()
-            .map(|b| u16::from_le_bytes(*b))
-            .collect::<Vec<_>>();
-        let length = i32::try_from(units.len()).map_err(|_| ILLEGAL_ARGUMENT)?;
-        let mut output = vec![0_u8; units.len()];
-        // SAFETY: all buffers cover the checked lengths; the uniquely owned
-        // destination converter remains live for the complete conversion.
-        let written = unsafe {
-            from_units(
-                target_converter.raw.as_ptr(),
-                output.as_mut_ptr().cast(),
-                length,
-                units.as_ptr(),
-                length,
-                &mut status,
-            )
-        };
-        if status > 0 {
-            return Err(status);
-        }
-        output.truncate(written as usize);
-        return Ok(output);
+    // SAFETY: all buffers cover the checked lengths; the uniquely owned
+    // destination converter remains live for the complete conversion.
+    let written = unsafe {
+        from_units(
+            to.raw.as_ptr(),
+            output.as_mut_ptr().cast(),
+            length,
+            units.as_ptr(),
+            length,
+            &mut status,
+        )
+    };
+    if status > 0 {
+        return Err(status);
     }
+    output.truncate(written as usize);
+    Ok(output)
+}
+
+/// Converts through ICU's `ucnv_convertEx`, with the source opened by name.
+fn convert_through_icu(to: &Converter, from_name: &str, bytes: &[u8]) -> Result<Vec<u8>, i32> {
     // Node leaves the source converter at ICU's default substitution policy.
     let source_converter = Handle::open(from_name)?;
     // SAFETY: the target converter is live; ICU's maximum width is positive.
-    let maximum = unsafe { max_char_size(target_converter.raw.as_ptr()) };
+    let maximum = unsafe { max_char_size(to.raw.as_ptr()) };
     let capacity = bytes
         .len()
         .checked_mul(maximum as usize)
         .ok_or(ILLEGAL_ARGUMENT)?;
     let mut output = vec![0_u8; capacity.max(1)];
+    let written = convert_into(to, &source_converter, bytes, &mut output, capacity)?;
+    output.truncate(written);
+    Ok(output)
+}
+
+/// Runs one ICU `convert_ex` into `output`, whose first `capacity` bytes are the target bound.
+/// Returns the number of bytes written.
+fn convert_into(
+    to: &Converter,
+    source_converter: &Handle,
+    bytes: &[u8],
+    output: &mut [u8],
+    capacity: usize,
+) -> Result<usize, i32> {
     let begin = output.as_mut_ptr().cast::<c_char>();
     let mut target = begin;
     let mut source = bytes.as_ptr().cast();
-    status = 0;
+    let mut status = 0;
     // SAFETY: both converters are uniquely owned, all bounds refer to live
     // allocations, and null pivot pointers request ICU's internal pivot buffer.
     unsafe {
         convert_ex(
-            target_converter.raw.as_ptr(),
+            to.raw.as_ptr(),
             source_converter.as_ptr(),
             &mut target,
             begin.add(capacity),
@@ -407,7 +459,40 @@ pub(crate) fn transcode(bytes: &[u8], from: &str, to: &str) -> Result<Vec<u8>, i
         return Err(status);
     }
     // SAFETY: successful ICU conversion leaves target within this allocation.
-    let written = unsafe { target.offset_from(begin) } as usize;
-    output.truncate(written);
-    Ok(output)
+    Ok(unsafe { target.offset_from(begin) } as usize)
+}
+
+/// Conversions Node performs without ICU; `None` when ICU is needed.
+fn native_transcode(bytes: &[u8], from: &str, to: &str) -> Option<Result<Vec<u8>, i32>> {
+    match (from, to) {
+        // Node's SIMD Latin-1 path preserves all eight bits even for ASCII input.
+        ("ascii" | "latin1", "utf16le") => Some(Ok(bytes.iter().flat_map(|b| [*b, 0]).collect())),
+        ("utf8", "utf16le") => Some(utf8_to_utf16le(bytes)),
+        ("utf16le", "utf8") => Some(utf16le_to_utf8(bytes)),
+        _ => None,
+    }
+}
+
+/// The ICU converter name of a Node encoding.
+fn icu_name(encoding: &str) -> Option<&'static str> {
+    match encoding {
+        "ascii" => Some("us-ascii"),
+        "latin1" => Some("iso8859-1"),
+        "utf8" => Some("utf-8"),
+        "utf16le" => Some("utf16le"),
+        _ => None,
+    }
+}
+
+pub(crate) fn transcode(bytes: &[u8], from: &str, to: &str) -> Result<Vec<u8>, i32> {
+    let from_name = icu_name(from).ok_or(ILLEGAL_ARGUMENT)?;
+    let to_name = icu_name(to).ok_or(ILLEGAL_ARGUMENT)?;
+    if let Some(result) = native_transcode(bytes, from, to) {
+        return result;
+    }
+    let target_converter = Converter::new(to_name, false, true).map_err(|_| ILLEGAL_ARGUMENT)?;
+    if from == "utf16le" && to != "utf16le" {
+        return utf16le_to_converter(&target_converter, bytes);
+    }
+    convert_through_icu(&target_converter, from_name, bytes)
 }

@@ -113,9 +113,27 @@ mod platform {
         _: &[RootId],
     ) -> Result<RootId, RootedError> {
         let state = node_state(context);
-        if let Some(stream) = state.borrow().stdin.stream {
+        if let Some(stream) = state.borrow().modules.stdin.stream {
             return Ok(stream);
         }
+        let stream = stdin_stream(context)?;
+        let pump = context.host_function_with_data(
+            crate::host::shared_vm::operation!("processStdinPump"),
+            stream,
+        )?;
+        let stream = context.retain(stream)?;
+        let pump = context.retain(pump)?;
+        state.borrow_mut().modules.stdin = State {
+            stream: Some(stream),
+            pump: Some(pump),
+            referenced: true,
+            ..State::default()
+        };
+        Ok(stream)
+    }
+
+    /// The `Readable` over descriptor 0, with its pause and ref/unref overridden.
+    fn stdin_stream(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
         let module = crate::host::shared_vm::commonjs::stream_module(context)?;
         let key = context.string_rooted("Readable");
         let readable = context.get_property_rooted(module, key)?;
@@ -143,18 +161,6 @@ mod platform {
             )?;
             set(context, stream, name, function)?;
         }
-        let pump = context.host_function_with_data(
-            crate::host::shared_vm::operation!("processStdinPump"),
-            stream,
-        )?;
-        let stream = context.retain(stream)?;
-        let pump = context.retain(pump)?;
-        state.borrow_mut().stdin = State {
-            stream: Some(stream),
-            pump: Some(pump),
-            referenced: true,
-            ..State::default()
-        };
         Ok(stream)
     }
 
@@ -166,8 +172,8 @@ mod platform {
         {
             let shared = node_state(context);
             let mut state = shared.borrow_mut();
-            if matches!(state.stdin.phase, Stdin::Idle) {
-                state.stdin.phase = Stdin::Wanted;
+            if matches!(state.modules.stdin.phase, Stdin::Idle) {
+                state.modules.stdin.phase = Stdin::Wanted;
             }
         }
         Ok(context.undefined())
@@ -181,8 +187,8 @@ mod platform {
         {
             let shared = node_state(context);
             let mut state = shared.borrow_mut();
-            if matches!(state.stdin.phase, Stdin::Wanted) {
-                state.stdin.phase = Stdin::Idle;
+            if matches!(state.modules.stdin.phase, Stdin::Wanted) {
+                state.modules.stdin.phase = Stdin::Idle;
             }
         }
         let operation = context.host_function_data()?;
@@ -196,7 +202,7 @@ mod platform {
     ) -> Result<RootId, RootedError> {
         let data = context.host_function_data()?;
         let referenced = context.truthy_rooted(data)?;
-        node_state(context).borrow_mut().stdin.referenced = referenced;
+        node_state(context).borrow_mut().modules.stdin.referenced = referenced;
         Ok(receiver)
     }
 
@@ -208,7 +214,7 @@ mod platform {
         {
             let shared = node_state(context);
             let mut state = shared.borrow_mut();
-            state.stdin.phase = Stdin::Ended;
+            state.modules.stdin.phase = Stdin::Ended;
         }
         let undefined = context.undefined();
         let error = args.first().copied().unwrap_or(undefined);
@@ -269,10 +275,10 @@ mod platform {
         let state = runtime.host_mut().shared_state();
         let callback = {
             let state = state.borrow();
-            if !matches!(state.stdin.phase, Stdin::Wanted) {
+            if !matches!(state.modules.stdin.phase, Stdin::Wanted) {
                 return Ok(false);
             }
-            state.stdin.pump
+            state.modules.stdin.pump
         };
         let Some(callback) = callback else {
             return Ok(false);
@@ -285,7 +291,7 @@ mod platform {
         let Some(pending) = read_stdin_chunk() else {
             return Ok(false);
         };
-        state.borrow_mut().stdin.phase = Stdin::InFlight(pending);
+        state.borrow_mut().modules.stdin.phase = Stdin::InFlight(pending);
         let callback = runtime.root(
             runtime
                 .rooted_value(callback)
@@ -308,10 +314,10 @@ mod platform {
     ) -> Result<std::io::Result<Vec<u8>>, RootedError> {
         let shared = node_state(context);
         let mut state = shared.borrow_mut();
-        match std::mem::replace(&mut state.stdin.phase, Stdin::Idle) {
+        match std::mem::replace(&mut state.modules.stdin.phase, Stdin::Idle) {
             Stdin::InFlight(pending) => Ok(pending),
             other => {
-                state.stdin.phase = other;
+                state.modules.stdin.phase = other;
                 Err(RootedError::host("stdin completion has no pending input"))
             }
         }
@@ -326,55 +332,69 @@ mod platform {
         let key = context.string_rooted("destroyed");
         let destroyed = context.get_property_rooted(stream, key)?;
         if context.truthy_rooted(destroyed)? {
-            node_state(context).borrow_mut().stdin.phase = Stdin::Ended;
+            node_state(context).borrow_mut().modules.stdin.phase = Stdin::Ended;
             return Ok(context.undefined());
         }
         let pending = take_in_flight(context)?;
-        let bytes = match pending {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                node_state(context).borrow_mut().stdin.phase = Stdin::Ended;
-                let code = error.raw_os_error().map(|errno| {
-                    super::super::util_system_error_shared_vm::system_error_name(-f64::from(errno))
-                });
-                let message = code
-                    .as_ref()
-                    .map_or_else(|| error.to_string(), |code| format!("read {code}"));
-                let exception = context.error_rooted(&message)?;
-                if let Some(code) = code {
-                    let value = context.string_rooted(&code);
-                    set(context, exception, "code", value)?;
-                    let value = context.number(-f64::from(error.raw_os_error().unwrap()));
-                    set(context, exception, "errno", value)?;
-                    let value = context.string_rooted("read");
-                    set(context, exception, "syscall", value)?;
-                }
-                let key = context.string_rooted("destroy");
-                let destroy = context.get_property_rooted(stream, key)?;
-                context.call_rooted(destroy, stream, &[exception])?;
-                return Ok(context.undefined());
+        match pending {
+            Ok(bytes) => {
+                let value = chunk_value(context, bytes)?;
+                let key = context.string_rooted("push");
+                let push = context.get_property_rooted(stream, key)?;
+                context.call_rooted(push, stream, &[value])?;
             }
-        };
-        let value = if bytes.is_empty() {
-            node_state(context).borrow_mut().stdin.phase = Stdin::Ended;
-            context.null()
-        } else {
-            // One copy of the bytes, in a Uint8Array's store, which `Buffer.from(arrayBuffer)`
-            // shares: no array of numbers, one element per byte.
-            let view = context.uint8_array_from_rooted(bytes)?;
-            let key = context.string_rooted("buffer");
-            let store = context.get_property_rooted(view, key)?;
-            let buffer = crate::host::shared_vm::commonjs::buffer_module(context)?;
-            let key = context.string_rooted("Buffer");
-            let buffer = context.get_property_rooted(buffer, key)?;
-            let key = context.string_rooted("from");
-            let from = context.get_property_rooted(buffer, key)?;
-            context.call_rooted(from, buffer, &[store])?
-        };
-        let key = context.string_rooted("push");
-        let push = context.get_property_rooted(stream, key)?;
-        context.call_rooted(push, stream, &[value])?;
+            Err(error) => {
+                node_state(context).borrow_mut().modules.stdin.phase = Stdin::Ended;
+                destroy_with_read_error(context, stream, &error)?;
+            }
+        }
         Ok(context.undefined())
+    }
+
+    /// The bytes as the chunk pushed downstream; an empty read is end of input (`null`).
+    fn chunk_value(context: &mut NativeContext<'_>, bytes: Vec<u8>) -> Result<RootId, RootedError> {
+        if bytes.is_empty() {
+            node_state(context).borrow_mut().modules.stdin.phase = Stdin::Ended;
+            return Ok(context.null());
+        }
+        // One copy of the bytes, in a Uint8Array's store, which `Buffer.from(arrayBuffer)`
+        // shares: no array of numbers, one element per byte.
+        let view = context.uint8_array_from_rooted(bytes)?;
+        let key = context.string_rooted("buffer");
+        let store = context.get_property_rooted(view, key)?;
+        let buffer = crate::host::shared_vm::commonjs::buffer_module(context)?;
+        let key = context.string_rooted("Buffer");
+        let buffer = context.get_property_rooted(buffer, key)?;
+        let key = context.string_rooted("from");
+        let from = context.get_property_rooted(buffer, key)?;
+        context.call_rooted(from, buffer, &[store])
+    }
+
+    /// A failed read destroys the stream with a `read <code>` error carrying the errno.
+    fn destroy_with_read_error(
+        context: &mut NativeContext<'_>,
+        stream: RootId,
+        error: &std::io::Error,
+    ) -> Result<(), RootedError> {
+        let code = error.raw_os_error().map(|errno| {
+            super::super::util_system_error_shared_vm::system_error_name(-f64::from(errno))
+        });
+        let message = code
+            .as_ref()
+            .map_or_else(|| error.to_string(), |code| format!("read {code}"));
+        let exception = context.error_rooted(&message)?;
+        if let Some(code) = code {
+            let value = context.string_rooted(&code);
+            set(context, exception, "code", value)?;
+            let value = context.number(-f64::from(error.raw_os_error().unwrap()));
+            set(context, exception, "errno", value)?;
+            let value = context.string_rooted("read");
+            set(context, exception, "syscall", value)?;
+        }
+        let key = context.string_rooted("destroy");
+        let destroy = context.get_property_rooted(stream, key)?;
+        context.call_rooted(destroy, stream, &[exception])?;
+        Ok(())
     }
 
     fn set(

@@ -7,9 +7,8 @@ impl Engine {
         source: &str,
         module_name: &str,
     ) -> Option<StaticModuleOutcome> {
-        source_routes::routes().map_or(None, |routes| {
-            (routes.static_module_outcome)(source, module_name)
-        })
+        source_routes::routes()
+            .and_then(|routes| (routes.static_module_outcome)(source, module_name))
     }
 
     pub(crate) fn static_module_outcome_source(

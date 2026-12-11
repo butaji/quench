@@ -86,7 +86,7 @@ pub(crate) type NodeOp = KernelOp<u8, u8>;
 impl<B, I> KernelOp<B, I> {
     /// Whether the node is an operator over its two operands (arithmetic, bitwise or a
     /// relation), as opposed to a load or an affine column.
-    pub(crate) fn is_operator(self) -> bool {
+    pub(crate) fn is_operator(&self) -> bool {
         matches!(self, Self::Number(_))
     }
 

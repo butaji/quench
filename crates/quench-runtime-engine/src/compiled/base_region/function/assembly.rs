@@ -2,6 +2,7 @@
 //! (`place_rows`), and the body they make (`body_of`).
 
 use super::*;
+use quench_runtime::vm::pinned::Pinned;
 
 /// The proved rows a body places: the decoded rows with their kinds and reprs, the rows its span reaches, the kernel
 /// heads, and the scratch register the rows write past the function's own.
@@ -37,7 +38,7 @@ struct Placed {
     exits: usize,
     loops: bool,
     covered: usize,
-    records: Vec<Box<CallRecord>>,
+    records: Vec<Pinned<CallRecord>>,
 }
 
 /// The body of a stitched region or function: its rows proved and placed, and the body they make.

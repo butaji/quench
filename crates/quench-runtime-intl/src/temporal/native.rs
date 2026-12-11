@@ -227,7 +227,7 @@ impl Vm {
         } else {
             format_duration(&fields)
         };
-        Ok(self.allocate_string(JsString::from_str(&text)))
+        Ok(self.allocate_string(JsString::from_text(&text)))
     }
 
     pub(super) fn temporal_duration_to_locale_string(

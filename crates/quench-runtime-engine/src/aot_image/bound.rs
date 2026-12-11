@@ -18,6 +18,7 @@ use crate::compiled::{DirectCallee, tier_policy::POLYMORPHISM};
 use crate::ext_traits::*;
 use quench_bjit::call_record::CallRecord;
 use quench_runtime::folded_roots::RootedCode;
+use quench_runtime::vm::pinned::Pinned;
 use std::cell::{Cell, RefCell, UnsafeCell};
 use std::rc::Rc;
 
@@ -168,8 +169,11 @@ impl BoundCalls {
 
 /// Holds `direct` in a site's descriptors, and returns it where it now lives: the box's contents do not move
 /// when the vector grows, so the descriptor address stays valid.
-fn push_direct(held: &mut Vec<Box<DirectCallee>>, direct: DirectCallee) -> Option<&DirectCallee> {
-    held.push(Box::new(direct));
+fn push_direct(
+    held: &mut Vec<Pinned<DirectCallee>>,
+    direct: DirectCallee,
+) -> Option<&DirectCallee> {
+    held.push(Pinned::new(direct));
     Some(&**held.last()?)
 }
 

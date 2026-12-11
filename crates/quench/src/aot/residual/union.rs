@@ -5,11 +5,18 @@
 //! call picks its callee by the object's class word among direct calls: no lookup, no cache, no
 //! miss path. A class whose objects flow into a union carries its class in its first word
 //! (`tagged`); the rest keep their layout.
-use super::heap::{Facts, FIELD_BYTES};
-use super::kinds::{register, Analysis, Context, FunctionKinds, Val};
+use super::heap::{FIELD_BYTES, Facts};
+use super::kinds::{Analysis, Context, FunctionKinds, Val, register};
+use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{FieldBase, FieldLookup, Register, WideInstruction};
 use quench_runtime::staged::meaning_residual::is_get_field_opcode;
 use quench_runtime::vm::native_rows::object_prototype_has;
+#[path = "union/align.rs"]
+mod align;
+pub(super) use align::*;
+#[path = "union/arrays.rs"]
+mod arrays;
+pub(super) use arrays::*;
 
 /// What a method call on a union does for one receiver class: calls the class's closure (`Call`), or throws the
 /// TypeError of calling the `undefined` its read gives a class with no method (`Throws`).
@@ -133,8 +140,8 @@ fn no_field_on_chain(facts: &Facts, class: u32, atom: u32) -> bool {
 pub(super) fn store_field(facts: &mut Facts, classes: &[u32], atom: u32, value: &Val) {
     let joined = classes
         .iter()
-        .filter_map(|class| facts.field(*class, atom).map(|(_, kind)| kind.clone()))
-        .fold(value.clone(), |joined, kind| joined.join(&kind));
+        .filter_map(|class| facts.field(*class, atom).map(|(_, kind)| *kind))
+        .fold(*value, |joined, kind| joined.join(&kind));
     for class in classes {
         facts.store_field(*class, atom, &joined);
     }
@@ -163,12 +170,17 @@ pub(super) fn targets(
     classes
         .get()
         .iter()
-        .map(|class| match (own_closure(cx.facts, *class, atom), cx.facts.method(*class, atom)) {
-            (Some(function), _) | (None, Some(&Val::Closure(function))) => {
-                Ok(Target::Call(*class, function))
+        .map(|class| {
+            match (
+                own_closure(cx.facts, *class, atom),
+                cx.facts.method(*class, atom),
+            ) {
+                (Some(function), _) | (None, Some(&Val::Closure(function))) => {
+                    Ok(Target::Call(*class, function))
+                }
+                (None, None) => Ok(Target::Throws(*class)),
+                _ => Err("a union's method that is no one closure".into()),
             }
-            (None, None) => Ok(Target::Throws(*class)),
-            _ => Err("a union's method that is no one closure".into()),
         })
         .collect()
 }
@@ -191,7 +203,7 @@ pub(super) fn thrown_by(cx: &Context<'_>, functions: &[u32]) -> Val {
             .functions
             .get(*function as usize)
             .and_then(Option::as_ref)
-            .map_or(Val::Unset, |kinds| kinds.throws.clone());
+            .map_or(Val::Unset, |kinds| kinds.throws);
         thrown.join(&throws)
     })
 }
@@ -225,7 +237,7 @@ fn read_by_call(code: &[WideInstruction], pc: usize, call: WideInstruction, atom
     let entered = jump_targets(code);
     let (callee, receiver) = (call.register_b(), call.register_c());
     let mut at = pc;
-    while at > 0 && !entered[at] {
+    while at > 0 && !entered.contains(at) {
         at -= 1;
         let read = code[at];
         if read.written_registers().any(|written| written == callee) {
@@ -248,9 +260,9 @@ fn read_by_call(code: &[WideInstruction], pc: usize, call: WideInstruction, atom
 
 /// Whether registers `a` and `b` hold one value at `pc`: the straight run before it copies one into the other (a
 /// register copy), and nothing in the run writes either after the copy.
-fn copies(code: &[WideInstruction], entered: &[bool], pc: usize, a: Register, b: Register) -> bool {
+fn copies(code: &[WideInstruction], entered: &BitSet, pc: usize, a: Register, b: Register) -> bool {
     let mut at = pc;
-    while at > 0 && !entered[at] {
+    while at > 0 && !entered.contains(at) {
         at -= 1;
         let step = code[at];
         // A register copy (the catalog's register-copy column) of one into the other.
@@ -271,12 +283,12 @@ fn copies(code: &[WideInstruction], entered: &[bool], pc: usize, a: Register, b:
 }
 
 /// Which instructions a jump reaches other than by falling through.
-fn jump_targets(code: &[WideInstruction]) -> Vec<bool> {
-    let mut entered = vec![false; code.len() + 1];
+fn jump_targets(code: &[WideInstruction]) -> BitSet {
+    let mut entered = BitSet::new(code.len() + 1);
     for (at, instruction) in code.iter().enumerate() {
         quench_runtime::bytecode::for_each_instruction_successor(at, *instruction, |next| {
             if next != at + 1 && next < entered.len() {
-                entered[next] = true
+                entered.insert(next);
             }
         });
     }
@@ -309,7 +321,7 @@ pub(super) fn call(
             .functions
             .get(function as usize)
             .and_then(Option::as_ref)
-            .map_or(Val::Unset, |kinds| kinds.returns.clone());
+            .map_or(Val::Unset, |kinds| kinds.returns);
         returns = returns.join(&known);
     }
     Ok(returns)
@@ -332,123 +344,6 @@ pub(super) fn masked_element(cx: &Context<'_>, site: (u32, u32), mask: u32) -> R
     alike(&elements, &kind)
         .then_some(kind)
         .ok_or_else(|| "array elements held unlike".into())
-}
-
-/// Whether each of `parts` is held as `whole` is: its numeric rank, or a pointer (`undefined` among maybe-`undefined`
-/// objects their 0).
-pub(super) fn alike(parts: &[Val], whole: &Val) -> bool {
-    parts.iter().all(|part| {
-        *part == Val::Unset
-            || (part.rank().is_some() && part.rank() == whole.rank())
-            || (part.is_pointer() && whole.is_pointer())
-            || (*part == Val::Boolean && *whole == Val::Boolean)
-            || (part.whole() && part == whole)
-            // A hole of `new Array(n)` among objects is their word 0 (`Emitter::holes`).
-            || (*part == Val::Undefined && whole.holds_undefined())
-            || holed(part, whole)
-    })
-}
-
-/// Whether `part` is held as the hole-carrying `whole` is: an int32 or `undefined` of an `Optional`, a binary64 or
-/// `undefined` of a `NumberOptional`, each a binary64 with its hole NaN.
-fn holed(part: &Val, whole: &Val) -> bool {
-    match whole {
-        Val::Optional(..) => {
-            part.rank() == Some(super::kinds::RANK_INT32)
-                || matches!(part, Val::Undefined | Val::Optional(..))
-        }
-        Val::NumberOptional(_) => {
-            part.rank().is_some()
-                || matches!(
-                    part,
-                    Val::Undefined | Val::Optional(..) | Val::NumberOptional(_)
-                )
-        }
-        _ => false,
-    }
-}
-
-/// Every kind the solved functions and the facts hold, except the values the growing arrays hold (`Facts::grown`).
-fn held_kinds<'a>(
-    functions: &'a [Option<FunctionKinds>],
-    facts: &'a Facts,
-) -> impl Iterator<Item = &'a Val> + 'a {
-    let kinds = functions.iter().flatten().flat_map(|kinds| {
-        kinds
-            .params
-            .iter()
-            .chain([&kinds.this, &kinds.returns])
-            .chain(kinds.states.values())
-    });
-    let held = facts
-        .classes
-        .iter()
-        .chain(&facts.methods)
-        .flatten()
-        .map(|(_, kind)| kind)
-        .chain(facts.arrays.iter().flat_map(|(_, elements)| elements))
-        .chain(facts.env.iter().flatten());
-    kinds.chain(held)
-}
-
-/// Each distinct one of `unions` once, at its last place. Linking a union moves its group to the end of the groups,
-/// so a group's place is that of its last union, and a union met again changes no group: the links and their order
-/// are those of `unions` whole.
-pub(super) fn last_distinct<T: PartialEq>(unions: Vec<T>) -> Vec<T> {
-    let mut kept: Vec<T> = Vec::new();
-    for union in unions.into_iter().rev() {
-        if !kept.contains(&union) {
-            kept.push(union);
-        }
-    }
-    kept.reverse();
-    kept
-}
-
-/// Links the growing arrays a union holds: the sites of every union of arrays the kinds hold (`array_union`) form one
-/// group, whose members' values are their join, so each member's record holds the one representation a read through
-/// the union takes. A member no `push` or `new Array(n)` grows takes the growing layout, holding its elements.
-pub(super) fn link_arrays(functions: &[Option<FunctionKinds>], facts: &mut Facts) {
-    let union_of = |kind: &Val| array_union(kind).map(|sites| sites.to_vec());
-    // `held_kinds`' order, with each function's states read from the unions its solve took of them.
-    let mut unions: Vec<Vec<(u32, u32)>> = Vec::new();
-    for kinds in functions.iter().flatten() {
-        let signature = kinds.params.iter().chain([&kinds.this, &kinds.returns]);
-        unions.extend(signature.filter_map(union_of));
-        unions.extend(kinds.state_unions.iter().map(|sites| sites.to_vec()));
-    }
-    let held = held_kinds(&[], facts).chain(facts.grown.iter().map(|(_, kind)| kind));
-    unions.extend(held.filter_map(union_of));
-    let mut groups: Vec<Vec<(u32, u32)>> = Vec::new();
-    for sites in last_distinct(unions) {
-        let mut group = sites;
-        groups.retain(|other| {
-            let linked = other.iter().any(|site| group.contains(site));
-            if linked {
-                group.extend(other.iter().copied());
-            }
-            !linked
-        });
-        group.sort_unstable();
-        group.dedup();
-        groups.push(group);
-    }
-    for group in groups.into_iter().filter(|group| group.len() > 1) {
-        // A literal no push grows grows as a union member: its record is the growing layout, holding its elements.
-        for site in &group {
-            if facts.grown(*site).is_none() {
-                let values = facts.values(*site);
-                facts.push(*site, &values);
-            }
-        }
-        let joined = group
-            .iter()
-            .filter_map(|site| facts.grown(*site).cloned())
-            .fold(Val::Unset, |joined, kind| joined.join(&kind));
-        for site in &group {
-            facts.set_grown(*site, &joined);
-        }
-    }
 }
 
 /// The sites of the arrays a kind may be one of, where it may be more than one: a union of arrays, or a dynamic word's.
@@ -493,157 +388,6 @@ pub(super) fn tagged(functions: &[Option<FunctionKinds>], facts: &Facts) -> Vec<
     classes
 }
 
-/// The decline of a union whose classes keep a field at different places (`Analysis::field_place`), which notes the
-/// fact (`Analysis::split_fields`): the text is for the report alone.
-const SPLIT_FIELDS: &str = "a union's field at different places";
-
-/// Reorders the fields of the classes of each union the solved kinds hold, so a field all of a union's classes hold sits
-/// at one index in each (`field_place`): the shared fields, by atom, lead every class's list and the rest keep their
-/// order. A class keeps its size. Where the reorders leave a union misaligned (a class of two unions), the layout is kept.
-pub(super) fn align_fields(facts: &mut Facts, functions: &[Option<FunctionKinds>]) {
-    let mut unions: Vec<Vec<u32>> = held_kinds(functions, facts)
-        .filter_map(|kind| match kind {
-            Val::Union(classes, _) | Val::Dynamic(classes, _) => Some(classes.get().to_vec()),
-            _ => None,
-        })
-        .collect();
-    unions.sort_unstable();
-    unions.dedup();
-    let units = align_units(facts, &unions);
-    for classes in &unions {
-        widen_shared(facts, classes);
-    }
-    let misaligned: Vec<Vec<u32>> = units
-        .iter()
-        .filter(|classes| !aligned(facts, classes))
-        .cloned()
-        .collect();
-    if misaligned.is_empty() {
-        return;
-    }
-    let before = facts.clone();
-    for classes in &misaligned {
-        let shared = shared_atoms(facts, classes);
-        for class in classes {
-            lead(facts, *class, &shared);
-        }
-    }
-    if units.iter().any(|classes| !aligned(facts, classes)) {
-        *facts = before;
-    }
-}
-
-/// The groups of classes a field must sit at one index in: each union, and each set of two or more of a union's classes
-/// that hold a field only some of the union's classes hold (`split_field`), sorted and deduplicated.
-fn align_units(facts: &Facts, unions: &[Vec<u32>]) -> Vec<Vec<u32>> {
-    let mut units = unions.to_vec();
-    for classes in unions {
-        for atom in held_atoms(facts, classes) {
-            let holders: Vec<u32> = classes
-                .iter()
-                .copied()
-                .filter(|class| facts.field(*class, atom).is_some())
-                .collect();
-            if holders.len() >= 2 && holders.len() < classes.len() {
-                units.push(holders);
-            }
-        }
-    }
-    units.sort_unstable();
-    units.dedup();
-    units
-}
-
-/// The atoms any of the `classes` holds a field of, sorted.
-fn held_atoms(facts: &Facts, classes: &[u32]) -> Vec<u32> {
-    let mut atoms: Vec<u32> = classes
-        .iter()
-        .filter_map(|class| facts.classes.get(*class as usize))
-        .flatten()
-        .map(|(atom, _)| *atom)
-        .collect();
-    atoms.sort_unstable();
-    atoms.dedup();
-    atoms
-}
-
-/// Whether every field the `classes` share sits at one index in each of them.
-fn aligned(facts: &Facts, classes: &[u32]) -> bool {
-    shared_atoms(facts, classes).iter().all(|atom| {
-        let indices: Vec<usize> = classes
-            .iter()
-            .filter_map(|class| facts.field(*class, *atom).map(|(at, _)| at))
-            .collect();
-        indices.windows(2).all(|pair| pair[0] == pair[1])
-    })
-}
-
-/// The atoms every one of the `classes` holds a field of, sorted.
-fn shared_atoms(facts: &Facts, classes: &[u32]) -> Vec<u32> {
-    let Some((first, rest)) = classes.split_first() else {
-        return Vec::new();
-    };
-    let mut atoms: Vec<u32> = facts
-        .classes
-        .get(*first as usize)
-        .into_iter()
-        .flatten()
-        .map(|(atom, _)| *atom)
-        .filter(|atom| {
-            rest.iter()
-                .all(|class| facts.field(*class, *atom).is_some())
-        })
-        .collect();
-    atoms.sort_unstable();
-    atoms
-}
-
-/// Whether a field each class of a union holds as one of `kinds` can hold their join `joined` in every class: numbers
-/// as the wider word, closures as the set's word, strings as the string value's word.
-fn widens(kinds: &[Val], joined: &Val) -> bool {
-    let all = |test: fn(&Val) -> bool| kinds.iter().all(test) && test(joined);
-    all(|kind| kind.rank().is_some())
-        || all(|kind| kind.closures().is_some())
-        || (kinds.iter().all(Val::string) && *joined == Val::Str)
-}
-
-/// Gives a field all of a union's `classes` hold the join of its kinds in each, so one read of the union finds one
-/// representation (`alike`): an int32 in one class and a binary64 in another are both binary64; a closure in each, the
-/// set of them (`widens`).
-fn widen_shared(facts: &mut Facts, classes: &[u32]) {
-    for atom in shared_atoms(facts, classes) {
-        let kinds: Vec<Val> = classes
-            .iter()
-            .filter_map(|class| facts.field(*class, atom))
-            .map(|(_, kind)| kind.clone())
-            .collect();
-        let joined = kinds
-            .iter()
-            .fold(Val::Unset, |joined, kind| joined.join(kind));
-        if alike(&kinds, &joined) || !widens(&kinds, &joined) {
-            continue;
-        }
-        for class in classes {
-            let fields = facts.classes.get_mut(*class as usize).into_iter().flatten();
-            for (_, kind) in fields.filter(|(held, _)| *held == atom) {
-                *kind = joined.clone();
-            }
-        }
-    }
-}
-
-/// Moves the fields of `class` whose atoms are `shared` (sorted) to the front of its list, in atom order.
-fn lead(facts: &mut Facts, class: u32, shared: &[u32]) {
-    let Some(fields) = facts.classes.get_mut(class as usize) else {
-        return;
-    };
-    let (mut lead, rest): (Vec<(u32, Val)>, Vec<(u32, Val)>) = fields
-        .drain(..)
-        .partition(|(atom, _)| shared.binary_search(atom).is_ok());
-    lead.sort_unstable_by_key(|(atom, _)| *atom);
-    fields.extend(lead.into_iter().chain(rest));
-}
-
 impl Analysis {
     /// The words an object of `class` begins with before its fields: its class word, if tagged.
     fn header(&self, class: u32) -> usize {
@@ -673,7 +417,7 @@ impl Analysis {
             .map(|class| {
                 self.facts
                     .field(*class, atom)
-                    .map(|(index, kind)| (self.field_offset(*class, index), kind.clone()))
+                    .map(|(index, kind)| (self.field_offset(*class, index), *kind))
             })
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| format!("field {atom} of {classes:?} no store wrote"))?;
@@ -681,7 +425,7 @@ impl Analysis {
             .first()
             .map(|(offset, _)| *offset)
             .ok_or("a field of no class")?;
-        let kinds: Vec<Val> = places.iter().map(|(_, kind)| kind.clone()).collect();
+        let kinds: Vec<Val> = places.iter().map(|(_, kind)| *kind).collect();
         let kind = kinds.iter().fold(Val::Unset, |kind, part| kind.join(part));
         let one_place = places.iter().all(|(at, _)| *at == offset);
         if !(one_place && alike(&kinds, &kind)) {

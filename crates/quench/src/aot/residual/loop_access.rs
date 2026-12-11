@@ -190,8 +190,7 @@ fn accesses(
     latch: usize,
 ) -> Option<Vec<Access>> {
     let mut found = Vec::new();
-    for pc in body.head..=latch {
-        let instruction = code[pc];
+    for (pc, &instruction) in code.iter().enumerate().take(latch + 1).skip(body.head) {
         if body.at(pc).is_none() || !instruction.op().traits().has(Traits::ELEMENT_ACCESS) {
             continue;
         }

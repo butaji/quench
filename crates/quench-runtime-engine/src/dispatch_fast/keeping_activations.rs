@@ -376,7 +376,8 @@ pub(super) fn script_call_frame_in_lane(ip: Ip, room: usize) -> Ip {
     // window: reserving less would send each of its calls at this depth here again.
     let room = room.max(LANE_SCRIPT_WINDOW);
     let full = stack.full(room);
-    vm.materialize_lane_activations(cx);
+    // SAFETY: the lane context is live while its run materializes.
+    unsafe { vm.materialize_lane_activations(cx) };
     vm.lane_stack.grow(full, room);
     exit(ip)
 }

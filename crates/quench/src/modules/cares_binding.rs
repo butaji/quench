@@ -1,7 +1,8 @@
 //! Native getaddrinfo subset of cares_wrap. Deliberately no ChannelWrap facade.
-use crate::host::NodeHost;
-use crate::modules::js::{define, node_state, Context};
+use crate::host::{NodeHost, SharedNodeState};
+use crate::modules::js::{Context, define, node_state};
 use quench_runtime::{RootId, RootedError, Value};
+use std::cell::RefCell;
 use std::sync::mpsc;
 #[path = "dns_backend.rs"]
 mod backend;
@@ -35,7 +36,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let object = c.object_rooted()?;
     let factory = c.host_function(crate::host::shared_vm::operation!("dnsAddressArray"))?;
     let factory = c.retain(factory)?;
-    node_state(c).borrow_mut().dns.array_factory = Some(factory);
+    node_state(c).borrow_mut().modules.dns.array_factory = Some(factory);
     let request = c.host_constructor(crate::host::shared_vm::operation!("dnsRequestConstruct"))?;
     define(c, object, "GetAddrInfoReqWrap", request)?;
     let operation = c.host_function(crate::host::shared_vm::operation!("dnsGetAddrInfo"))?;
@@ -178,7 +179,7 @@ fn submit(
         crate::host::node_host::PollSlot::Cares,
         |runtime, program, _| poll(runtime, program),
     );
-    state.borrow_mut().dns.pending.push(Pending {
+    state.borrow_mut().modules.dns.pending.push(Pending {
         request,
         async_id,
         receiver,
@@ -203,117 +204,168 @@ fn refused_submission(
         ))),
     }
 }
+/// Removes the first pending request whose worker has produced its result. A worker that
+/// disconnected before completing releases its request's roots and async context, then fails.
+fn take_completed(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    shared: &RefCell<SharedNodeState>,
+) -> Result<Option<(Pending, Completion)>, String> {
+    let mut state = shared.borrow_mut();
+    for index in 0..state.modules.dns.pending.len() {
+        match state.modules.dns.pending[index].receiver.try_recv() {
+            Ok(result) => return Ok(Some((state.modules.dns.pending.remove(index), result))),
+            Err(mpsc::TryRecvError::Empty) => {}
+            Err(mpsc::TryRecvError::Disconnected) => {
+                let pending = state.modules.dns.pending.remove(index);
+                drop(state);
+                super::async_hooks_shared_vm::complete_runtime_context(runtime, pending.async_id);
+                runtime.release_root(pending.request);
+                return Err("native DNS worker disconnected before completion".to_owned());
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// The callback of a finished request (its `oncomplete` property) and the arguments it receives.
+/// A failed factory call releases the callback and fails the request.
+fn prepare_callback(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    shared: &RefCell<SharedNodeState>,
+    pending: &Pending,
+    outcome: Completion,
+    temporaries: &mut Vec<RootId>,
+) -> Result<(RootId, Vec<RootId>), RootedError> {
+    let key = runtime.string_rooted("oncomplete");
+    temporaries.push(key);
+    let callback = runtime.get_property_rooted(pending.request, key)?;
+    match completion_args(runtime, shared, outcome, temporaries) {
+        Ok(args) => Ok((callback, args)),
+        Err(error) => {
+            runtime.release_root(callback);
+            Err(error)
+        }
+    }
+}
+
+/// The arguments a finished request passes its callback: a status with its result, or the error
+/// status alone.
+fn completion_args(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    shared: &RefCell<SharedNodeState>,
+    outcome: Completion,
+    temporaries: &mut Vec<RootId>,
+) -> Result<Vec<RootId>, RootedError> {
+    Ok(match outcome {
+        Completion::Addresses(Ok(addresses)) => {
+            address_args(runtime, shared, addresses, temporaries)?
+        }
+        Completion::Name(Ok(info)) => vec![
+            runtime.root(Value::number(0.0)),
+            runtime.string_rooted(&info.hostname),
+            runtime.string_rooted(&info.service),
+        ],
+        Completion::Addresses(Err(error)) => vec![
+            runtime.root(Value::number(uv_error::status(error) as f64)),
+            runtime.root(Value::NULL),
+        ],
+        Completion::Name(Err(error)) => vec![
+            runtime.root(Value::number(uv_error::status(error) as f64)),
+            runtime.root(Value::NULL),
+            runtime.root(Value::NULL),
+        ],
+    })
+}
+
+/// The arguments of a successful `getaddrinfo`: the addresses, wrapped by the array factory.
+fn address_args(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    shared: &RefCell<SharedNodeState>,
+    addresses: Vec<std::net::IpAddr>,
+    temporaries: &mut Vec<RootId>,
+) -> Result<Vec<RootId>, RootedError> {
+    let mut roots = Vec::new();
+    for address in addresses {
+        let root = runtime.string_rooted(&address.to_string());
+        temporaries.push(root);
+        roots.push(root);
+    }
+    let factory = shared
+        .borrow()
+        .modules
+        .dns
+        .array_factory
+        .expect("DNS array factory initialized");
+    let undefined = runtime.root(Value::UNDEFINED);
+    temporaries.push(undefined);
+    let values = runtime.call_rooted(factory, undefined, &roots)?;
+    Ok(vec![runtime.root(Value::number(0.0)), values])
+}
+
+/// Hands a prepared completion to the canonical native callback dispatcher.
+fn deliver(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+    pending: Pending,
+    callback: RootId,
+    args: Vec<RootId>,
+    temporaries: Vec<RootId>,
+) -> Result<(), String> {
+    // Retain a separate resource root because receiver and execution own roots independently.
+    let resource = runtime.root(
+        runtime
+            .rooted_value(pending.request)
+            .expect("retained DNS request"),
+    );
+    let callback = super::shared_event_loop::SharedCallback {
+        execution: Some(super::shared_event_loop::CallbackExecution {
+            lifetime: crate::modules::shared_event_loop::CallbackLifetime::Operation,
+            optional_callback: None,
+            id: pending.async_id,
+            resource,
+        }),
+        callback,
+        receiver: pending.request,
+        args,
+    };
+    for root in temporaries {
+        runtime.release_root(root);
+    }
+    super::process_shared_vm::invoke_async_callback(runtime, program, callback)?;
+    Ok(())
+}
+
+/// Routes a request whose callback could not be prepared: its temporaries and roots are released,
+/// its async context completes, and the error goes to the callback failure route.
+fn fail(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+    pending: Pending,
+    temporaries: Vec<RootId>,
+    error: RootedError,
+) -> Result<(), String> {
+    for root in temporaries {
+        runtime.release_root(root);
+    }
+    super::async_hooks_shared_vm::complete_runtime_context(runtime, pending.async_id);
+    runtime.release_root(pending.request);
+    super::process_shared_vm::route_callback_failure(runtime, program, error)?;
+    Ok(())
+}
+
 /// Poll phase transfers retained roots to the canonical native callback dispatcher.
 pub(crate) fn poll(
     runtime: &mut quench_runtime::Runtime<NodeHost>,
     program: &quench_runtime::ResidualProgram,
 ) -> Result<bool, String> {
     let shared = runtime.host_mut().shared_state();
-    let completed = {
-        let mut state = shared.borrow_mut();
-        let mut ready = None;
-        for index in 0..state.dns.pending.len() {
-            match state.dns.pending[index].receiver.try_recv() {
-                Ok(result) => {
-                    ready = Some((state.dns.pending.remove(index), result));
-                    break;
-                }
-                Err(mpsc::TryRecvError::Empty) => {}
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    let pending = state.dns.pending.remove(index);
-                    drop(state);
-                    super::async_hooks_shared_vm::complete_runtime_context(
-                        runtime,
-                        pending.async_id,
-                    );
-                    runtime.release_root(pending.request);
-                    return Err("native DNS worker disconnected before completion".to_owned());
-                }
-            }
-        }
-        ready
-    };
-    let Some((pending, outcome)) = completed else {
+    let Some((pending, outcome)) = take_completed(runtime, &shared)? else {
         return Ok(false);
     };
     let mut temporaries = Vec::new();
-    let prepared = (|| {
-        let key = runtime.string_rooted("oncomplete");
-        temporaries.push(key);
-        let callback = runtime.get_property_rooted(pending.request, key)?;
-        let args = match outcome {
-            Completion::Addresses(Ok(addresses)) => {
-                let mut roots = Vec::new();
-                for address in addresses {
-                    let root = runtime.string_rooted(&address.to_string());
-                    temporaries.push(root);
-                    roots.push(root);
-                }
-                let factory = shared
-                    .borrow()
-                    .dns
-                    .array_factory
-                    .expect("DNS array factory initialized");
-                let undefined = runtime.root(Value::UNDEFINED);
-                temporaries.push(undefined);
-                let values = match runtime.call_rooted(factory, undefined, &roots) {
-                    Ok(values) => values,
-                    Err(error) => {
-                        runtime.release_root(callback);
-                        return Err(error);
-                    }
-                };
-                vec![runtime.root(Value::number(0.0)), values]
-            }
-            Completion::Name(Ok(info)) => vec![
-                runtime.root(Value::number(0.0)),
-                runtime.string_rooted(&info.hostname),
-                runtime.string_rooted(&info.service),
-            ],
-            Completion::Addresses(Err(error)) => vec![
-                runtime.root(Value::number(uv_error::status(error) as f64)),
-                runtime.root(Value::NULL),
-            ],
-            Completion::Name(Err(error)) => vec![
-                runtime.root(Value::number(uv_error::status(error) as f64)),
-                runtime.root(Value::NULL),
-                runtime.root(Value::NULL),
-            ],
-        };
-        Ok::<_, RootedError>((callback, args))
-    })();
-    match prepared {
-        Ok((callback, args)) => {
-            // Retain a separate resource root because receiver and execution own roots independently.
-            let resource = runtime.root(
-                runtime
-                    .rooted_value(pending.request)
-                    .expect("retained DNS request"),
-            );
-            let callback = super::shared_event_loop::SharedCallback {
-                execution: Some(super::shared_event_loop::CallbackExecution {
-                    lifetime: crate::modules::shared_event_loop::CallbackLifetime::Operation,
-                    optional_callback: None,
-                    id: pending.async_id,
-                    resource,
-                }),
-                callback,
-                receiver: pending.request,
-                args,
-            };
-            for root in temporaries {
-                runtime.release_root(root);
-            }
-            super::process_shared_vm::invoke_async_callback(runtime, program, callback)?;
-        }
-        Err(error) => {
-            for root in temporaries {
-                runtime.release_root(root);
-            }
-            super::async_hooks_shared_vm::complete_runtime_context(runtime, pending.async_id);
-            runtime.release_root(pending.request);
-            super::process_shared_vm::route_callback_failure(runtime, program, error)?;
-        }
+    match prepare_callback(runtime, &shared, &pending, outcome, &mut temporaries) {
+        Ok((callback, args)) => deliver(runtime, program, pending, callback, args, temporaries)?,
+        Err(error) => fail(runtime, program, pending, temporaries, error)?,
     }
     Ok(true)
 }
@@ -322,8 +374,8 @@ pub(crate) fn cleanup(runtime: &mut quench_runtime::Runtime<NodeHost>) {
     let (pending, factory) = {
         let mut state = shared.borrow_mut();
         (
-            std::mem::take(&mut state.dns.pending),
-            state.dns.array_factory.take(),
+            std::mem::take(&mut state.modules.dns.pending),
+            state.modules.dns.array_factory.take(),
         )
     };
     for pending in pending {
@@ -340,7 +392,7 @@ impl State {
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
+        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
         let Self {
             array_factory,
             pending,

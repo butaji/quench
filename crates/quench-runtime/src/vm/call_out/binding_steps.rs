@@ -168,7 +168,9 @@ impl Vm {
         CallSite { owner, resume, .. }: CallSite,
         (atom, cache): (u32, u16),
     ) -> Result<(Value, Value), JsError> {
-        self.at_binding_site(owner, resume, |vm| vm.load_name_call(p, owner, atom, Some(cache), false))
+        self.at_binding_site(owner, resume, |vm| {
+            vm.load_name_call(p, owner, atom, Some(cache), false)
+        })
     }
 
     /// `global_name_step` of the stores: of `value` to a global name, or to a script-top-level lexical binding.

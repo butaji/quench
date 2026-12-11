@@ -107,7 +107,7 @@ fn shared_nested_captured_store_loop_reaches_native_body() {
 #[cfg(not(quench_profiled))]
 fn source_literal_of_shared_osr_projected_capture_observes_aliasing_global_field_stores()
 -> &'static str {
-    let source = r#"
+    (r#"
         var captured = 1;
         function run(object) {
             let total = 0;
@@ -119,8 +119,7 @@ fn source_literal_of_shared_osr_projected_capture_observes_aliasing_global_field
         }
         print(run(globalThis));
         print(captured);
-    "#;
-    source
+    "#) as _
 }
 
 #[test]

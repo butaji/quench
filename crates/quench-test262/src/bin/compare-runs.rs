@@ -20,8 +20,8 @@ use std::{
 };
 
 use quench_test262::{
-    discover_js_files, select_files, HarnessCache, Test262Runner, Test262RuntimeHost, TestMetadata,
-    TestOutcome,
+    HarnessCache, Test262Runner, Test262RuntimeHost, TestMetadata, TestOutcome, discover_js_files,
+    select_files,
 };
 
 use quench_test262::WORK_BATCH;
@@ -86,32 +86,27 @@ fn main() -> ExitCode {
         Ok(args) => args,
         Err(error) => return fail(error),
     };
+    let diff = match run_comparison(&args) {
+        Ok(diff) => diff,
+        Err(error) => return fail(error),
+    };
+    println!("{}", diff);
+    let exit_code = if diff.starts_with("OK") { 0i32 } else { 1i32 };
+    // Hard-exit so any leftover timeout workers from test runs don't keep
+    // the process alive. The diff is already written; nothing of value
+    // remains in those threads.
+    std::process::exit(exit_code);
+}
+
+/// Runs the three modes over the selected fixtures, writes each mode's outcome and the
+/// diff summary, and returns the diff summary text.
+fn run_comparison(args: &Args) -> Result<String, String> {
     let root = test262_root();
-    let target_dir = root.join(&args.target);
-    let discovered = match discover_js_files(&target_dir) {
-        Ok(files) => files,
-        Err(error) => return fail(format!("discover: {error}")),
-    };
-    let files = select_files(discovered, &target_dir, &args.filters);
-    if files.is_empty() {
-        return fail(format!("no tests found under {}", target_dir.display()));
-    }
-    let total = files.len();
-    println!(
-        "target={} files={} threads={}",
-        args.target.display(),
-        total,
-        args.threads
-    );
-
+    let files = select_target_files(&root, args)?;
     if let Err(error) = fs::create_dir_all(&args.out_dir) {
-        return fail(format!("create out dir: {error}"));
+        return Err(format!("create out dir: {error}"));
     }
-
-    let sources = match load_test_sources(&files) {
-        Ok(sources) => sources,
-        Err(error) => return fail(format!("load sources: {error}")),
-    };
+    let sources = load_test_sources(&files).map_err(|error| format!("load sources: {error}"))?;
     let sources: Vec<TestSource> = sources
         .into_iter()
         .filter(|source| !is_crash_fixture(&source.path))
@@ -126,15 +121,25 @@ fn main() -> ExitCode {
 
     let diff_path = args.out_dir.join("diff-summary.txt");
     let diff = compare_outcomes(&ind_outcome, &seq_outcome, &par_outcome);
-    if let Err(error) = fs::write(&diff_path, &diff) {
-        return fail(format!("write diff: {error}"));
+    fs::write(&diff_path, &diff).map_err(|error| format!("write diff: {error}"))?;
+    Ok(diff)
+}
+
+fn select_target_files(root: &Path, args: &Args) -> Result<Vec<PathBuf>, String> {
+    let target_dir = root.join(&args.target);
+    let discovered =
+        discover_js_files(&target_dir).map_err(|error| format!("discover: {error}"))?;
+    let files = select_files(discovered, &target_dir, &args.filters);
+    if files.is_empty() {
+        return Err(format!("no tests found under {}", target_dir.display()));
     }
-    println!("{}", diff);
-    let exit_code = if diff.starts_with("OK") { 0i32 } else { 1i32 };
-    // Hard-exit so any leftover timeout workers from test runs don't keep
-    // the process alive. The diff is already written; nothing of value
-    // remains in those threads.
-    std::process::exit(exit_code);
+    println!(
+        "target={} files={} threads={}",
+        args.target.display(),
+        files.len(),
+        args.threads
+    );
+    Ok(files)
 }
 
 fn required_timeout() -> Result<std::time::Duration, String> {
@@ -149,52 +154,49 @@ fn required_timeout() -> Result<std::time::Duration, String> {
 }
 
 fn parse_args() -> Result<Args, String> {
-    let mut target = PathBuf::from("test");
-    let mut filters = Vec::new();
-    let mut threads = thread::available_parallelism().map_or(1, |n| n.get());
-    let mut out_dir = PathBuf::from("/tmp/quench-compare");
+    let mut args = Args {
+        target: PathBuf::from("test"),
+        filters: Vec::new(),
+        threads: thread::available_parallelism().map_or(1, |n| n.get()),
+        out_dir: PathBuf::from("/tmp/quench-compare"),
+    };
     let mut values = env::args().skip(1);
-    while let Some(value) = values.next() {
-        match value.as_str() {
-            "--target" => {
-                target = PathBuf::from(
-                    values
-                        .next()
-                        .ok_or_else(|| "--target requires a value".to_string())?,
-                );
-            }
-            "--threads" => {
-                threads = values
-                    .next()
-                    .ok_or_else(|| "--threads requires a value".to_string())?
-                    .parse::<usize>()
-                    .map_err(|_| "invalid --threads value".to_string())?;
-            }
-            "--filter" => {
-                let filter = values
-                    .next()
-                    .ok_or_else(|| "--filter requires a value".to_string())?;
-                if filter.is_empty() {
-                    return Err("--filter requires a non-empty value".into());
-                }
-                filters.push(filter);
-            }
-            "--out" => {
-                out_dir = PathBuf::from(
-                    values
-                        .next()
-                        .ok_or_else(|| "--out requires a value".to_string())?,
-                );
-            }
-            other => return Err(format!("unknown option: {other}")),
-        }
+    while let Some(option) = values.next() {
+        apply_option(&mut args, &option, &mut values)?;
     }
-    Ok(Args {
-        target,
-        filters,
-        threads: threads.max(1),
-        out_dir,
-    })
+    args.threads = args.threads.max(1);
+    Ok(args)
+}
+
+fn apply_option(
+    args: &mut Args,
+    option: &str,
+    values: &mut impl Iterator<Item = String>,
+) -> Result<(), String> {
+    match option {
+        "--target" => args.target = PathBuf::from(option_value(values, option)?),
+        "--threads" => {
+            args.threads = option_value(values, option)?
+                .parse::<usize>()
+                .map_err(|_| "invalid --threads value".to_string())?;
+        }
+        "--filter" => {
+            let filter = option_value(values, option)?;
+            if filter.is_empty() {
+                return Err("--filter requires a non-empty value".into());
+            }
+            args.filters.push(filter);
+        }
+        "--out" => args.out_dir = PathBuf::from(option_value(values, option)?),
+        other => return Err(format!("unknown option: {other}")),
+    }
+    Ok(())
+}
+
+fn option_value(values: &mut impl Iterator<Item = String>, option: &str) -> Result<String, String> {
+    values
+        .next()
+        .ok_or_else(|| format!("{option} requires a value"))
 }
 
 fn test262_root() -> PathBuf {

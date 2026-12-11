@@ -178,7 +178,7 @@ pub(in crate::aot::residual) fn faulting_object(
         Some(slot) => state.get(slot)?,
         None => cx.this,
     };
-    maybe_null(kind).then(|| (slot, kind.clone()))
+    maybe_null(kind).then_some((slot, *kind))
 }
 
 /// The functions a call or construction at `pc` may run, as the callee register's kind names them (none for a
@@ -198,9 +198,11 @@ pub(in crate::aot::residual) fn called(
         | Val::Invoke(function)
         | Val::Apply(function) => Some(vec![*function]),
         Val::Closures(functions, _) => Some(functions.get().to_vec()),
-        Val::Method(atom) => crate::aot::residual::union::targets(cx, state, pc, instruction, *atom)
-            .ok()
-            .map(|targets| crate::aot::residual::union::callees(&targets)),
+        Val::Method(atom) => {
+            crate::aot::residual::union::targets(cx, state, pc, instruction, *atom)
+                .ok()
+                .map(|targets| crate::aot::residual::union::callees(&targets))
+        }
         Val::Log
         | Val::LogBind
         | Val::Push(_)

@@ -162,10 +162,10 @@ pub enum Memory {
 #[cfg(not(stencil_build))]
 impl Memory {
     pub(crate) const fn of(op: Op) -> Option<Self> {
-        if let Some(load) = MemoryLoad::from_direct_op(op) {
-            if let Some(access) = Access::of_load(load) {
-                return Some(Self::Load(access));
-            }
+        if let Some(load) = MemoryLoad::from_direct_op(op)
+            && let Some(access) = Access::of_load(load)
+        {
+            return Some(Self::Load(access));
         }
         if let Some(store) = MemoryStore::from_direct_op(op) {
             return Some(Self::Store(Access::of_store(store)));

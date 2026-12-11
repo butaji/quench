@@ -153,9 +153,11 @@ fn assert_uncompiled_dynamic_source_rejected(directory: &Path, entry: &Path) {
         entry.to_str().unwrap(),
         SourceKind::Module,
     );
-    assert!(result
-        .unwrap_err()
-        .starts_with("quench AOT capability rejection:"));
+    assert!(
+        result
+            .unwrap_err()
+            .starts_with("quench AOT capability rejection:")
+    );
     assert!(host.native_compilation.rejections > 0);
 }
 

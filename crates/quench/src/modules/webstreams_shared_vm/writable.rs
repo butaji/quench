@@ -7,12 +7,11 @@ use super::readable::field::{
 };
 use super::readable::{dequeue, enqueue_with_size, peek, queue_length, reset_queue};
 use super::{
-    algorithm, arg, attach, callback, custom_inspect, deferred, dictionary, fail, flag, get,
-    install_symbol_getter, instance, intrinsic, is_pending, is_undefined, key, list, literal,
-    mark_handled, num, optional, put, put_flag, put_num, record, rejected, rejected_with,
-    released_error, resolved_undefined, run_algorithm, settle_undefined, size_algorithm, slots,
-    state_of, this_state, throw, upon, Brand, ClassMember, Context, Dictionary, Done, Outcome,
-    WebError,
+    Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError, algorithm, arg, attach,
+    callback, custom_inspect, deferred, dictionary, fail, flag, get, install_symbol_getter,
+    instance, intrinsic, is_pending, is_undefined, key, list, literal, mark_handled, num, optional,
+    put, put_flag, put_num, record, rejected, rejected_with, released_error, resolved_undefined,
+    run_algorithm, settle_undefined, size_algorithm, slots, state_of, this_state, throw, upon,
 };
 use crate::modules::host_members::{captured, current, function, members};
 use crate::modules::webstreams_shared_vm::{member_class, publish_class};

@@ -16,6 +16,11 @@ pub(crate) fn memory_order() -> std::sync::MutexGuard<'static, ()> {
 
 const MAX_ADDRESS_WAITERS: usize = u32::MAX as usize;
 
+/// The bits of a `u64` that a `width`-byte access fills, from the least significant byte.
+fn low_bytes_mask(width: usize) -> u64 {
+    u64::MAX >> ((size_of::<u64>() - width) * u8::BITS as usize)
+}
+
 /// A waiter's fate; a timeout is not stored, the waiter reads its own clock.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 enum WaitState {
@@ -318,7 +323,7 @@ impl SharedBacking {
         let _order = memory_order();
         let mut s = self.state.lock().map_err(|_| AccessError::Poisoned)?;
         let old = self.load_locked(&s, offset, width)?;
-        let mask = u64::MAX >> ((8 - width) * 8);
+        let mask = low_bytes_mask(width);
         let next = match op {
             Rmw::Add => old.wrapping_add(value),
             Rmw::Sub => old.wrapping_sub(value),
@@ -366,59 +371,51 @@ impl SharedBacking {
         timeout: Option<Duration>,
         interrupt: Option<&crate::ExecutionInterrupt>,
     ) -> Result<WaitResult, AccessError> {
-        if !matches!(width, 4 | 8) {
-            return Err(AccessError::Width);
-        }
+        wait_width(width)?;
         let deadline = timeout.and_then(|d| Instant::now().checked_add(d));
         let waiter = Waiter::new(deadline);
-        {
-            let _order = memory_order();
-            let mut s = self.lock();
-            let old = self.load_locked(&s, offset, width)?;
-            let mask = u64::MAX >> ((8 - width) * 8);
-            if old != (expected & mask) {
-                return Ok(WaitResult::NotEqual);
-            }
-            s.enroll(offset, waiter.clone())?;
+        if let Some(result) = self.enroll_if_expected(offset, width, expected, &waiter)? {
+            return Ok(result);
         }
-        let _callback = interrupt.map(|interrupt| {
-            let waiter = waiter.clone();
-            let callback: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
-                let mut state = waiter.notified.lock().unwrap_or_else(|e| e.into_inner());
-                state.settle(WaitState::Cancelled);
-                waiter.wake.notify_one();
-            });
-            interrupt.register_termination_waker(&callback);
-            callback
-        });
-        let mut state = waiter.notified.lock().map_err(|_| AccessError::Poisoned)?;
-        loop {
-            match state.finished() {
-                Some(WaitResult::Cancelled) => break,
-                Some(result) => return Ok(result),
-                None => {}
-            }
-            match deadline {
-                None => state = waiter.wake.wait(state).map_err(|_| AccessError::Poisoned)?,
-                Some(deadline) => {
-                    let remaining = deadline.saturating_duration_since(Instant::now());
-                    if remaining.is_zero() {
-                        break;
-                    }
-                    let (next, _) = waiter
-                        .wake
-                        .wait_timeout(state, remaining)
-                        .map_err(|_| AccessError::Poisoned)?;
-                    state = next;
-                }
-            }
+        let _callback = interrupt.map(|interrupt| register_cancellation(interrupt, &waiter));
+        if let Some(result) = await_settlement(&waiter, deadline)? {
+            return Ok(result);
         }
-        drop(state);
         let mut s = self.lock();
         let state = waiter.notified.lock().map_err(|_| AccessError::Poisoned)?;
         s.withdraw(offset, &waiter);
         Ok(state.finished().unwrap_or(WaitResult::TimedOut))
     }
+
+    /// The expected-value check and enrollment under one storage lock; `Some` when the wait is not entered.
+    fn enroll_if_expected(
+        &self,
+        offset: usize,
+        width: usize,
+        expected: u64,
+        waiter: &Arc<Waiter>,
+    ) -> Result<Option<WaitResult>, AccessError> {
+        let _order = memory_order();
+        let mut s = self.lock();
+        if !self.holds_expected(&s, offset, width, expected)? {
+            return Ok(Some(WaitResult::NotEqual));
+        }
+        s.enroll(offset, waiter.clone())?;
+        Ok(None)
+    }
+
+    fn holds_expected(
+        &self,
+        s: &State,
+        offset: usize,
+        width: usize,
+        expected: u64,
+    ) -> Result<bool, AccessError> {
+        let old = self.load_locked(s, offset, width)?;
+        let mask = low_bytes_mask(width);
+        Ok(old == (expected & mask))
+    }
+
     pub fn notify(&self, offset: usize, count: usize) -> Result<usize, AccessError> {
         let _order = memory_order();
         let mut s = self.state.lock().map_err(|_| AccessError::Poisoned)?;
@@ -452,13 +449,9 @@ impl SharedBacking {
         timeout: Option<Duration>,
     ) -> Result<AsyncStart, AccessError> {
         let _order = memory_order();
-        if !matches!(width, 4 | 8) {
-            return Err(AccessError::Width);
-        }
+        wait_width(width)?;
         let mut storage = self.lock();
-        let old = self.load_locked(&storage, offset, width)?;
-        let mask = u64::MAX >> ((8 - width) * 8);
-        if old != (expected & mask) {
+        if !self.holds_expected(&storage, offset, width, expected)? {
             return Ok(AsyncStart::Ready(WaitResult::NotEqual));
         }
         if timeout == Some(Duration::ZERO) {
@@ -478,7 +471,10 @@ impl SharedBacking {
 
 #[path = "shared_backing/access.rs"]
 mod access;
+#[path = "shared_backing/wait_settlement.rs"]
+mod wait_settlement;
 pub use access::{AccessError, Rmw, WaitResult};
+use wait_settlement::{await_settlement, register_cancellation, wait_width};
 
 #[path = "shared_backing/async_wait.rs"]
 mod async_wait;

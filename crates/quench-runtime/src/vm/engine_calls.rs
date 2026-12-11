@@ -98,15 +98,15 @@ crate::vm::layer_hooks::engine_hooks! {
         program: ProgramId,
         function: u32,
     ) -> *const LaneView;
-    safe fn quench_engine_vm_runs_call_in_lane(view: *const LaneView) -> bool;
+    unsafe fn quench_engine_vm_runs_call_in_lane(view: *const LaneView) -> bool;
     safe fn quench_engine_vm_tier_may_run(this: &Vm, tiers: &[crate::jit_mode::Tier]) -> bool;
     safe fn quench_engine_vm_view_any_in_lane(
         this: &Vm,
         program: ProgramId,
         function: u32,
     ) -> Option<*const LaneView>;
-    safe fn quench_engine_vm_runs_in_lane(view: *const LaneView, pc: usize) -> bool;
-    safe fn quench_engine_vm_run_fast_lane(
+    unsafe fn quench_engine_vm_runs_in_lane(view: *const LaneView, pc: usize) -> bool;
+    unsafe fn quench_engine_vm_run_fast_lane(
         this: &mut Vm,
         code: &ResidualProgram,
         program: ProgramId,
@@ -285,7 +285,7 @@ pub use engine_vm::EngineVm;
 mod vm_impl;
 
 #[inline(always)]
-pub fn flush_retired_writers() -> () {
+pub fn flush_retired_writers() {
     quench_engine_fn_flush_retired_writers()
 }
 
@@ -305,7 +305,7 @@ pub fn note_int_speculation_retired() -> bool {
 }
 
 #[inline(always)]
-pub fn retire_running_lane_context() -> () {
+pub fn retire_running_lane_context() {
     quench_engine_fn_retire_running_lane_context()
 }
 
@@ -329,7 +329,7 @@ pub fn candidate_rejection_reason(program: &ResidualProgram, function_id: u32) -
 }
 
 #[inline(always)]
-pub fn settle_name_record(view: &LaneView, pc: usize, op: Op, lands: bool) -> () {
+pub fn settle_name_record(view: &LaneView, pc: usize, op: Op, lands: bool) {
     quench_engine_fn_settle_name_record(view, pc, op, lands)
 }
 
@@ -344,7 +344,7 @@ pub fn native_js_operation_entry_for(opcode: usize) -> Option<NativeJsOperationE
 }
 
 #[inline(always)]
-pub fn declare_regions(function: &mut ir::Function) -> () {
+pub fn declare_regions(function: &mut ir::Function) {
     quench_engine_fn_declare_regions(function)
 }
 

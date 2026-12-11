@@ -2,7 +2,7 @@
 
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{get, is_nullish, node_state, set};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) const DEFAULT_MAX_LISTENERS: f64 = 10.0;
@@ -49,6 +49,7 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedEr
     let state = node_state(context);
     let data = state
         .borrow()
+        .apis
         .event_targets_api
         .ok_or_else(|| RootedError::host("event listener configuration missing"))?;
     let global = context.global_root()?;
@@ -242,39 +243,50 @@ pub(crate) fn global_set(
         return Ok(undefined);
     }
     for target in args[1..].iter().copied() {
-        let constructor = if is_nullish(context, target) {
-            undefined
-        } else {
-            get(context, target, "constructor")?
-        };
-        let branded = if is_nullish(context, constructor) {
-            false
-        } else {
-            let key = get(context, data, "brandKey")?;
-            let brand = context.get_property_rooted(constructor, key)?;
-            context.truthy_rooted(brand)?
-        };
-        if branded {
-            let key = get(context, data, "maxKey")?;
-            assign(context, data, target, key, maximum)?;
-            let key = get(context, data, "warnedKey")?;
-            let no = context.boolean(false);
-            assign(context, data, target, key, no)?;
-        } else {
-            let method = get(context, target, "setMaxListeners")?;
-            if !context.is_callable_rooted(method)? {
-                return Err(super::util_shared_vm::argument_type_error(
-                    context,
-                    target,
-                    "eventTargets",
-                    "EventEmitter or EventTarget",
-                )?);
-            }
-            let method = get(context, target, "setMaxListeners")?;
-            context.call_rooted(method, target, &[maximum])?;
-        }
+        set_target_limit(context, data, target, maximum)?;
     }
     Ok(undefined)
+}
+
+fn set_target_limit(
+    context: &mut NativeContext<'_>,
+    data: RootId,
+    target: RootId,
+    maximum: RootId,
+) -> Result<(), RootedError> {
+    let undefined = context.undefined();
+    let constructor = if is_nullish(context, target) {
+        undefined
+    } else {
+        get(context, target, "constructor")?
+    };
+    let branded = if is_nullish(context, constructor) {
+        false
+    } else {
+        let key = get(context, data, "brandKey")?;
+        let brand = context.get_property_rooted(constructor, key)?;
+        context.truthy_rooted(brand)?
+    };
+    if branded {
+        let key = get(context, data, "maxKey")?;
+        assign(context, data, target, key, maximum)?;
+        let key = get(context, data, "warnedKey")?;
+        let no = context.boolean(false);
+        assign(context, data, target, key, no)?;
+    } else {
+        let method = get(context, target, "setMaxListeners")?;
+        if !context.is_callable_rooted(method)? {
+            return Err(super::util_shared_vm::argument_type_error(
+                context,
+                target,
+                "eventTargets",
+                "EventEmitter or EventTarget",
+            )?);
+        }
+        let method = get(context, target, "setMaxListeners")?;
+        context.call_rooted(method, target, &[maximum])?;
+    }
+    Ok(())
 }
 
 /// Derive warning metadata after the bridge installs the new listener array.
@@ -297,6 +309,26 @@ pub(super) fn registered(
     if !context.is_array_rooted(current)? {
         return Ok(undefined);
     }
+    let Some((limit, count)) = exceeded_limit(context, data, target, current)? else {
+        return Ok(undefined);
+    };
+    let warned = get(context, current, "warned")?;
+    if context.truthy_rooted(warned)? {
+        return Ok(undefined);
+    }
+    let yes = context.boolean(true);
+    set(context, current, "warned", yes)?;
+    emit_leak_warning(context, data, target, event, limit, count)?;
+    Ok(undefined)
+}
+
+/// The listener limit and the listener count, when the count exceeds a positive limit.
+fn exceeded_limit(
+    context: &mut NativeContext<'_>,
+    data: RootId,
+    target: RootId,
+    current: RootId,
+) -> Result<Option<(RootId, RootId)>, RootedError> {
     let limit = emitter_max(context, data, target)?;
     let limit_value = context
         .rooted_value(limit)
@@ -307,15 +339,18 @@ pub(super) fn registered(
         .rooted_value(count)
         .and_then(|value| value.as_number())
         .unwrap_or_default();
-    if !(limit_value > 0.0 && count_value > limit_value) {
-        return Ok(undefined);
-    }
-    let warned = get(context, current, "warned")?;
-    if context.truthy_rooted(warned)? {
-        return Ok(undefined);
-    }
-    let yes = context.boolean(true);
-    set(context, current, "warned", yes)?;
+    Ok((limit_value > 0.0 && count_value > limit_value).then_some((limit, count)))
+}
+
+fn emit_leak_warning(
+    context: &mut NativeContext<'_>,
+    data: RootId,
+    target: RootId,
+    event: RootId,
+    limit: RootId,
+    count: RootId,
+) -> Result<(), RootedError> {
+    let undefined = context.undefined();
     let utility = super::util_shared_vm::module(context)?;
     let inspect = super::util_shared_vm::internal_inspect(context)?;
     let options = context.null_object_rooted()?;
@@ -339,7 +374,7 @@ pub(super) fn registered(
     let process = get(context, global, "process")?;
     let emit_warning = get(context, process, "emitWarning")?;
     context.call_rooted(emit_warning, process, &[warning])?;
-    Ok(undefined)
+    Ok(())
 }
 
 /// `EventEmitter.prototype.getMaxListeners()`.

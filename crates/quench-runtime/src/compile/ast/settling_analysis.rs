@@ -167,7 +167,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             return false;
         }
         let binding = self.resolve_lexical(atom);
-        !self.local_slots.contains_key(&binding)
+        !self.regs.local_slots.contains_key(&binding)
             && !self.scopes.contains(binding)
             && !self.has_immutable_capture(binding)
     }

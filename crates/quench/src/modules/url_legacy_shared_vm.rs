@@ -18,7 +18,7 @@ mod resolve_path;
 #[path = "url_legacy_shared_vm/scan.rs"]
 mod scan;
 
-use crate::modules::js::{get, Context};
+use crate::modules::js::{Context, get};
 use crate::modules::util_shared_vm::type_of_value as type_of;
 pub(crate) use constructor::{class, construct};
 pub(crate) use entry::{
@@ -114,6 +114,13 @@ fn is_hostless(protocol: Option<&str>) -> bool {
     protocol.is_some_and(|protocol| HOSTLESS.contains(&protocol))
 }
 
+fn text_value(c: &mut Context<'_>, field: &Option<String>) -> RootId {
+    match field {
+        Some(text) => c.string_rooted(text),
+        None => c.null(),
+    }
+}
+
 fn text_field(
     c: &mut Context<'_>,
     object: RootId,
@@ -157,35 +164,41 @@ impl Legacy {
 
     fn write(&self, c: &mut Context<'_>, object: RootId) -> Result<(), RootedError> {
         for name in FIELDS {
-            let text = |c: &mut Context<'_>, field: &Option<String>| match field {
-                Some(text) => c.string_rooted(text),
-                None => c.null(),
-            };
-            let value = match name {
-                "protocol" => text(c, &self.protocol),
-                "slashes" => match self.slashes {
-                    Some(slashes) => c.boolean(slashes),
-                    None => c.null(),
-                },
-                "auth" => text(c, &self.auth),
-                "host" => text(c, &self.host),
-                "port" => text(c, &self.port),
-                "hostname" => text(c, &self.hostname),
-                "hash" => text(c, &self.hash),
-                "search" => text(c, &self.search),
-                "query" => match &self.query {
-                    None => c.null(),
-                    Some((Query::Object(object), _)) => *object,
-                    Some((_, text)) => c.string_rooted(text),
-                },
-                "pathname" => text(c, &self.pathname),
-                "path" => text(c, &self.path),
-                _ => text(c, &self.href),
-            };
+            let value = self.field_value(c, name);
             let key = c.string_rooted(name);
             c.set_property_rooted(object, key, value, object)?;
         }
         Ok(())
+    }
+
+    fn field_value(&self, c: &mut Context<'_>, name: &str) -> RootId {
+        match name {
+            "slashes" => match self.slashes {
+                Some(slashes) => c.boolean(slashes),
+                None => c.null(),
+            },
+            "query" => match &self.query {
+                None => c.null(),
+                Some((Query::Object(object), _)) => *object,
+                Some((_, text)) => c.string_rooted(text),
+            },
+            _ => text_value(c, self.text_slot(name)),
+        }
+    }
+
+    fn text_slot(&self, name: &str) -> &Option<String> {
+        match name {
+            "protocol" => &self.protocol,
+            "auth" => &self.auth,
+            "host" => &self.host,
+            "port" => &self.port,
+            "hostname" => &self.hostname,
+            "hash" => &self.hash,
+            "search" => &self.search,
+            "pathname" => &self.pathname,
+            "path" => &self.path,
+            _ => &self.href,
+        }
     }
 
     /// `Url.prototype.parseHost`.

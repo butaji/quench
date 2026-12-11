@@ -252,6 +252,6 @@ impl super::ast::FunctionCompiler<'_, '_> {
     /// Whether `name` reads the activation's `arguments` binding: `arguments`, or the rest list
     /// aliasing it (`rest_alias`).
     pub(super) fn names_arguments(&self, name: &str) -> bool {
-        name == ARGUMENTS || self.arguments_alias.as_deref() == Some(name)
+        name == ARGUMENTS || self.modes.arguments_alias.as_deref() == Some(name)
     }
 }

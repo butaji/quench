@@ -72,9 +72,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
     #[inline(always)]
     fn export_activation(&mut self, _: &LaneExport) -> Option<Resumed> {
         let (cx, r, ip) = (self.cx, self.r, self.ip);
-        let Some((program, function, instance, ref encoded, result)) = self.call else {
-            return None;
-        };
+        let &(program, function, instance, ref encoded, result) = self.call.as_ref()?;
         let vm = unsafe { vm(cx) };
         let (shape, base) = export_shape(vm, program, function)?;
         let count = usize::from(shape.registers);
@@ -294,10 +292,11 @@ fn enter_export_run(
 /// the call record (`pc_is_resume`), once the lane's activations are materialized. Returns the
 /// caller's frame and the call record's PC.
 fn note_export_call_site(vm: &mut Vm, cx: *mut LaneContext, ip: Ip) -> (usize, usize) {
-    vm.materialize_lane_activations(cx);
+    // SAFETY: the lane context is live while its run materializes.
+    unsafe { vm.materialize_lane_activations(cx) };
     let caller = unsafe { (*cx).frame() };
     // SAFETY: the call record lies in the running view.
-    let call_pc = unsafe { record_pc(cx, ip) } as usize;
+    let call_pc = unsafe { record_pc(cx, ip) };
     vm.frames[caller].pc = call_pc + 1;
     vm.frames[caller].pc_is_resume = true;
     (caller, call_pc)
@@ -316,7 +315,7 @@ fn enter_export_program(
     let executing = unsafe { &mut *(*cx).executing };
     let saved = quench_runtime::vm::dispatch_frame::SavedProgram {
         id: executing.id,
-        retained: std::mem::replace(&mut executing.retained, Some(code)),
+        retained: executing.retained.replace(code),
     };
     executing.id = program;
     unsafe {

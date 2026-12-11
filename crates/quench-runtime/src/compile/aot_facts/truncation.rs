@@ -28,9 +28,9 @@ pub fn truncated(code: &[WideInstruction]) -> BitSet {
         .collect();
     loop {
         let mut changed = false;
-        for pc in 0..code.len() {
+        for (pc, pc_uses) in uses.iter().enumerate() {
             if truncated.contains(pc)
-                && !uses[pc]
+                && !pc_uses
                     .iter()
                     .all(|at| truncates(code[*at]) || truncated.contains(*at))
             {

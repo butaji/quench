@@ -89,7 +89,7 @@ impl Vm {
     #[inline(always)]
     pub fn getter_hint_operands(&self, index: u16, atom: Atom) -> Option<(u64, u64, u16)> {
         let hint = self.field.holder_hints.getter.get(usize::from(index))?;
-        (hint.atom == atom).then(|| {
+        (hint.atom == atom).then_some({
             (
                 hint.guard,
                 std::rc::Rc::as_ptr(&hint.watch) as u64,

@@ -42,8 +42,8 @@ pub(in crate::core_tests::vm) fn agree(source: &str) -> Vec<String> {
         vm.set_execution_mode(mode);
         let program = Engine::specialize(source, "generator-windows.js").unwrap();
         vm.execute(&program).unwrap();
-        let lines = output.borrow().clone();
-        lines
+
+        output.borrow().clone()
     })
     .collect();
     assert_eq!(

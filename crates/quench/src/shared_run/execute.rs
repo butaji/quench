@@ -1,7 +1,7 @@
 //! Runs one entry on its shared-VM host: starts its runtime, executes its program,
 //! and finishes it through Node's job, exit and error lifecycle.
 
-use super::entry::{entry_point, EntryPoint};
+use super::entry::{EntryPoint, entry_point};
 use super::*;
 use std::cell::RefCell;
 
@@ -71,7 +71,7 @@ pub(super) fn execute_shared_on_worker(
     };
     let (mut runtime, program) = boot.start(worker, teardown)?;
     let shared_state = runtime.host_mut().shared_state();
-    if let Some(worker) = &shared_state.borrow().messaging.context {
+    if let Some(worker) = &shared_state.borrow().modules.messaging.context {
         worker.control.set_online();
     }
     let execution = runtime.execute_deferred_jobs(&program);
@@ -161,11 +161,14 @@ fn entry_host(
             crate::modules::worker_shared_vm::poll,
         );
     }
-    shared_state.borrow_mut().messaging.context = worker;
+    shared_state.borrow_mut().modules.messaging.context = worker;
     let mut state = shared_state.borrow_mut();
     let argv = state.process_argv.clone();
     let exec_argv = state.exec_argv.clone();
-    state.trace.open_environment(argv.as_slice(), &exec_argv);
+    state
+        .modules
+        .trace
+        .open_environment(argv.as_slice(), &exec_argv);
     drop(state);
     Ok(host)
 }
@@ -174,7 +177,7 @@ fn entry_host(
 fn enable_hot_replacement(shared_state: &RefCell<crate::host::SharedNodeState>, seed: &HostSeed) {
     if let Some(entry) = &seed.entry_file {
         let mut state = shared_state.borrow_mut();
-        state.hmr = Some(crate::host::hmr::HmrState::new(entry.clone()));
+        state.loader.hmr = Some(crate::host::hmr::HmrState::new(entry.clone()));
         state.poll_on(
             crate::host::node_host::PollSlot::Hmr,
             |runtime, program, _| crate::host::hmr::poll(runtime, program),

@@ -20,9 +20,7 @@ impl Vm {
             self.materialize_deferred_lane();
             return None;
         }
-        let Some(record) = self.heap.function(callee) else {
-            return None;
-        };
+        let record = self.heap.function(callee)?;
         let FunctionKind::Native(native) = record.kind else {
             return None;
         };

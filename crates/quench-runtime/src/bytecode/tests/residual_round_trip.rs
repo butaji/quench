@@ -42,6 +42,13 @@ fn eval_binding_declarations_survive_residual_round_trip() {
     decoded.write_binary(&path).unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), encoded);
     std::fs::remove_file(path).unwrap();
+    assert_declarations_recorded(&decoded);
+    assert_nested_binding_depth_is_validated(&decoded);
+    assert!(EvalBindingDeclaration::from_binary_tag(u8::MAX).is_err());
+}
+
+/// The eval-declared names of `decoded` and their declarations are all recorded.
+fn assert_declarations_recorded(decoded: &ResidualProgram) {
     let declarations = decoded
         .functions
         .iter()
@@ -76,6 +83,11 @@ fn eval_binding_declarations_survive_residual_round_trip() {
             "{name}: {declarations:?}"
         );
     }
+}
+
+/// A `nested` eval binding is recorded at its `with` depth, and a binding whose depth overflows
+/// fails validation.
+fn assert_nested_binding_depth_is_validated(decoded: &ResidualProgram) {
     let nested = decoded
         .atoms
         .iter()
@@ -107,7 +119,6 @@ fn eval_binding_declarations_survive_residual_round_trip() {
         .unwrap();
     binding.with_depth = u16::MAX;
     assert!(invalid.validate().is_err());
-    assert!(EvalBindingDeclaration::from_binary_tag(u8::MAX).is_err());
 }
 
 #[test]

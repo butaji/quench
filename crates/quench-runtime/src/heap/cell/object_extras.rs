@@ -114,7 +114,7 @@ impl ObjectExtras {
 fn mapping_heap_bytes(mapping: &BitSet) -> usize {
     let words = mapping.words().len();
     if words > INLINE_WORDS {
-        words * std::mem::size_of::<u64>()
+        std::mem::size_of_val(mapping.words())
     } else {
         0
     }

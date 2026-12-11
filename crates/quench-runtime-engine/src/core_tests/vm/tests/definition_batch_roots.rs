@@ -183,7 +183,7 @@ fn assert_definition_record_roots_release(compile: Compile, phase: &str) {
         let atom = vm.intern_atom(name);
         vm.own_property(vm.realm.globals, atom).unwrap()
     });
-    let record = vm.to_property_descriptor(&program, values[2]).unwrap();
+    let record = vm.property_descriptor_fields(&program, values[2]).unwrap();
     let weak = vm.heap.weak_handle(record.value.unwrap()).unwrap();
     let roots = vm.heap.root_count_for_test();
     let calls = vm.active.call_roots.len();
@@ -306,7 +306,7 @@ fn assert_reflect_definition_roots_release(compile: Compile, phase: &str) {
 }
 
 fn define_property_record_source() -> &'static str {
-    let source = r#"
+    (r#"
       const marker = {};
       function readThroughGetter(value) {
         const record = {
@@ -325,8 +325,7 @@ fn define_property_record_source() -> &'static str {
         catch (error) { caught = error === marker; }
       }
       print(total + " " + caught);
-    "#;
-    source
+    "#) as _
 }
 
 #[test]

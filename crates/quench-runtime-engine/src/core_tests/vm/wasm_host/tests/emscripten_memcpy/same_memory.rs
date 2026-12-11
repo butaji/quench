@@ -34,7 +34,7 @@ fn compiled_emscripten_memcpy_same_memory_direct_copy_matches_copy_within() {
 }
 
 fn same_memory_vm(interrupt: quench_runtime::ExecutionInterrupt) -> (Vm, Value) {
-    let mut vm = Vm::new_with_execution_interrupt(quench_runtime::SystemHost, interrupt.clone());
+    let mut vm = Vm::new_with_execution_interrupt(quench_runtime::SystemHost, interrupt);
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     // Reads `WebAssembly`: the lazy namespace installs the prototype `memory.buffer` comes from.
     let owner = Engine::specialize(
@@ -66,10 +66,9 @@ fn same_memory_helper(vm: &mut Vm) -> Value {
             (0, 0),
         )
         .unwrap();
-    let helper = vm
-        .evaluate_embedding_compiled_script(&helper_script)
-        .unwrap();
-    helper
+
+    vm.evaluate_embedding_compiled_script(&helper_script)
+        .unwrap()
 }
 
 fn same_memory_import(
@@ -102,7 +101,7 @@ fn same_memory_instance(
     let imported_root = vm.root(imported);
     let memory_root = vm.root(memory);
     let instance = vm
-        .instantiate_wasm_module_with_imports(&module, &[imported_root, memory_root])
+        .instantiate_wasm_module_with_imports(module, &[imported_root, memory_root])
         .unwrap();
     let program = vm
         .programs
@@ -126,7 +125,7 @@ fn same_memory_invoke_cases(
         let before = reset_test_memory(vm, memory);
         let expected = memcpy_reference(before, dest, src, num);
         vm.invoke_wasm(
-            &instance,
+            instance,
             1,
             &[
                 WasmValue::I32(dest),
@@ -196,7 +195,7 @@ fn same_memory_alternate(
         .environment_slot_mut(view_environment, view_slot)
         .expect("captured HEAPU8 slot") = alternate_view;
     vm.invoke_wasm(
-        &instance,
+        instance,
         1,
         &[WasmValue::I32(7), WasmValue::I32(2), WasmValue::I32(10)],
     )
@@ -256,7 +255,7 @@ fn same_memory_restore(
     // Existing JS behavior decides whether a stale/detached view throws.
     // In either case, it must never be treated as the current memory view.
     let _ = vm.invoke_wasm(
-        &instance,
+        instance,
         1,
         &[WasmValue::I32(7), WasmValue::I32(2), WasmValue::I32(10)],
     );
@@ -308,7 +307,7 @@ fn same_memory_fresh_read(
     let before = reset_test_memory(vm, memory);
     let expected = memcpy_reference(before, 7, 2, 10);
     vm.invoke_wasm(
-        &instance,
+        instance,
         1,
         &[WasmValue::I32(7), WasmValue::I32(2), WasmValue::I32(10)],
     )
@@ -347,7 +346,7 @@ fn same_memory_custom(
     vm.set_builtin_value_named(fresh_view, "copyWithin", custom_method)
         .unwrap();
     vm.invoke_wasm(
-        &instance,
+        instance,
         1,
         &[WasmValue::I32(7), WasmValue::I32(2), WasmValue::I32(10)],
     )
@@ -409,7 +408,7 @@ fn same_memory_interrupted_import(
             imported,
             helper,
             Some(view),
-            &signature,
+            signature,
             Value::UNDEFINED,
             &[],
             memory,

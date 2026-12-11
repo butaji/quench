@@ -33,7 +33,6 @@ pub(in crate::vm) struct MethodCacheTable {
 }
 
 impl MethodCacheTable {
-    #[quench_macros::test_visible]
     /// Sites the table covers.
     pub(in crate::vm) fn len(&self) -> usize {
         self.slots.len()

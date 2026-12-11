@@ -126,28 +126,45 @@ fn create_message(
 ) -> Result<RootId, RootedError> {
     register_reason_strings();
     let first = stack.errors().first();
-    let text = custom.map(str::to_owned).unwrap_or_else(|| {
-        first
-            .map(|error| {
-                message(
-                    error.code(),
-                    if decorate {
-                        SETTER_MESSAGE_BYTES
-                    } else {
-                        STACK_MESSAGE_BYTES
-                    },
-                )
-            })
-            .unwrap_or_else(|| {
-                if decorate {
-                    message(0, SETTER_MESSAGE_BYTES)
-                } else {
-                    "ok".to_owned()
-                }
-            })
-    });
+    let text = message_text(stack, decorate, custom);
     let error = context.error_rooted(&text)?;
     let skip = usize::from(custom.is_none());
+    put_stack_entries(context, error, stack, skip)?;
+    if let (true, Some(first)) = (decorate, first) {
+        put_decoration(context, error, first)?;
+    }
+    Ok(error)
+}
+
+fn message_text(
+    stack: &openssl::error::ErrorStack,
+    decorate: bool,
+    custom: Option<&str>,
+) -> String {
+    if let Some(custom) = custom {
+        return custom.to_owned();
+    }
+    match stack.errors().first() {
+        Some(first) => message(
+            first.code(),
+            if decorate {
+                SETTER_MESSAGE_BYTES
+            } else {
+                STACK_MESSAGE_BYTES
+            },
+        ),
+        None if decorate => message(0, SETTER_MESSAGE_BYTES),
+        None => "ok".to_owned(),
+    }
+}
+
+/// Sets `opensslErrorStack`, innermost first, when the stack has entries past `skip`.
+fn put_stack_entries(
+    context: &mut NativeContext<'_>,
+    error: RootId,
+    stack: &openssl::error::ErrorStack,
+    skip: usize,
+) -> Result<(), RootedError> {
     if stack.errors().len() > skip {
         let entries = stack.errors()[skip..]
             .iter()
@@ -157,33 +174,40 @@ fn create_message(
         let entries = context.array_rooted(&entries)?;
         put(context, error, "opensslErrorStack", entries)?;
     }
-    if decorate {
-        if let Some(first) = first {
-            if let Some(library) = first.library() {
-                let library = context.string_rooted(library);
-                put(context, error, "library", library)?;
-            }
-            if let Some(reason) = first.reason() {
-                let value = context.string_rooted(reason);
-                put(context, error, "reason", value)?;
-                let library = LIBRARY_CODES
-                    .iter()
-                    .find(|(code, _)| *code == first.library_code())
-                    .map(|(_, name)| *name);
-                let prefix = match library {
-                    Some("SSL") => crate::modules::codes::SSL_.to_owned(),
-                    Some(library) => format!("ERR_OSSL_{library}_"),
-                    None => crate::modules::codes::OSSL_.to_owned(),
-                };
-                let value = context.string_rooted(&format!(
-                    "{prefix}{}",
-                    reason.to_ascii_uppercase().replace(' ', "_")
-                ));
-                put(context, error, "code", value)?;
-            }
-        }
+    Ok(())
+}
+
+/// Sets the `library`, `reason` and `code` of the first error, when it names them.
+fn put_decoration(
+    context: &mut NativeContext<'_>,
+    error: RootId,
+    first: &openssl::error::Error,
+) -> Result<(), RootedError> {
+    if let Some(library) = first.library() {
+        let library = context.string_rooted(library);
+        put(context, error, "library", library)?;
     }
-    Ok(error)
+    if let Some(reason) = first.reason() {
+        let value = context.string_rooted(reason);
+        put(context, error, "reason", value)?;
+        let value = context.string_rooted(&error_code(first.library_code(), reason));
+        put(context, error, "code", value)?;
+    }
+    Ok(())
+}
+
+/// The `ERR_OSSL_*` code of a reason within its library.
+fn error_code(library_code: i32, reason: &str) -> String {
+    let library = LIBRARY_CODES
+        .iter()
+        .find(|(code, _)| *code == library_code)
+        .map(|(_, name)| *name);
+    let prefix = match library {
+        Some("SSL") => crate::modules::codes::SSL_.to_owned(),
+        Some(library) => format!("ERR_OSSL_{library}_"),
+        None => crate::modules::codes::OSSL_.to_owned(),
+    };
+    format!("{prefix}{}", reason.to_ascii_uppercase().replace(' ', "_"))
 }
 
 pub(crate) fn decorated(

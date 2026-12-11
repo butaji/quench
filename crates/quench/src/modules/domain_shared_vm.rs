@@ -2,7 +2,7 @@
 //! active one mirrored in `process.domain`; emitters, async resources and native callbacks
 //! made in a domain run inside it, and an uncaught error reaches the active domain's
 //! `'error'` listeners through the uncaught-exception capture callback.
-use crate::modules::js::{arg, call_method, define, define_method, functions, get, put, Context};
+use crate::modules::js::{Context, arg, call_method, define, define_method, functions, get, put};
 use quench_runtime::{RootId, RootedError};
 
 use crate::{modules::js::node_state, modules::keys::STATE};
@@ -121,6 +121,7 @@ fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 fn state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     node_state(c)
         .borrow()
+        .apis
         .builtin_cache
         .get(STATE)
         .copied()
@@ -260,6 +261,7 @@ fn create_state(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
     let state = c.retain(state)?;
     node_state(c)
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(STATE.into(), state);
     let exports = c.object_rooted()?;

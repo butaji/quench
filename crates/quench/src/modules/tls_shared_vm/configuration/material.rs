@@ -26,7 +26,7 @@ pub(super) fn set_client_cert_engine(
     };
     let result = {
         let mut state = op.shared.borrow_mut();
-        let configuration = state.tls_contexts.configuration(op.index)?;
+        let configuration = state.modules.tls_contexts.configuration(op.index)?;
         if let Some(engine) = engine {
             crate::modules::crypto_engine_shared_vm::set_key(configuration, &name, &engine)
         } else {
@@ -56,7 +56,7 @@ pub(super) fn set_certificate_chain(
     })?;
     let result = {
         let mut state = op.shared.borrow_mut();
-        let configuration = state.tls_contexts.configuration(op.index)?;
+        let configuration = state.modules.tls_contexts.configuration(op.index)?;
         (|| {
             configuration.set_certificate(&cert)?;
             for cert in chain {
@@ -92,6 +92,7 @@ pub(super) fn set_private_key(
     let result = op
         .shared
         .borrow_mut()
+        .modules
         .tls_contexts
         .configuration(op.index)?
         .set_private_key(&key);
@@ -112,7 +113,7 @@ pub(super) fn load_pkcs12(
     let parsed = super::super::parsed_pfx(context, op.value, pass)?;
     let result = {
         let mut state = op.shared.borrow_mut();
-        let configuration = state.tls_contexts.configuration(op.index)?;
+        let configuration = state.modules.tls_contexts.configuration(op.index)?;
         (|| {
             configuration.set_certificate(parsed.cert.as_ref().expect("validated certificate"))?;
             configuration.set_private_key(parsed.pkey.as_ref().expect("validated key"))?;
@@ -138,7 +139,7 @@ pub(super) fn get_certificate(
 ) -> Result<RootId, RootedError> {
     let bytes = {
         let mut state = op.shared.borrow_mut();
-        let configuration = state.tls_contexts.configuration(op.index)?;
+        let configuration = state.modules.tls_contexts.configuration(op.index)?;
         let cert = unsafe { openssl_sys::SSL_CTX_get0_certificate(configuration.as_ptr()) };
         if cert.is_null() {
             None

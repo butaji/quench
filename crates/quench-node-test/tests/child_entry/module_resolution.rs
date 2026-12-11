@@ -35,6 +35,25 @@ fn package_scope_applies_inside_nested_checkouts() {
     }
 }
 
+const PACKAGE_SCOPE_CASES: [(&str, Option<&str>, &str); 8] = [
+    ("inherited", None, "undefined\n"),
+    ("empty", Some("{}"), "function\n"),
+    ("common", Some(r#"{"type":"commonjs"}"#), "function\n"),
+    ("unknown", Some(r#"{"type":"other"}"#), "function\n"),
+    (
+        "duplicate",
+        Some(r#"{"type":"commonjs","type":"module"}"#),
+        "undefined\n",
+    ),
+    ("bom", Some("\u{feff}{\"type\":\"module\"}"), "undefined\n"),
+    ("node_modules/plain", None, "function\n"),
+    (
+        "node_modules/explicit",
+        Some(r#"{"type":"module"}"#),
+        "undefined\n",
+    ),
+];
+
 #[test]
 fn package_scope_reads_nearest_type_and_stops_at_node_modules() {
     let directory = tempfile::tempdir().unwrap();
@@ -43,24 +62,7 @@ fn package_scope_reads_nearest_type_and_stops_at_node_modules() {
         r#"{"type":"module"}"#,
     )
     .unwrap();
-    for (name, config, expected) in [
-        ("inherited", None, "undefined\n"),
-        ("empty", Some("{}"), "function\n"),
-        ("common", Some(r#"{"type":"commonjs"}"#), "function\n"),
-        ("unknown", Some(r#"{"type":"other"}"#), "function\n"),
-        (
-            "duplicate",
-            Some(r#"{"type":"commonjs","type":"module"}"#),
-            "undefined\n",
-        ),
-        ("bom", Some("\u{feff}{\"type\":\"module\"}"), "undefined\n"),
-        ("node_modules/plain", None, "function\n"),
-        (
-            "node_modules/explicit",
-            Some(r#"{"type":"module"}"#),
-            "undefined\n",
-        ),
-    ] {
+    for (name, config, expected) in PACKAGE_SCOPE_CASES {
         let scope = directory.path().join(name);
         std::fs::create_dir_all(scope.join("nested")).unwrap();
         if let Some(config) = config {
@@ -68,15 +70,13 @@ fn package_scope_reads_nearest_type_and_stops_at_node_modules() {
         }
         let entry = scope.join("nested/entry.js");
         std::fs::write(&entry, "console.log(typeof require)").unwrap();
-        for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-            let mut command = Command::new(executable);
-            command.arg(&entry);
-            if executable != "node" {
-                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-            }
-            let result =
-                quench_node_test::case_process::observe_command(command, Duration::from_secs(10))
-                    .unwrap();
+        let observations = observe_node_pair(
+            |command| {
+                command.arg(&entry);
+            },
+            Duration::from_secs(10),
+        );
+        for result in &observations {
             assert_eq!(
                 result.exit_code,
                 Some(0),
@@ -198,26 +198,12 @@ fn node_entry_resolution_matches_extensionless_files_and_package_directories() {
     )
     .unwrap();
     for entry in ["entry", "package"] {
-        let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-            let mut command = Command::new(executable);
-            command.current_dir(directory.path()).arg(entry);
-            if executable != "node" {
-                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-            }
-            quench_node_test::case_process::observe_command(command, Duration::from_secs(5))
-                .unwrap()
-        });
-        for observation in &observations {
-            assert!(!observation.timed_out);
-            assert_eq!(
-                observation.exit_code,
-                Some(0),
-                "{}",
-                String::from_utf8_lossy(&observation.stderr)
-            );
-            assert!(observation.stderr.is_empty());
-        }
-        assert_eq!(observations[0].stdout, observations[1].stdout);
+        compare_node_command(
+            |command| {
+                command.current_dir(directory.path()).arg(entry);
+            },
+            Duration::from_secs(5),
+        );
     }
 }
 
@@ -241,29 +227,46 @@ fn node_modules_bounds_package_scope_without_hiding_local_package_types() {
             std::fs::write(&manifest, format!(r#"{{"type":"{package_type}"}}"#)).unwrap();
         }
         std::fs::write(package.join("entry.js"), "console.log(typeof require)").unwrap();
-        for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-            let mut command = Command::new(executable);
-            command
-                .current_dir(directory.path())
-                .arg("node_modules/fixture/entry.js");
-            if executable != "node" {
-                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-            }
-            let result =
-                quench_node_test::case_process::observe_command(command, Duration::from_secs(10))
-                    .unwrap();
-            assert_eq!(
-                result.exit_code,
-                Some(0),
-                "{executable}: {:?}",
-                result.stderr
-            );
-            assert_eq!(result.stdout, expected.as_bytes(), "{executable}");
+        let observations = observe_node_pair(
+            |command| {
+                command
+                    .current_dir(directory.path())
+                    .arg("node_modules/fixture/entry.js");
+            },
+            Duration::from_secs(10),
+        );
+        for result in &observations {
+            assert_eq!(result.exit_code, Some(0), "{:?}", result.stderr);
+            assert_eq!(result.stdout, expected.as_bytes());
         }
         if manifest.exists() {
             std::fs::remove_file(manifest).unwrap();
         }
     }
+}
+
+fn argv(parts: &[&str]) -> Vec<String> {
+    parts.iter().map(|part| (*part).to_owned()).collect()
+}
+
+fn parse_args_invocations(source: &str) -> Vec<Vec<String>> {
+    let write = format!("process.stdout.write({source})");
+    let eval_flag = format!("--eval={write}");
+    let print_flag = format!("--eval={source}");
+    let tail = ["--", "--foo", "--bar"];
+    let with_tail = |head: &[&str]| argv(&[head, &tail[..]].concat());
+    vec![
+        with_tail(&["-e", &write]),
+        with_tail(&["--eval", &write]),
+        with_tail(&[&eval_flag]),
+        with_tail(&["-p", source]),
+        with_tail(&["--print", "--eval", source]),
+        with_tail(&["--print", &print_flag]),
+        with_tail(&["-r", "./preload.cjs", "-e", ""]),
+        with_tail(&["-r", "./preload.cjs", "-p", ""]),
+        argv(&["entry.cjs", "--foo", "--bar"]),
+        argv(&["--", "entry.cjs", "--foo", "--bar"]),
+    ]
 }
 
 #[test]
@@ -280,94 +283,12 @@ fn util_parse_args_default_argv_matches_eval_print_and_file_entry_forms() {
         format!("process.stdout.write({source})"),
     )
     .unwrap();
-    for args in [
-        vec![
-            "-e".to_owned(),
-            format!("process.stdout.write({source})"),
-            "--".into(),
-            "--foo".into(),
-            "--bar".into(),
-        ],
-        vec![
-            "--eval".to_owned(),
-            format!("process.stdout.write({source})"),
-            "--".into(),
-            "--foo".into(),
-            "--bar".into(),
-        ],
-        vec![
-            format!("--eval=process.stdout.write({source})"),
-            "--".into(),
-            "--foo".into(),
-            "--bar".into(),
-        ],
-        vec![
-            "-p".into(),
-            source.into(),
-            "--".into(),
-            "--foo".into(),
-            "--bar".into(),
-        ],
-        vec![
-            "--print".into(),
-            "--eval".into(),
-            source.into(),
-            "--".into(),
-            "--foo".into(),
-            "--bar".into(),
-        ],
-        vec![
-            "--print".into(),
-            format!("--eval={source}"),
-            "--".into(),
-            "--foo".into(),
-            "--bar".into(),
-        ],
-        vec![
-            "-r".into(),
-            "./preload.cjs".into(),
-            "-e".into(),
-            "".into(),
-            "--".into(),
-            "--foo".into(),
-            "--bar".into(),
-        ],
-        vec![
-            "-r".into(),
-            "./preload.cjs".into(),
-            "-p".into(),
-            "".into(),
-            "--".into(),
-            "--foo".into(),
-            "--bar".into(),
-        ],
-        vec!["entry.cjs".into(), "--foo".into(), "--bar".into()],
-        vec![
-            "--".into(),
-            "entry.cjs".into(),
-            "--foo".into(),
-            "--bar".into(),
-        ],
-    ] {
-        let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-            let mut command = Command::new(executable);
-            command.current_dir(directory.path()).args(&args);
-            if executable != "node" {
-                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-            }
-            quench_node_test::case_process::observe_command(command, Duration::from_secs(10))
-                .unwrap()
-        });
-        for observation in &observations {
-            assert!(!observation.timed_out, "{args:?}");
-            assert_eq!(
-                observation.exit_code,
-                Some(0),
-                "{args:?}: {}",
-                String::from_utf8_lossy(&observation.stderr)
-            );
-            assert!(observation.stderr.is_empty(), "{args:?}");
-        }
-        assert_eq!(observations[0].stdout, observations[1].stdout, "{args:?}");
+    for args in parse_args_invocations(source) {
+        compare_node_command(
+            |command| {
+                command.current_dir(directory.path()).args(&args);
+            },
+            Duration::from_secs(10),
+        );
     }
 }

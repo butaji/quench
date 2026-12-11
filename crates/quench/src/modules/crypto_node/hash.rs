@@ -1,6 +1,6 @@
 //! Shared digest provider lookup and LazyTransform support for native crypto.
 use crate::modules::crypto_digest::{Digest, DigestError};
-use crate::modules::js::{node_state, Context, Outcome};
+use crate::modules::js::{Context, Outcome, node_state};
 use quench_runtime::RootId;
 use std::sync::Arc;
 
@@ -10,7 +10,7 @@ pub(crate) fn digest_by_name(c: &mut Context<'_>, name: &str) -> Result<Arc<Dige
     let shared = node_state(c);
     {
         let state = shared.borrow();
-        let cache = &state.crypto.digests;
+        let cache = &state.modules.crypto.digests;
         if cache.generation == generation {
             if let Some(digest) = cache.by_name.get(name) {
                 return Ok(digest.clone());
@@ -19,7 +19,7 @@ pub(crate) fn digest_by_name(c: &mut Context<'_>, name: &str) -> Result<Arc<Dige
     }
     let digest = Arc::new(Digest::fetch(name)?);
     let mut state = shared.borrow_mut();
-    let cache = &mut state.crypto.digests;
+    let cache = &mut state.modules.crypto.digests;
     if cache.generation != generation {
         cache.by_name.clear();
         cache.generation = generation;

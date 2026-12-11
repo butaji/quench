@@ -19,14 +19,14 @@ impl FunctionCompiler<'_, '_> {
             return dst;
         }
         self.emit(Op::MakeArray, dst, 0, 0, value.elements.len() as u32);
-        let element_temporaries = self.next_reg;
+        let element_temporaries = self.regs.next_reg;
         for (index, item) in value.elements.iter().enumerate() {
             let Some(expr) = item.as_expression() else {
                 continue;
             };
             let item = self.expression(expr);
             self.emit(Op::DefineArrayElement, item, dst, 0, index as u32);
-            self.next_reg = element_temporaries;
+            self.regs.next_reg = element_temporaries;
         }
         dst
     }
@@ -58,7 +58,7 @@ impl FunctionCompiler<'_, '_> {
     /// A short literal without holes (`literal_element_values`) made into `dst`: its
     /// element definitions follow `MakeArray` back to back. `false` emits nothing.
     fn short_array_literal(&mut self, dst: Register, value: &ArrayExpression<'_>) -> bool {
-        let element_temporaries = self.next_reg;
+        let element_temporaries = self.regs.next_reg;
         let Some(values) = self.literal_element_values(value) else {
             return false;
         };
@@ -66,7 +66,7 @@ impl FunctionCompiler<'_, '_> {
         for (index, item) in values.into_iter().enumerate() {
             self.emit(Op::DefineArrayElement, item, dst, 0, index as u32);
         }
-        self.next_reg = element_temporaries;
+        self.regs.next_reg = element_temporaries;
         true
     }
 
@@ -131,41 +131,41 @@ impl FunctionCompiler<'_, '_> {
             .position(|element| matches!(element, AccumulatedElement::Spread(_)))
             .unwrap_or(elements.len());
         self.emit(Op::MakeArray, dst, 0, 0, prefix as u32);
-        let element_temporaries = self.next_reg;
+        let element_temporaries = self.regs.next_reg;
         let mut holes = 0u32;
         for (index, element) in elements.iter().enumerate() {
-            let (value, spread) = match *element {
+            let (expression, spread) = match *element {
                 AccumulatedElement::Hole => {
                     holes += u32::from(index >= prefix);
                     continue;
                 }
-                AccumulatedElement::Value(expression) => (self.expression(expression), false),
-                AccumulatedElement::Spread(source) => (self.expression(source), true),
+                AccumulatedElement::Value(expression) => (expression, false),
+                AccumulatedElement::Spread(source) => (source, true),
             };
+            let value = self.expression(expression);
             if index < prefix {
                 self.emit(Op::DefineArrayElement, value, dst, 0, index as u32);
             } else {
-                self.emit(
-                    Op::AppendArray,
-                    dst,
-                    crate::bytecode::encode_optional_register(Some(value)),
-                    u16::from(spread),
-                    holes,
-                );
+                self.append_array(dst, Some(value), spread, holes);
                 holes = 0;
             }
-            self.next_reg = element_temporaries;
+            self.regs.next_reg = element_temporaries;
         }
         if holes > 0 {
-            self.emit(
-                Op::AppendArray,
-                dst,
-                crate::bytecode::encode_optional_register(None),
-                u16::from(false),
-                holes,
-            );
+            self.append_array(dst, None, false, holes);
         }
         dst
+    }
+
+    /// Appends `value` (or `holes` holes when it is `None`) to the array in `dst`.
+    fn append_array(&mut self, dst: Register, value: Option<Register>, spread: bool, holes: u32) {
+        self.emit(
+            Op::AppendArray,
+            dst,
+            crate::bytecode::encode_optional_register(value),
+            u16::from(spread),
+            holes,
+        );
     }
 }
 

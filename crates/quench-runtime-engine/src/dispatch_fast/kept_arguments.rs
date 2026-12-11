@@ -207,7 +207,8 @@ pub(super) fn instance_env_in_lane(cx: *mut LaneContext) -> Value {
 pub(super) fn enter_program_in_lane(cx: *mut LaneContext, program: ProgramId) {
     let vm = unsafe { vm(cx) };
     let context = vm.program_context_in_lane(program);
-    vm.activate_context(program, context);
+    // SAFETY: `program_context_in_lane` of this VM.
+    unsafe { vm.activate_context(program, context) };
     // The innermost plain activation's caller program (`PlainFrames::program`) is the program
     // the next plain push runs under. An emitted direct call bumps the plain depth without
     // writing it, so after a crossing push (whose side record keeps its own caller program)

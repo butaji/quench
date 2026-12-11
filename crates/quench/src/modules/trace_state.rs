@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use quench_runtime::{HostWeakRoot, RootId};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 const DEFAULT_FILE_PATTERN: &str = "node_trace.${rotation}.log";
 #[cfg(target_os = "linux")]
@@ -46,6 +46,46 @@ impl Phase {
     }
     fn code(self) -> String {
         char::from(self.byte()).to_string()
+    }
+}
+
+/// The trace flags of one Node argument list; a later occurrence overrides an earlier one.
+#[derive(Default)]
+struct TraceFlags {
+    enabled: bool,
+    categories: Option<String>,
+    pattern: Option<String>,
+}
+
+impl TraceFlags {
+    fn parse(args: &[String]) -> Self {
+        let mut flags = Self::default();
+        let mut index = 0;
+        while index < args.len() {
+            flags.take(args, &mut index);
+            index += 1;
+        }
+        flags
+    }
+
+    /// Reads the flag at `index`, consuming its value argument when it has one.
+    fn take(&mut self, args: &[String], index: &mut usize) {
+        let argument = &args[*index];
+        if argument == "--trace-events-enabled" {
+            self.enabled = true;
+        } else if let Some(value) = argument.strip_prefix("--trace-event-categories=") {
+            self.categories = Some(value.to_owned());
+        } else if argument == "--trace-event-categories" {
+            *index += 1;
+            self.categories = args.get(*index).cloned();
+        } else if let Some(value) = argument.strip_prefix("--trace-event-file-pattern=") {
+            self.pattern = Some(value.to_owned());
+        } else if argument == "--trace-event-file-pattern" {
+            *index += 1;
+            if let Some(value) = args.get(*index) {
+                self.pattern = Some(value.clone());
+            }
+        }
     }
 }
 
@@ -99,39 +139,20 @@ impl TraceState {
             .and_then(|options| crate::modules::cli_options::parse_node_options(&options).ok())
             .unwrap_or_default();
         args.extend_from_slice(invocation);
-        let mut categories = None;
-        let mut enabled = false;
-        let mut pattern = DEFAULT_FILE_PATTERN.to_owned();
-        let mut index = 0;
-        while index < args.len() {
-            let argument = &args[index];
-            if argument == "--trace-events-enabled" {
-                enabled = true;
-            } else if let Some(value) = argument.strip_prefix("--trace-event-categories=") {
-                categories = Some(value.to_owned());
-            } else if argument == "--trace-event-categories" {
-                index += 1;
-                categories = args.get(index).cloned();
-            } else if let Some(value) = argument.strip_prefix("--trace-event-file-pattern=") {
-                value.clone_into(&mut pattern);
-            } else if argument == "--trace-event-file-pattern" {
-                index += 1;
-                if let Some(value) = args.get(index) {
-                    pattern.clone_from(value);
-                }
-            }
-            index += 1;
-        }
-        if enabled && categories.is_none() {
-            categories = Some("v8,node,node.async_hooks".into());
-        }
+        let flags = TraceFlags::parse(&args);
+        let enabled = flags.enabled;
+        let categories = flags
+            .categories
+            .or_else(|| enabled.then(|| "v8,node,node.async_hooks".to_owned()));
         self.cli_categories = categories
             .unwrap_or_default()
             .split(',')
             .filter(|category| !category.is_empty())
             .map(str::to_owned)
             .collect();
-        self.file_pattern = pattern;
+        self.file_pattern = flags
+            .pattern
+            .unwrap_or_else(|| DEFAULT_FILE_PATTERN.to_owned());
         if self.enabled_categories().is_some() {
             self.activate(&std::env::current_dir().unwrap_or_default());
         }
@@ -290,30 +311,7 @@ impl TraceState {
             if index != 0 {
                 writer.write_all(b",")?;
             }
-            writer.write_all(b"{")?;
-            for (index, (key, value)) in event
-                .as_object()
-                .expect("trace event object")
-                .iter()
-                .enumerate()
-            {
-                if index != 0 {
-                    writer.write_all(b",")?;
-                }
-                serde_json::to_writer(&mut writer, key)?;
-                writer.write_all(b":")?;
-                // The SDK/V8 JSONTraceWriter receives already escaped category
-                // and name payloads and writes them directly inside quotes.
-                // Escaping again changes original SDK safeTraceLabel values.
-                if matches!(key.as_str(), "name" | "cat") {
-                    writer.write_all(b"\"")?;
-                    writer.write_all(value.as_str().expect("trace string field").as_bytes())?;
-                    writer.write_all(b"\"")?;
-                } else {
-                    serde_json::to_writer(&mut writer, value)?;
-                }
-            }
-            writer.write_all(b"}")?;
+            write_event(&mut writer, event)?;
         }
         writer.write_all(b"]}")?;
         writer.flush()
@@ -324,6 +322,36 @@ impl TraceState {
         self.category_buffers.clear();
         self.events.clear();
     }
+}
+
+/// Writes one trace event object. `name` and `cat` are already escaped by the
+/// SDK/V8 JSONTraceWriter and are written directly inside quotes, since escaping
+/// again would change original SDK safeTraceLabel values.
+fn write_event(
+    writer: &mut std::io::BufWriter<std::fs::File>,
+    event: &Value,
+) -> std::io::Result<()> {
+    writer.write_all(b"{")?;
+    for (index, (key, value)) in event
+        .as_object()
+        .expect("trace event object")
+        .iter()
+        .enumerate()
+    {
+        if index != 0 {
+            writer.write_all(b",")?;
+        }
+        serde_json::to_writer(&mut *writer, key)?;
+        writer.write_all(b":")?;
+        if matches!(key.as_str(), "name" | "cat") {
+            writer.write_all(b"\"")?;
+            writer.write_all(value.as_str().expect("trace string field").as_bytes())?;
+            writer.write_all(b"\"")?;
+        } else {
+            serde_json::to_writer(&mut *writer, value)?;
+        }
+    }
+    writer.write_all(b"}")
 }
 
 impl Drop for TraceState {
@@ -353,7 +381,7 @@ impl EnvironmentSpan {
         state: &std::rc::Rc<std::cell::RefCell<crate::host::SharedNodeState>>,
         name: &'static str,
     ) -> Option<Self> {
-        let index = state.borrow_mut().trace.begin_span(name)?;
+        let index = state.borrow_mut().modules.trace.begin_span(name)?;
         Some(Self {
             state: state.clone(),
             index,
@@ -362,7 +390,7 @@ impl EnvironmentSpan {
 }
 impl Drop for EnvironmentSpan {
     fn drop(&mut self) {
-        self.state.borrow_mut().trace.end_span(self.index);
+        self.state.borrow_mut().modules.trace.end_span(self.index);
     }
 }
 
@@ -373,7 +401,7 @@ impl TraceState {
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
+        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
         let Self {
             started: _,
             cli_categories: _,

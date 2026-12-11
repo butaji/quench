@@ -3,8 +3,8 @@
 //! accessors both share.
 
 use super::construct::stream_class;
-use super::{invalid_type, slot, Slot};
-use crate::modules::js::{arg, get, put, Context, Outcome};
+use super::{Slot, invalid_type, slot};
+use crate::modules::js::{Context, Outcome, arg, get, put};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{HostFunctionId, RootId, RootedError};
 
@@ -61,6 +61,7 @@ fn remember(c: &mut Context<'_>, key: &str, value: RootId) -> Result<(), RootedE
     let retained = c.retain(value)?;
     crate::modules::js::node_state(c)
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(key.to_owned(), retained);
     Ok(())

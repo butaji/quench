@@ -1,14 +1,14 @@
 //! Control flow of a residual function: returns, jumps and edges, and the handlers that catch thrown errors.
-use super::super::kinds::{Val, RANK_INT32, RANK_OPTIONAL};
+use super::super::kinds::{RANK_INT32, RANK_OPTIONAL, Val};
 use super::super::lower::{Edge, Key};
 use super::super::{kinds, ops};
-use super::{conformed, Emitter, Held};
+use super::{Emitter, Held, conformed};
+use quench_layers::engine::closed;
 use quench_layers::engine::closed_code::ir::types;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{ControlFlowLayout, WideInstruction};
 use quench_runtime::staged::meaning;
 use quench_runtime::staged::sealed::{Held::Word, Place};
-use quench_layers::engine::closed;
 
 impl<'a, 'f> Emitter<'a, 'f> {
     /// Returns `held`, of kind `kind`, from the function: `main` returns the exit status 0.
@@ -18,7 +18,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             self.trap();
             return Ok(());
         }
-        let returns = self.kinds.returns.clone();
+        let returns = self.kinds.returns;
         let held = self.conform(held, kind, &returns)?;
         if self.kinds.regions.function {
             let var = self.vars.get(self.b, Key::Mark(None));
@@ -115,11 +115,20 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// the region arena's top from the bump record; from inside it (a back edge), puts it back, freeing what the iteration
     /// took.
     fn iteration_edge(&mut self, from: Option<usize>, to: usize) {
-        let Some(&(head, latch)) = self.kinds.regions.iterations.iter().find(|(head, _)| *head == to) else {
+        let Some(&(head, latch)) = self
+            .kinds
+            .regions
+            .iterations
+            .iter()
+            .find(|(head, _)| *head == to)
+        else {
             return;
         };
         let var = self.vars.get(self.b, Key::Mark(Some(head)));
-        let (record, place) = (self.bump_record(), Place::word(super::super::host::REGION_TOP_WORD, Word));
+        let (record, place) = (
+            self.bump_record(),
+            Place::word(super::super::host::REGION_TOP_WORD, Word),
+        );
         if from.is_some_and(|from| (head..=latch).contains(&from)) {
             let top = self.b.use_var(var);
             closed::field_write(self.b, record, place, top);

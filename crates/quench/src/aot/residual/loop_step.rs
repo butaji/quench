@@ -5,7 +5,7 @@
 //! through reads its value the same way (`step_reads`), so the fast copy never advances it: its increments define values
 //! no read takes, and the optimizer drops them. The guard runs before the fast copy, so these values dominate it.
 use super::emit::{Emitter, Held};
-use super::kinds::{Val, RANK_INT32};
+use super::kinds::{RANK_INT32, Val};
 use super::loop_access::Access;
 use super::loop_counter::UP;
 use super::loop_forms::{self, Form, Forms};
@@ -100,7 +100,9 @@ impl Emitter<'_, '_> {
             let offset = code::offset(self.b, rel, access.delta - cd);
             let scaled = code::scaled(self.b, offset, FIELD_BYTES as i64);
             let address = code::sum(self.b, elements, scaled);
-            steps.addresses.push((access.pc, address, covers_counter(&version, counter, cd)));
+            steps
+                .addresses
+                .push((access.pc, address, covers_counter(&version, counter, cd)));
         }
         self.copies[copy].steps = Some(steps);
         Ok(())

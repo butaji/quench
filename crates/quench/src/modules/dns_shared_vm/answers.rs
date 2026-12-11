@@ -14,12 +14,12 @@ mod records;
 mod status;
 
 pub(crate) use fields::{Answer, Field, Item, Object, Reply};
-pub(crate) use status::{strerror, Status, SET_SERVERS_PENDING};
+pub(crate) use status::{SET_SERVERS_PENDING, Status, strerror};
 
 use super::wire::{RecordType, Response};
 use any::any;
 use fields::{list, texts};
-use hostent::{addresses, host, Family};
+use hostent::{Family, addresses, host};
 use records::{caa, mx, names, naptr, soa, srv, tlsa, txt};
 
 /// The resolver queries `ChannelWrap` exposes, in Node's prototype order.
@@ -59,24 +59,28 @@ pub(crate) const QUERIES: [(&str, QueryKind); 14] = [
     ("queryTxt", QueryKind::Txt),
 ];
 
+/// The record type each query kind asks for, in `QueryKind` declaration order.
+const RECORD_TYPES: [RecordType; 14] = [
+    RecordType::Ptr,
+    RecordType::A,
+    RecordType::Any,
+    RecordType::Aaaa,
+    RecordType::Caa,
+    RecordType::Cname,
+    RecordType::Mx,
+    RecordType::Naptr,
+    RecordType::Ns,
+    RecordType::Ptr,
+    RecordType::Srv,
+    RecordType::Soa,
+    RecordType::Tlsa,
+    RecordType::Txt,
+];
+
 impl QueryKind {
     /// The record type the query asks for; a reverse lookup asks for PTR records.
     pub(crate) fn record_type(self) -> RecordType {
-        match self {
-            Self::Reverse | Self::Ptr => RecordType::Ptr,
-            Self::A => RecordType::A,
-            Self::Any => RecordType::Any,
-            Self::Aaaa => RecordType::Aaaa,
-            Self::Caa => RecordType::Caa,
-            Self::Cname => RecordType::Cname,
-            Self::Mx => RecordType::Mx,
-            Self::Naptr => RecordType::Naptr,
-            Self::Ns => RecordType::Ns,
-            Self::Srv => RecordType::Srv,
-            Self::Soa => RecordType::Soa,
-            Self::Tlsa => RecordType::Tlsa,
-            Self::Txt => RecordType::Txt,
-        }
+        RECORD_TYPES[self as usize]
     }
 }
 

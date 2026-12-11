@@ -38,7 +38,7 @@ pub(super) fn note_relocation() {
 }
 
 /// One word, so an ArrayBuffer cell stays within the heap's cell size.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct BufferBytes(Rc<BufferStore>);
 
 /// The typed array view epoch (`view_epoch`): it changes whenever a typed array's element
@@ -61,12 +61,6 @@ pub fn view_epoch() -> u64 {
 #[inline]
 pub(crate) fn bump_view_epoch() {
     VIEW_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-}
-
-impl Default for BufferBytes {
-    fn default() -> Self {
-        Self(Rc::default())
-    }
 }
 
 /// The largest alignment an embedder observes of a pinned store: the widest typed array

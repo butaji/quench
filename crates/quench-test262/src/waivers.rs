@@ -68,25 +68,7 @@ impl Waivers {
                 .as_array()
                 .filter(|entries| !entries.is_empty())
                 .ok_or_else(|| format!("Test262 Node waiver group {id} has no cases"))?;
-            for entry in entries {
-                let (Some(path), Some(failure)) = (
-                    entry["path"].as_str().filter(|path| !path.is_empty()),
-                    entry["failure"]
-                        .as_str()
-                        .filter(|failure| !failure.is_empty()),
-                ) else {
-                    return Err(format!(
-                        "Test262 Node waiver in {id} lacks a path or failure"
-                    ));
-                };
-                let waiver = Waiver {
-                    group: id.to_owned(),
-                    failure: failure.to_owned(),
-                };
-                if cases.insert(path.to_owned(), waiver).is_some() {
-                    return Err(format!("Test262 Node waiver duplicates {path}"));
-                }
-            }
+            insert_group_cases(&mut cases, id, entries)?;
         }
         Ok(Self { cases })
     }
@@ -109,6 +91,34 @@ impl Waivers {
             (Err(reason), _) => Adjudication::Failed(reason.clone()),
         }
     }
+}
+
+/// Records every case of one waiver group, rejecting a path that is already waived.
+fn insert_group_cases(
+    cases: &mut BTreeMap<String, Waiver>,
+    group_id: &str,
+    entries: &[serde_json::Value],
+) -> Result<(), String> {
+    for entry in entries {
+        let (Some(path), Some(failure)) = (
+            entry["path"].as_str().filter(|path| !path.is_empty()),
+            entry["failure"]
+                .as_str()
+                .filter(|failure| !failure.is_empty()),
+        ) else {
+            return Err(format!(
+                "Test262 Node waiver in {group_id} lacks a path or failure"
+            ));
+        };
+        let waiver = Waiver {
+            group: group_id.to_owned(),
+            failure: failure.to_owned(),
+        };
+        if cases.insert(path.to_owned(), waiver).is_some() {
+            return Err(format!("Test262 Node waiver duplicates {path}"));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

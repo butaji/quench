@@ -1,7 +1,7 @@
 //! One normalized stdio specification for OS descriptors and guest projections.
 use crate::{
     modules::js::{is_nullish, node_state},
-    modules::node_errors_shared_vm::{throw_plain_coded, Plain},
+    modules::node_errors_shared_vm::{Plain, throw_plain_coded},
 };
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::process::Stdio;
@@ -195,13 +195,7 @@ fn channel(context: &mut NativeContext<'_>, value: RootId) -> Result<Specificati
         return Ok(Specification::Pipe);
     }
     if let Some(name) = context.string_text(value)? {
-        return match name.as_str() {
-            "pipe" | "overlapped" => Ok(Specification::Pipe),
-            "ignore" => Ok(Specification::Ignore),
-            "inherit" => Ok(Specification::Inherit),
-            "ipc" => Ok(Specification::Ipc),
-            _ => Err(invalid(context, value, true)?),
-        };
+        return named_channel(context, value, &name);
     }
     if let Some(number) = context
         .rooted_value(value)
@@ -213,18 +207,8 @@ fn channel(context: &mut NativeContext<'_>, value: RootId) -> Result<Specificati
             numeric_descriptor(context, value)
         };
     }
-    if context.is_object_rooted(value)? {
-        let key = context.string_rooted("fd");
-        let fd = context.get_property_rooted(value, key)?;
-        if context
-            .rooted_value(fd)
-            .is_some_and(|value| value.as_number().is_some())
-        {
-            // Node's type test and descriptor projection are separate observable gets.
-            let key = context.string_rooted("fd");
-            let fd = context.get_property_rooted(value, key)?;
-            return numeric_descriptor(context, fd);
-        }
+    if let Some(specification) = object_fd_channel(context, value)? {
+        return Ok(specification);
     }
     #[cfg(unix)]
     if let Some(specification) = inherited_stream_descriptor(context, value)? {
@@ -238,6 +222,42 @@ fn channel(context: &mut NativeContext<'_>, value: RootId) -> Result<Specificati
     Err(invalid(context, value, bytes)?)
 }
 
+fn named_channel(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<Specification, RootedError> {
+    match name {
+        "pipe" | "overlapped" => Ok(Specification::Pipe),
+        "ignore" => Ok(Specification::Ignore),
+        "inherit" => Ok(Specification::Inherit),
+        "ipc" => Ok(Specification::Ipc),
+        _ => Err(invalid(context, value, true)?),
+    }
+}
+
+/// An object whose `fd` property is a number selects that descriptor.
+fn object_fd_channel(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+) -> Result<Option<Specification>, RootedError> {
+    if !context.is_object_rooted(value)? {
+        return Ok(None);
+    }
+    let key = context.string_rooted("fd");
+    let fd = context.get_property_rooted(value, key)?;
+    if !context
+        .rooted_value(fd)
+        .is_some_and(|value| value.as_number().is_some())
+    {
+        return Ok(None);
+    }
+    // Node's type test and descriptor projection are separate observable gets.
+    let key = context.string_rooted("fd");
+    let fd = context.get_property_rooted(value, key)?;
+    numeric_descriptor(context, fd).map(Some)
+}
+
 /// Registered guest streams identify their owned native pipe by identity.
 /// Public `fd` projection is handled first, matching Node's stdio validation.
 #[cfg(unix)]
@@ -246,8 +266,21 @@ fn inherited_stream_descriptor(
     value: RootId,
 ) -> Result<Option<Specification>, RootedError> {
     let state = node_state(context);
-    let streams = state
-        .borrow()
+    let streams = registered_streams(&state.borrow());
+    for (stream, fd, owner, channel) in streams {
+        if context.strict_equal_rooted(value, stream)? {
+            return Ok(fd.map(|fd| Specification::Stream { fd, owner, channel }));
+        }
+    }
+    Ok(None)
+}
+
+/// Every guest stream of a child process: (stream, native descriptor, owner, channel).
+#[cfg(unix)]
+fn registered_streams(
+    state: &crate::host::SharedNodeState,
+) -> Vec<(RootId, Option<i32>, u64, Channel)> {
+    state
         .child_processes
         .iter()
         .flat_map(|(owner, process)| {
@@ -275,13 +308,46 @@ fn inherited_stream_descriptor(
         .filter_map(|(stream, fd, owner, channel)| {
             stream.map(|stream| (stream, fd, owner, channel))
         })
-        .collect::<Vec<_>>();
-    for (stream, fd, owner, channel) in streams {
-        if context.strict_equal_rooted(value, stream)? {
-            return Ok(fd.map(|fd| Specification::Stream { fd, owner, channel }));
+        .collect()
+}
+
+/// Stops the pipe feeding an inherited stdout or stderr, returning the guest stream.
+#[cfg(unix)]
+fn stop_inherited_pipe(
+    state: &std::cell::RefCell<crate::host::SharedNodeState>,
+    owner: &u64,
+    channel: &Channel,
+) -> Option<RootId> {
+    let mut state = state.borrow_mut();
+    state
+        .child_processes
+        .get_mut(owner)
+        .and_then(|process| match channel {
+            Channel::Stdin => None,
+            Channel::Stdout => {
+                process.stdout_pipe.stop();
+                process.stdout
+            }
+            Channel::Stderr => {
+                process.stderr_pipe.stop();
+                process.stderr
+            }
+        })
+}
+
+#[cfg(unix)]
+fn inherit_pipe(
+    state: &std::cell::RefCell<crate::host::SharedNodeState>,
+    owner: &u64,
+    channel: &Channel,
+) {
+    if let Some(process) = state.borrow_mut().child_processes.get_mut(owner) {
+        match channel {
+            Channel::Stdin => {}
+            Channel::Stdout => process.stdout_pipe.inherit(),
+            Channel::Stderr => process.stderr_pipe.inherit(),
         }
     }
-    Ok(None)
 }
 
 pub(crate) fn activate_inherited_streams(
@@ -294,35 +360,13 @@ pub(crate) fn activate_inherited_streams(
             continue;
         };
         let state = node_state(context);
-        let stream = {
-            let mut state = state.borrow_mut();
-            state
-                .child_processes
-                .get_mut(owner)
-                .and_then(|process| match channel {
-                    Channel::Stdin => None,
-                    Channel::Stdout => {
-                        process.stdout_pipe.stop();
-                        process.stdout
-                    }
-                    Channel::Stderr => {
-                        process.stderr_pipe.stop();
-                        process.stderr
-                    }
-                })
+        let Some(stream) = stop_inherited_pipe(&state, owner, channel) else {
+            continue;
         };
-        if let Some(stream) = stream {
-            let key = context.string_rooted("pause");
-            let pause = context.get_property_rooted(stream, key)?;
-            context.call_rooted(pause, stream, &[])?;
-            if let Some(process) = state.borrow_mut().child_processes.get_mut(owner) {
-                match channel {
-                    Channel::Stdin => {}
-                    Channel::Stdout => process.stdout_pipe.inherit(),
-                    Channel::Stderr => process.stderr_pipe.inherit(),
-                }
-            };
-        }
+        let key = context.string_rooted("pause");
+        let pause = context.get_property_rooted(stream, key)?;
+        context.call_rooted(pause, stream, &[])?;
+        inherit_pipe(&state, owner, channel);
     }
     #[cfg(not(unix))]
     let _ = (context, specifications);
@@ -372,4 +416,4 @@ fn invalid(
 #[path = "child_process_stdio_shared_vm/descriptors.rs"]
 mod descriptors;
 
-pub(crate) use descriptors::{configure, Configured};
+pub(crate) use descriptors::{Configured, configure};

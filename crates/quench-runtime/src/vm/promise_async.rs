@@ -115,7 +115,7 @@ impl Vm {
         let resume = AwaitResume {
             state: None,
             promise,
-            role: AwaitRole::AsyncFunction,
+            role: AwaitRole::Function,
             rejected: false,
         };
         self.settle_stop(p, StopOwner::Async(resume), None, Ok(outcome))

@@ -346,7 +346,7 @@ fn report_lane_body(
         let (state, entries, claimed, warming) = view.body_detail_in_lane();
         eprintln!(
             "QUENCH_LANE_STATE {{\"program\":{program},\"function\":{function},\"state\":\"{state}\",\"entries\":{},\"claimed\":{claimed},\"warming\":{warming},\"declined\":\"{}\"}}",
-            entries.map_or(String::from("null"), |entries| entries.to_string()),
+            entries.map_or_else(|| String::from("null"), |entries| entries.to_string()),
             view.tier().body_stats.declined.get()
         );
     }

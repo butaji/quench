@@ -1,8 +1,8 @@
 //! `node:repl`: `REPLServer`, a readline `Interface` that evaluates each line (or the
 //! lines a recoverable syntax error buffers) in its context and writes the result with
 //! its writer; `.`-commands; and the interactive REPL `-i` starts.
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{call_method, define_method, get, node_state, set, Context};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::js::{Context, call_method, define_method, get, node_state, set};
 use quench_runtime::{RootId, RootedError};
 
 use errors::recoverable_class;
@@ -93,13 +93,14 @@ fn interface_constructor(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 
 fn cache(c: &mut Context<'_>, name: &str) -> Option<RootId> {
-    node_state(c).borrow().builtin_cache.get(name).copied()
+    node_state(c).borrow().apis.builtin_cache.get(name).copied()
 }
 
 fn remember(c: &mut Context<'_>, name: &str, value: RootId) -> Result<RootId, RootedError> {
     let value = c.retain(value)?;
     node_state(c)
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(name.to_owned(), value);
     Ok(value)

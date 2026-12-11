@@ -16,7 +16,7 @@ impl<W, P> Operation<W, P> {
             Operation::LoadLocalChecked { .. } => kind::LOAD_LOCAL_CHECKED,
             Operation::StoreLocalChecked { .. } => kind::STORE_LOCAL_CHECKED,
             Operation::InitializeLocal { .. } => kind::INITIALIZE_LOCAL,
-            Operation::Jump { .. } => kind::JUMP,
+            Operation::Jump => kind::JUMP,
             Operation::JumpIf { .. } => kind::JUMP_IF,
             _ => self.kind_part_2(),
         }
@@ -61,7 +61,7 @@ impl<W, P> Operation<W, P> {
             Operation::DefineElement { .. } => kind::DEFINE_ELEMENT,
             Operation::Safepoint { .. } => kind::SAFEPOINT,
             Operation::GuardIdentity { .. } => kind::GUARD_IDENTITY,
-            Operation::GuardLive { .. } => kind::GUARD_LIVE,
+            Operation::GuardLive => kind::GUARD_LIVE,
             Operation::GuardRealm { .. } => kind::GUARD_REALM,
             Operation::GuardDeclared { .. } => kind::GUARD_DECLARED,
             Operation::GuardPrototype { .. } => kind::GUARD_PROTOTYPE,
@@ -111,7 +111,7 @@ impl<W, P> Operation<W, P> {
             Operation::EnumeratedGet { .. } => kind::ENUMERATED_GET,
             Operation::FieldStoreMiss { .. } => kind::FIELD_STORE_MISS,
             Operation::IteratorCleanupPush { .. } => kind::ITERATOR_CLEANUP_PUSH,
-            Operation::IteratorCleanupPop { .. } => kind::ITERATOR_CLEANUP_POP,
+            Operation::IteratorCleanupPop => kind::ITERATOR_CLEANUP_POP,
             Operation::StringCaseIndex { .. } => kind::STRING_CASE_INDEX,
             Operation::Suspend { .. } => kind::SUSPEND,
             _ => self.kind_part_8(),
@@ -121,7 +121,7 @@ impl<W, P> Operation<W, P> {
     /// The kinds of the next run of operations in the enum (`kind`'s part 8).
     const fn kind_part_8(&self) -> u16 {
         match self {
-            Operation::Nop { .. } => kind::NOP,
+            Operation::Nop => kind::NOP,
             Operation::GetField { .. } => kind::GET_FIELD,
             Operation::SetField { .. } => kind::SET_FIELD,
             Operation::StoreField { .. } => kind::STORE_FIELD,

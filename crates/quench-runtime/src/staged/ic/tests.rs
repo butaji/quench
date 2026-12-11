@@ -51,13 +51,12 @@ fn an_op_list_reads_a_prototype_slot_and_misses_past_its_guards() {
 }
 
 fn own_slot_load() -> IcOp<'static> {
-    let load = IcOp::LoadSlot {
+    IcOp::LoadSlot {
         slot: 1,
         form: Form::Either,
         storage_len: 2,
         rep: Representation::Tagged,
-    };
-    load
+    }
 }
 
 /// A prototype-selected constant answers for the link of the receiver's prototype and

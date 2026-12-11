@@ -2,7 +2,7 @@
 //! its type, subtype and parameters in private slots; parameters keep their ordered
 //! name/value list (alternating strings).
 use super::private_slots as slots;
-use crate::modules::js::{node_state, Context};
+use crate::modules::js::{Context, node_state};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "util_mime_shared_vm/params.rs"]
@@ -178,6 +178,7 @@ fn define_mime_params(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let cached = c.retain(params)?;
     node_state(c)
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(PARAMS_CLASS.to_owned(), cached);
     Ok(params)
@@ -250,6 +251,7 @@ pub(crate) fn construct_type(
     slots::write(c, this, SUBTYPE_SLOT, subtype)?;
     let class = node_state(c)
         .borrow()
+        .apis
         .builtin_cache
         .get(PARAMS_CLASS)
         .copied()

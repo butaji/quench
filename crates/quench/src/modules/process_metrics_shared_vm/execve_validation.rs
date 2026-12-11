@@ -35,7 +35,7 @@ pub(crate) fn public_execve(
 
 /// A worker cannot replace the process image.
 fn ensure_not_worker(c: &mut Context<'_>) -> Result<(), RootedError> {
-    if !node_state(c).borrow().messaging.is_worker() {
+    if !node_state(c).borrow().modules.messaging.is_worker() {
         return Ok(());
     }
     let error = c.type_error_rooted("Calling process.execve is not supported in a worker")?;

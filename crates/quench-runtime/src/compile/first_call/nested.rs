@@ -235,7 +235,7 @@ impl Compiler<'_> {
         let span = arrow.span.start..arrow.span.end;
         let plain = context.lexical_this_atom.is_none()
             && !context.class_initializer
-            && !self.names.invoked_functions.contains(&arrow.span.start)
+            && !self.names.invoked_functions.contains(arrow.span.start)
             && !self
                 .private_name_ids
                 .keys()
@@ -359,7 +359,7 @@ impl Compiler<'_> {
         !function.r#async
             && !function.generator
             && !(context.expression && function.id.is_some())
-            && !self.names.invoked_functions.contains(&function.span.start)
+            && !self.names.invoked_functions.contains(function.span.start)
             && !self
                 .private_name_ids
                 .keys()
@@ -430,9 +430,9 @@ impl Compiler<'_> {
 }
 
 /// The nested stub of a function with the `captures` its chunk reads and the `bindings` it names.
-fn nested_stub<'s>(
+fn nested_stub(
     mut captures: Vec<(u32, u16)>,
-    bindings: Vec<(&'s str, u16, u16)>,
+    bindings: Vec<(&str, u16, u16)>,
     scopes: &capture_scope::ScopeChain,
     strict: bool,
 ) -> NestedStub {

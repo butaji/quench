@@ -122,7 +122,7 @@ impl Vm {
             VarOwner::Frame(index) => Some(&mut self.frames[index].dynamic_bindings),
             // SAFETY: as `owner_locals_mut`.
             VarOwner::Record(record) => Some(unsafe { (*record).dynamic_bindings_mut() }),
-            VarOwner::Window => self.window().record_bindings(),
+            VarOwner::Window => self.window_mut().record_bindings_mut(),
         }
     }
 

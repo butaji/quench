@@ -139,14 +139,12 @@ fn normalize_output(text: &[u8]) -> String {
 
 /// Checks that the script `name` run with `flags` behaves the same under Node and the runner.
 fn compare_script(directory: &tempfile::TempDir, name: &str, flags: &[&str]) {
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(flags).arg(directory.path().join(name));
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(10)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command.args(flags).arg(directory.path().join(name));
+        },
+        Duration::from_secs(10),
+    );
     assert_eq!(
         observations[0].exit_code, observations[1].exit_code,
         "{name} {flags:?}"
