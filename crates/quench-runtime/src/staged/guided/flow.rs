@@ -45,7 +45,8 @@ impl<S: FlowStage> FlowStage for Guided<S> {
     }
 }
 
-/// The inner halves of `words`.
+/// The inner halves of `words`: the compile-time path of a specializer (`#[cold]` off the per-operation path).
+#[cold]
 fn inner_words<S: Stage>(words: &[GuidedWord<S>]) -> Vec<S::Word> {
     words.iter().map(|word| word.0).collect()
 }
