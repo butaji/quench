@@ -67,7 +67,6 @@ fn load_new_record(
         filename,
         parent,
         declared,
-        is_main,
     };
     let handler = crate::modules::module_shared_vm::replaced_extension_handler(context, filename)?;
     let result = match handler {

@@ -1,6 +1,6 @@
 //! Lua 5.4 `string.*` standard library and primitive string metatable setup.
 
-use super::helpers::{ARG_2, ARG_3, alloc_lua_bytes, bad_arg, check_arg, coerce_bytes_arg, to_lua_integer};
+use super::helpers::{ARG_2, ARG_3, alloc_lua_bytes, bad_arg, check_arg, coerce_bytes_arg, to_lua_integer, with_bytes_arg};
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
 pub(crate) fn install_string(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
@@ -38,8 +38,8 @@ pub(crate) fn install_string(cx: &mut NativeContext<'_>, globals: RootId) -> Res
 
 pub(crate) fn host_str_len(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let arg = check_arg(args, cx, "len", 1)?;
-    let s = coerce_bytes_arg(cx, arg, "len", 1)?;
-    Ok(cx.exact_int64(s.len() as i64))
+    let len = with_bytes_arg(cx, arg, "len", 1, <[u8]>::len)?;
+    Ok(cx.exact_int64(len as i64))
 }
 
 const ARG_IDX_END_OR_SEP: usize = 2;
@@ -47,23 +47,19 @@ const MAX_BYTE_VALUE: i64 = 255;
 
 pub(crate) fn host_str_byte(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let arg = check_arg(args, cx, "byte", 1)?;
-    let s = coerce_bytes_arg(cx, arg, "byte", 1)?;
-    let len = s.len() as i64;
     let i_raw = args.get(1).copied().and_then(|v| to_lua_integer(cx, v)).unwrap_or(1);
     let j_raw = args
         .get(ARG_IDX_END_OR_SEP)
         .copied()
         .and_then(|v| to_lua_integer(cx, v))
         .unwrap_or(i_raw);
-    let i = resolve_pos(i_raw, len).max(1) as usize;
-    let j = resolve_pos(j_raw, len).min(len) as usize;
-    if i > j {
-        return cx.return_multiple(&[]);
-    }
-    let mut vals = Vec::with_capacity(j - i + 1);
-    for &b in &s[i - 1..j] {
-        vals.push(cx.exact_int64(i64::from(b)));
-    }
+    let picked = with_bytes_arg(cx, arg, "byte", 1, |s| {
+        let len = s.len() as i64;
+        let i = resolve_pos(i_raw, len).max(1) as usize;
+        let j = resolve_pos(j_raw, len).min(len) as usize;
+        s.get(i - 1..j).map(<[u8]>::to_vec).unwrap_or_default()
+    })?;
+    let vals: Vec<RootId> = picked.into_iter().map(|b| cx.exact_int64(i64::from(b))).collect();
     cx.return_multiple(&vals)
 }
 
@@ -81,8 +77,7 @@ pub(crate) fn host_str_char(cx: &mut NativeContext<'_>, _this: RootId, args: &[R
 
 pub(crate) fn host_str_sub(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let a1 = check_arg(args, cx, "sub", 1)?;
-    let s = coerce_bytes_arg(cx, a1, "sub", 1)?;
-    let len = s.len() as i64;
+    let len = with_bytes_arg(cx, a1, "sub", 1, <[u8]>::len)? as i64;
     let a2 = check_arg(args, cx, "sub", ARG_2)?;
     let i_raw = to_lua_integer(cx, a2).ok_or_else(|| bad_arg(cx, "sub", ARG_2, "integer expected"))?;
     let j_raw = args
@@ -94,10 +89,8 @@ pub(crate) fn host_str_sub(cx: &mut NativeContext<'_>, _this: RootId, args: &[Ro
         .unwrap_or(-1);
     let i = resolve_pos(i_raw, len).max(1) as usize;
     let j = resolve_pos(j_raw, len).min(len).max(0) as usize;
-    if i > j {
-        return Ok(alloc_lua_bytes(cx, b""));
-    }
-    Ok(alloc_lua_bytes(cx, &s[i - 1..j]))
+    let part = with_bytes_arg(cx, a1, "sub", 1, |s| s.get(i - 1..j).map(<[u8]>::to_vec).unwrap_or_default())?;
+    Ok(alloc_lua_bytes(cx, &part))
 }
 
 pub(crate) fn host_str_rep(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
