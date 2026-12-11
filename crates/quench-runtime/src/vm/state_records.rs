@@ -135,28 +135,7 @@ pub struct AtomState {
     pub(super) to_fixed: Atom,
     pub(super) to_precision: Atom,
     pub runtime: RuntimeAtoms,
-}
-
-impl AtomState {
-    /// The state of a VM just made.
-    pub(super) fn new() -> Self {
-        Self {
-            name_memo: Default::default(),
-            text: AtomTable::default(),
-            array_index: IndexAtoms::default(),
-            sequence: Rc::new(crate::bytecode::AtomSequence::new(Default::default())),
-            concat_memo: Default::default(),
-            classes: vec![],
-            dynamic_strings: None,
-            typeof_names: [Value::UNDEFINED; TYPEOF_NAMES],
-            symbol_registry: FxHashMap::default(),
-            length: u32::MAX,
-            prototype: builtins::NO_CACHED_ATOM,
-            to_fixed: u32::MAX,
-            to_precision: u32::MAX,
-            runtime: RuntimeAtoms::default(),
-        }
-    }
+    pub(in crate::vm) meta_hooks: meta_hooks::MetaHookState,
 }
 
 /// Field access sites' entries: adds, accessor and megamorphic reads, stubs and holder hints.

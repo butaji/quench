@@ -283,50 +283,60 @@ pub fn result_source(instruction: WideInstruction) -> Option<ResultSource> {
     }
 }
 
-/// Whether the decoded `operation` is a register row run on the frame: a register move, a plain local access or a jump.
-pub fn is_register_row_operation<W, P>(operation: &Operation<W, P>) -> bool {
-    matches!(
-        operation,
-        Operation::Move { .. }
-            | Operation::LoadLocalPlain { .. }
-            | Operation::StoreLocalPlain { .. }
-            | Operation::Jump
-            | Operation::JumpIf { .. }
-    )
+/// How a decoded operation interacts with the interpreter frame (`frame_effect`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameEffect {
+    /// Reads/writes registers, local slots, or branches without heap or suspension effects.
+    RegisterRow,
+    /// Reads/writes heap objects, constants, captures, numbers, or suspends cleanly via frame helpers.
+    FrameRow,
+    /// Requires the interpreter's general loop or out-of-frame handling.
+    GeneralLoop,
 }
 
-/// Whether the general loop may run the decoded `operation` as its staged row before its arms
-/// (`InterpreterFrame::step_row`): the register, local, constant, capture, Number, compare, property, name, `typeof`,
-/// `void`, completion and suspension rows the frame may answer. A row it leaves runs the arm the operation's opcode has.
-// AUDIT(TOD-2539 #71b) open work order (do it, then delete this comment; never delete it unfixed): Classify this arm by frame effect (what it does to the frame), not by grouping Move and LoadLocalPlain variant names.
+/// The frame effect category of `operation`.
+pub fn frame_effect<W, P>(operation: &Operation<W, P>) -> FrameEffect {
+    match operation {
+        Operation::Move { .. }
+        | Operation::LoadLocalPlain { .. }
+        | Operation::StoreLocalPlain { .. }
+        | Operation::Jump
+        | Operation::JumpIf { .. } => FrameEffect::RegisterRow,
+        Operation::LoadConst { .. }
+        | Operation::LoadCapture { .. }
+        | Operation::StoreCapture { .. }
+        | Operation::Number(_)
+        | Operation::CompareJump { .. }
+        | Operation::ElementRead { .. }
+        | Operation::ElementWrite { .. }
+        | Operation::GetField { .. }
+        | Operation::SetField { .. }
+        | Operation::LoadLocalChecked { .. }
+        | Operation::StoreLocalChecked { .. }
+        | Operation::LoadName { .. }
+        | Operation::GlobalTypeof { .. }
+        | Operation::Void { .. }
+        | Operation::Return { .. }
+        | Operation::Throw { .. }
+        | Operation::Suspend {
+            kind: crate::staged::Suspension::Await | crate::staged::Suspension::Yield { .. },
+            ..
+        } => FrameEffect::FrameRow,
+        _ => FrameEffect::GeneralLoop,
+    }
+}
+
+/// Whether the decoded `operation` is a register row run on the frame: a register move, a plain local access or a jump.
+pub fn is_register_row_operation<W, P>(operation: &Operation<W, P>) -> bool {
+    frame_effect(operation) == FrameEffect::RegisterRow
+}
+
+/// Whether the general loop may run the decoded `operation` as its staged row before its arms.
 pub fn is_frame_row_operation<W, P>(operation: &Operation<W, P>) -> bool {
     matches!(
-        operation,
-        Operation::Move { .. }
-            | Operation::LoadLocalPlain { .. }
-            | Operation::StoreLocalPlain { .. }
-            | Operation::JumpIf { .. }
-            | Operation::LoadConst { .. }
-            | Operation::LoadCapture { .. }
-            | Operation::StoreCapture { .. }
-            | Operation::Number(_)
-            | Operation::CompareJump { .. }
-            | Operation::ElementRead { .. }
-            | Operation::ElementWrite { .. }
-            | Operation::GetField { .. }
-            | Operation::SetField { .. }
-            | Operation::LoadLocalChecked { .. }
-            | Operation::StoreLocalChecked { .. }
-            | Operation::LoadName { .. }
-            | Operation::GlobalTypeof { .. }
-            | Operation::Void { .. }
-            | Operation::Return { .. }
-            | Operation::Throw { .. }
-            | Operation::Suspend {
-                kind: crate::staged::Suspension::Await | crate::staged::Suspension::Yield { .. },
-                ..
-            }
-    )
+        frame_effect(operation),
+        FrameEffect::RegisterRow | FrameEffect::FrameRow
+    ) && !matches!(operation, Operation::Jump)
 }
 
 /// Whether the decoded `operation` is a named field store a loop region admits: every `SetField` but a strict

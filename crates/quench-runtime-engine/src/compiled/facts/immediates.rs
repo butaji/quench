@@ -11,6 +11,8 @@ use quench_runtime::value::Value;
 pub(crate) fn immediate(constant: &Constant) -> Option<Value> {
     match constant {
         Constant::Number(number) => Some(Value::number(*number)),
+        Constant::Float64(number) => Some(Value::from_float_bits64(number.to_bits())),
+        Constant::ExactInt64(value) => i32::try_from(*value).ok().map(Value::integer),
         Constant::Boolean(value) => Some(Value::boolean(*value)),
         Constant::Null => Some(Value::NULL),
         Constant::Undefined => Some(Value::UNDEFINED),
@@ -34,6 +36,9 @@ pub(crate) fn constant_type(constant: &Constant) -> Type {
             Type::language(quench_runtime::ValueType::String)
         }
         Constant::BigInt(_) => Type::language(quench_runtime::ValueType::BigInt),
+        Constant::ExactInt64(_) | Constant::Float64(_) => {
+            Type::language(quench_runtime::ValueType::Number)
+        }
         constant => immediate(constant).map_or(Type::ANY, |value| {
             value.as_int().map_or_else(
                 || Type::immediate(value),

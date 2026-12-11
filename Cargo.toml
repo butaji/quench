@@ -30,6 +30,7 @@ members = [
     "crates/quench-symbols",
     "crates/quench-analysis-test",
     "crates/quench-fuzz",
+    "crates/quench-lua",
 ]
 
 # Function arity and type size are not review caps here; every other clippy lint stays at
@@ -72,6 +73,9 @@ debug = 0
 split-debuginfo = "unpacked"
 incremental = true
 codegen-units = 256
+
+[profile.dev.package.quench-runtime-engine]
+codegen-units = 1024
 
 # The one shipping profile. Fat LTO beat thin LTO on the x86_64 scoreboard host
 # (JetStream 3, 2 interleaved rounds, 2026-11-07: thin -3.7% no-JIT, -1.0% JIT, RSS +1-2%),

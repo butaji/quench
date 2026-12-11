@@ -144,7 +144,7 @@ impl AccessorCall {
             base: field_base,
             kind: RETURNING_FIELD_OWN,
             cache_site,
-        } = unsafe { LeafRead::of(&target) }?
+        } = unsafe { LeafRead::of(vm, &target) }?
         else {
             return None;
         };

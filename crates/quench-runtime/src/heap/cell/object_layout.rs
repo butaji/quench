@@ -150,7 +150,7 @@ impl Object {
             | HeapReference::AwaitRecord(_)
             | HeapReference::StringRecord(_)
             | HeapReference::V128Record(_)
-            | HeapReference::EnvironmentRecord(_)) => unreachable_prototype(reference),
+            | HeapReference::EnvironmentRecord(_)) => object_extras::unreachable_prototype(reference),
         }
     }
 
@@ -229,12 +229,18 @@ impl Object {
     #[inline(always)]
     pub(crate) fn properties(&self) -> ValueVec {
         let integrity = self.meta() & VALUE_VEC_INTEGRITY_BITS;
-        let position = if self.meta() & OBJECT_INLINE_STORAGE != 0 {
-            ValueVec::inline_property_storage(0).into_parts().0 & VALUE_VEC_START_BITS
-        } else {
-            self.storage_position()
+        let (position, aux) = match self.meta() & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) {
+            OBJECT_INLINE_STORAGE => (
+                ValueVec::inline_property_storage(0).into_parts().0 & VALUE_VEC_START_BITS,
+                self.aux(),
+            ),
+            bits if bits == (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) => (
+                EMPTY_POSITION,
+                self.aux() & !(crate::value_vec::INLINE_FORM | DENSE_ORIGIN_ONE),
+            ),
+            _ => (self.storage_position(), self.aux()),
         };
-        ValueVec::from_parts(integrity | position, self.aux())
+        ValueVec::from_parts(integrity | position, aux)
     }
 
     /// Stores `properties`. A change from inline to other storage overwrites the payload
@@ -247,6 +253,7 @@ impl Object {
     /// Construction before publication has no shape dependents.
     #[inline(always)]
     pub(super) fn initialize_properties(&mut self, properties: ValueVec) {
+        self.materialize_inline_array_elements();
         let (start, auxiliary) = properties.into_parts();
         // Exotic access is a fact of the object, not of the storage that replaces its own.
         // A storage change ends the object's constancy (`note_constant_write`): its readers
@@ -393,11 +400,13 @@ impl Object {
         if self.properties().is_dictionary() || self.extras_pointer().is_some() {
             return None;
         }
-        Some(if self.meta() & OBJECT_INLINE_STORAGE != 0 {
-            PlainPropertyStorage::PackedInline
-        } else {
-            PlainPropertyStorage::Arena
-        })
+        Some(
+            if self.meta() & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) == OBJECT_INLINE_STORAGE {
+                PlainPropertyStorage::PackedInline
+            } else {
+                PlainPropertyStorage::Arena
+            },
+        )
     }
 
     #[quench_macros::test_visible]
@@ -461,34 +470,5 @@ impl Object {
     #[inline(always)]
     pub(super) fn array_store_needs_extras(&self, position: u32) -> bool {
         position != EMPTY_POSITION || self.aux() & crate::value_vec::DICTIONARY_STORAGE != 0
-    }
-
-    pub(super) fn tag_extras(extras: Box<ObjectExtras>) -> u64 {
-        let address = Box::into_raw(extras) as usize as u64;
-        assert_eq!(
-            address & EXTRAS_TAG_MASK,
-            0,
-            "object extras outside 48-bit space"
-        );
-        EXTRAS_TAG | address
-    }
-
-    #[inline]
-    pub(super) fn extras_pointer(&self) -> Option<*mut ObjectExtras> {
-        let word = self.payload;
-        (word & EXTRAS_TAG_MASK == EXTRAS_TAG)
-            .then_some((word & !EXTRAS_TAG_MASK) as usize as *mut ObjectExtras)
-    }
-}
-
-/// The heap references that are never a prototype: a symbol, an await state, a string, a Wasm
-/// vector or an environment.
-fn unreachable_prototype(reference: HeapReference) -> u32 {
-    match reference {
-        HeapReference::SymbolRecord(_) => unreachable!("a symbol is never a prototype"),
-        HeapReference::AwaitRecord(_) => unreachable!("an await state is never a prototype"),
-        HeapReference::StringRecord(_) => unreachable!("a string is never a prototype"),
-        HeapReference::V128Record(_) => unreachable!("a Wasm vector is never a prototype"),
-        _ => unreachable!("an environment is never a prototype"),
     }
 }

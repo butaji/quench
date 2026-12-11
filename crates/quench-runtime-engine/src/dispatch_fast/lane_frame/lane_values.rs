@@ -16,20 +16,17 @@ pub(crate) unsafe fn allocation_in_lane(
     r: Registers,
     allocation: Allocation,
 ) -> Option<Value> {
+    let vm_ref = unsafe { vm(cx) };
     match allocation {
-        Allocation::Empty => Some(new_object_in_lane(unsafe { vm(cx) })),
-        Allocation::Array { length, numbers } => Some(new_hole_array_in_lane(
-            unsafe { vm(cx) },
-            length as usize,
-            numbers,
-        )),
-        Allocation::ArrayOf { elements } => {
-            Some(literal_array_value_in_lane(unsafe { vm(cx) }, r, elements))
+        Allocation::Empty => Some(new_object_in_lane(vm_ref)),
+        Allocation::Array { length, numbers, one_based } => {
+            Some(new_hole_array_in_lane(vm_ref, length as usize, numbers, one_based))
+        }
+        Allocation::ArrayOf { elements, one_based } => {
+            Some(literal_array_value_in_lane(vm_ref, r, elements, one_based))
         }
         Allocation::RegExp { site, callee } => regexp_allocation(cx, r, site, callee),
-        Allocation::ConstArray { constant, count } => {
-            const_array_value_in_lane(cx, constant, count)
-        }
+        Allocation::ConstArray { constant, count } => const_array_value_in_lane(cx, constant, count),
         _ => unsafe { lane_object_allocation(cx, r, allocation) },
     }
 }

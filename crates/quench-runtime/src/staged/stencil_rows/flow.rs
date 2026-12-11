@@ -40,7 +40,15 @@ pub(crate) fn step_jump_if_of<const KIND: u16, S: NumericStage, F: NumericFrame<
     register: Register,
     taken: bool,
 ) -> Step<S::Word, F::Control> {
-    step_flow_of::<KIND, _, _>(stage, frame, Operation::JumpIf { register, taken })
+    step_flow_of::<KIND, _, _>(
+        stage,
+        frame,
+        Operation::JumpIf {
+            register,
+            taken,
+            truth: crate::staged::TruthRule::Coercive,
+        },
+    )
 }
 
 /// `CompareJump` of `comparison` over registers `left` and `right`, negated: it branches where the comparison fails,
@@ -79,6 +87,7 @@ pub(crate) fn step_logical_not_of<const KIND: u16, S: NumericStage, F: NumericFr
         Operation::LogicalNot {
             destination,
             source,
+            truth: crate::staged::TruthRule::Coercive,
         },
     )
 }

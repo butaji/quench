@@ -186,11 +186,12 @@ impl Vm {
     /// `chain_from_holds_no_index` cannot prove absent: own state that decides an index
     /// (`own_state_decides_index`), a sparse part, or a live dense element.
     pub(super) fn holder_may_hold_index(&self, holder: Value, data: &Object) -> bool {
+        let is_array = data.is_array();
         self.own_state_decides_index(holder, data)
             || self.heap.sparse_length(holder).is_some()
-            || self
-                .heap
-                .indexed_elements(holder)
-                .is_some_and(|elements| elements.iter().any(|value| !value.is_deleted()))
+            || (0..data.element_len_where(is_array)).any(|slot| {
+                data.element_at_where(is_array, slot)
+                    .is_some_and(|value| !value.is_deleted())
+            })
     }
 }

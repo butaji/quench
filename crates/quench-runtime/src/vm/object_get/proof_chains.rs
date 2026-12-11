@@ -64,6 +64,12 @@ impl Vm {
         object: Value,
         key: PropertyKey,
     ) -> Option<&Object> {
+        let data = self.proved_read_receiver_data(object, key)?;
+        (!(self.proto_mutated_after_nil() && data.has_meta_descriptor())).then_some(data)
+    }
+
+    #[inline(always)]
+    fn proved_read_receiver_data(&self, object: Value, key: PropertyKey) -> Option<&Object> {
         if let Some(data) = self.heap.ordinary_object(object) {
             return Some(data);
         }
@@ -99,7 +105,7 @@ impl Vm {
         key: PropertyKey,
         array_ordinary: bool,
     ) -> Option<&Object> {
-        self.proved_read_receiver(object, key).or_else(|| {
+        self.proved_read_receiver_data(object, key).or_else(|| {
             (array_ordinary && self.heap.array(object).is_some())
                 .then(|| self.heap.object(object))
                 .flatten()
@@ -114,6 +120,9 @@ impl Vm {
         let Some(data) = self.heap.ordinary_object(object) else {
             return self.plain_proved_get_past_own(object, key, None);
         };
+        if self.proto_mutated_after_nil() && data.has_meta_descriptor() {
+            return self.plain_property_get(object, key);
+        }
         let probed = key.key32().map(|key32| {
             (
                 data.layout_id(),
@@ -169,7 +178,7 @@ impl Vm {
         };
         // A proof's layout is an ordinary one, so the receiver is no namespace, deferred
         // module or arguments object; side descriptors could name the key outside its shape.
-        let inherits = !data.has_side_descriptors();
+        let inherits = !data.has_side_descriptors() && !self.needs_meta_index_fallback(data);
         match word.kind() {
             // SAFETY: the proof recorded this slot for an own data property of this shape.
             KIND_OWN => Some(Some(unsafe {
@@ -306,7 +315,7 @@ impl Vm {
     /// The step past `link` where its shape holds no own slot for the key: the walk stops where a
     /// side descriptor may name the key, else goes on to the prototype.
     fn prove_unslotted_link(&self, link: &crate::heap::Object) -> LinkStep {
-        if link.has_side_descriptors() {
+        if link.has_side_descriptors() || self.needs_meta_index_fallback(link) {
             return LinkStep::Stop(ProvedLoad::Unproved);
         }
         proto_link_step(link.proto())

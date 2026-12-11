@@ -11,6 +11,9 @@ pub(super) fn remainder<S: NumericStage, F: ArithFrame<S>>(
     frame: &mut F,
     op: RemainderOperation,
 ) -> Step<S::Word, F::Control> {
+    if op.mode == ArithmeticMode::Exact {
+        return exact_remainder(stage, frame, op);
+    }
     let Some((left, right)) = operands(stage, frame, op.left, op.right, op.domain) else {
         return Step::Unresolved;
     };
@@ -24,6 +27,61 @@ pub(super) fn remainder<S: NumericStage, F: ArithFrame<S>>(
             (op.zero, op.divisor_nonzero),
         ),
     }
+}
+
+#[inline(always)]
+fn exact_remainder<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    op: RemainderOperation,
+) -> Step<S::Word, F::Control> {
+    let miss = frame.miss();
+    let (left, right) = match op.domain {
+        Domain::Int32 => {
+            let Some(pair) = operands(stage, frame, op.left, op.right, Domain::Int32) else {
+                return Step::Unresolved;
+            };
+            pair
+        }
+        Domain::Float64 => {
+            let (Some((left_int, left_test)), Some((right_int, right_test))) =
+                (fast_int(stage, frame, op.left), fast_int(stage, frame, op.right))
+            else {
+                return Step::Unresolved;
+            };
+            for test in [left_test, right_test].into_iter().flatten() {
+                if stage.guard(test, miss).is_none() {
+                    return Step::Unresolved;
+                }
+            }
+            (left_int, right_int)
+        }
+    };
+    exact_int32_remainder(stage, frame, op.destination, left, right)
+}
+
+#[inline(always)]
+fn exact_int32_remainder<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    left: S::Word,
+    right: S::Word,
+) -> Step<S::Word, F::Control> {
+    let miss = frame.miss();
+    let left_neg = stage.i32_is_negative(left);
+    let left_nonneg = stage.not(left_neg);
+    let right_zero = stage.i32_is_zero(right);
+    let right_nonzero = stage.not(right_zero);
+    let right_neg = stage.i32_is_negative(right);
+    let right_nonneg = stage.not(right_neg);
+    let right_pos = stage.both(right_nonzero, right_nonneg);
+    let fast = stage.both(left_nonneg, right_pos);
+    if stage.guard(fast, miss).is_none() {
+        return Step::Unresolved;
+    }
+    let result = stage.int_remainder(left, right);
+    define_int(stage, frame, destination, result)
 }
 
 /// The binary64 `left % right`: the integral remainder where it answers, else `%` of the two Numbers.

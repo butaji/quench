@@ -60,7 +60,7 @@ pub(crate) use quench_runtime::vm::engine_types::{
     LaneRow, RecordDraft, RowKind, record_kind, record_row, set_record_row,
 };
 use quench_runtime::vm::tier_events::Event;
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 use quench_runtime::wasm::float::F64UnaryOperator;
 use quench_runtime::wasm::integer::I32BinaryOperator;
 use quench_runtime::wasm::memory::{MemoryLoad, MemoryStore};
@@ -74,7 +74,7 @@ pub(crate) mod native_frames;
 use quench_runtime::vm::lane_activations::LaneActivations;
 use quench_runtime::vm::lane_values::{self, HEAP_WINDOW};
 pub(crate) mod this_binding;
-use this_binding::ThisBinding;
+use this_binding::{LeafReadClass, TargetBinding, ThisBinding};
 pub(crate) mod loop_fields;
 use loop_fields::loop_field_stores;
 pub(crate) mod construct_plan;
@@ -119,7 +119,7 @@ pub(crate) mod lane_leaves;
 #[path = "operand_feedback.rs"]
 pub(crate) mod operand_feedback;
 use operand_feedback::note_operands;
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 use operand_feedback::{Records, has_operand_feedback, seed_declared_feedback};
 #[path = "body_tier_in_lane.rs"]
 pub(crate) mod body_tier_in_lane;
@@ -171,7 +171,7 @@ use quench_runtime::staged::HINTED_FORM;
 #[path = "vector_region.rs"]
 pub(crate) mod vector_region;
 pub(crate) mod wasm_instance;
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 use wasm_instance::lane_instance_binding_memory;
 pub(crate) mod inlined_views;
 pub(crate) mod leaf_calls;
@@ -224,11 +224,11 @@ use array_steps::*;
 use native_calls::{math_field_call_handlers, native_call_handler, reflect_get_call_handler};
 pub(crate) mod wasm_gc;
 pub(crate) use crate::compiled::direct_callee::{direct_callee_in_lane, direct_callees_in_lane};
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 use crate::compiled::tier_policy::{LANE_ENTRY_MIN_CALL_RUN, LANE_ENTRY_MIN_RUN};
 /// Derive a function's lane view from its bytecode and its program's
 /// constants.
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 use crate::jit_routes::handler_in_lane;
 use quench_runtime::bytecode::FORWARDED_APPLY_ARGUMENTS;
 pub(crate) mod int_kinds;

@@ -113,6 +113,8 @@ const CONSTANT_NULL: u8 = 4;
 const CONSTANT_UNDEFINED: u8 = 5;
 const CONSTANT_BIG_INT: u8 = 6;
 const CONSTANT_STRING_UNITS: u8 = 7;
+const CONSTANT_EXACT_INT64: u8 = 10;
+const CONSTANT_FLOAT64: u8 = 11;
 
 /// The tables a first-call chunk appends to, each with its room and its length (`KeptChunkRoom`).
 const CHUNK_TABLE_COUNT: usize = 9;

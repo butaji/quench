@@ -351,7 +351,9 @@ fn word_range(op: NodeOp, a: Range, b: Range) -> Option<Range> {
         NodeOp::Number(BinaryClass::Arithmetic(op)) => arith_range(op, a, b)?,
         NodeOp::Iota { .. }
         | NodeOp::Load { .. }
-        | NodeOp::Number(BinaryClass::Remainder | BinaryClass::Other) => {
+        | NodeOp::Number(
+            BinaryClass::Remainder | BinaryClass::ExactArithmetic(_) | BinaryClass::Other,
+        ) => {
             unreachable!("not a word operator")
         }
     })

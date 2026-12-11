@@ -2,7 +2,7 @@
 
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-pub(crate) use quench_runtime::vm::engine_types::ThisBinding;
+pub(crate) use quench_runtime::vm::engine_types::{LeafReadClass, TargetBinding, ThisBinding};
 
 #[quench_macros::ext(ThisBindingOps1)]
 impl ThisBinding {

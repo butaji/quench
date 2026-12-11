@@ -1,193 +1,134 @@
-//! Lua 5.1 frontend: lex, parse and resolve Lua source, then lower it onto the engine's
-//! JavaScript goal (`emit`), where every Quench tier runs it. The Lua base library travels
-//! with the program (`prelude*.js`, in `PRELUDE` order).
+//! Minimal Lua 5.4 front-end compiled onto `quench-runtime`'s bare VM realm.
 
-mod ast;
-mod bitset;
-mod emit;
-mod facts;
-mod lex;
-mod modes;
-mod number;
-mod parse;
-mod resolve;
-#[cfg(target_arch = "wasm32")]
-mod wasm_api;
+extern crate quench_layers;
 
-use std::path::{Path, PathBuf};
+pub mod ast;
+pub mod compiler;
+mod lane;
+pub mod lexer;
+pub mod parser;
+pub mod stdlib;
 
-pub use modes::{Modes, Options};
+use quench_runtime::{JitMode, Runtime};
+use std::io::Read;
+use std::process::ExitCode;
 
-/// A compile error with the line it was found on (0 when the line is not known), and how
-/// many source bytes settle it: a source that extends those bytes has the same error, as Lua's
-/// lexer, reading incrementally, would have read no further (`load` with a reader stops there).
-/// It is past the source's length when the error rests on where the source ends.
-#[derive(Debug)]
-pub struct Error {
-    pub line: u32,
-    pub message: String,
-    pub reach: usize,
+const USAGE: &str = "usage: quench-lua [--no-jit|--b-jit|--u-jit] [-e CODE] [SCRIPT [ARGS...]]";
+
+struct CliOptions {
+    mode: JitMode,
+    evals: Vec<String>,
+    script: Option<String>,
+    script_args: Vec<String>,
+    help: bool,
 }
 
-impl Error {
-    /// An error the whole source settles.
-    pub fn new(line: u32, message: &str) -> Self {
-        Error::settled(line, message.to_owned(), usize::MAX)
+/// Compiles and executes a Lua chunk in a bare `quench-runtime` VM realm.
+pub fn execute_bytes(
+    input: &[u8],
+    source_name: &str,
+    script_args: Vec<String>,
+    mode: JitMode,
+) -> Result<(), String> {
+    mode.set_process_mode();
+    lane::install();
+    let program = compiler::compile_chunk(input, source_name)?;
+    let mut runtime = Runtime::new_bare(stdlib::LuaHost::new(source_name, script_args));
+    runtime.set_execution_mode(mode.execution_mode());
+    runtime
+        .execute_bare(&program)
+        .map_err(|err| format!("{err}"))
+}
+
+/// Parses Lua CLI flags/arguments and executes the selected chunks on the calling thread.
+pub fn run_cli(args: &[String]) -> Result<ExitCode, String> {
+    let opts = parse_cli_args(args)?;
+    if opts.help {
+        println!("{USAGE}");
+        return Ok(ExitCode::SUCCESS);
     }
-
-    pub fn settled(line: u32, message: String, reach: usize) -> Self {
-        Error { line, message, reach }
+    for code in &opts.evals {
+        execute_bytes(code.as_bytes(), "=(command line)", opts.script_args.clone(), opts.mode)?;
     }
-}
-
-impl std::fmt::Display for Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}: {}", self.line, self.message)
+    if let Some(path) = opts.script {
+        let bytes = read_source_bytes(&path)?;
+        let source_name = if path == "-" { "=stdin".to_owned() } else { format!("@{path}") };
+        execute_bytes(&bytes, &source_name, opts.script_args, opts.mode)?;
+    } else if opts.evals.is_empty() {
+        let bytes = read_source_bytes("-")?;
+        execute_bytes(&bytes, "=stdin", opts.script_args, opts.mode)?;
     }
+    Ok(ExitCode::SUCCESS)
 }
 
-/// The Lua base library, ahead of every lowered program.
-const PRELUDE: [&str; 12] = [
-    include_str!("prelude.js"),
-    include_str!("prelude_string.js"),
-    include_str!("prelude_lib.js"),
-    include_str!("prelude_env.js"),
-    include_str!("prelude_coroutine.js"),
-    include_str!("prelude_package.js"),
-    include_str!("prelude_debug.js"),
-    include_str!("prelude_errors.js"),
-    include_str!("prelude_stream.js"),
-    include_str!("prelude_io.js"),
-    include_str!("prelude_os.js"),
-    include_str!("prelude_gc.js"),
-];
-
-/// A chunk parsed, resolved and analyzed: what lowering reads.
-struct Analyzed {
-    chunk: ast::Function,
-    facts: facts::Facts,
-}
-
-fn analyze(source: &[u8]) -> Result<Analyzed, Error> {
-    let (chunk, slots) = parse::parse_chunk(lex::tokenize(source)?, source)?;
-    let facts = facts::Facts::analyze(&chunk, slots);
-    Ok(Analyzed { chunk, facts })
-}
-
-impl Analyzed {
-    /// The emitter for this chunk under `options`: the chunk's own demands (`Facts::modes`)
-    /// join the program's modes, so a chunk that mentions `coroutine` or `setfenv` is lowered
-    /// for it wherever it is compiled.
-    fn emitter(&self, options: Options) -> emit::Emitter<'_> {
-        emit::Emitter::new(&self.facts, Options { modes: options.modes | self.facts.modes, ..options })
+fn read_source_bytes(path: &str) -> Result<Vec<u8>, String> {
+    if path == "-" {
+        let mut buf = Vec::new();
+        std::io::stdin()
+            .read_to_end(&mut buf)
+            .map_err(|e| format!("cannot read stdin: {e}"))?;
+        return Ok(buf);
     }
+    std::fs::read(path).map_err(|e| format!("cannot open {path}: {e}"))
 }
 
-/// Lower a chunk `load` compiles at run time to a JavaScript function expression taking its
-/// varargs, under the running program's modes and as the chunk `options` names. A coroutine
-/// may run the chunk, so with twins it has a twin itself.
-pub fn lower_chunk(source: &[u8], options: Options) -> Result<String, Error> {
-    let analyzed = analyze(source)?;
-    analyzed.emitter(options).function(&analyzed.chunk)
-}
-
-/// Lower the program whose main chunk is `main`. Every other `.lua` file beside it is a
-/// module `require` can load by its file stem; `script` and `args` become `arg`. `compiler` is
-/// the WebAssembly build of this crate, which the library's `load` runs. The main chunk is
-/// chunk 0 of the library's chunk table, the modules follow in order.
-///
-/// The program's modes (`Modes`) are decided over every chunk the compiler sees, the main
-/// chunk and the modules: each mode is on when some chunk demands it. The running program
-/// keeps them in `$modes`, which `load` passes to `compile` (`setfenv` turns environments on
-/// when it first runs). A program that demands none is lowered exactly as without them, and
-/// pays nothing for them.
-pub fn lower_program(main: &Path, compiler: &Path) -> Result<String, String> {
-    let dir = main.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
-    let main_chunk = analyze_file(main)?;
-    let modules: Vec<Module> = module_paths(dir, main)?.into_iter().filter_map(Module::new).collect();
-    let modes = std::iter::once(&main_chunk)
-        .chain(modules.iter().filter_map(|m| m.chunk.as_ref().ok()))
-        .fold(Modes::default(), |modes, chunk| modes | chunk.facts.modes);
-    let mut out = program_header(compiler, modes);
-    out.push_str(&PRELUDE.concat());
-    out.push_str(&chunk_table(main, &modules));
-    for (index, module) in (1..).zip(&modules) {
-        out.push_str(&module.definition(Options { modes, chunk: index }));
+fn parse_cli_args(args: &[String]) -> Result<CliOptions, String> {
+    let mut chosen_mode = None;
+    let mut evals = Vec::new();
+    let mut i = 0;
+    while let Some(stop) = step_cli_arg(args, &mut i, &mut chosen_mode, &mut evals)? {
+        if stop == CliStep::Help {
+            return Ok(CliOptions { mode: JitMode::default(), evals, script: None, script_args: Vec::new(), help: true });
+        }
     }
-    out.push_str(&format!(
-        "$run({}, {}, process.argv.slice(2));\n",
-        lower_hosted(&main_chunk, main, Options { modes, chunk: 0 })?,
-        emit::string_literal(main.to_string_lossy().as_bytes())
-    ));
-    Ok(out)
+    let script = args.get(i).cloned();
+    let script_args = if i + 1 <= args.len() { args[i + usize::from(script.is_some())..].to_vec() } else { Vec::new() };
+    Ok(CliOptions { mode: chosen_mode.unwrap_or_default(), evals, script, script_args, help: false })
 }
 
-/// The constants the library reads ahead of it: where the compiler is, the program's modes,
-/// and how an options word for `compile` packs them (`Options`).
-fn program_header(compiler: &Path, modes: Modes) -> String {
-    format!(
-        "const $luacPath = {};\nlet $modes = {};\nconst $ENVIRONMENTS = {};\nconst $MODE_BITS = {};\n",
-        emit::string_literal(compiler.to_string_lossy().as_bytes()),
-        modes.bits(),
-        Modes::ENVIRONMENTS.bits(),
-        Options::MODE_BITS,
-    )
+#[derive(PartialEq, Eq)]
+enum CliStep {
+    Continue,
+    Help,
 }
 
-/// The library's chunk table from the program's files: the main chunk, then the modules.
-fn chunk_table(main: &Path, modules: &[Module]) -> String {
-    let names = std::iter::once(main).chain(modules.iter().map(|m| m.path.as_path())).map(chunk_name);
-    format!("$chunks.push({});\n", names.collect::<Vec<_>>().join(", "))
-}
-
-/// A file chunk's name as a string literal: `@` and its path (`lua.c`, `luaL_loadfile`).
-fn chunk_name(path: &Path) -> String {
-    emit::string_literal(format!("@{}", path.display()).as_bytes())
-}
-
-/// A module file `require` loads by its stem.
-struct Module {
-    stem: String,
-    path: PathBuf,
-    chunk: Result<Analyzed, String>,
-}
-
-impl Module {
-    /// The module at `path`, or `None` when it has no stem to name it by.
-    fn new(path: PathBuf) -> Option<Module> {
-        let stem = path.file_stem()?.to_str()?.to_owned();
-        let chunk = analyze_file(&path);
-        Some(Module { stem, path, chunk })
+fn step_cli_arg(
+    args: &[String],
+    i: &mut usize,
+    chosen_mode: &mut Option<JitMode>,
+    evals: &mut Vec<String>,
+) -> Result<Option<CliStep>, String> {
+    let Some(arg) = args.get(*i) else { return Ok(None); };
+    if arg == "-h" || arg == "--help" {
+        return Ok(Some(CliStep::Help));
     }
-
-    /// `$modules[stem] = …`; a module that does not compile is reported only if it is required.
-    fn definition(&self, options: Options) -> String {
-        let body = self.chunk.as_ref().map_err(String::clone).and_then(|m| lower_hosted(m, &self.path, options));
-        let body = body.unwrap_or_else(|error| format!("function () {{ $err({}); }}", emit::string_literal(error.as_bytes())));
-        format!("$modules[{}] = {body};\n", emit::string_literal(self.stem.as_bytes()))
+    if JitMode::is_flag(arg) {
+        JitMode::select(chosen_mode, arg)?;
+        *i += 1;
+    } else if let Some(inline) = take_eval_flag(args, i)? {
+        evals.push(inline);
+    } else if arg == "--" {
+        *i += 1;
+        return Ok(None);
+    } else if arg.starts_with('-') && arg != "-" {
+        return Err(format!("unrecognized option '{arg}'"));
+    } else {
+        return Ok(None);
     }
+    Ok(Some(CliStep::Continue))
 }
 
-/// The `.lua` files beside `main`, sorted, each a module `require` can load.
-fn module_paths(dir: &Path, main: &Path) -> Result<Vec<PathBuf>, String> {
-    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
-        .map_err(|e| format!("{}: {e}", dir.display()))?
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "lua") && p != main)
-        .collect();
-    entries.sort();
-    Ok(entries)
-}
-
-/// A source file analyzed; an error names the file.
-fn analyze_file(path: &Path) -> Result<Analyzed, String> {
-    let source = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    analyze(&source).map_err(|e| format!("{}:{e}", path.display()))
-}
-
-/// A chunk the host runs (`$run`, `require`) from the file at `path`, lowered to a function
-/// expression; an error names the file.
-fn lower_hosted(chunk: &Analyzed, path: &Path, options: Options) -> Result<String, String> {
-    chunk.emitter(options).chunk(&chunk.chunk).map_err(|e| format!("{}:{e}", path.display()))
+fn take_eval_flag(args: &[String], i: &mut usize) -> Result<Option<String>, String> {
+    let arg = &args[*i];
+    if arg == "-e" {
+        *i += 1;
+        let code = args.get(*i).ok_or_else(|| "'-e' needs argument".to_owned())?;
+        *i += 1;
+        return Ok(Some(code.clone()));
+    }
+    if let Some(rest) = arg.strip_prefix("-e") {
+        *i += 1;
+        return Ok(Some(rest.to_owned()));
+    }
+    Ok(None)
 }

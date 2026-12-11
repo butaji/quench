@@ -7,6 +7,22 @@ impl Vm {
     /// Its holes are defined next (`define_literal_element`), so no young run holds them.
     #[inline]
     pub fn hole_array(&mut self, length: usize) -> Value {
+        self.hole_array_with_origin(length, false)
+    }
+
+    pub fn hole_array_with_origin(&mut self, length: usize, one_based: bool) -> Value {
+        if one_based {
+            if length <= crate::staged::object_encoding::INLINE_PROPERTY_COUNT {
+                let slots =
+                    [Value::DELETED; crate::staged::object_encoding::INLINE_PROPERTY_COUNT];
+                return self
+                    .heap
+                    .alloc_fresh_inline_array(Value::NULL, slots, true)
+                    .expect("DELETED fits narrow inline slots");
+            }
+            let elements = crate::heap::ArrayElements::holes_one_based(length);
+            return self.heap.alloc_fresh_array(Value::NULL, elements);
+        }
         let prototype = self.array_prototype_for_realm(self.realm.globals);
         // `new Array(n)` starts double where backings take the kind (`double_elements`): a
         // numeric program then stores and loads raw doubles. Holes read `undefined` still,
@@ -21,18 +37,70 @@ impl Vm {
     /// from the first, with no int32 backing to convert later.
     #[inline]
     pub fn make_array(&mut self, length: usize, numbers: bool) -> Value {
+        self.make_array_with_origin(length, numbers, false)
+    }
+
+    pub fn make_array_with_origin(
+        &mut self,
+        length: usize,
+        numbers: bool,
+        one_based: bool,
+    ) -> Value {
         if !numbers || length != 0 {
-            return self.hole_array(length);
+            return self.hole_array_with_origin(length, one_based);
+        }
+        if one_based {
+            return self.hole_array_with_origin(0, true);
         }
         let prototype = self.array_prototype_for_realm(self.realm.globals);
-        self.heap
-            .alloc_fresh_array(prototype, crate::heap::ArrayElements::double_with_room())
+        self.heap.alloc_fresh_array(
+            prototype,
+            crate::heap::ArrayElements::double_with_room_origin(false),
+        )
     }
 
     /// An array literal of `length` elements, each the value `element` gives for its index:
     /// `hole_array` with each hole's definition (`define_literal_element`) made at once.
     #[inline]
     pub fn literal_array(&mut self, length: usize, element: impl FnMut(usize) -> Value) -> Value {
+        self.literal_array_with_origin(length, false, element)
+    }
+
+    pub fn literal_array_with_origin(
+        &mut self,
+        length: usize,
+        one_based: bool,
+        mut element: impl FnMut(usize) -> Value,
+    ) -> Value {
+        if one_based {
+            const INLINE_CAP: usize = crate::staged::object_encoding::INLINE_PROPERTY_COUNT;
+            if length <= INLINE_CAP {
+                let mut slots = [Value::DELETED; INLINE_CAP];
+                for (index, slot) in slots.iter_mut().take(length).enumerate() {
+                    let value = element(index);
+                    *slot = if value.is_undefined() {
+                        Value::DELETED
+                    } else {
+                        value
+                    };
+                }
+                if let Some(array) = self.heap.alloc_fresh_inline_array(Value::NULL, slots, true) {
+                    return array;
+                }
+                let elements =
+                    crate::heap::ArrayElements::from_fn_one_based(length, |index| slots[index]);
+                return self.heap.alloc_fresh_array(Value::NULL, elements);
+            }
+            let elements = crate::heap::ArrayElements::from_fn_one_based(length, |index| {
+                let value = element(index);
+                if value.is_undefined() {
+                    Value::DELETED
+                } else {
+                    value
+                }
+            });
+            return self.heap.alloc_fresh_array(Value::NULL, elements);
+        }
         let prototype = self.array_prototype_for_realm(self.realm.globals);
         self.heap.alloc_literal_array(prototype, length, element)
     }

@@ -55,12 +55,21 @@ impl Vm {
         !data.is_extensible()
             || data.is_module_namespace()
             || data.deferred_module().is_some()
+            || (self.atom.meta_hooks.newindex_installed && data.has_meta_descriptor())
+            || matches!(key, PropertyKey::String(atom) if data.is_meta_descriptor() && self.is_meta_hook_write_atom(atom))
             || (data.has_side_descriptors() && self.descriptors.contains_key(&(object, key)))
     }
 
     /// Overwrites `object`'s data property at `slot`, proved writable.
-    pub(in crate::vm) fn write_shape_slot(&mut self, object: Value, slot: usize, value: Value) {
+    pub(in crate::vm) fn write_shape_slot(
+        &mut self,
+        object: Value,
+        key: PropertyKey,
+        slot: usize,
+        value: Value,
+    ) {
         self.heap.property_set(object, slot, value);
+        self.note_meta_descriptor_write(object, key);
     }
 
     /// The store of `set_plain_named_property` for a key the caller admitted. `record_add`
@@ -74,7 +83,7 @@ impl Vm {
     ) -> Option<()> {
         let key = PropertyKey::string(atom);
         if let PlainWriteTarget::Own { slot } = self.plain_write_target(object, key)? {
-            self.write_shape_slot(object, slot, value);
+            self.write_shape_slot(object, key, slot, value);
             return Some(());
         }
         let guard = record_add
@@ -176,5 +185,6 @@ impl Vm {
     ) {
         self.heap.property_set(object, slot, Value::DELETED);
         self.delete_shape_property(object, key);
+        self.note_meta_descriptor_write(object, key);
     }
 }

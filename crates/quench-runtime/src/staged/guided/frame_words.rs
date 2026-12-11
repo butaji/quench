@@ -188,6 +188,7 @@ pub(super) fn map_dense<W, U>(view: DenseView<W>, mut f: impl FnMut(W) -> U) -> 
         within: view.within,
         double: view.double.map(&mut f),
         uncounted: view.uncounted,
+        origin: view.origin.map(&mut f),
     }
 }
 

@@ -18,6 +18,24 @@ impl Vm {
             .map_or(key, Value::integer)
     }
 
+    /// Non-negative `u32` index extracted from numeric values (`i32`, `ExactInt64`, or integral `f64`).
+    #[inline]
+    pub fn numeric_index_key(&self, key: Value) -> Option<u32> {
+        if let Some(index) = key.as_int() {
+            return u32::try_from(index).ok();
+        }
+        self.value_to_integer(key)
+            .and_then(|int| u32::try_from(int).ok())
+    }
+
+    #[inline]
+    pub fn array_index_key_for(&self, key: Value, rule: crate::bytecode::KeyRule) -> Option<u32> {
+        match rule {
+            crate::bytecode::KeyRule::CoerceToString => self.array_index_key(key),
+            crate::bytecode::KeyRule::TypedValue => self.numeric_index_key(key),
+        }
+    }
+
     pub fn array_index_key(&self, key: Value) -> Option<u32> {
         if let Some(index) = key.as_int() {
             return u32::try_from(index).ok();

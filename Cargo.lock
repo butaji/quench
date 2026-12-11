@@ -2228,6 +2228,12 @@ dependencies = [
 [[package]]
 name = "quench-lua"
 version = "0.1.0"
+dependencies = [
+ "quench-alloc",
+ "quench-layers",
+ "quench-runtime",
+ "rustc-hash",
+]
 
 [[package]]
 name = "quench-macros"

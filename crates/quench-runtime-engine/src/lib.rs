@@ -375,7 +375,8 @@ pub mod api {
     pub use crate::compiled::closed_math;
     pub use crate::compiled::fault_handler::NativeFaultHandlerOps1;
     pub use crate::jit_routes::{
-        JitLaneRow, LANE_ROW_GROUP, install_all_lane_rows, install_lane_rows, lane_rows,
+        JitLaneRow, LANE_ROW_GROUP, install_all_lane_rows, install_lane_fusion, install_lane_rows,
+        lane_rows,
     };
     pub use crate::native_object::{
         LeafSplicer, NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeCode, NativeData,

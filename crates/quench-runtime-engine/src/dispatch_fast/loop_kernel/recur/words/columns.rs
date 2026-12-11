@@ -1,5 +1,5 @@
 //! The int32 lanes of word DAG nodes and the word loops that compute each node over them.
-use super::super::super::run::exact_int32;
+use super::super::super::run::safe_int32;
 use super::*;
 
 /// The int32 words of an operand over a chunk: a column, or one broadcast word.
@@ -45,7 +45,7 @@ pub(super) fn lane<'a>(
 /// int32 (`exact_int32` wraps any safe integer, so only one equal to its word qualifies).
 #[inline(always)]
 fn scalar_lane<'a>(x: f64, exact: bool) -> Option<(Range, Lane<'a>)> {
-    match exact_int32(x) {
+    match safe_int32(x) {
         Some(word) if f64::from(word) == x && !(x == 0.0 && x.is_sign_negative()) => {
             Some(((i64::from(word), i64::from(word)), Lane::Const(word)))
         }
@@ -64,7 +64,7 @@ fn column_lane<'a>(
 ) -> Option<(Range, Lane<'a>)> {
     let mut all = true;
     for (o, &x) in buffer.iter_mut().zip(column) {
-        let word = exact_int32(x).unwrap_or(0);
+        let word = safe_int32(x).unwrap_or(0);
         all &= (f64::from(word) == x) & !(x == 0.0 && x.is_sign_negative());
         *o = word;
     }
@@ -107,7 +107,9 @@ pub(super) fn word_column(op: NodeOp, out: &mut [i32], a: Lane, b: Lane) {
         NodeOp::Number(BinaryClass::Arithmetic(op)) => arith_column(op, out, a, b),
         NodeOp::Iota { .. }
         | NodeOp::Load { .. }
-        | NodeOp::Number(BinaryClass::Remainder | BinaryClass::Other) => {
+        | NodeOp::Number(
+            BinaryClass::Remainder | BinaryClass::ExactArithmetic(_) | BinaryClass::Other,
+        ) => {
             unreachable!("not a word operator")
         }
     }

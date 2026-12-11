@@ -189,11 +189,15 @@ macro_rules! returning_operator_row_of {
 macro_rules! arithmetic_operators {
     (@with $form:ident ($($args:tt)*)) => {{
         use quench_runtime::vm::operations::{
-            ADDITION, BITWISE_AND, BITWISE_OR, BITWISE_XOR, DIVISION, MULTIPLICATION, REMAINDER,
-            SHIFT_LEFT, SHIFT_RIGHT, SHIFT_RIGHT_ZERO_FILL, SUBTRACTION,
+            ADDITION, BINARY_OP_EXACT_ADD, BINARY_OP_EXACT_MUL, BINARY_OP_EXACT_SUB,
+            BINARY_OP_FLOAT_DIV, BINARY_OP_FLOOR_REMAINDER, BITWISE_AND, BITWISE_OR, BITWISE_XOR,
+            DIVISION, MULTIPLICATION, REMAINDER, SHIFT_LEFT, SHIFT_RIGHT, SHIFT_RIGHT_ZERO_FILL,
+            SUBTRACTION,
         };
         $form!($($args)*; ADDITION, SUBTRACTION, MULTIPLICATION, DIVISION, REMAINDER, SHIFT_LEFT,
-            SHIFT_RIGHT, SHIFT_RIGHT_ZERO_FILL, BITWISE_OR, BITWISE_XOR, BITWISE_AND)
+            SHIFT_RIGHT, SHIFT_RIGHT_ZERO_FILL, BITWISE_OR, BITWISE_XOR, BITWISE_AND,
+            BINARY_OP_EXACT_ADD, BINARY_OP_EXACT_SUB, BINARY_OP_EXACT_MUL, BINARY_OP_FLOAT_DIV,
+            BINARY_OP_FLOOR_REMAINDER)
     }};
     (all $pick:ident) => {
         arithmetic_operators!(@with arithmetic_all ($pick))
@@ -238,7 +242,7 @@ macro_rules! arithmetic_match {
     };
 }
 
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 macro_rules! arithmetic_all {
     ($pick:ident; $($op:ident),*) => {
         [$($pick!($op)),*]
@@ -246,7 +250,7 @@ macro_rules! arithmetic_all {
 }
 
 /// The records a leaf's return forms, per leaf form, for `specialize_leaf_returns`.
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 macro_rules! forms {
     ($leaf:expr) => {{
         // A constant right operand's record keeps its operator in the operand (`specialize_returning_operator`),

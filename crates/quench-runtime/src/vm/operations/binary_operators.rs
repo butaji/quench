@@ -11,6 +11,9 @@ impl Vm {
     /// classified its operands already calls `number_binary_classified` instead.
     #[inline(always)]
     pub fn number_binary(&mut self, op: u32, left: Value, right: Value) -> Option<Value> {
+        if op >= BINARY_OP_EXACT_ADD {
+            return self.extended_number_binary(op, left, right);
+        }
         if NumberArithmetic::from_operator(op).is_none() && !is_numeric_binary_operator(op) {
             return None;
         }
@@ -22,6 +25,9 @@ impl Vm {
     /// Its result is `number_binary`'s for the same operands.
     #[inline(always)]
     pub fn number_binary_classified(&mut self, op: u32, pair: NumericPair) -> Option<Value> {
+        if op >= BINARY_OP_EXACT_ADD {
+            return self.extended_number_binary_classified(op, pair);
+        }
         let Some(operation) = NumberArithmetic::from_operator(op) else {
             return self.tabled_number_binary(op, pair);
         };
@@ -59,6 +65,9 @@ impl Vm {
     ) -> Result<Value, JsError> {
         if let Some(value) = self.number_binary(op, left, right) {
             return Ok(value);
+        }
+        if op >= BINARY_OP_VALUE_EQUAL {
+            return self.extended_binary(p, op, left, right);
         }
         // The operator's plan (`staged::operator_plan`), which every tier runs, before any coercion.
         if let Some(value) = self.binary_without_guest(p, op, left, right) {

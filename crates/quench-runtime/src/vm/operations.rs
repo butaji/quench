@@ -247,12 +247,13 @@ fn number_arithmetic_result(operation: NumberArithmetic, left: f64, right: f64) 
 /// integer case leaves to Numbers.
 #[inline(always)]
 pub fn integer_binary(op: u32, left: i32, right: i32) -> Option<Value> {
+    if op >= BINARY_OP_EXACT_ADD {
+        return super::exact_int::fast_extended_i32(op, left, right);
+    }
     if let Some(relation) = NumberRelation::from_operator(op) {
-        return Some(if relation.apply(&mut PartialOrderStage, left, right) {
-            Value::TRUE
-        } else {
-            Value::FALSE
-        });
+        return Some(Value::boolean(
+            relation.apply(&mut PartialOrderStage, left, right),
+        ));
     }
     numeric_integer_result(numeric_binary_operator(op)?, left, right)
 }
@@ -261,6 +262,7 @@ pub fn integer_binary(op: u32, left: i32, right: i32) -> Option<Value> {
 /// operator or value.
 #[inline(always)]
 pub fn number_relation(op: u32, left: Value, right: Value) -> Option<bool> {
+    let op = equality_comparisons::canonical_relation_op(op);
     if op > LAST_COMPARISON_OPERATOR {
         return None;
     }
@@ -394,7 +396,7 @@ fn numeric_integer_result(operator: BinaryOperator, left: i32, right: i32) -> Op
             f64::from(right),
         )),
         BinaryOperator::Remainder => Value::number(remainder(f64::from(left), f64::from(right))),
-        BinaryOperator::Exponential => return None,
+        BinaryOperator::Exponential => Value::number(exponentiate(f64::from(left), f64::from(right))),
         operator => number_bitwise_result(
             NumberBitwise::from_binary_operator(operator)
                 .expect("numeric operator table only contains numeric operators"),

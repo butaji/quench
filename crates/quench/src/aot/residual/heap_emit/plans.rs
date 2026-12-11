@@ -93,6 +93,7 @@ impl Emitter<'_, '_> {
             remainder @ NumberOperation::Remainder(
                 quench_runtime::staged::numeric::RemainderOperation {
                     domain: Domain::Float64,
+                    mode: quench_runtime::staged::ArithmeticMode::Canonical,
                     ..
                 },
             ),

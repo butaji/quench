@@ -129,7 +129,9 @@ fn fillable_backing<S: super::super::NumericStage>(
     use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
     // A wide or a double backing (`new Array(n)`'s holes start double); a narrow one leaves.
     let flagged = flagged_backing(stage, record_base, base, miss)?;
-    let (length, double) = wide_or_double(stage, flagged.length, miss)?;
+    let (length, double, origin) = wide_or_double(stage, flagged.length, miss)?;
+    let zero_origin = stage.eq_imm(origin, 0u32);
+    stage.guard(zero_origin, miss)?;
     let backing = Backing { length, ..flagged };
     resizable_backing(stage, backing, miss)?;
     let held = stage.ne_imm(chain, 0u32);

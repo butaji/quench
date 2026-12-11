@@ -79,7 +79,7 @@ fn private_backing<S: Stage>(
 ) -> Option<elements::Backing<S::Word>> {
     let record = elements::array_record(stage, arrays, word);
     let backing = elements::record_backing(stage, record);
-    let encoded = stage.ugt_imm(backing.length, u64::from(!crate::heap::ENCODED_LEN));
+    let encoded = stage.ugt_imm(backing.length, u64::from(!crate::heap::LEN_FLAGS_MASK));
     let wide = stage.not(encoded);
     stage.guard(wide, miss)?;
     Some(backing)

@@ -13,7 +13,10 @@ impl Vm {
         site: u16,
         strict: bool,
     ) -> Result<(), JsError> {
-        if self.cached_own_store_hit(p, object, value, site) {
+        let typed = p.key_rule == crate::bytecode::KeyRule::TypedValue;
+        let bypass_fast = self.is_meta_hook_write_atom(atom)
+            || (typed && self.typed_store_needs_general(object, atom, value, false));
+        if !bypass_fast && self.cached_own_store_hit(p, object, value, site) {
             return Ok(());
         }
         self.set_field_polymorphic(p, object, atom, value, site, strict)
@@ -26,10 +29,14 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         object: Value,
+        atom: Atom,
         value: Value,
         site: u16,
     ) -> bool {
-        self.cached_own_store_hit(p, object, value, site)
+        !self.is_meta_hook_write_atom(atom)
+            && !(p.key_rule == crate::bytecode::KeyRule::TypedValue
+                && self.typed_store_needs_general(object, atom, value, false))
+            && self.cached_own_store_hit(p, object, value, site)
     }
 
     /// The own-store probes of `cached_field_store_hit`: the site's primary entry, then its
@@ -48,7 +55,9 @@ impl Vm {
         let Some(data) = self.heap.object(object) else {
             return false;
         };
-        if data.has_exotic_access() {
+        if data.has_exotic_access()
+            || (self.atom.meta_hooks.newindex_installed && data.has_meta_descriptor())
+        {
             return false;
         }
         let index = self.field_cache_index(site);
@@ -180,7 +189,7 @@ impl Vm {
         value: Value,
         site: u16,
     ) -> bool {
-        self.cached_field_store_hit(p, object, value, site)
+        self.cached_field_store_hit(p, object, atom, value, site)
             || self.cached_field_add_hit(p, object, atom, value, site)
     }
 
@@ -194,13 +203,17 @@ impl Vm {
         value: Value,
         site: u16,
     ) -> bool {
-        if !(self.specialized && p.specialized) || !self.field_add_atom_eligible(atom) {
+        if !(self.specialized && p.specialized)
+            || !self.field_add_atom_eligible(atom)
+            || (p.key_rule == crate::bytecode::KeyRule::TypedValue && value.is_undefined())
+            || self.is_meta_hook_write_atom(atom)
+        {
             return false;
         }
         let Some(data) = self.heap.ordinary_object(object) else {
             return false;
         };
-        if !data.admits_cached_add() {
+        if !self.object_admits_cached_add(data) {
             return false;
         }
         let (shape, link) = (data.shape(), data.proto_link());

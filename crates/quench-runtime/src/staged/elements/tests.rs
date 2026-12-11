@@ -27,6 +27,7 @@ fn a_packed_view_reads_a_hole_as_the_value_its_consumer_rejects_and_still_leaves
         within: false,
         double: None,
         uncounted: false,
+        origin: None,
     };
     let read = |packed, index| {
         read_element(
@@ -54,6 +55,7 @@ fn double_view(words: &mut [u64]) -> DenseView<u64> {
         within: false,
         double: Some(u64::from(crate::heap::DOUBLE_LEN)),
         uncounted: false,
+        origin: None,
     }
 }
 

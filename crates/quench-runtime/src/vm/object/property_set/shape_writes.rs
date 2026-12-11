@@ -21,7 +21,7 @@ impl Vm {
         };
         self.check_property_key_write(object, key, old.is_some())?;
         match slot {
-            Some(slot) => self.write_shape_slot(object, slot, value),
+            Some(slot) => self.write_shape_slot(object, key, slot, value),
             None => return self.create_shape_property(object, key, value),
         }
         Ok(())
@@ -67,6 +67,8 @@ impl Vm {
         self.check_property_key_write(object, key, false)?;
         let next_shape = self.transition_data_property_shape(shape, key, attributes);
         self.heap.property_add(object, value, next_shape);
+        self.note_meta_descriptor_write(object, key);
+        self.sync_prototype_nil_invalidation();
         Ok(())
     }
 
@@ -99,6 +101,7 @@ impl Vm {
         if recorded.table_accessors() {
             self.heap.write_barrier(object);
         }
+        self.sync_prototype_nil_invalidation();
         Ok(())
     }
 

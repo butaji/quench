@@ -77,7 +77,7 @@ pub(crate) fn array_values_next<S: Stage>(
     );
     // A narrow or double backing (`ArrayElements::is_encoded`) flags its length's top bits:
     // its words are no values.
-    let encoded = stage.ugt_imm(length, u64::from(!crate::heap::ENCODED_LEN));
+    let encoded = stage.ugt_imm(length, u64::from(!crate::heap::LEN_FLAGS_MASK));
     let wide = stage.not(encoded);
     stage.guard(wide, miss)?;
     let values = stage.add_imm(header, ARRAY.header_values_offset as u64);

@@ -95,7 +95,7 @@ impl Vm {
         {
             return None;
         }
-        self.present_dense_elements(value, 0..array.elements().len())
+        self.present_dense_elements(value, 0..array.element_len())
     }
 
     fn plain_equal_arrays(

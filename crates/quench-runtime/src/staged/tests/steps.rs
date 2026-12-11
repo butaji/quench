@@ -41,6 +41,29 @@ fn step_moves_and_defines_constants_on_the_concrete_stage() {
 
 /// Logical negation is ToBoolean then the canonical boolean: one operation for the
 /// interpreter and every tier.
+fn assert_logical_not(stage: &mut Concrete, truth: crate::staged::TruthRule, value: Value, expected: bool) {
+    let mut frame = ConcreteFrame {
+        registers: vec![value.to_bits(), 0],
+        heap: None,
+    };
+    let Step::Value(word) = step(
+        stage,
+        &mut frame,
+        Operation::LogicalNot {
+            destination: 1,
+            source: 0,
+            truth,
+        },
+    ) else {
+        panic!("logical not produces a value")
+    };
+    assert_eq!(Value::from_bits(word), Value::boolean(expected), "{value:?}");
+    assert_eq!(
+        Value::from_bits(frame.registers[1]),
+        Value::boolean(expected)
+    );
+}
+
 #[test]
 fn staged_logical_not_is_the_javascript_truthiness_negation() {
     let mut stage = Concrete::new(std::ptr::null());
@@ -54,29 +77,7 @@ fn staged_logical_not_is_the_javascript_truthiness_negation() {
         (Value::NULL, true),
         (Value::UNDEFINED, true),
     ] {
-        let mut frame = ConcreteFrame {
-            registers: vec![value.to_bits(), 0],
-            heap: None,
-        };
-        let Step::Value(word) = step(
-            &mut stage,
-            &mut frame,
-            Operation::LogicalNot {
-                destination: 1,
-                source: 0,
-            },
-        ) else {
-            panic!("logical not produces a value")
-        };
-        assert_eq!(
-            Value::from_bits(word),
-            Value::boolean(expected),
-            "{value:?}"
-        );
-        assert_eq!(
-            Value::from_bits(frame.registers[1]),
-            Value::boolean(expected)
-        );
+        assert_logical_not(&mut stage, crate::staged::TruthRule::Coercive, value, expected);
     }
 }
 
@@ -125,6 +126,48 @@ fn step_jumps_on_the_javascript_truthiness_of_every_value_kind() {
         );
     }
     assert_unconditional_jump_takes_target();
+}
+
+#[test]
+fn step_nullish_or_false_truthiness_and_logical_not() {
+    let mut heap = Heap::new();
+    let empty = heap.alloc_string("".into());
+    let obj = heap.alloc_object(crate::heap::Object::new(Value::NULL));
+    let mut stage = Concrete::new(std::ptr::null());
+    for (value, truthy) in [
+        (Value::number(0.0), true),
+        (Value::number(-0.0), true),
+        (Value::number(f64::NAN), true),
+        (empty, true),
+        (obj, true),
+        (Value::TRUE, true),
+        (Value::FALSE, false),
+        (Value::NULL, false),
+        (Value::UNDEFINED, false),
+        (Value::DELETED, false),
+    ] {
+        assert_nullish_or_false_jump_if(&mut stage, value, truthy);
+        assert_logical_not(&mut stage, crate::staged::TruthRule::NullishOrFalse, value, !truthy);
+    }
+}
+
+fn assert_nullish_or_false_jump_if(stage: &mut Concrete, value: Value, truthy: bool) {
+    let mut frame = ConcreteFrame {
+        registers: vec![value.to_bits(), 0],
+        heap: None,
+    };
+    let Step::Control(edge) = step(
+        stage,
+        &mut frame,
+        Operation::JumpIf {
+            register: 0,
+            taken: true,
+            truth: crate::staged::TruthRule::NullishOrFalse,
+        },
+    ) else {
+        panic!("nullish_or_false JumpIf never leaves undecided")
+    };
+    assert_eq!(edge == Edge::Target, truthy, "JumpIf {value:?}");
 }
 
 /// One value of every kind with the edge its truthiness takes under `JumpTrue`.

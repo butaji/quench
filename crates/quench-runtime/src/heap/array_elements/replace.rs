@@ -19,22 +19,31 @@ impl ArrayElements {
     #[inline(always)]
     pub(crate) fn replace_in_place(&mut self, index: usize, value: Value) -> bool {
         if !self.is_unique() {
-            // A shared double backing copies as another double one for a Number store: the
-            // copy keeps the kind a proved view read, where a wide copy would lose it for
-            // good (`KEEP_WIDE`) and every later read would decode a `Value`.
-            if self.is_double() && self.header().owners != 1 && value.as_number().is_some() {
-                self.copy_double();
-                return self.replace_encoded_in_place(index, value);
-            }
-            return self.replace_encoded_in_place(index, value);
+            return self.replace_non_unique_in_place(index, value);
         }
-        if self.header().others == 0 && !value.is_tagged() && self.takes_double() {
+        if !self.is_one_based() && self.header().others == 0 && !value.is_tagged() && self.takes_double() {
             self.enter_double();
             return self.replace_encoded_in_place(index, value);
         }
         // SAFETY: `UniqueElements` is a transparent wrapper; the backing is this array's own.
         unsafe { &mut *(self as *mut Self).cast::<UniqueElements>() }.set(index, value);
         true
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn replace_non_unique_in_place(&mut self, index: usize, value: Value) -> bool {
+        // A shared double backing copies as another double one for a Number store: the
+        // copy keeps the kind a proved view read, where a wide copy would lose it for
+        // good (`KEEP_WIDE`) and every later read would decode a `Value`.
+        if self.is_double()
+            && self.header().owners != 1
+            && value.as_number().is_some()
+            && (!self.is_one_based() || value.is_double())
+        {
+            self.copy_double();
+        }
+        self.replace_encoded_in_place(index, value)
     }
 
     /// `replace_in_place` on an encoded backing this array alone owns: a double one takes a
@@ -71,6 +80,9 @@ impl ArrayElements {
     /// `replace_encoded_in_place` of a double backing this array alone owns: a number over a
     /// double, or an int32-only array's holes taking an int32, which turns them to wide holes.
     pub(super) fn replace_in_double(&mut self, index: usize, value: Value) -> bool {
+        if self.is_one_based() && !value.is_double() {
+            return false;
+        }
         let Some(number) = value.as_number() else {
             return false;
         };

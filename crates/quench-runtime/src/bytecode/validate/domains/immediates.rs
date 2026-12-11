@@ -29,7 +29,7 @@ pub(super) fn operator_immediate_in_bounds(
     match role {
         R::BooleanFlag => instruction.boolean_flag().is_some(),
         R::BinaryOperator => {
-            instruction.binary_operator() <= oxc_ast::ast::BinaryOperator::Instanceof as u32
+            instruction.binary_operator() <= crate::vm::operations::LAST_BINARY_OPERATOR
         }
         R::AdditionOperator => {
             instruction.binary_operator() == oxc_ast::ast::BinaryOperator::Addition as u32

@@ -47,6 +47,10 @@ impl<W: Copy> ArrayRecord<W> {
         _edge: &FactEdge<'_>,
     ) -> Option<W> {
         use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
+        let object = stage.add_imm(self.0, ARRAY.object_offset as u64);
+        let inline = super::super::object::inline_storage(stage, object);
+        let backed = stage.not(inline);
+        stage.guard(backed, miss)?;
         let header = stage.load_u64(
             super::super::region::Region::Payload.mutable(),
             self.0,

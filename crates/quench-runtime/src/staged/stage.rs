@@ -157,6 +157,11 @@ pub trait Stage: crate::projection::Sealed {
     /// int32 range is an int32, NaN is the canonical NaN, any other double its own bits.
     /// The binary64 is a proof (`staged::Float64`), so only a proved Number is boxed.
     fn box_number(&mut self, number: super::Float64<Self::Word>) -> Self::Word;
+    /// The `Value` bits of an `f64` word preserving its float subtype (`Value::from_float_bits64`).
+    #[inline(always)]
+    fn box_float(&mut self, number: super::Float64<Self::Word>) -> Self::Word {
+        self.box_number(number)
+    }
     /// Stores the low 8 (`store_u8`) or 16 (`store_u16`) bits of `value`.
     fn store_u8(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word);
     fn store_u16(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word);

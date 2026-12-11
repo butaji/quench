@@ -5,6 +5,11 @@ use super::*;
 impl ArrayObject {
     #[inline]
     pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
+        if self.is_inline_elements() {
+            let mut copy = self.clone();
+            copy.materialize_inline_elements();
+            return write_object(writer, &copy.object);
+        }
         write_object(writer, &self.object)
     }
 

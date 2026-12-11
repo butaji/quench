@@ -34,8 +34,7 @@ impl Vm {
         if self
             .heap
             .array(this)?
-            .elements()
-            .get(last)
+            .element_at(last)
             .is_some_and(Value::is_deleted)
         {
             return None;

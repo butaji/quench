@@ -67,7 +67,8 @@ pub(super) fn store_word<S: Stage, F: PropertyFrame<S>>(
 
 /// The store of `value` to its place of the sealed record `base` (or `this`) names: the value's word in
 /// the place's representation (a binary64 place takes the Number word, `PropertyFrame::stored_number`).
-#[inline(always)]
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
 fn sealed_store<S: Stage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -224,7 +225,8 @@ fn polymorphic_store_answer<S: Stage, F: PropertyFrame<S>>(
 
 /// The store through the arms of a plan (`join` where none holds): the in-place arms of the
 /// receiver's shape, else the VM's completion.
-#[inline(always)]
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
 fn arms_store<S: Stage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,

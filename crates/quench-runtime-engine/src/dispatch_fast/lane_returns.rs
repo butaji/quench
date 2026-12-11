@@ -120,6 +120,8 @@ return_handler! {
     /// Any return past the common one completes as the `Return` record after it does: a
     /// constructor's implicit `return;` substitutes its receiver in the lane.
     pub(super) fn return_constant_miss<LEAF: u8>(cx, r, ip, i, view) {
+        // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
+        unsafe { (*(*cx).vm).reset_extra_returns_if_set() };
         let value = i.constant();
         let mut stage = ConstantReturnStage {
             script: completions::LaneScriptReturn::<LEAF>::running(cx),
@@ -146,6 +148,8 @@ lane_handler! {
     /// line, so the lane's return row keeps its registers.
     #[inline(never)]
     pub(super) fn return_general_in_lane<>(cx, r, ip, i, view) {
+        // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
+        unsafe { (*(*cx).vm).reset_extra_returns_if_set() };
         let value = r.get(i.a);
         if let Some(resumed) = complete_native_step_in_lane(cx, value) {
             resume!(cx, resumed)

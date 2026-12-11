@@ -332,7 +332,7 @@ pub(crate) use suspends::*;
 #[path = "lane_frame/fused.rs"]
 pub(crate) mod fused;
 pub(crate) use fused::{chain_row, fused_row, is_window_row};
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 pub(crate) use fused::{fuse_chains, fuse_rows};
 
 // `generated_row`'s body, once per shard (`generated_row_shard`).

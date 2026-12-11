@@ -201,6 +201,7 @@ fn program(function: Function) -> ResidualProgram {
     ResidualProgram {
         specialized: true,
         kind: crate::bytecode::ProgramKind::Script,
+        key_rule: crate::bytecode::KeyRule::CoerceToString,
         module_requests: Vec::new(),
         module_imports: Vec::new(),
         module_link_plan: None,

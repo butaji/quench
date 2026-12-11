@@ -66,9 +66,10 @@ fn step_arith_not_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
         Operation::LogicalNot {
             destination,
             source,
+            truth,
         } => {
             if const { super::op_kind::admits(KIND, &[super::op_kind::LOGICAL_NOT]) } {
-                logical_not(stage, frame, destination, source)
+                logical_not(stage, frame, destination, source, truth)
             } else {
                 unreachable!()
             }

@@ -235,7 +235,7 @@ fn forwards_construction(vm: &Vm, through: Value, constructor: ScriptCallTarget)
 /// strict one none, and an arrow its lexical `this`. Only BaseJIT's direct row binds an arrow's `this`; any other
 /// binding is `None`, so an arrow that never reads it calls as strict.
 fn this_binding_of(vm: &Vm, target: ScriptCallTarget) -> Option<(Option<Value>, bool)> {
-    match target.this_binding {
+    match target.this_binding() {
         ThisBinding::Sloppy => Some((Some(vm.realm.globals), false)),
         ThisBinding::Strict => Some((None, false)),
         ThisBinding::Lexical => Some((None, true)),

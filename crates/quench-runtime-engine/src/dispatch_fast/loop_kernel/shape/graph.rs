@@ -46,6 +46,7 @@ pub(super) struct Graph<'a> {
     pub(super) stores: Vec<(u16, (u16, i32), Sym, u16)>,
     pub(super) loads: Vec<(u16, u16)>,
     accesses: u16,
+    pub(super) exact: bool,
 }
 
 impl<'a> Graph<'a> {
@@ -58,6 +59,7 @@ impl<'a> Graph<'a> {
             stores: Vec::new(),
             loads: Vec::new(),
             accesses: 0,
+            exact: false,
         }
     }
 
@@ -74,6 +76,16 @@ impl<'a> Graph<'a> {
         Some(Sym::Node((self.nodes.len() - 1) as u16))
     }
 
+    pub(super) fn constant_sym(&self, index: usize) -> Option<Sym> {
+        let value = *self.constants.get(index)?;
+        let number = value.as_number()?;
+        Some(if value.as_int().is_none() {
+            Sym::FloatConst(number)
+        } else {
+            Sym::Const(number)
+        })
+    }
+
     pub(super) fn operand(
         &self,
         file: &[Sym],
@@ -81,11 +93,7 @@ impl<'a> Graph<'a> {
     ) -> Option<Sym> {
         match operand.kind()? {
             OperandKind::Register => file.get(usize::from(operand.payload())).copied(),
-            OperandKind::Constant => self
-                .constants
-                .get(usize::from(operand.payload()))?
-                .as_number()
-                .map(Sym::Const),
+            OperandKind::Constant => self.constant_sym(usize::from(operand.payload())),
             _ => None,
         }
     }
@@ -96,13 +104,7 @@ impl<'a> Graph<'a> {
             Sym::Affine(register, offset)
                 if self.induction.contains(usize::from(register)) || offset != 0 =>
             {
-                self.node(
-                    SymOp::Iota {
-                        index: (register, offset),
-                    },
-                    sym,
-                    sym,
-                )
+                self.node(SymOp::Iota { index: (register, offset) }, sym, sym)
             }
             other => Some(other),
         }
@@ -178,10 +180,14 @@ impl<'a> Graph<'a> {
 
     fn binary(&mut self, instruction: WideInstruction, file: &[Sym]) -> Option<Sym> {
         use quench_runtime::staged::BinaryClass;
-        let class = BinaryClass::of_operator(instruction.binary_operator());
-        if !matches!(class, BinaryClass::Arithmetic(_) | BinaryClass::Bitwise(_)) {
-            return None;
-        }
+        let class = match BinaryClass::of_operator(instruction.binary_operator()) {
+            BinaryClass::ExactArithmetic(op) => {
+                self.exact = true;
+                BinaryClass::Arithmetic(op)
+            }
+            class @ (BinaryClass::Arithmetic(_) | BinaryClass::Bitwise(_)) => class,
+            _ => return None,
+        };
         let kind = SymOp::Number(class);
         let a = self.operand(file, instruction.operand_b())?;
         let b = self.operand(file, instruction.operand_c())?;

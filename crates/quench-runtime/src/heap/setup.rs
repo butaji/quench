@@ -211,6 +211,9 @@ impl Heap {
 
     #[inline]
     pub fn mark_prototype(&mut self, prototype: Value) {
+        if prototype.is_null() {
+            return;
+        }
         if !self.marked_prototypes.contains(&Some(prototype)) {
             self.mark_new_prototype(prototype);
         }
