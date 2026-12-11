@@ -8,6 +8,9 @@ use crate::typed_ir::Reals;
 
 /// The Numbers `operation` answers on a Number of `reals`, where an interval says them: every
 /// `FloatUnary` but `Fround` and `Sign`, whose results stay every word.
+/// The lowest member `Math.round` takes to `-0`: it rounds half up, so `[-0.5, 0)` lands on `-0`.
+const ROUND_TO_NEGATIVE_ZERO_FROM: f64 = -0.5;
+
 pub(super) fn unary(operation: FloatUnary, reals: Reals) -> Option<Reals> {
     let negative_zero = match operation {
         FloatUnary::Abs => return Some(absolute(reals)),
@@ -15,7 +18,7 @@ pub(super) fn unary(operation: FloatUnary, reals: Reals) -> Option<Reals> {
         FloatUnary::Fround | FloatUnary::Sign => return None,
         // `ceil` and `trunc` answer `-0` for a member in `(-1, 0)`, `round` for one in `[-0.5, 0)`.
         FloatUnary::Ceil | FloatUnary::Trunc => reals.low < 0.0 && reals.high > -1.0,
-        FloatUnary::Round => reals.low < 0.0 && reals.high >= -0.5,
+        FloatUnary::Round => reals.low < 0.0 && reals.high >= ROUND_TO_NEGATIVE_ZERO_FROM,
         FloatUnary::Floor => false,
     };
     let round = |bound: f64| float_unary(operation, bound) + 0.0;
