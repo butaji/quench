@@ -1,7 +1,7 @@
 //! Which residual functions own the objects they allocate (`mark_regions`): a function whose objects none
 //! outlives its return marks the arena at entry and releases back to the mark at each return
 //! (`replay_support::arena`), or keeps an object it builds once in its frame (`Emitter::allocate`).
-use super::heap::{Facts, written_object};
+use super::heap::{written_object, Facts};
 use super::kinds::{FunctionKinds, Val};
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{ImmediateRole, Traits, WideInstruction};
@@ -183,7 +183,7 @@ fn call_targets(
 }
 
 /// The closures a union's method may call, per the classes of its receiver; `any` where the receiver is unnamed.
-fn union_method_targets(
+pub(super) fn union_method_targets(
     state: &[Val],
     instruction: WideInstruction,
     atom: u32,
