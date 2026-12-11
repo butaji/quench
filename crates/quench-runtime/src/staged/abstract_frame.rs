@@ -42,14 +42,47 @@ impl Slot {
 }
 
 /// Where a row sends control: on along a branch whose outcome the stage may know, to the jump
-/// target, out of the frame, or through a table.
+/// target, out of the frame, or through a table to the entries its selector may pick.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AbstractControl {
     Branch(AbstractCond),
     Jump,
-    Table,
+    Table(TableEntries),
     Return(Register),
     Raise(Register),
+}
+
+/// The entries of a branch table a selector may pick: the inclusive range `first..=last` of entry
+/// indices (`Edge::Entry`), the last of which is the default.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TableEntries {
+    pub first: u32,
+    pub last: u32,
+}
+
+impl TableEntries {
+    /// The entries a selector within `range` picks of a table of `count` entries: a selector is an
+    /// unsigned index clamped to the default, so a negative one picks the default alone and a range
+    /// straddling zero may pick any entry from the first.
+    pub fn picked(range: IntRange, count: u32) -> Self {
+        let last = count.saturating_sub(1);
+        if range.max < 0 {
+            return Self { first: last, last };
+        }
+        if range.min < 0 {
+            return Self { first: 0, last };
+        }
+        let clamp = |selector: i64| selector.min(i64::from(last)) as u32;
+        Self {
+            first: clamp(range.min),
+            last: clamp(range.max),
+        }
+    }
+
+    /// Whether entry `index` is one the selector may pick.
+    pub fn contains(&self, index: usize) -> bool {
+        (self.first as usize..=self.last as usize).contains(&index)
+    }
 }
 
 /// The abstract register file of one activation, and what the running row proved for its edges.
@@ -165,7 +198,8 @@ impl AbstractFrame {
 }
 
 /// A Number constant as its machine word (an int32's low bits, else its binary64), as the closed
-/// frame holds it; any other constant as its value's bits.
+/// frame holds it; any other constant as its value's bits, typed as its value alone types it where
+/// the constant keeps no type.
 pub fn constant_word(constant: Constant) -> (AbstractValue, Type) {
     match constant.value.as_number() {
         Some(number)
@@ -178,10 +212,13 @@ pub fn constant_word(constant: Constant) -> (AbstractValue, Type) {
             )
         }
         Some(number) => (AbstractValue::constant(number.to_bits()), Type::NUMBER),
-        None => (
-            AbstractValue::constant(constant.value.to_bits()),
-            constant.ty,
-        ),
+        None => {
+            let ty = match constant.ty.is_any() {
+                true => Type::immediate(constant.value),
+                false => constant.ty,
+            };
+            (AbstractValue::constant(constant.value.to_bits()), ty)
+        }
     }
 }
 
@@ -273,10 +310,11 @@ impl Frame<Abstract> for AbstractFrame {
     fn branch_table(
         &mut self,
         _stage: &mut Abstract,
-        _index: AbstractValue,
-        _entries: u32,
+        index: AbstractValue,
+        entries: u32,
     ) -> Option<AbstractControl> {
-        Some(AbstractControl::Table)
+        let range = int_type(index.word).int_range().unwrap_or(IntRange::FULL);
+        Some(AbstractControl::Table(TableEntries::picked(range, entries)))
     }
     fn boolean(&mut self, stage: &mut Abstract, condition: AbstractCond) -> (AbstractValue, Type) {
         let word = super::NumericStage::cond_word(stage, condition);
@@ -302,6 +340,10 @@ impl super::ArithFrame<Abstract> for AbstractFrame {
             slot.value,
             IntFact::of_type(slot.ty.machine())?,
         ))
+    }
+    /// An int32 register holds its machine int word, so the int it holds is what `int_operand` reads.
+    fn held_int(&mut self, stage: &mut Abstract, operand: Operand) -> Option<IntOf<Abstract>> {
+        self.int_operand(stage, operand, ())
     }
     fn number_operand(
         &mut self,
@@ -360,9 +402,29 @@ impl super::ArithFrame<Abstract> for AbstractFrame {
         ) {
             (true, _) => Some(super::compare::PairFact::Number(super::Domain::Int32)),
             (_, true) => Some(super::compare::PairFact::Number(super::Domain::Float64)),
+            _ if number_and_absent(left, right) => Some(super::compare::PairFact::Absent),
             _ => None,
         }
     }
+    /// A number is never `null` or `undefined`, strictly or loosely: the pair of a number and an
+    /// absent value is unequal by its types.
+    #[cfg(not(stencil_build))]
+    fn absent_equal(
+        &mut self,
+        _stage: &mut Abstract,
+        [left, right]: [Operand; 2],
+        _strict: bool,
+    ) -> Option<AbstractCond> {
+        let (left, right) = (self.operand_slot(left)?.ty, self.operand_slot(right)?.ty);
+        number_and_absent(left, right).then_some(AbstractCond::False)
+    }
+}
+
+/// Whether one of two types is a number and the other `null` or `undefined`.
+fn number_and_absent(left: Type, right: Type) -> bool {
+    let number = |ty: Type| ty.is_int32() || ty.is_subtype(Type::NUMBER);
+    let absent = |ty: Type| ty.is_subtype(Type::NULLISH);
+    (number(left) && absent(right)) || (absent(left) && number(right))
 }
 
 impl super::PropertyFrame<Abstract> for AbstractFrame {

@@ -5,13 +5,14 @@
 //! outcomes and no transfer function is written for any opcode (Van Horn and Might, "Abstracting
 //! Abstract Machines", ICFP 2010; Cousot and Cousot, POPL 1977, for the widening at joins).
 
-use super::abstract_frame::{AbstractControl, AbstractFrame, Constants, Slot};
+use super::abstract_frame::{AbstractControl, AbstractFrame, Constants, Slot, TableEntries};
 use super::abstract_program::{Calls, realize};
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
 use super::{DecodeContext, Edge, Frame, Operation, Step};
 use crate::bytecode::{
     ControlEdge, Decoder, OperandKind, ResidualProgram, Successors, WideInstruction,
+    branch_table_entries,
 };
 use crate::compile::aot_facts::Blocks;
 use crate::dataflow::{self, Dataflow};
@@ -176,6 +177,9 @@ impl<'a> Flow<'a> {
                 self.returned = self.returned.join(self.stage.get_mut(), slot);
             }
             Some(AbstractControl::Raise(_)) => {}
+            Some(AbstractControl::Table(entries)) => {
+                self.table_edges(block, out, entries, &mut push)
+            }
             _ => self.normal_edges(block, out, &mut push),
         }
         self.handler_edges(block, input, out, &mut push);
@@ -201,6 +205,27 @@ impl<'a> Flow<'a> {
             if condition != taken.not() {
                 push(to, refined(out, edge));
             }
+        }
+    }
+
+    /// The entries of the branch table ending `block` its selector may pick, each sent `out` as the
+    /// entry it names (`Edge::Entry`): the table's entries are the PCs `branch_table_entries` gives.
+    fn table_edges(
+        &self,
+        block: usize,
+        out: &AbstractFrame,
+        entries: TableEntries,
+        push: &mut impl FnMut(usize, AbstractFrame),
+    ) {
+        let pc = self.blocks.ranges[block].end - 1;
+        let picks = branch_table_entries(pc, self.code[pc])
+            .enumerate()
+            .filter(|(index, _)| entries.contains(*index));
+        for (index, entry) in picks {
+            push(
+                self.block_of[entry],
+                refined(out, Edge::Entry(index as u32)),
+            );
         }
     }
 

@@ -22,7 +22,7 @@ fn named(program: &ResidualProgram, name: &str) -> usize {
 }
 
 /// The solve of `source`'s function `name`, entered with any word in every register, with the
-/// program's Number constants typed.
+/// program's immediate constants (Numbers, Booleans, `null`, `undefined`) typed by their values.
 fn solved(source: &str, name: &str) -> Solved {
     let program =
         Engine::specialize(source, "abstract.js").unwrap_or_else(|errors| panic!("{errors:?}"));
@@ -30,9 +30,15 @@ fn solved(source: &str, name: &str) -> Solved {
     let function = program.function(index);
     let mut entry = AbstractFrame::new(usize::from(function.registers), Slot::ANY);
     entry.slots.fill(Slot::ANY);
-    let constant_at = |index: usize| match program.constants.get(index) {
-        Some(Constant::Number(number)) => Some(staged::Constant::untyped(Value::number(*number))),
-        _ => None,
+    let constant_at = |index: usize| {
+        let value = match program.constants.get(index)? {
+            Constant::Number(number) => Value::number(*number),
+            Constant::Boolean(boolean) => Value::boolean(*boolean),
+            Constant::Null => Value::NULL,
+            Constant::Undefined => Value::UNDEFINED,
+            _ => return None,
+        };
+        Some(staged::Constant::untyped(value))
     };
     let context = DecodeContext {
         constant_at: Some(&constant_at),
@@ -130,5 +136,140 @@ fn a_call_of_a_closure_enters_the_function_its_site_makes() {
         "function five() { const next = function (a) { return (a + 1) | 0; }; return next(4); } five();",
         "five",
         5,
+    );
+}
+
+#[test]
+fn an_if_else_if_else_chain_takes_its_decided_arm() {
+    returns(
+        "function chain() { let x; if (1 > 2) { x = 1; } else if (2 > 3) { x = 2; } else { x = 3; } return x | 0; } chain();",
+        "chain",
+        3,
+    );
+}
+
+#[test]
+fn a_while_loop_with_break_and_continue_leaves_a_constant_after_it() {
+    returns(
+        "function after_while(n) { let x = 0; let i = 0; while (i < n) { i = i + 1; if (i === 2) continue; if (i === 3) break; } x = 4; return x | 0; } after_while(9);",
+        "after_while",
+        4,
+    );
+}
+
+#[test]
+fn a_do_while_loop_with_break_and_continue_leaves_a_constant_after_it() {
+    returns(
+        "function after_do(n) { let i = 0; do { i = i + 1; if (i === 2) continue; if (i === 3) break; } while (i < n); let x = 5; return x | 0; } after_do(9);",
+        "after_do",
+        5,
+    );
+}
+
+#[test]
+fn a_for_loop_with_break_and_continue_leaves_a_constant_after_it() {
+    returns(
+        "function after_for(n) { let y = 0; for (let i = 0; i < n; i++) { if (i === 1) continue; if (i === 4) break; y = y + 1; } let x = 6; return x | 0; } after_for(9);",
+        "after_for",
+        6,
+    );
+}
+
+#[test]
+fn a_variable_assigned_after_a_loop_is_known_after_it() {
+    returns(
+        "function known(n) { let x = 0; for (let i = 0; i < n; i++) { x = (x + 1) | 0; } x = 7; return x | 0; } known(3);",
+        "known",
+        7,
+    );
+}
+
+#[test]
+fn a_dense_switch_takes_only_the_case_its_selector_names() {
+    returns(
+        "function dense() { let k = 2; let x = 0; switch (k) { case 0: x = 10; break; case 1: x = 11; break; case 2: x = 12; break; case 3: x = 14; break; default: x = 13; } return x | 0; } dense();",
+        "dense",
+        12,
+    );
+}
+
+#[test]
+fn a_sparse_switch_takes_only_the_case_its_selector_names() {
+    returns(
+        "function sparse() { let k = 100; let x = 0; switch (k) { case 1: x = 1; break; case 100: x = 2; break; case 5000: x = 3; break; default: x = 4; } return x | 0; } sparse();",
+        "sparse",
+        2,
+    );
+}
+
+#[test]
+fn a_logical_and_with_a_decided_falsy_left_operand_yields_it() {
+    returns(
+        "function and_short() { let a = 0; let r = a && 5; return r | 0; } and_short();",
+        "and_short",
+        0,
+    );
+}
+
+#[test]
+fn a_logical_or_with_a_decided_truthy_left_operand_yields_it() {
+    returns(
+        "function or_short() { let a = 4; let r = a || 5; return r | 0; } or_short();",
+        "or_short",
+        4,
+    );
+}
+
+#[test]
+fn a_nullish_coalescing_with_a_decided_non_nullish_left_operand_yields_it() {
+    returns(
+        "function nullish() { let a = 0; let r = a ?? 9; return r | 0; } nullish();",
+        "nullish",
+        0,
+    );
+}
+
+#[test]
+fn a_conditional_expression_takes_its_decided_branch() {
+    returns(
+        "function ternary() { let a = 3; let r = a > 2 ? 4 : 5; return r | 0; } ternary();",
+        "ternary",
+        4,
+    );
+}
+
+#[test]
+fn a_caught_throw_reaches_its_handler() {
+    returns(
+        "function caught() { let x = 0; try { throw 1; } catch (e) { x = 5; } return x | 0; } caught();",
+        "caught",
+        5,
+    );
+}
+
+#[test]
+fn a_finally_block_runs_after_its_try_block() {
+    returns(
+        "function finally_runs() { let x = 0; try { x = 1; } finally { x = 2; } return x | 0; } finally_runs();",
+        "finally_runs",
+        2,
+    );
+}
+
+#[test]
+fn a_labeled_break_leaves_nested_loops_to_the_code_after_them() {
+    returns(
+        "function labeled(n) { let x = 0; outer: for (let i = 0; i < n; i++) { for (let j = 0; j < n; j++) { if (j === 2) break outer; } } x = 6; return x | 0; } labeled(9);",
+        "labeled",
+        6,
+    );
+}
+
+#[test]
+fn an_early_return_inside_a_loop_is_the_only_return_reached() {
+    returns(
+        "function early() { for (let i = 0; i < 10; i++) { return 7 | 0; } return 8 | 0; } early();",
+        "early",
+        7,
     );
 }
