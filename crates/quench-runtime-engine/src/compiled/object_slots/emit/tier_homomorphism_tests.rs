@@ -10,6 +10,7 @@
 //! on every state of that pair. The b-jit stencil run is not compared: it needs the stencil build
 //! (`QUENCH_NO_STENCILS` unset) and an in-process stencil loader.
 
+use cranelift_codegen::ir::InstBuilder;
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;

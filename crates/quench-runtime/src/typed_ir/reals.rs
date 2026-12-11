@@ -132,7 +132,7 @@ impl Reals {
     /// The int32 range every member is, where each is an int32 and none is `-0` or NaN.
     pub fn int32(self) -> Option<IntRange> {
         let exact = self.integral && !self.nan && !self.negative_zero && !self.is_empty();
-        (exact && self.low > INT32_BELOW && self.high < INT32_ABOVE).then(|| IntRange {
+        (exact && self.low > INT32_BELOW && self.high < INT32_ABOVE).then_some(IntRange {
             min: self.low as i64,
             max: self.high as i64,
         })
@@ -187,10 +187,14 @@ impl Reals {
         result.nan = nan;
         result
     }
+}
+
+impl std::ops::Add for Reals {
+    type Output = Self;
 
     /// The sum of every pair of members: NaN where an operand may be, or infinities of both signs
     /// may meet; `-0` only from `-0 + -0`.
-    pub fn add(self, other: Self) -> Self {
+    fn add(self, other: Self) -> Self {
         if let Some(only) = self.either_empty(other) {
             return only;
         }
@@ -201,10 +205,12 @@ impl Reals {
         sum.nan = self.nan || other.nan || opposite_infinities;
         sum
     }
+}
 
+impl Reals {
     /// The difference of every pair: the sum with the negation (IEEE `x - y` is `x + -y`).
     pub fn subtract(self, other: Self) -> Self {
-        self.add(other.negate())
+        self + other.negate()
     }
 
     /// The product of every pair: NaN where `0 × ∞` may meet; `-0` where the product may be zero

@@ -6,6 +6,7 @@
 //! (`record_kind`, `set_record_row`), through the header word just in front of it.
 
 use super::*;
+use crate::fnv::{FNV_OFFSET_BASIS, fnv_bytes};
 
 /// The name of a row: its definition and the const parameters of its instance, hashed
 /// (`RowKind::of`). Two rows with one kind are one row.
@@ -54,20 +55,6 @@ const fn last_segment(path: &str) -> &[u8] {
         start -= 1;
     }
     bytes.split_at(end).0.split_at(start).1
-}
-
-/// FNV-1a's 64-bit offset basis and prime.
-const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
-
-/// `hash` folded over `bytes` (FNV-1a).
-const fn fnv_bytes(mut hash: u64, bytes: &[u8]) -> u64 {
-    let mut i = 0;
-    while i < bytes.len() {
-        hash = (hash ^ bytes[i] as u64).wrapping_mul(FNV_PRIME);
-        i += 1;
-    }
-    hash
 }
 
 /// A row as a record takes it: the handler the lane dispatches to and the kind that names it,

@@ -12,13 +12,13 @@ fn span(low: f64, high: f64) -> Reals {
 
 #[test]
 fn a_sum_is_bounded_by_its_corners() {
-    let sum = span(1.5, 2.5).add(span(-1.0, 4.0));
+    let sum = span(1.5, 2.5) + span(-1.0, 4.0);
     assert_eq!((sum.low, sum.high, sum.nan), (0.5, 6.5, false));
 }
 
 #[test]
 fn opposite_infinities_make_nan() {
-    let sum = span(0.0, f64::INFINITY).add(span(f64::NEG_INFINITY, 0.0));
+    let sum = span(0.0, f64::INFINITY) + span(f64::NEG_INFINITY, 0.0);
     assert!(sum.nan);
 }
 
@@ -66,7 +66,7 @@ fn a_remainder_stays_within_the_dividend_and_below_the_divisor() {
 
 #[test]
 fn an_integral_interval_inside_int32_is_an_int32() {
-    let ints = Reals::of_ints(IntRange { min: -5, max: 9 }).add(Reals::of(1.0));
+    let ints = Reals::of_ints(IntRange { min: -5, max: 9 }) + Reals::of(1.0);
     assert_eq!(ints.int32(), Some(IntRange { min: -4, max: 10 }));
     assert_eq!(span(0.5, 1.0).int32(), None);
 }

@@ -84,7 +84,7 @@ impl Homes for Registers<'_> {
     fn fact(&self, register: Register) -> Rep {
         self.before
             .get(usize::from(register))
-            .map_or(Rep::Static, |kind| kind_slots::rep_of(kind))
+            .map_or(Rep::Static, kind_slots::rep_of)
     }
     fn register_count(&self) -> usize {
         self.before.len()
