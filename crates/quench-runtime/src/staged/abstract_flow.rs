@@ -22,6 +22,9 @@ use std::cell::RefCell;
 /// reaches it) and the join of every word it returns.
 pub struct Solved {
     pub entries: Vec<Option<AbstractFrame>>,
+    /// The frame before each instruction, at the fixpoint (`None` where no path reaches it): what
+    /// the projection's homes read there.
+    pub before: Vec<Option<AbstractFrame>>,
     pub returned: Slot,
 }
 
@@ -50,6 +53,7 @@ pub(super) fn solve(
     let entries = dataflow::solve(&mut flow);
     Solved {
         entries,
+        before: flow.before,
         returned: flow.returned,
     }
 }
@@ -84,6 +88,9 @@ struct Flow<'a> {
     edges: Vec<Vec<usize>>,
     sent: Vec<Vec<AbstractFrame>>,
     returned: Slot,
+    /// The frame before each instruction at the block's last transfer, which at the fixpoint ran
+    /// from the block's final entry.
+    before: Vec<Option<AbstractFrame>>,
     /// The program, this function's index in it, and the calls the solve realizes.
     program: Option<(&'a ResidualProgram, u32, &'a mut Calls)>,
 }
@@ -112,6 +119,7 @@ impl<'a> Flow<'a> {
             edges: vec![Vec::new(); count],
             sent: vec![Vec::new(); count],
             returned: Slot::UNSET,
+            before: vec![None; code.len()],
             program: None,
         }
     }
@@ -124,6 +132,7 @@ impl<'a> Flow<'a> {
         for pc in range {
             frame.refinements.clear();
             frame.at.1 = pc as u32;
+            self.before[pc] = Some(frame.clone());
             control = step(self.stage.get_mut(), frame, &self.code[pc..], self.context);
             if let (Some(site), Some((program, caller, calls))) =
                 (frame.called.take(), self.program.as_mut())
