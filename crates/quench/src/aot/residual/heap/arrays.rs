@@ -1,6 +1,6 @@
 //! The array literals of the heap: their elements, the kinds of the values a `push` grows them by, and the stores
 //! into them (`define_element`, `store_element`).
-use super::super::kinds::{register, Bound, Context, Val};
+use super::super::kinds::{Bound, Context, Val, register};
 use super::super::trails::{self, LeTable};
 use super::*;
 use quench_runtime::bytecode::{Register, WideInstruction};
@@ -16,11 +16,11 @@ impl Facts {
                 }
                 Val::Int(IntRange::FULL)
             }
-            value => value.clone(),
+            value => *value,
         };
         match self.grown.iter_mut().find(|(at, _)| *at == site) {
             Some((_, kind)) => *kind = kind.join(value),
-            None => self.grown.push((site, value.clone())),
+            None => self.grown.push((site, *value)),
         }
     }
 
@@ -36,7 +36,7 @@ impl Facts {
     /// Sets the kind of every value the growing array at `site` holds (`union::link_arrays`).
     pub(in crate::aot::residual) fn set_grown(&mut self, site: (u32, u32), kind: &Val) {
         if let Some((_, value)) = self.grown.iter_mut().find(|(at, _)| *at == site) {
-            *value = kind.clone();
+            *value = *kind;
         }
     }
 
@@ -44,7 +44,7 @@ impl Facts {
     pub(in crate::aot::residual) fn values(&self, site: (u32, u32)) -> Val {
         super::super::reuse::note(|reads| reads.array(site));
         match self.grown(site) {
-            Some(kind) => kind.clone(),
+            Some(kind) => *kind,
             None => self.arrays.iter().find(|(at, _)| *at == site).map_or(
                 Val::Unset,
                 |(_, elements)| {
@@ -137,7 +137,7 @@ pub(in crate::aot::residual) fn pushed_kind(value: &Val) -> Result<Val, String> 
     match value {
         value if value.string() || value.held_bytes() => Ok(Val::Str),
         value if value.numeric_or_undefined() || value.is_pointer() || *value == Val::Unset => {
-            Ok(value.clone())
+            Ok(*value)
         }
         value => Err(format!("a growing array of {value:?}")),
     }
@@ -182,7 +182,8 @@ pub(in crate::aot::residual) fn store_element(
         return push_store(state, rels, (key, array, shared), (site, &value), facts);
     }
     // This round's facts: a `new Array(n)` the same round constructs is already sized there.
-    let length = literal_length(cx.bodies, facts, site).ok_or("an element store into no literal")?;
+    let length =
+        literal_length(cx.bodies, facts, site).ok_or("an element store into no literal")?;
     let kind = register(state, key)?;
     if matches!(kind, Val::Unset) {
         return Ok(());
@@ -267,7 +268,7 @@ fn literal_span(
         return Ok(Some((range.min.max(0) as usize, length.saturating_sub(1))));
     }
     match kind {
-        Val::Int(range) if range.min >= 0 && (range.max as i64) < length as i64 => {
+        Val::Int(range) if range.min >= 0 && range.max < length as i64 => {
             Ok(Some((range.min as usize, range.max as usize)))
         }
         _ if !shared && kind.rank().is_some() && assume() => Ok(None),

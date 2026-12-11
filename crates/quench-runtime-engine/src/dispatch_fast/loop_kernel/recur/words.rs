@@ -97,32 +97,71 @@ fn push_operand(arg: Arg, work: &mut Vec<u16>) -> Option<()> {
 /// Drops from the word DAG each node another node outside it reads, until none does: such a
 /// node keeps its column, and only the fold (through `root`) reads the DAG's root (`Words::of`).
 fn settle_members(shape: &Shape, set: &mut BitSet, fold: u16, root: u16) {
-    let mut changed = true;
-    while changed {
-        changed = (0..shape.nodes.len()).fold(false, |changed, m| {
-            settle_member(shape, set, m, fold, root) || changed
-        });
+    let lost = quench_runtime::dataflow::solve(&mut Settle {
+        shape,
+        member: &*set,
+        fold,
+        root,
+        operands: shape
+            .nodes
+            .iter()
+            .map(|node| {
+                [node.a, node.b]
+                    .into_iter()
+                    .filter_map(|arg| match arg {
+                        Arg::Col(m) => Some(usize::from(m)),
+                        Arg::Scalar(_) | Arg::Phi(_) | Arg::Affine(_) => None,
+                    })
+                    .collect()
+            })
+            .collect(),
+    });
+    for (m, gone) in lost.into_iter().enumerate() {
+        if gone == Some(true) {
+            set.remove(m);
+        }
     }
 }
 
-/// Drops node `m` from the member set when a node outside it reads it; whether it did (`settle_members`).
-fn settle_member(shape: &Shape, set: &mut BitSet, m: usize, fold: u16, root: u16) -> bool {
-    if set.contains(m) && read_from_outside(shape, set, m, fold, root) {
-        set.remove(m);
-        return true;
-    }
-    false
+/// The lost-node fixpoint of `settle_members`, a forward problem from each node to its operands.
+struct Settle<'a> {
+    shape: &'a Shape,
+    member: &'a BitSet,
+    fold: u16,
+    root: u16,
+    operands: Vec<Vec<usize>>,
 }
 
-/// Whether a node outside the member set reads node `m`, other than the fold reading the root.
-fn read_from_outside(shape: &Shape, set: &BitSet, m: usize, fold: u16, root: u16) -> bool {
-    let read = Arg::Col(m as u16);
-    shape.nodes.iter().enumerate().any(|(id, other)| {
-        !other.dead
-            && !set.contains(id)
-            && (other.a == read || other.b == read)
-            && !(id == usize::from(fold) && m == usize::from(root))
-    })
+impl quench_runtime::dataflow::Dataflow for Settle<'_> {
+    type State = bool;
+
+    fn blocks(&self) -> usize {
+        self.operands.len()
+    }
+
+    fn edges(&self, block: usize) -> &[usize] {
+        &self.operands[block]
+    }
+
+    fn entry_state(&self, _block: usize) -> Option<bool> {
+        Some(false)
+    }
+
+    fn join(&self, into: &mut bool, incoming: &bool) -> bool {
+        let grew = !*into && *incoming;
+        *into |= *incoming;
+        grew
+    }
+
+    fn transfer(&mut self, block: usize, lost: &bool) -> bool {
+        *lost || !self.member.contains(block)
+    }
+
+    fn transfer_edge(&self, reader: usize, operand: usize, outside: &bool) -> bool {
+        *outside
+            && !self.shape.nodes[reader].dead
+            && !(reader == usize::from(self.fold) && operand == usize::from(self.root))
+    }
 }
 
 /// The word nodes of a DAG's member set, in node order, with their operands as word sources.

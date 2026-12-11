@@ -119,6 +119,7 @@ impl AccessorCall {
         });
         if !slot.is_some_and(|slot| set_getter_hint(vm, ip, i.imm(), base, slot)) {
             requicken(
+                self.cx,
                 ip,
                 protocol_handler::<
                     { quench_runtime::bytecode::FIELD_READ as u16 },

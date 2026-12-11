@@ -12,8 +12,8 @@ pub(crate) use file_path::{file_url_to_path, file_url_to_path_buffer};
 pub(crate) use http_options::url_to_http_options;
 pub(crate) use path_url::path_to_file_url;
 
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{arg, define, get, node_state, Context};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::js::{Context, arg, define, get, node_state};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 /// The `url` exports beyond the classes, in Node's order: (name, operation, length).
@@ -154,7 +154,7 @@ fn strings_have_href(c: &mut Context<'_>) -> Result<bool, RootedError> {
     // The intrinsic `String.prototype`, read once: every path argument asks.
     const CACHE_KEY: &str = "\0url:String.prototype";
     let shared = node_state(c);
-    let cached = shared.borrow().builtin_cache.get(CACHE_KEY).copied();
+    let cached = shared.borrow().apis.builtin_cache.get(CACHE_KEY).copied();
     let prototype = match cached {
         Some(prototype) => prototype,
         None => {
@@ -166,6 +166,7 @@ fn strings_have_href(c: &mut Context<'_>) -> Result<bool, RootedError> {
             let retained = c.retain(prototype)?;
             shared
                 .borrow_mut()
+                .apis
                 .builtin_cache
                 .insert(CACHE_KEY.to_owned(), retained);
             retained

@@ -1,8 +1,8 @@
 //! A lane body's publication: the prologue and pinned entry a published body takes over, and the
 //! callers that compiled against the body before.
 
-use super::super::Handler;
 use super::*;
+use quench_runtime::vm::engine_types::LaneRow;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::vm::tier_machine::TierState;
@@ -41,7 +41,7 @@ impl LaneView {
     /// The body a just published method makes of this view.
     pub(crate) fn specialized(
         &self,
-        entry: Handler,
+        entry: LaneRow,
         method: std::rc::Rc<quench_runtime::vm::engine_types::PublishedLaneMethod>,
         tier: quench_runtime::jit_mode::Tier,
         recompiles: u8,
@@ -68,7 +68,7 @@ impl LaneView {
     /// handler; otherwise the view leaves the tier and keeps its prologue.
     fn take_prologue(
         &self,
-        entry: Handler,
+        entry: LaneRow,
         method: &std::rc::Rc<quench_runtime::vm::engine_types::PublishedLaneMethod>,
     ) -> *const () {
         // A body whose entry would not pay for itself serves native callers only
@@ -80,10 +80,15 @@ impl LaneView {
             .amortizes_entry()
         {
             // SAFETY: as `claim_for_tier`; no handler reads the prologue now.
-            unsafe { std::mem::replace(&mut (*self.prologue.get()).handler, entry as *const ()) }
+            unsafe {
+                let prologue = &mut *self.prologue.get();
+                let previous = prologue.handler();
+                prologue.set_detached_handler(entry.handler());
+                previous
+            }
         } else {
             self.release_from_tier();
-            unsafe { (*self.prologue.get()).handler }
+            unsafe { (*self.prologue.get()).handler() }
         }
     }
 

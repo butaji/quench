@@ -37,7 +37,7 @@ pub(crate) use errors::*;
 pub(crate) use promises::*;
 pub(crate) use validation::*;
 
-use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context, Done, Outcome};
+use crate::modules::js::{Context, Done, Outcome, arg, get, is_nullish, is_undefined, put};
 use crate::{
     modules::host_members::{self, Members},
     modules::js::node_state,
@@ -70,6 +70,26 @@ pub(crate) enum Brand {
 }
 
 impl Brand {
+    /// Indexed by discriminant, in declaration order.
+    const NAMES: [&'static str; 17] = [
+        "ReadableStream",
+        "ReadableStreamDefaultReader",
+        "ReadableStreamBYOBReader",
+        "ReadableStreamBYOBRequest",
+        "ReadableStreamDefaultController",
+        "ReadableByteStreamController",
+        "WritableStream",
+        "WritableStreamDefaultWriter",
+        "WritableStreamDefaultController",
+        "TransformStream",
+        "TransformStreamDefaultController",
+        "ByteLengthQueuingStrategy",
+        "CountQueuingStrategy",
+        "TextEncoderStream",
+        "TextDecoderStream",
+        "CompressionStream",
+        "DecompressionStream",
+    ];
     const ALL: [Self; 17] = [
         Self::ReadableStream,
         Self::DefaultReader,
@@ -92,25 +112,7 @@ impl Brand {
 
     /// The interface's name: its class's, its `Symbol.toStringTag`'s and its export's.
     pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Self::ReadableStream => "ReadableStream",
-            Self::DefaultReader => "ReadableStreamDefaultReader",
-            Self::ByobReader => "ReadableStreamBYOBReader",
-            Self::ByobRequest => "ReadableStreamBYOBRequest",
-            Self::DefaultController => "ReadableStreamDefaultController",
-            Self::ByteController => "ReadableByteStreamController",
-            Self::WritableStream => "WritableStream",
-            Self::Writer => "WritableStreamDefaultWriter",
-            Self::WritableController => "WritableStreamDefaultController",
-            Self::TransformStream => "TransformStream",
-            Self::TransformController => "TransformStreamDefaultController",
-            Self::ByteLengthStrategy => "ByteLengthQueuingStrategy",
-            Self::CountStrategy => "CountQueuingStrategy",
-            Self::TextEncoderStream => "TextEncoderStream",
-            Self::TextDecoderStream => "TextDecoderStream",
-            Self::CompressionStream => "CompressionStream",
-            Self::DecompressionStream => "DecompressionStream",
-        }
+        Self::NAMES[self as usize]
     }
 
     fn index(self) -> f64 {
@@ -250,6 +252,7 @@ pub(crate) fn done_result(c: &mut Context<'_>, value: RootId) -> Outcome {
 pub(crate) fn intrinsics(c: &mut Context<'_>) -> Outcome {
     if let Some(root) = node_state(c)
         .borrow()
+        .apis
         .builtin_cache
         .get(INTRINSICS)
         .copied()
@@ -260,6 +263,7 @@ pub(crate) fn intrinsics(c: &mut Context<'_>) -> Outcome {
     let retained = c.retain(built)?;
     node_state(c)
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(INTRINSICS.to_owned(), retained);
     Ok(built)

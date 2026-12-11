@@ -89,6 +89,48 @@ impl Heap {
         self.array(value).and_then(ArrayObject::elements_if_backed)
     }
 
+    /// The dense indexed store of any object (`Object::elements`), an array record's tested
+    /// first. Returns `None` for inline-element arrays (`payload` is inline values, not a pointer).
+    #[inline(always)]
+    pub fn indexed_elements(&self, value: Value) -> Option<&super::super::ArrayElements> {
+        if let Some(array) = self.record_array(value) {
+            return array.elements_if_backed();
+        }
+        self.object(value)
+            .filter(|object| !object.is_inline_array_elements())
+            .map(Object::elements)
+    }
+
+    /// Reads slot `index` from any object's dense indexed store, honoring inline storage and origin.
+    #[inline(always)]
+    pub(crate) fn indexed_element_at(&self, value: Value, index: usize) -> Option<Value> {
+        if let Some(array) = self.record_array(value) {
+            let slot = index.checked_sub(array.origin())?;
+            return array.element_at(slot);
+        }
+        let object = self.object(value)?;
+        let is_array = object.is_array();
+        let slot = index.checked_sub(usize::from(is_array && object.is_one_based_array()))?;
+        object.element_at_where(is_array, slot)
+    }
+
+    /// Present (non-hole) element at `index` in any object's dense indexed store.
+    #[inline(always)]
+    pub(crate) fn indexed_present_element(&self, value: Value, index: usize) -> Option<Value> {
+        self.indexed_element_at(value, index)
+            .filter(|value| !value.is_deleted())
+    }
+
+    /// Dense element slot length of any object's indexed store, safe for inline arrays.
+    #[inline(always)]
+    pub(crate) fn indexed_element_len(&self, value: Value) -> Option<usize> {
+        if let Some(array) = self.record_array(value) {
+            return Some(array.element_len());
+        }
+        self.object(value)
+            .map(|object| object.element_len_where(object.is_array()))
+    }
+
     pub(crate) fn array_elements_mut(
         &mut self,
         value: Value,
@@ -108,7 +150,26 @@ impl Heap {
         array: Value,
         grow: impl FnOnce(&mut super::super::UniqueElements) -> R,
     ) -> Option<R> {
-        let elements = self.array_mut(array)?.elements_mut().make_mut();
+        self.grow_elements_where(|heap| heap.array_mut(array).map(ArrayObject::elements_mut), grow)
+    }
+
+    /// `grow_array_elements` of any object's indexed store (`Object::elements_mut`).
+    pub(crate) fn grow_elements<R>(
+        &mut self,
+        object: Value,
+        grow: impl FnOnce(&mut super::super::UniqueElements) -> R,
+    ) -> Option<R> {
+        self.grow_elements_where(|heap| heap.object_mut(object).map(Object::elements_mut), grow)
+    }
+
+    /// The growth `grow_array_elements` charges, of the elements `elements` finds.
+    #[inline(always)]
+    fn grow_elements_where<R>(
+        &mut self,
+        elements: impl FnOnce(&mut Self) -> Option<&mut super::super::ArrayElements>,
+        grow: impl FnOnce(&mut super::super::UniqueElements) -> R,
+    ) -> Option<R> {
+        let elements = elements(self)?.make_mut();
         let capacity = elements.capacity();
         let result = grow(elements);
         let grown = elements.capacity() - capacity;

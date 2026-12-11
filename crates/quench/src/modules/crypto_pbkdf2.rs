@@ -21,19 +21,9 @@ pub(crate) fn derive(
     iterations: u32,
     length: usize,
 ) -> Result<Material, ErrorStack> {
-    if password.len() > c_int::MAX as usize
-        || salt.len() > c_int::MAX as usize
-        || length > c_int::MAX as usize
-        || iterations > c_int::MAX as u32
-        || length == 0
-    {
-        return Err(ErrorStack::get());
-    }
+    check_bounds(password, salt, iterations, length)?;
     let ctx = Context::fetch(c"PBKDF2")?;
-    let name = unsafe { EVP_MD_get0_name(digest.native_md().as_ptr()) };
-    if name.is_null() {
-        return Err(ErrorStack::get());
-    }
+    let name = digest_name(digest)?;
     // OpenSSL 3 SDK behavior permits short passwords/salts and iteration counts.
     let mut pkcs5: c_int = 1;
     let mut count = iterations as c_int;
@@ -63,4 +53,30 @@ pub(crate) fn derive(
         return Err(ErrorStack::get());
     }
     Ok(output)
+}
+
+/// The sizes OpenSSL's C parameters can carry, and a non-empty output.
+fn check_bounds(
+    password: &[u8],
+    salt: &[u8],
+    iterations: u32,
+    length: usize,
+) -> Result<(), ErrorStack> {
+    if password.len() > c_int::MAX as usize
+        || salt.len() > c_int::MAX as usize
+        || length > c_int::MAX as usize
+        || iterations > c_int::MAX as u32
+        || length == 0
+    {
+        return Err(ErrorStack::get());
+    }
+    Ok(())
+}
+
+fn digest_name(digest: &Digest) -> Result<*const c_char, ErrorStack> {
+    let name = unsafe { EVP_MD_get0_name(digest.native_md().as_ptr()) };
+    if name.is_null() {
+        return Err(ErrorStack::get());
+    }
+    Ok(name)
 }

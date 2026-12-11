@@ -151,8 +151,8 @@ fn wait_for_child(pid: libc::pid_t) -> Result<(i32, libc::rusage), String> {
     Ok((status, usage))
 }
 
-/// Spawns `command`, searching PATH, and waits for it; returns its status and peak RSS.
-fn run(command: &[OsString]) -> Result<(i32, i64), String> {
+/// Starts `command` with `posix_spawnp`, searching PATH, and returns the child's pid.
+fn spawn(command: &[OsString]) -> Result<libc::pid_t, String> {
     let arguments = command
         .iter()
         .map(c_string)
@@ -185,6 +185,12 @@ fn run(command: &[OsString]) -> Result<(i32, i64), String> {
             std::io::Error::from_raw_os_error(spawned)
         ));
     }
+    Ok(pid)
+}
+
+/// Spawns `command`, searching PATH, and waits for it; returns its status and peak RSS.
+fn run(command: &[OsString]) -> Result<(i32, i64), String> {
+    let pid = spawn(command)?;
     let (status, usage) = wait_for_child(pid)?;
     let code = if libc::WIFEXITED(status) {
         libc::WEXITSTATUS(status)

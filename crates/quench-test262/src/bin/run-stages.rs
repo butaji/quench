@@ -4,18 +4,18 @@ use std::{
     path::{Path, PathBuf},
     process::{ChildStderr, Command, ExitCode, Stdio},
     sync::{
-        atomic::{AtomicUsize, Ordering},
         Mutex,
+        atomic::{AtomicUsize, Ordering},
     },
     thread,
     time::Duration,
 };
 
-use quench_test262::ratchet::{PassSet, DEFAULT_RATCHET};
+use quench_test262::ratchet::{DEFAULT_RATCHET, PassSet};
 use quench_test262::waivers::Waivers;
 use quench_test262::{
-    required_timeout_ms, resolve_stages, worker_jobs, HarnessCache, Test262Runner,
-    Test262RuntimeHost, TestOutcome,
+    HarnessCache, ResolvedStage, Test262Runner, Test262RuntimeHost, TestOutcome,
+    required_timeout_ms, resolve_stages, worker_jobs,
 };
 use wait_timeout::ChildExt;
 
@@ -27,7 +27,7 @@ mod batch;
 use batch::run_batch;
 #[path = "run-stages/stage.rs"]
 mod stage;
-use stage::{ratchet_regressed, run_stage_batches, stage_files, Grading, StageTally};
+use stage::{Grading, StageTally, ratchet_regressed, run_stage_batches, stage_files};
 
 #[derive(Debug)]
 struct Args {
@@ -74,12 +74,23 @@ fn main() -> ExitCode {
     }
 }
 
+const USAGE: &str = "usage: run-stages [--from N] [--to N] [--continue] [--max-failures N] [--list] [--root DIR] [--filter TEXT] [to | from to [path-filter]]";
+
+/// Everything one run shares across its selected stages.
+struct RunContext<'a> {
+    args: &'a Args,
+    stages: &'a [ResolvedStage],
+    executable: &'a Path,
+    timeout: Duration,
+    baseline: Option<&'a PassSet>,
+    waivers: &'a Waivers,
+    provenance: &'a serde_json::Value,
+}
+
 fn run() -> Result<(), String> {
     let args = parse_args()?;
     if args.help {
-        println!(
-            "usage: run-stages [--from N] [--to N] [--continue] [--max-failures N] [--list] [--root DIR] [--filter TEXT] [to | from to [path-filter]]"
-        );
+        println!("{USAGE}");
         return Ok(());
     }
     let stages = resolve_stages(&args.root)?;
@@ -96,51 +107,26 @@ fn run() -> Result<(), String> {
     let baseline = ratchet_baseline()?;
     let waivers = Waivers::pinned()?;
     let provenance = run_provenance(&executable, timeout)?;
-    let mut totals = Totals::default();
-    let mut report_outcomes = Vec::new();
-    for stage in &selected_stages {
-        let files = stage_files(stage, &stages, &args)?;
-        totals.selected += files.len();
-        let grading = Grading {
-            stage,
-            test_root: args.root.join("test"),
-            waivers: &waivers,
-            max_failures: args.max_failures,
-        };
-        let tally = run_stage_batches(
-            &grading,
-            &files,
-            &executable,
-            &args,
-            timeout,
-            &mut report_outcomes,
-        )?;
-        totals.add(&tally);
-        write_outcome_report(&report_outcomes, &provenance)?;
-        let stage_regressed =
-            ratchet_regressed(baseline.as_ref(), stage, &stages, &args, &tally.settled);
-        let stage_failed = stage_regressed || tally.failed != 0;
-        if tally.failed != 0 {
-            print_failure_families(&tally.failures, tally.failed);
-        }
-        if stage_failed {
-            totals.has_failure = true;
-            if !args.continue_on_failure {
-                let reason = if stage_regressed {
-                    "regressed"
-                } else {
-                    "failed"
-                };
-                return Err(format!("stage {} {reason}", stage.id));
-            }
-        }
-    }
+    let ctx = RunContext {
+        args: &args,
+        stages: &stages,
+        executable: &executable,
+        timeout,
+        baseline: baseline.as_ref(),
+        waivers: &waivers,
+        provenance: &provenance,
+    };
+    let totals = run_selected_stages(&ctx, &selected_stages)?;
+    summarize(&totals, selected_stages.len())
+}
+
+fn summarize(totals: &Totals, stage_count: usize) -> Result<(), String> {
     if totals.selected == 0 {
         return Err("stage selection discovered no tests".into());
     }
     println!(
         "stages={} passed={} waived={} failed={} total={}",
-        selected_stages.len(),
+        stage_count,
         totals.passed,
         totals.waived,
         totals.failed,
@@ -151,6 +137,72 @@ fn run() -> Result<(), String> {
     } else {
         Ok(())
     }
+}
+
+fn run_selected_stages(
+    ctx: &RunContext<'_>,
+    selected_stages: &[&ResolvedStage],
+) -> Result<Totals, String> {
+    let mut totals = Totals::default();
+    let mut report_outcomes = Vec::new();
+    for stage in selected_stages {
+        run_one_stage(ctx, stage, &mut totals, &mut report_outcomes)?;
+    }
+    Ok(totals)
+}
+
+fn run_stage_tally(
+    ctx: &RunContext<'_>,
+    stage: &ResolvedStage,
+    files: &[PathBuf],
+    report_outcomes: &mut Vec<serde_json::Value>,
+) -> Result<StageTally, String> {
+    let grading = Grading {
+        stage,
+        test_root: ctx.args.root.join("test"),
+        waivers: ctx.waivers,
+        max_failures: ctx.args.max_failures,
+    };
+    run_stage_batches(
+        &grading,
+        files,
+        ctx.executable,
+        ctx.args,
+        ctx.timeout,
+        report_outcomes,
+    )
+}
+
+fn run_one_stage(
+    ctx: &RunContext<'_>,
+    stage: &ResolvedStage,
+    totals: &mut Totals,
+    report_outcomes: &mut Vec<serde_json::Value>,
+) -> Result<(), String> {
+    let files = stage_files(stage, ctx.stages, ctx.args)?;
+    totals.selected += files.len();
+    let tally = run_stage_tally(ctx, stage, &files, report_outcomes)?;
+    totals.add(&tally);
+    write_outcome_report(report_outcomes, ctx.provenance)?;
+    let stage_regressed =
+        ratchet_regressed(ctx.baseline, stage, ctx.stages, ctx.args, &tally.settled);
+    let stage_failed = stage_regressed || tally.failed != 0;
+    if tally.failed != 0 {
+        print_failure_families(&tally.failures, tally.failed);
+    }
+    if !stage_failed {
+        return Ok(());
+    }
+    totals.has_failure = true;
+    if ctx.args.continue_on_failure {
+        return Ok(());
+    }
+    let reason = if stage_regressed {
+        "regressed"
+    } else {
+        "failed"
+    };
+    Err(format!("stage {} {reason}", stage.id))
 }
 
 /// The counts across every selected stage of one run.
@@ -217,100 +269,94 @@ fn print_failure_families(
 }
 
 fn parse_args() -> Result<Args, String> {
-    let mut args = env::args().skip(1);
-    let mut from = 0;
-    let mut to = None;
-    let mut filter = None;
-    let mut continue_on_failure = false;
-    let mut max_failures = DEFAULT_MAX_FAILURES;
-    let mut list = false;
-    let mut help = false;
+    let mut rest = env::args().skip(1);
+    let mut args = Args {
+        from: 0,
+        to: None,
+        filter: None,
+        continue_on_failure: false,
+        max_failures: DEFAULT_MAX_FAILURES,
+        list: false,
+        help: false,
+        root: env::var_os("TEST262_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("tests/test262")),
+    };
     let mut range_option_seen = false;
-    let mut root = env::var_os("TEST262_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("tests/test262"));
     let mut positionals = Vec::new();
-
-    while let Some(arg) = args.next() {
+    while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--from" => {
                 range_option_seen = true;
-                from = parse_stage_arg(&mut args, "--from")?;
+                args.from = parse_stage_arg(&mut rest, "--from")?;
             }
             "--to" => {
                 range_option_seen = true;
-                to = Some(parse_stage_arg(&mut args, "--to")?);
+                args.to = Some(parse_stage_arg(&mut rest, "--to")?);
             }
-            "--continue" => continue_on_failure = true,
-            "--max-failures" => {
-                max_failures = args
-                    .next()
-                    .ok_or_else(|| "--max-failures requires an argument".to_string())?
-                    .parse::<usize>()
-                    .map_err(|_| "invalid --max-failures value".to_string())?;
-            }
-            "--list" => list = true,
-            "--root" => {
-                root = PathBuf::from(
-                    args.next()
-                        .ok_or_else(|| "--root requires an argument".to_string())?,
-                );
-            }
-            "--filter" => {
-                filter = Some(
-                    args.next()
-                        .ok_or_else(|| "--filter requires an argument".to_string())?,
-                );
-            }
-            "--help" | "-h" => {
-                help = true;
-            }
-            value if value.starts_with('-') => return Err(format!("unknown option: {value}")),
+            value if value.starts_with('-') => apply_flag(&mut args, value, &mut rest)?,
             value => positionals.push(value.to_string()),
         }
     }
+    apply_positionals(&mut args, &positionals, range_option_seen)?;
+    Ok(args)
+}
 
+fn apply_flag(
+    args: &mut Args,
+    flag: &str,
+    rest: &mut impl Iterator<Item = String>,
+) -> Result<(), String> {
+    match flag {
+        "--continue" => args.continue_on_failure = true,
+        "--max-failures" => {
+            args.max_failures = option_value(rest, flag)?
+                .parse::<usize>()
+                .map_err(|_| "invalid --max-failures value".to_string())?;
+        }
+        "--list" => args.list = true,
+        "--root" => args.root = PathBuf::from(option_value(rest, flag)?),
+        "--filter" => args.filter = Some(option_value(rest, flag)?),
+        "--help" | "-h" => args.help = true,
+        value => return Err(format!("unknown option: {value}")),
+    }
+    Ok(())
+}
+
+fn apply_positionals(
+    args: &mut Args,
+    positionals: &[String],
+    range_option_seen: bool,
+) -> Result<(), String> {
     if !positionals.is_empty() && range_option_seen {
         return Err("positional stage range cannot be combined with --from or --to".into());
     }
-    match positionals.as_slice() {
+    match positionals {
         [] => {}
-        [end] => to = Some(parse_stage(end)?),
+        [end] => args.to = Some(parse_stage(end)?),
         [start, end] => {
-            from = parse_stage(start)?;
-            to = Some(parse_stage(end)?);
+            args.from = parse_stage(start)?;
+            args.to = Some(parse_stage(end)?);
         }
         [start, end, path_filter] => {
-            from = parse_stage(start)?;
-            to = Some(parse_stage(end)?);
-            if filter.replace(path_filter.clone()).is_some() {
+            args.from = parse_stage(start)?;
+            args.to = Some(parse_stage(end)?);
+            if args.filter.replace(path_filter.clone()).is_some() {
                 return Err("path filter was specified more than once".into());
             }
         }
-        _ => {
-            return Err(
-                "usage: run-stages [--from N] [--to N] [--continue] [--max-failures N] [--list] [--root DIR] [--filter TEXT] [to | from to [path-filter]]".into(),
-            )
-        }
+        _ => return Err(USAGE.into()),
     }
+    Ok(())
+}
 
-    Ok(Args {
-        from,
-        to,
-        filter,
-        continue_on_failure,
-        max_failures,
-        list,
-        help,
-        root,
-    })
+fn option_value(args: &mut impl Iterator<Item = String>, option: &str) -> Result<String, String> {
+    args.next()
+        .ok_or_else(|| format!("{option} requires an argument"))
 }
 
 fn parse_stage_arg(args: &mut impl Iterator<Item = String>, option: &str) -> Result<u32, String> {
-    let value = args
-        .next()
-        .ok_or_else(|| format!("{option} requires an argument"))?;
-    parse_stage(&value)
+    parse_stage(&option_value(args, option)?)
 }
 
 fn parse_stage(value: &str) -> Result<u32, String> {
@@ -320,9 +366,9 @@ fn parse_stage(value: &str) -> Result<u32, String> {
 }
 
 fn select_stages<'a>(
-    stages: &'a [quench_test262::ResolvedStage],
+    stages: &'a [ResolvedStage],
     args: &Args,
-) -> Result<Vec<&'a quench_test262::ResolvedStage>, String> {
+) -> Result<Vec<&'a ResolvedStage>, String> {
     let end_id = args
         .to
         .or_else(|| stages.last().map(|stage| stage.id))

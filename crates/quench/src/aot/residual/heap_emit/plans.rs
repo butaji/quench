@@ -3,7 +3,9 @@
 use super::super::emit::Emitter;
 use super::super::kinds::{self, Val};
 use quench_layers::engine::closed::ClosedPlans;
-use quench_runtime::bytecode::{ControlFlowLayout, Decoder, ImmediateRole, Traits, WideInstruction};
+use quench_runtime::bytecode::{
+    ControlFlowLayout, Decoder, ImmediateRole, Traits, WideInstruction,
+};
 use quench_runtime::staged::{Domain, NumberOperation};
 
 impl Emitter<'_, '_> {
@@ -190,7 +192,11 @@ impl Emitter<'_, '_> {
 
     /// The plan of a control-flow row: an await of a step of standard input's lines resumes with its result
     /// (`stdin_lines`), and a truthiness branch on a register whose kind decides it is decided (`Operation::decided`).
-    fn flow_plans(&mut self, state: &[Val], instruction: WideInstruction) -> Result<ClosedPlans, String> {
+    fn flow_plans(
+        &mut self,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<ClosedPlans, String> {
         if super::super::stdin_lines::resumes(state, instruction) {
             return Ok(ClosedPlans {
                 resumes: true,

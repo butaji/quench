@@ -30,8 +30,8 @@
 mod dump;
 mod fixed_space;
 mod fixed_thread;
-pub use dump::{align_dump_phase, begin_dump, end_dump, freed_granules, owns_dump, DUMP_BASE};
-pub use fixed_thread::{run_fixed as run_on_fixed_stack, STACK_BASE as FIXED_STACK_BASE};
+pub use dump::{DUMP_BASE, align_dump_phase, begin_dump, end_dump, freed_granules, owns_dump};
+pub use fixed_thread::{STACK_BASE as FIXED_STACK_BASE, run_fixed as run_on_fixed_stack};
 mod large;
 mod release;
 mod scratch;
@@ -49,9 +49,15 @@ use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicUsize, Ordering}
 use std::time::{Duration, Instant};
 
 mod filing;
+mod heap_methods;
+mod region;
 mod remote;
+mod thread_heap;
 use filing::PageState;
+use region::*;
+pub use region::{owns, release_empty_pages};
 use remote::{free_remote, is_quiescent};
+use thread_heap::*;
 
 /// One allocator page: the unit a size class takes and returns.
 pub const PAGE_BYTES: usize = 4096;
@@ -61,12 +67,12 @@ pub const GRANULE_BYTES: usize = 16;
 pub const MAX_SMALL_BYTES: usize = 1024;
 /// Address space a heap takes at a time; pages are faulted in only when first used.
 const CHUNK_BYTES: usize = 64 << 20;
-/// Address space reserved once, inaccessible until carved into chunks: every page this
-/// allocator hands out lies inside it (`owns`). It reserves addresses, not memory; a process
-/// that needs more than this many chunks serves the rest from the system allocator. A host
-/// that refuses this much address space (an address-space limit, or an instrumenting
-/// emulator such as Valgrind) is asked for half as much, down to one chunk.
-const REGION_BYTES: usize = 1 << 36;
+// `REGION_BYTES`: address space reserved once, inaccessible until carved into chunks: every
+// page this allocator hands out lies inside it (`owns`). It reserves addresses, not memory; a
+// process that needs more than this many chunks serves the rest from the system allocator. A
+// host that refuses this much address space (an address-space limit, or an instrumenting
+// emulator such as Valgrind) is asked for half as much, down to one chunk.
+include!("region_bytes.rs");
 const _: () = assert!(REGION_BYTES.is_multiple_of(CHUNK_BYTES));
 const _: () = assert!(REGION_BYTES.is_power_of_two() && CHUNK_BYTES.is_power_of_two());
 /// Space before a page's first block, a multiple of the granule.
@@ -207,193 +213,6 @@ impl LockedHeap {
     }
 }
 
-/// Serves threads whose own heap is already abandoned.
-static ORPHAN: LockedHeap = LockedHeap {
-    locked: AtomicBool::new(false),
-    heap: UnsafeCell::new(Heap::empty()),
-};
-
-/// Heaps of exited threads, linked through `next_abandoned`; the lock flag and the head.
-static ABANDONED_LOCK: AtomicBool = AtomicBool::new(false);
-static ABANDONED: AtomicPtr<Heap> = AtomicPtr::new(ptr::null_mut());
-
-thread_local! {
-    /// This thread's heap; null before its first allocation and after it exits.
-    static HEAP: Cell<*mut Heap> = const { Cell::new(ptr::null_mut()) };
-    /// Abandons the thread's heap when the thread exits.
-    static EXIT: ThreadExit = const { ThreadExit };
-}
-
-struct ThreadExit;
-
-impl Drop for ThreadExit {
-    fn drop(&mut self) {
-        let heap = HEAP
-            .try_with(|h| h.replace(ptr::null_mut()))
-            .unwrap_or(ptr::null_mut());
-        if !heap.is_null() {
-            with_abandoned(|head| {
-                // SAFETY: the exiting thread no longer uses its heap.
-                unsafe { (*heap).next_abandoned = *head };
-                *head = heap;
-            });
-        }
-    }
-}
-
-fn with_abandoned<R>(f: impl FnOnce(&mut *mut Heap) -> R) -> R {
-    while ABANDONED_LOCK
-        .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
-        .is_err()
-    {
-        std::hint::spin_loop();
-    }
-    let mut head = ABANDONED.load(Ordering::Relaxed);
-    let result = f(&mut head);
-    ABANDONED.store(head, Ordering::Relaxed);
-    ABANDONED_LOCK.store(false, Ordering::Release);
-    result
-}
-
-/// This thread's heap, adopting an abandoned one or making one on first use; null once the
-/// thread's exit has abandoned it.
-#[inline(always)]
-fn thread_heap() -> *mut Heap {
-    let heap = HEAP.get();
-    if !heap.is_null() {
-        return heap;
-    }
-    thread_heap_slow()
-}
-
-#[cold]
-fn thread_heap_slow() -> *mut Heap {
-    // A thread past its exit guard keeps no heap of its own: one made now would never be
-    // abandoned.
-    if EXIT.try_with(|_| ()).is_err() {
-        return ptr::null_mut();
-    }
-    let adopted = with_abandoned(|head| {
-        let heap = *head;
-        if !heap.is_null() {
-            // SAFETY: abandoned heaps are linked through `next_abandoned`.
-            *head = unsafe { (*heap).next_abandoned };
-        }
-        heap
-    });
-    let heap = if adopted.is_null() {
-        // SAFETY: an anonymous private mapping sized for one heap, owned from now on.
-        let mapped = unsafe {
-            libc::mmap(
-                ptr::null_mut(),
-                std::mem::size_of::<Heap>(),
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
-                -1,
-                0,
-            )
-        };
-        if mapped == libc::MAP_FAILED {
-            return ptr::null_mut();
-        }
-        let heap = mapped.cast::<Heap>();
-        // SAFETY: fresh writable memory sized and aligned (page-aligned) for a heap.
-        unsafe { heap.write(Heap::empty()) };
-        heap
-    } else {
-        adopted
-    };
-    HEAP.set(heap);
-    heap
-}
-
-/// The reservation's first address, or zero before it is made (or after it failed).
-static REGION_BASE: AtomicUsize = AtomicUsize::new(0);
-/// The reservation's length, stored before its base is published; zero before it is made.
-static REGION_LEN: AtomicUsize = AtomicUsize::new(0);
-/// The one attempt at the reservation, so a failure is not retried on every page. Threads
-/// that ask while it runs wait for it: one that read "attempted" before the base was stored
-/// had taken no chunk and served its request from the system allocator (seen as a parallel
-/// test's heap reserving a page its own frees should have covered).
-static REGION_RESERVED: std::sync::Once = std::sync::Once::new();
-/// The offset in the reservation of the next chunk any heap takes.
-static REGION_NEXT: AtomicUsize = AtomicUsize::new(0);
-/// Whether small requests are served here (`QuenchAlloc::enable`); before, every request
-/// goes to the system allocator.
-static ENABLED: AtomicBool = AtomicBool::new(false);
-
-/// The reservation's base, reserving it on first use; zero if it failed.
-#[cold]
-fn region_base() -> usize {
-    // `Once` waits on a futex and never allocates, so the allocator may use it.
-    REGION_RESERVED.call_once(reserve_region);
-    REGION_BASE.load(Ordering::Acquire)
-}
-
-/// Reserves the region, halving the request down to one chunk until the kernel grants it.
-fn reserve_region() {
-    let mut length = REGION_BYTES;
-    loop {
-        // SAFETY: a fresh inaccessible anonymous reservation; nothing else uses its addresses.
-        let reserved = unsafe { map_anonymous(length, libc::PROT_NONE, libc::MAP_NORESERVE) };
-        if reserved != libc::MAP_FAILED {
-            REGION_LEN.store(length, Ordering::Relaxed);
-            REGION_BASE.store(reserved as usize, Ordering::Release);
-            return;
-        }
-        if length == CHUNK_BYTES {
-            return;
-        }
-        length /= 2;
-    }
-}
-
-/// A fresh chunk of the reservation, made writable, or `None` once it is spent.
-#[cold]
-fn take_chunk() -> Option<usize> {
-    let base = region_base();
-    if base == 0 {
-        return None;
-    }
-    let len = REGION_LEN.load(Ordering::Relaxed);
-    let offset = REGION_NEXT
-        .try_update(Ordering::Relaxed, Ordering::Relaxed, |offset| {
-            (offset < len).then(|| offset + CHUNK_BYTES)
-        })
-        .ok()?;
-    let chunk = base + offset;
-    // SAFETY: a chunk of the reservation no heap has taken; pages fault in on first touch.
-    let protected = unsafe {
-        libc::mprotect(
-            chunk as *mut libc::c_void,
-            CHUNK_BYTES,
-            libc::PROT_READ | libc::PROT_WRITE,
-        )
-    };
-    (protected == 0).then_some(chunk)
-}
-
-/// Returns the calling thread's empty pages to the kernel, as a host does after a collection
-/// has emptied them, past as many as either of its last two intervals between releases took:
-/// a steady cycle's pages stay resident for the next, and what a burst left beyond them goes.
-/// Returned pages come back zeroed when next used, before any untouched page of the chunk.
-pub fn release_empty_pages() {
-    large::age();
-    let heap = thread_heap();
-    if !heap.is_null() {
-        // SAFETY: the calling thread owns its heap.
-        unsafe { (*heap).release_empty(Instant::now()) };
-    }
-}
-
-/// Whether `block` lies in this allocator's pages.
-#[inline(always)]
-pub fn owns(block: *const u8) -> bool {
-    // A block of the reservation reached this thread after its length was stored.
-    let base = REGION_BASE.load(Ordering::Acquire);
-    base != 0 && (block as usize).wrapping_sub(base) < REGION_LEN.load(Ordering::Relaxed)
-}
-
 /// The allocator. One instance serves a process as `#[global_allocator]`; its state lives in
 /// per-thread heaps, so every instance shares it.
 #[derive(Default)]
@@ -441,113 +260,6 @@ impl QuenchAlloc {
         }
         // SAFETY: forwarded unchanged.
         unsafe { large::alloc(layout) }
-    }
-}
-
-impl Heap {
-    const fn empty() -> Self {
-        Self {
-            current: [ptr::null_mut(); CLASS_COUNT],
-            partial: [ptr::null_mut(); CLASS_COUNT],
-            empty: ptr::null_mut(),
-            chunk_next: 0,
-            chunk_end: 0,
-            remote_pages: AtomicPtr::new(ptr::null_mut()),
-            next_abandoned: ptr::null_mut(),
-            decommitted: ptr::null_mut(),
-            decommitted_len: 0,
-            taken: 0,
-            taken_before: 0,
-            released_at: None,
-        }
-    }
-
-    /// A block of `class`, or null when no page can be had.
-    #[inline(always)]
-    unsafe fn allocate(&mut self, class: usize) -> *mut u8 {
-        let page = self.current[class];
-        if !page.is_null() {
-            // SAFETY: `current` holds initialized pages of this class.
-            let block = unsafe { take_block(page, class) };
-            if !block.is_null() {
-                return block;
-            }
-        }
-        unsafe { self.allocate_slow(class) }
-    }
-
-    #[cold]
-    unsafe fn allocate_slow(&mut self, class: usize) -> *mut u8 {
-        // SAFETY: called by the heap's owner.
-        unsafe { self.collect_remote() };
-        let current = self.current[class];
-        if !current.is_null() {
-            // SAFETY: `current` holds initialized pages of this class.
-            let block = unsafe { take_block(current, class) };
-            if !block.is_null() {
-                return block;
-            }
-        }
-        let page = if !self.partial[class].is_null() {
-            self.partial[class]
-        } else {
-            // SAFETY: a new page is reserved, writable memory.
-            let page = unsafe { self.new_page() };
-            if page.is_null() {
-                return ptr::null_mut();
-            }
-            unsafe { init_page(page, class, self) };
-            page
-        };
-        // SAFETY: the page is an initialized page of this heap and class, partial or fresh.
-        unsafe { self.file_page(page, PageState::Current) };
-        // SAFETY: the page was just made current for this class and has a free block.
-        unsafe { take_block(page, class) }
-    }
-
-    /// Frees a block of one of this heap's pages, on its owner's thread.
-    #[inline(always)]
-    unsafe fn free(&mut self, page: *mut Page, block: *mut u8) {
-        // SAFETY: the block came from `allocate` for the page's class, and the page is ours.
-        unsafe {
-            let free = block.cast::<FreeBlock>();
-            (*free).next = (*page).free;
-            (*page).free = free;
-            (*page).used -= 1;
-            self.settle(page);
-        }
-    }
-
-    unsafe fn new_page(&mut self) -> *mut Page {
-        self.taken += 1;
-        let mut link: *mut *mut Page = &mut self.empty;
-        // SAFETY: empty pages are linked through `next`.
-        unsafe {
-            while !(*link).is_null() {
-                let page = *link;
-                if is_quiescent(page) {
-                    *link = (*page).next;
-                    return page;
-                }
-                link = &mut (*page).next;
-            }
-        }
-        if self.decommitted_len > 0 {
-            self.decommitted_len -= 1;
-            // SAFETY: entries below the length were written by `release_empty`.
-            return unsafe { *self.decommitted.add(self.decommitted_len) } as *mut Page;
-        }
-        if self.chunk_next == self.chunk_end {
-            let Some(chunk) = take_chunk() else {
-                return ptr::null_mut();
-            };
-            // The reservation is page-aligned and chunks are whole pages.
-            self.chunk_next = chunk;
-            self.chunk_end = chunk + CHUNK_BYTES;
-        }
-        let page = self.chunk_next as *mut Page;
-        self.chunk_next += PAGE_BYTES;
-        page
     }
 }
 

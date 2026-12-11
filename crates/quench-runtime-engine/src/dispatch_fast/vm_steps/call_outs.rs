@@ -64,7 +64,8 @@ unsafe fn vm_operation_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
     }
 }
 
-/// The register the host step of `instruction` defines, if any (`Operation::host_step`).
+/// The register the call-out of `instruction` defines, if any: its host step's (`Operation::host_step`), else
+/// the instruction's result register (`defined_register`), as a generic `Binary`'s, whose `+` may run guest code.
 fn host_destination(
     code: &quench_runtime::bytecode::ResidualProgram,
     instruction: WideInstruction,
@@ -73,9 +74,9 @@ fn host_destination(
         instruction,
         quench_runtime::staged::DecodeContext::of(code),
     )
-    .and_then(|row| row.host_step())
-    .expect("a host step record decodes")
-    .destination
+    .expect("a call-out record decodes")
+    .host_step()
+    .map_or_else(|| instruction.defined_register(), |step| step.destination)
 }
 
 /// The instruction a call-out that left the body resumes at: a decision that failed took its jump

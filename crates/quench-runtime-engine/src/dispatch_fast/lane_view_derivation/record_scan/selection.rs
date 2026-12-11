@@ -75,7 +75,7 @@ fn adjusted_selection(
         LaneHandler { handler, ..chosen }
     } else if carries_property_flags(instruction, op) || generic {
         LaneHandler {
-            handler: general_step_in_lane,
+            handler: lane_row!(general_step_in_lane),
             ..chosen
         }
     } else {
@@ -133,7 +133,7 @@ fn selected_group_1(sel: Selection<'_, '_>) -> Option<Pick> {
     } = sel;
     if binds_memory {
         Some(Pick::Specialized(LaneHandler {
-            handler: lane_instance_binding_memory as Handler,
+            handler: lane_row!(lane_instance_binding_memory),
             produces: false,
         }))
     } else if quench_runtime::staged::wasm_f64_unary(op)
@@ -149,33 +149,38 @@ fn selected_group_1(sel: Selection<'_, '_>) -> Option<Pick> {
 
 /// The row of a square root of a wasm `f64`, at the accumulator `acc` it reads (`selected_group_1`).
 #[cfg(feature = "lane")]
-fn f64_sqrt_row(acc: u8) -> Handler {
+fn f64_sqrt_row(acc: u8) -> LaneRow {
     match acc {
-        ACC_NONE => protocol_row!(
-            { quench_runtime::bytecode::WASM_F64_UNARY_ROW as u16 },
+        ACC_NONE => lane_row!(
+            protocol_row;
+            quench_runtime::bytecode::WASM_F64_UNARY_ROW as u16,
             ACC_NONE,
-            { protocol_family::LOOP | protocol_misses::loops::F64_SQRT_NONE as u16 }
-        ) as Handler,
-        ACC_A => protocol_row!(
-            { quench_runtime::bytecode::WASM_F64_UNARY_ROW as u16 },
+            protocol_family::LOOP | protocol_misses::loops::F64_SQRT_NONE as u16
+        ),
+        ACC_A => lane_row!(
+            protocol_row;
+            quench_runtime::bytecode::WASM_F64_UNARY_ROW as u16,
             ACC_A,
-            { protocol_family::LOOP | protocol_misses::loops::F64_SQRT_A as u16 }
-        ) as Handler,
-        ACC_B => protocol_row!(
-            { quench_runtime::bytecode::WASM_F64_UNARY_ROW as u16 },
+            protocol_family::LOOP | protocol_misses::loops::F64_SQRT_A as u16
+        ),
+        ACC_B => lane_row!(
+            protocol_row;
+            quench_runtime::bytecode::WASM_F64_UNARY_ROW as u16,
             ACC_B,
-            { protocol_family::LOOP | protocol_misses::loops::F64_SQRT_B as u16 }
-        ) as Handler,
-        ACC_C => protocol_row!(
-            { quench_runtime::bytecode::WASM_F64_UNARY_ROW as u16 },
+            protocol_family::LOOP | protocol_misses::loops::F64_SQRT_B as u16
+        ),
+        ACC_C => lane_row!(
+            protocol_row;
+            quench_runtime::bytecode::WASM_F64_UNARY_ROW as u16,
             ACC_C,
-            { protocol_family::LOOP | protocol_misses::loops::F64_SQRT_C as u16 }
-        ) as Handler,
-        _ => protocol_row!(
-            { quench_runtime::bytecode::WASM_F64_UNARY_ROW as u16 },
+            protocol_family::LOOP | protocol_misses::loops::F64_SQRT_C as u16
+        ),
+        _ => lane_row!(
+            protocol_row;
+            quench_runtime::bytecode::WASM_F64_UNARY_ROW as u16,
             ACC_PAIR,
-            { protocol_family::LOOP | protocol_misses::loops::F64_SQRT_PAIR as u16 }
-        ) as Handler,
+            protocol_family::LOOP | protocol_misses::loops::F64_SQRT_PAIR as u16
+        ),
     }
 }
 
@@ -204,7 +209,7 @@ fn selected_group_2(sel: Selection<'_, '_>) -> Option<Pick> {
         // The count of the function's kept arguments: its row with that fact (`row_near`).
         let row = handler_in_lane(backward_jump, acc, op as usize);
         row.map(
-            |row| match row_near::<ARGUMENTS_COUNT>(row.handler as *const ()) {
+            |row| match row_near::<ARGUMENTS_COUNT>(row.handler.kind()) {
                 Some(handler) => Pick::Specialized(LaneHandler { handler, ..row }),
                 None => Pick::Row(row),
             },
@@ -242,7 +247,7 @@ fn kept_local_read_row(
     });
     let object = kept == quench_runtime::bytecode::KeptArguments::Passes && !forwards;
     handler_in_lane(backward_jump, acc, op as usize).and_then(|row| {
-        lane_frame::kept_row(row.handler as *const (), object)
+        lane_frame::kept_row(row.handler.kind(), object)
             .map(|handler| Pick::Specialized(LaneHandler { handler, ..row }))
     })
 }
@@ -264,7 +269,7 @@ fn selected_group_3(sel: Selection<'_, '_>) -> Option<Pick> {
         }))
     } else if spreads_rest_view(instruction) {
         Some(Pick::Specialized(LaneHandler {
-            handler: call_rest_miss as Handler,
+            handler: lane_row!(call_rest_miss),
             produces: false,
         }))
     } else {
@@ -274,7 +279,7 @@ fn selected_group_3(sel: Selection<'_, '_>) -> Option<Pick> {
 
 /// The protocol row of an iteration step at `pc`, by the shape of the step (`selected_group_3`).
 #[cfg(feature = "lane")]
-fn iteration_step_row(decoded: &[WideInstruction], pc: usize) -> Handler {
+fn iteration_step_row(decoded: &[WideInstruction], pc: usize) -> LaneRow {
     match for_of_step_in_lane(decoded, pc) {
         Some(ForOfTest::Emitted) => protocol_handler::<
             { quench_runtime::bytecode::CALL_ROW as u16 },
@@ -318,7 +323,7 @@ fn selected_group_4(sel: Selection<'_, '_>) -> Option<Pick> {
         // A slot an environment, a mapped `arguments` or the self binding holds keeps its hand
         // handler; `specialize_frame_locals` then gives it the handler of its binding facts.
         Some(Pick::Specialized(LaneHandler {
-            handler: lane_frame::checked_local_hand(op) as Handler,
+            handler: lane_frame::checked_local_hand(op),
             produces: false,
         }))
     } else {
@@ -335,7 +340,7 @@ fn selected_group_5(sel: Selection<'_, '_>) -> Option<Pick> {
     } = sel;
     if quench_runtime::staged::reads_named_field(op) && sinks_field_in_lane(instruction) {
         Some(Pick::Specialized(LaneHandler {
-            handler: generated_row!(FIELD_LEAF_READ, ACC_NONE, SINK_SITE) as Handler,
+            handler: lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, SINK_SITE),
             produces: false,
         }))
     } else if op.immediate_layout() == ImmediateLayout::ConstructCountAndFlags
@@ -343,7 +348,7 @@ fn selected_group_5(sel: Selection<'_, '_>) -> Option<Pick> {
     {
         // `super(...)`: the parent pushed in place in the frame the lane runs (`derived_frames`).
         Some(Pick::Specialized(LaneHandler {
-            handler: derived_frames::super_construct_in_frame as Handler,
+            handler: lane_row!(derived_frames::super_construct_in_frame),
             produces: false,
         }))
     } else if let Some(kind) = returning_kind(instruction) {

@@ -139,7 +139,7 @@ const FS_CONSTANT_VALUES: &[(&str, i32)] = &[
 pub(crate) fn fs_constants(c: &mut Context<'_>) -> Outcome {
     const CACHE_KEY: &str = "\0builtin:fs/constants";
     let shared = node_state(c);
-    if let Some(constants) = shared.borrow().builtin_cache.get(CACHE_KEY).copied() {
+    if let Some(constants) = shared.borrow().apis.builtin_cache.get(CACHE_KEY).copied() {
         return Ok(constants);
     }
     let constants = c.null_object_rooted()?;
@@ -151,6 +151,7 @@ pub(crate) fn fs_constants(c: &mut Context<'_>) -> Outcome {
     let retained = c.retain(constants)?;
     shared
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(CACHE_KEY.to_owned(), retained);
     Ok(constants)

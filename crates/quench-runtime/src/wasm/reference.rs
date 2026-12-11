@@ -170,27 +170,11 @@ impl Lowering<'_> {
         operator: &Operator<'_>,
     ) -> Result<bool, Diagnostic> {
         if let Some(conversion) = ExternalConversion::from_wasm(operator) {
-            if self.path == Reachability::Live {
-                let input = self.pop()?;
-                let result = self.push()?;
-                self.emit_emission(wasm_emit::external_conversion(
-                    result,
-                    input,
-                    conversion as u32,
-                ))?;
-            }
+            self.external_conversion(conversion)?;
             return Ok(true);
         }
         match *operator {
-            Operator::RefEq => {
-                if self.path == Reachability::Live {
-                    let right = self.pop()?;
-                    let left = self.pop()?;
-                    let result = self.push()?;
-                    self.emit_emission(wasm_emit::ref_eq(result, left, right))?;
-                }
-                return Ok(true);
-            }
+            Operator::RefEq => self.ref_eq()?,
             Operator::BrOnCast {
                 relative_depth,
                 from_ref_type,
@@ -210,41 +194,77 @@ impl Lowering<'_> {
                 relative_depth,
                 from_ref_type,
                 to_ref_type,
-            } => {
-                self.reference_target(from_ref_type, false)?;
-                let described = matches!(
-                    operator,
-                    Operator::BrOnCastDescEq { .. } | Operator::BrOnCastDescEqFail { .. }
-                );
-                let target = self.reference_target(to_ref_type, described)?;
-                if self.path == Reachability::Live {
-                    let descriptor = if described { Some(self.pop()?) } else { None };
-                    let reference = self.pop()?;
-                    self.push()?; // Both branch and fallthrough carry the original reference.
-                    let condition = self.push()?;
-                    self.depth -= 1;
-                    self.emit_emission(wasm_emit::ref_test(
-                        condition,
-                        reference,
-                        descriptor,
-                        target.tag(),
-                    ))?;
-                    if matches!(
-                        operator,
-                        Operator::BrOnCastFail { .. } | Operator::BrOnCastDescEqFail { .. }
-                    ) {
-                        self.emit_emission(wasm_emit::i32_unary(
-                            condition,
-                            condition,
-                            super::integer::I32UnaryOperator::EqualZero,
-                        ))?;
-                    }
-                    self.branch_if(relative_depth, super::control::Condition::Value(condition))?;
-                }
-                return Ok(true);
-            }
-            _ => {}
+            } => self.br_on_cast(operator, relative_depth, from_ref_type, to_ref_type)?,
+            _ => return self.ref_test_or_cast(operator),
         }
+        Ok(true)
+    }
+
+    fn external_conversion(&mut self, conversion: ExternalConversion) -> Result<(), Diagnostic> {
+        if self.path == Reachability::Live {
+            let input = self.pop()?;
+            let result = self.push()?;
+            self.emit_emission(wasm_emit::external_conversion(
+                result,
+                input,
+                conversion as u32,
+            ))?;
+        }
+        Ok(())
+    }
+
+    fn ref_eq(&mut self) -> Result<(), Diagnostic> {
+        if self.path == Reachability::Live {
+            let right = self.pop()?;
+            let left = self.pop()?;
+            let result = self.push()?;
+            self.emit_emission(wasm_emit::ref_eq(result, left, right))?;
+        }
+        Ok(())
+    }
+
+    /// Branches when the reference casts (or, for the `Fail` forms, fails to cast) to the target.
+    fn br_on_cast(
+        &mut self,
+        operator: &Operator<'_>,
+        relative_depth: u32,
+        from_ref_type: RefType,
+        to_ref_type: RefType,
+    ) -> Result<(), Diagnostic> {
+        self.reference_target(from_ref_type, false)?;
+        let described = matches!(
+            operator,
+            Operator::BrOnCastDescEq { .. } | Operator::BrOnCastDescEqFail { .. }
+        );
+        let target = self.reference_target(to_ref_type, described)?;
+        if self.path == Reachability::Live {
+            let descriptor = if described { Some(self.pop()?) } else { None };
+            let reference = self.pop()?;
+            self.push()?; // Both branch and fallthrough carry the original reference.
+            let condition = self.push()?;
+            self.depth -= 1;
+            self.emit_emission(wasm_emit::ref_test(
+                condition,
+                reference,
+                descriptor,
+                target.tag(),
+            ))?;
+            if matches!(
+                operator,
+                Operator::BrOnCastFail { .. } | Operator::BrOnCastDescEqFail { .. }
+            ) {
+                self.emit_emission(wasm_emit::i32_unary(
+                    condition,
+                    condition,
+                    super::integer::I32UnaryOperator::EqualZero,
+                ))?;
+            }
+            self.branch_if(relative_depth, super::control::Condition::Value(condition))?;
+        }
+        Ok(())
+    }
+
+    fn ref_test_or_cast(&mut self, operator: &Operator<'_>) -> Result<bool, Diagnostic> {
         let (heap, nullable, cast, described) = match *operator {
             Operator::RefTestNonNull { hty } => (hty, false, false, false),
             Operator::RefTestNullable { hty } => (hty, true, false, false),

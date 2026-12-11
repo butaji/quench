@@ -158,7 +158,7 @@ impl Vm {
             .copied()
             .map(|root| {
                 let value = self.heap.root_value(root).unwrap();
-                self.to_relative_index(p, value, length)
+                self.coerce_relative_index(p, value, length)
             })
             .transpose()?
             .unwrap_or(0);

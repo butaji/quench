@@ -37,7 +37,11 @@ pub(crate) fn require_for_module(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let requested = specifier(context, args, Request::Require)?;
-    if node_state(context).borrow().module_require_trace_active {
+    if node_state(context)
+        .borrow()
+        .loader
+        .module_require_trace_active
+    {
         return require_for_module_inner(context, parent, args);
     }
     if !module_require_subscribed(context) {
@@ -54,6 +58,7 @@ pub(crate) fn require_for_module(
 fn module_require_subscribed(context: &mut Context<'_>) -> bool {
     node_state(context)
         .borrow()
+        .modules
         .diagnostics
         .channels
         .get("tracing:module.require:start")
@@ -62,7 +67,10 @@ fn module_require_subscribed(context: &mut Context<'_>) -> bool {
 
 /// Sets whether a traced require is publishing, which keeps the events it publishes untraced.
 fn set_require_trace_active(context: &mut Context<'_>, active: bool) {
-    node_state(context).borrow_mut().module_require_trace_active = active;
+    node_state(context)
+        .borrow_mut()
+        .loader
+        .module_require_trace_active = active;
 }
 
 /// Publishes `tracing:module.require:start` for a require of `requested` from `parent`, and
@@ -191,6 +199,7 @@ fn require_relative_cache_hit(
     };
     if node_state(context)
         .borrow()
+        .apis
         .active_esm_requires
         .contains_key(&filename)
     {

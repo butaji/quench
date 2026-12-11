@@ -10,7 +10,7 @@ impl FunctionCompiler<'_, '_> {
         self.emit(Op::RequireObjectCoercible, 0, base, 0, 0);
         let callee = self.load_name("\0quench:super-get");
         let this = self.literal(Constant::Undefined);
-        let start = self.next_reg;
+        let start = self.regs.next_reg;
         for argument in [base, key, receiver] {
             let slot = self.reg();
             self.emit(Op::Move, slot, argument, 0, 0);
@@ -36,7 +36,7 @@ impl FunctionCompiler<'_, '_> {
         let callee = self.load_name("\0quench:super-set");
         let this = self.literal(Constant::Undefined);
         let strict = self.literal(Constant::Boolean(self.strict));
-        let start = self.next_reg;
+        let start = self.regs.next_reg;
         for argument in [base, key, value, receiver, strict] {
             let slot = self.reg();
             self.emit(Op::Move, slot, argument, 0, 0);
@@ -52,21 +52,21 @@ impl FunctionCompiler<'_, '_> {
     }
 
     pub(super) fn super_base(&mut self) -> Register {
-        if self.super_home {
+        if self.supers.home {
             let receiver = self.reg();
             self.emit(Op::LoadThis, receiver, 0, 0, 0);
         }
-        let home = if let Some(atom) = self.super_home_atom {
+        let home = if let Some(atom) = self.supers.home_atom {
             self.load_atom(atom)
         } else {
             self.load_name("\0quench:super")
         };
-        if !self.super_home {
+        if !self.supers.home {
             return home;
         }
         let getter = self.load_name(crate::bytecode::SUPER_BASE_BINDING);
         let this = self.literal(Constant::Undefined);
-        let start = self.next_reg;
+        let start = self.regs.next_reg;
         let arg = self.reg();
         self.emit(Op::Move, arg, home, 0, 0);
         let result = self.reg();

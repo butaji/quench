@@ -102,6 +102,9 @@ impl Object {
             Some(StackData::Formatted(value)) => visit(*value),
             None => {}
         }
+        for &value in extras.sparse.iter().flat_map(|sparse| sparse.values.values()) {
+            visit(value);
+        }
     }
 
     #[inline]

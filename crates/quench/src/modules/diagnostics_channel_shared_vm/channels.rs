@@ -26,8 +26,8 @@ pub(crate) fn channel_constructor(
         let shared = node_state(c);
         let ordinal = {
             let mut state = shared.borrow_mut();
-            let ordinal = state.diagnostics.next_ordinal;
-            state.diagnostics.next_ordinal += 1;
+            let ordinal = state.modules.diagnostics.next_ordinal;
+            state.modules.diagnostics.next_ordinal += 1;
             ordinal
         };
         c.number(ordinal as f64)
@@ -135,6 +135,7 @@ fn deactivate_if_idle(
 ) -> Result<(), RootedError> {
     let subscribed = !node_state(c)
         .borrow()
+        .modules
         .diagnostics
         .subscribers(key)
         .is_empty();
@@ -154,7 +155,12 @@ fn project_subscribers(
     channel: RootId,
     key: ChannelKey<'_>,
 ) -> Result<(), RootedError> {
-    let subscribers = node_state(c).borrow().diagnostics.subscribers(key).to_vec();
+    let subscribers = node_state(c)
+        .borrow()
+        .modules
+        .diagnostics
+        .subscribers(key)
+        .to_vec();
     let subscribers = c.array_rooted(&subscribers)?;
     put(c, channel, SUBSCRIBERS, subscribers)
 }
@@ -179,6 +185,7 @@ pub(crate) fn channel_subscribe(c: &mut Context<'_>, receiver: RootId, args: &[R
     let key = borrow_key(&key);
     node_state(c)
         .borrow_mut()
+        .modules
         .diagnostics
         .subscribers_mut(key)
         .push(retained);
@@ -197,7 +204,12 @@ pub(crate) fn channel_unsubscribe(
         return Ok(c.boolean(false));
     };
     let key = borrow_key(&key);
-    let subscribers = node_state(c).borrow().diagnostics.subscribers(key).to_vec();
+    let subscribers = node_state(c)
+        .borrow()
+        .modules
+        .diagnostics
+        .subscribers(key)
+        .to_vec();
     let mut found = None;
     for (index, subscriber) in subscribers.into_iter().enumerate() {
         if c.strict_equal_rooted(subscriber, subscription)? {
@@ -211,8 +223,8 @@ pub(crate) fn channel_unsubscribe(
     let removed = {
         let shared = node_state(c);
         let mut state = shared.borrow_mut();
-        let removed = state.diagnostics.subscribers_mut(key).remove(index);
-        state.diagnostics.remove_if_empty(key);
+        let removed = state.modules.diagnostics.subscribers_mut(key).remove(index);
+        state.modules.diagnostics.remove_if_empty(key);
         removed
     };
     c.release_root(removed);
@@ -281,7 +293,12 @@ fn deliver(
     message: RootId,
     name: RootId,
 ) -> Result<(), RootedError> {
-    let retained = node_state(c).borrow().diagnostics.subscribers(key).to_vec();
+    let retained = node_state(c)
+        .borrow()
+        .modules
+        .diagnostics
+        .subscribers(key)
+        .to_vec();
     let subscribers = retained
         .into_iter()
         .filter_map(|root| c.scope_root(root))
@@ -367,6 +384,7 @@ pub(crate) fn has_subscribers(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
 /// Whether channel `name` has a subscriber, which a publish delivers its message to.
 pub(crate) fn channel_has_subscribers(state: &crate::host::SharedNodeState, name: &str) -> bool {
     !state
+        .modules
         .diagnostics
         .subscribers(ChannelKey::Name(name))
         .is_empty()

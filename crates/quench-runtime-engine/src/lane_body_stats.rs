@@ -23,7 +23,7 @@ impl LaneBodyStats {
             .map(|(index, frame)| {
                 let parent = frame
                     .parent
-                    .map_or(String::from("root"), |parent| parent.to_string());
+                    .map_or_else(|| String::from("root"), |parent| parent.to_string());
                 format!(
                     "{index}:f{}<-{parent}@{}{}",
                     frame.target.function,

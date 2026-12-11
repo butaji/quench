@@ -22,28 +22,30 @@ pub(super) fn projected_capture(cx: *mut LaneContext, depth: u16, slot: u16) -> 
     vm.plain_projected_root_binding(env, slot)
 }
 
-/// A frame run's innermost capture slots for `LaneContext::capture`, when the frame's
-/// cache holds them dense: tagged `CAPTURE_STORES` when their environment admits every
-/// store, whose barrier this takes once, as `Vm::target_capture` tags an activation's. The
-/// first store of a frame run asks (`lane_store_capture`).
+/// The running lane activation's depth-0 capture slots, as a frameless call of it takes them
+/// (`Vm::target_capture`): the dense slots of the environment its captures start at
+/// (`capture_origin`), tagged `CAPTURE_STORES`, the barrier taken once, where that environment
+/// admits every direct store, a fact of its function (`environment_admits_every_direct_store`).
 #[inline(never)]
-pub(super) fn frame_capture_in_lane(cx: *mut LaneContext) -> Option<*const usize> {
-    let vm = unsafe { vm(cx) };
-    let frame = unsafe { (*cx).frame() };
-    let Some((slots, None)) = vm.current_capture_slots(frame) else {
-        return None;
-    };
-    // SAFETY: the frame's cache names live slots this collection; none runs in the lane.
-    let dense = unsafe { &*slots }.dense_storage()?;
-    // The cache's slots are those of the frame's depth-0 capture environment.
-    let env = vm.owner_capture_env(VarOwner::Frame(frame), 0)?;
+pub(super) fn own_capture_in_lane(cx: *mut LaneContext) -> Option<*const usize> {
+    let target = lane_reads::capture_origin(cx)?;
     // SAFETY: the context's program outlives the lane run.
     let (code, program) = unsafe { (&*(*cx).code, (*cx).program) };
-    if vm.admits_every_direct_store(code, program, env) {
-        vm.write_barrier(env);
-        return Some(dense.map_addr(|address| address | CAPTURE_STORES));
-    }
-    Some(dense)
+    let capture = unsafe { vm(cx) }.target_capture(code, program, target);
+    (!capture.is_null()).then_some(capture)
+}
+
+/// The slots a depth-0 capture store writes where the activation's register holds its captures
+/// untagged or not at all (a frame run's reads take them untagged, `frame_capture_at_root`): found
+/// once (`own_capture_in_lane`) and held tagged in `registers` for the run's later stores. `None`
+/// where they admit no direct store, which the general step decides.
+#[cold]
+#[inline(never)]
+pub(crate) fn admit_own_capture_stores(registers: Registers) -> Option<*const usize> {
+    let capture = own_capture_in_lane(context_in_lane())?;
+    let slots = capture_stores(capture)?;
+    registers.set_capture(capture);
+    Some(slots)
 }
 
 /// Resolve an owned or shared lane capture without guest code, refreshing the dense cache.
@@ -107,7 +109,7 @@ pub(super) fn read_capture_value<const PLAIN: bool>(
 
 /// The running lane activation's dense capture slots, the view a lane body's reads take
 /// (`EnvironmentSlots::native_storage_view`), and whether they admit every direct store
-/// (`capture_stores`): a frame run finds them as its first store does (`store_to_capture`).
+/// (`capture_stores`): a frame run finds them as its first store does (`admit_own_capture_stores`).
 /// Where `stores` (the caller stores a capture), a frame run whose reads found the slots
 /// untagged (`frame_capture_at_root`, which tags none: most runs store nothing) finds them
 /// again as that store does, so slots that admit every store come back tagged.
@@ -123,7 +125,7 @@ pub(crate) unsafe fn context_captures(
         let capture = (*cx).registers.capture();
         if (capture_reads(capture).is_null() || (stores && capture_stores(capture).is_none()))
             && (*cx).registers.env().is_deleted()
-            && let Some(found) = frame_capture_in_lane(cx)
+            && let Some(found) = own_capture_in_lane(cx)
         {
             (*cx).registers.set_capture(found);
         }

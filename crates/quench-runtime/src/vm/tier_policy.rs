@@ -38,7 +38,7 @@ pub struct Tiers {
     pub regexp_native_runs: u32,
 }
 
-/// The priors the model tests pin their arithmetic to.
+// The priors the model tests pin their arithmetic to.
 
 /// The runs a loop-free function makes unlowered before a later call lowers it
 /// (`bytecode::tier0`): the runs a lane view waits for (`LANE_VIEW_DEFERRED_RUNS`), so the

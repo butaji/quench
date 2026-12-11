@@ -2,10 +2,10 @@
 
 #[cfg(feature = "lane")]
 mod inner {
-    use quench_layers::engine::{LaneRow, install_lane_fusion, install_lane_rows, lane_rows};
+    use quench_layers::engine::{JitLaneRow, install_lane_fusion, install_lane_rows, lane_rows};
     use quench_runtime::bytecode::Op;
 
-    const LUA_LANE_TABLE: &[(&'static LaneRow, Op)] = &[
+    const LUA_LANE_TABLE: &[(&'static JitLaneRow, Op)] = &[
         (&lane_rows::g0::R1, Op::CloneEnv),
         (&lane_rows::g0::R3, Op::LoadConst),
         (&lane_rows::g0::R4, Op::LoadLocal),
@@ -43,7 +43,7 @@ mod inner {
         }
     };
 
-    const LUA_LANE_ROWS: [&'static LaneRow; LUA_LANE_TABLE.len()] = {
+    const LUA_LANE_ROWS: [&'static JitLaneRow; LUA_LANE_TABLE.len()] = {
         let mut rows = [LUA_LANE_TABLE[0].0; LUA_LANE_TABLE.len()];
         let mut i = 1;
         while i < LUA_LANE_TABLE.len() {

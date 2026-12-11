@@ -306,10 +306,10 @@ fn vm_decision<S: NumericStage, F: ArithFrame<S>>(
     Some(stage.eq_imm(decision, Value::TRUE.to_bits()))
 }
 
-/// The canonical boolean the VM decides for `binary`, where it decides it; `None` leaves the row. Out of line: a
-/// leaving path, which the hit test never reaches.
-#[cfg_attr(not(stencil_build), cold, inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
+/// The canonical boolean the VM decides for `binary`, where it decides it; `None` leaves the row. In line: a call
+/// that took the frame would make every row build its whole frame in memory before its hit test; the frame's
+/// own decision puts out of line only what it runs over values (`ArithFrame::general_decision`).
+#[inline(always)]
 fn vm_word<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,

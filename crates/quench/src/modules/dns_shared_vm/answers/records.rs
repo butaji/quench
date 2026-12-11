@@ -1,7 +1,7 @@
 //! The record-list projections: each DNS record type's answer entries, and the SOA object.
 
 use super::super::wire::{RecordData, RecordType, Response, Soa};
-use super::fields::{number, property, records_in, text, Answer, Field, Item, Object, Reply};
+use super::fields::{Answer, Field, Item, Object, Reply, number, property, records_in, text};
 use super::status::Status;
 use crate::modules::buffer_codec::latin1_text;
 

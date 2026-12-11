@@ -122,7 +122,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let cx = self.context();
         quench_runtime::staged::meaning_residual::read_registers(instruction)
             .iter()
-            .any(|&register| matches!(kinds::operand(&cx, state, Operand::register(register)), Ok(Val::Unset)))
+            .any(|&register| {
+                matches!(
+                    kinds::operand(&cx, state, Operand::register(register)),
+                    Ok(Val::Unset)
+                )
+            })
     }
 
     /// The value a non-call instruction defines without a row: one the build knows whole (`Held::Known`), else none.

@@ -1,6 +1,6 @@
 //! Durable outcome views and comparisons; case outcomes are the report authority.
 use crate::ratchet::RATCHET_ENGINE;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 pub fn variant_report_path(
@@ -46,7 +46,12 @@ pub fn write_variant_report(
 }
 
 pub fn normalize_failure(reason: &str) -> String {
-    let message = ["text: ", "message: "]
+    mask_literals(&failure_message(reason))
+}
+
+/// The quoted message embedded after a `text:` or `message:` marker, else the first line.
+fn failure_message(reason: &str) -> String {
+    ["text: ", "message: "]
         .into_iter()
         .find_map(|marker| {
             let (_, rest) = reason.split_once(marker)?;
@@ -61,7 +66,11 @@ pub fn normalize_failure(reason: &str) -> String {
                 .next()
                 .unwrap_or("unknown failure")
                 .to_owned()
-        });
+        })
+}
+
+/// Replaces digit runs with `#` and quoted spans with an ellipsis, so volatile values compare equal.
+fn mask_literals(message: &str) -> String {
     let mut normalized = String::new();
     let mut chars = message.chars().peekable();
     while let Some(character) = chars.next() {
@@ -305,9 +314,11 @@ mod tests {
         // A lost failure used to disappear from the pass-set-only comparison.
         assert!(compare_reports(&with_failure, &before).is_err());
         assert!(compare_reports(&before, &with_failure).is_err());
-        assert!(compare_reports(&with_failure, &with_failure)
-            .unwrap()
-            .is_empty());
+        assert!(
+            compare_reports(&with_failure, &with_failure)
+                .unwrap()
+                .is_empty()
+        );
         let mut wrong_count = before.clone();
         wrong_count["passed"] = json!(1);
         assert!(compare_reports(&before, &wrong_count).is_err());

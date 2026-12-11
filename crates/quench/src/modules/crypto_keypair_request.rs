@@ -67,44 +67,47 @@ pub(crate) struct Pair {
 }
 impl Request {
     pub(crate) fn run(self) -> Result<Pair, KeyError> {
-        let native = match &self.parameters {
-            Parameters::Rsa {
-                bits,
-                exponent,
-                pss,
-            } => Generation::Rsa {
-                bits: *bits,
-                exponent: *exponent,
-                pss: pss.as_ref().map(|p| Pss {
-                    digest: p.digest.as_deref(),
-                    mgf1_digest: p.mgf1.as_deref(),
-                    salt_length: p.salt,
-                }),
-            },
-            Parameters::Ec { curve, explicit } => Generation::Ec {
-                curve,
-                explicit: *explicit,
-            },
-            Parameters::Dsa { bits, divisor_bits } => Generation::Dsa {
-                bits: *bits,
-                divisor_bits: *divisor_bits,
-            },
-            Parameters::Dh { params, generator } => Generation::Dh {
-                params: match params {
-                    DhOwned::Group(name) => DhParameters::Group(name),
-                    DhOwned::Prime(bytes) => DhParameters::Prime(bytes),
-                    DhOwned::Bits(bits) => DhParameters::Bits(*bits),
-                },
-                generator: *generator,
-            },
-            Parameters::Named(name) => Generation::Named(name),
-        };
-        let private = Arc::new(OwnedKey::generate(native)?);
+        let private = Arc::new(OwnedKey::generate(generation(&self.parameters))?);
         let public = Arc::new(private.to_public()?);
         Ok(Pair {
             public,
             private,
             encoding: self.encoding,
         })
+    }
+}
+
+fn generation(parameters: &Parameters) -> Generation<'_> {
+    match parameters {
+        Parameters::Rsa {
+            bits,
+            exponent,
+            pss,
+        } => Generation::Rsa {
+            bits: *bits,
+            exponent: *exponent,
+            pss: pss.as_ref().map(|p| Pss {
+                digest: p.digest.as_deref(),
+                mgf1_digest: p.mgf1.as_deref(),
+                salt_length: p.salt,
+            }),
+        },
+        Parameters::Ec { curve, explicit } => Generation::Ec {
+            curve,
+            explicit: *explicit,
+        },
+        Parameters::Dsa { bits, divisor_bits } => Generation::Dsa {
+            bits: *bits,
+            divisor_bits: *divisor_bits,
+        },
+        Parameters::Dh { params, generator } => Generation::Dh {
+            params: match params {
+                DhOwned::Group(name) => DhParameters::Group(name),
+                DhOwned::Prime(bytes) => DhParameters::Prime(bytes),
+                DhOwned::Bits(bits) => DhParameters::Bits(*bits),
+            },
+            generator: *generator,
+        },
+        Parameters::Named(name) => Generation::Named(name),
     }
 }

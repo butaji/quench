@@ -222,7 +222,7 @@ fn user_method_cache(shape: u32, function: u32, environment: Value) -> MethodCac
         atom: 0,
         proto: quench_runtime::Value::NULL,
         callee: quench_runtime::Value::NULL,
-        guard: super::super::EMPTY_METHOD_GUARD,
+        fact: super::super::EMPTY_METHOD_FACT,
         target: Some(CallTarget::User(
             super::super::program_store::ProgramId::MAIN,
             function,

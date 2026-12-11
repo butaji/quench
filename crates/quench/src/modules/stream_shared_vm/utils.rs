@@ -3,9 +3,9 @@
 
 use super::errors;
 use super::state::{self, bits, change, writable as w};
-use super::{define_accessor, eos, intrinsic, put_bool, put_number, truthy_member, Slot};
+use super::{Slot, define_accessor, eos, intrinsic, put_bool, put_number, truthy_member};
 use crate::modules::js::{
-    arg, call_method, captures, closure, get, is_nullish, is_undefined, put, Context, Outcome,
+    Context, Outcome, arg, call_method, captures, closure, get, is_nullish, is_undefined, put,
 };
 use quench_runtime::{RootId, RootedError};
 
@@ -48,63 +48,117 @@ fn as_bool(c: &Context<'_>, value: RootId) -> Option<bool> {
     c.rooted_value(value).and_then(|value| value.as_bool())
 }
 
-/// A predicate `internal/streams/utils` exports, called through one dispatching operation.
-#[derive(Clone, Copy)]
-enum Predicate {
-    IsDestroyed,
-    IsDisturbed,
-    IsErrored,
-    IsReadable,
-    IsWritable,
-    IsFinished,
-    IsIterable,
-    IsReadableNodeStream,
-    IsWritableNodeStream,
-    IsDuplexNodeStream,
-    IsNodeStream,
-    IsReadableEnded,
-    IsReadableFinished,
-    IsReadableErrored,
-    IsWritableEnded,
-    IsWritableFinished,
-    IsWritableErrored,
-    IsClosed,
-    WillEmitClose,
-    IsServerRequest,
-    IsServerResponse,
-    IsReadableStream,
-    IsWritableStream,
-    IsTransformStream,
-    IsWebStream,
+/// Evaluates one predicate from `(subject, second)`, the call's first two arguments.
+type Evaluate = fn(&mut Context<'_>, RootId, RootId) -> Outcome;
+
+/// Every predicate `internal/streams/utils` exports, with its evaluation.
+const PREDICATES: &[(&str, Evaluate)] = &[
+    ("isDestroyed", |c, s, _| tri_predicate(c, s, is_destroyed)),
+    ("isDisturbed", |c, s, _| bool_predicate(c, s, is_disturbed)),
+    ("isErrored", |c, s, _| bool_predicate(c, s, is_errored)),
+    ("isReadable", |c, s, _| tri_predicate(c, s, is_readable)),
+    ("isWritable", |c, s, _| tri_predicate(c, s, is_writable)),
+    ("isFinished", finished),
+    ("isIterable", |c, s, second| {
+        strict_bool(c, s, second, is_iterable)
+    }),
+    ("isReadableNodeStream", readable_node_stream),
+    ("isWritableNodeStream", |c, s, _| {
+        bool_predicate(c, s, is_writable_node_stream)
+    }),
+    ("isDuplexNodeStream", |c, s, _| {
+        bool_predicate(c, s, is_duplex_node_stream)
+    }),
+    ("isNodeStream", |c, s, _| {
+        bool_predicate(c, s, is_node_stream)
+    }),
+    ("isReadableEnded", |c, s, _| {
+        tri_predicate(c, s, is_readable_ended)
+    }),
+    ("isReadableFinished", |c, s, second| {
+        strict_tri(c, s, second, is_readable_finished)
+    }),
+    ("isReadableErrored", |c, s, _| readable_errored(c, s)),
+    ("isWritableEnded", |c, s, _| {
+        tri_predicate(c, s, is_writable_ended)
+    }),
+    ("isWritableFinished", |c, s, second| {
+        strict_tri(c, s, second, is_writable_finished)
+    }),
+    ("isWritableErrored", |c, s, _| writable_errored(c, s)),
+    ("isClosed", |c, s, _| is_closed(c, s)),
+    ("willEmitClose", |c, s, _| {
+        tri_predicate(c, s, will_emit_close)
+    }),
+    ("isServerRequest", |c, s, _| {
+        bool_predicate(c, s, is_server_request)
+    }),
+    ("isServerResponse", |c, s, _| {
+        bool_predicate(c, s, is_server_response)
+    }),
+    ("isReadableStream", |c, s, _| {
+        bool_predicate(c, s, is_readable_stream)
+    }),
+    ("isWritableStream", |c, s, _| {
+        bool_predicate(c, s, is_writable_stream)
+    }),
+    ("isTransformStream", |c, s, _| {
+        bool_predicate(c, s, is_transform_stream)
+    }),
+    ("isWebStream", |c, s, _| bool_predicate(c, s, is_web_stream)),
+];
+
+fn bool_predicate(
+    c: &mut Context<'_>,
+    subject: RootId,
+    test: fn(&mut Context<'_>, RootId) -> Result<bool, RootedError>,
+) -> Outcome {
+    let value = test(c, subject)?;
+    Ok(c.boolean(value))
 }
 
-const PREDICATES: &[(&str, Predicate)] = &[
-    ("isDestroyed", Predicate::IsDestroyed),
-    ("isDisturbed", Predicate::IsDisturbed),
-    ("isErrored", Predicate::IsErrored),
-    ("isReadable", Predicate::IsReadable),
-    ("isWritable", Predicate::IsWritable),
-    ("isFinished", Predicate::IsFinished),
-    ("isIterable", Predicate::IsIterable),
-    ("isReadableNodeStream", Predicate::IsReadableNodeStream),
-    ("isWritableNodeStream", Predicate::IsWritableNodeStream),
-    ("isDuplexNodeStream", Predicate::IsDuplexNodeStream),
-    ("isNodeStream", Predicate::IsNodeStream),
-    ("isReadableEnded", Predicate::IsReadableEnded),
-    ("isReadableFinished", Predicate::IsReadableFinished),
-    ("isReadableErrored", Predicate::IsReadableErrored),
-    ("isWritableEnded", Predicate::IsWritableEnded),
-    ("isWritableFinished", Predicate::IsWritableFinished),
-    ("isWritableErrored", Predicate::IsWritableErrored),
-    ("isClosed", Predicate::IsClosed),
-    ("willEmitClose", Predicate::WillEmitClose),
-    ("isServerRequest", Predicate::IsServerRequest),
-    ("isServerResponse", Predicate::IsServerResponse),
-    ("isReadableStream", Predicate::IsReadableStream),
-    ("isWritableStream", Predicate::IsWritableStream),
-    ("isTransformStream", Predicate::IsTransformStream),
-    ("isWebStream", Predicate::IsWebStream),
-];
+fn tri_predicate(
+    c: &mut Context<'_>,
+    subject: RootId,
+    test: fn(&mut Context<'_>, RootId) -> Result<Tri, RootedError>,
+) -> Outcome {
+    let value = test(c, subject)?;
+    Ok(tri(c, value))
+}
+
+fn strict_bool(
+    c: &mut Context<'_>,
+    subject: RootId,
+    second: RootId,
+    test: fn(&mut Context<'_>, RootId, Option<bool>) -> Result<bool, RootedError>,
+) -> Outcome {
+    let strict = as_bool(c, second);
+    let value = test(c, subject, strict)?;
+    Ok(c.boolean(value))
+}
+
+fn strict_tri(
+    c: &mut Context<'_>,
+    subject: RootId,
+    second: RootId,
+    test: fn(&mut Context<'_>, RootId, Option<bool>) -> Result<Tri, RootedError>,
+) -> Outcome {
+    let strict = as_bool(c, second);
+    let value = test(c, subject, strict)?;
+    Ok(tri(c, value))
+}
+
+fn finished(c: &mut Context<'_>, subject: RootId, second: RootId) -> Outcome {
+    let options = (!is_undefined(c, second)).then_some(second);
+    let value = is_finished(c, subject, options)?;
+    Ok(tri(c, value))
+}
+
+fn readable_node_stream(c: &mut Context<'_>, subject: RootId, second: RootId) -> Outcome {
+    let strict = c.truthy_rooted(second)?;
+    let value = is_readable_node_stream(c, subject, strict)?;
+    Ok(c.boolean(value))
+}
 
 /// The predicates `stream` itself exports.
 pub(crate) const PUBLIC_PREDICATES: &[&str] = &[
@@ -151,84 +205,7 @@ pub(crate) fn predicate(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outc
     let data = c.host_function_data()?;
     let index = c.to_number(data)? as usize;
     let (subject, second) = (arg(c, args, 0), arg(c, args, 1));
-    let boolean = |c: &mut Context<'_>, value: bool| Ok(c.boolean(value));
-    match PREDICATES[index].1 {
-        Predicate::IsDestroyed => Ok(is_destroyed(c, subject).map(|value| tri(c, value))?),
-        Predicate::IsDisturbed => {
-            let value = is_disturbed(c, subject)?;
-            boolean(c, value)
-        }
-        Predicate::IsErrored => {
-            let value = is_errored(c, subject)?;
-            boolean(c, value)
-        }
-        Predicate::IsReadable => Ok(is_readable(c, subject).map(|value| tri(c, value))?),
-        Predicate::IsWritable => Ok(is_writable(c, subject).map(|value| tri(c, value))?),
-        Predicate::IsFinished => {
-            let options = (!is_undefined(c, second)).then_some(second);
-            Ok(is_finished(c, subject, options).map(|value| tri(c, value))?)
-        }
-        Predicate::IsIterable => {
-            let asynchronous = as_bool(c, second);
-            let value = is_iterable(c, subject, asynchronous)?;
-            boolean(c, value)
-        }
-        Predicate::IsReadableNodeStream => {
-            let strict = c.truthy_rooted(second)?;
-            let value = is_readable_node_stream(c, subject, strict)?;
-            boolean(c, value)
-        }
-        Predicate::IsWritableNodeStream => {
-            let value = is_writable_node_stream(c, subject)?;
-            boolean(c, value)
-        }
-        Predicate::IsDuplexNodeStream => {
-            let value = is_duplex_node_stream(c, subject)?;
-            boolean(c, value)
-        }
-        Predicate::IsNodeStream => {
-            let value = is_node_stream(c, subject)?;
-            boolean(c, value)
-        }
-        Predicate::IsReadableEnded => Ok(is_readable_ended(c, subject).map(|value| tri(c, value))?),
-        Predicate::IsReadableFinished => {
-            let strict = as_bool(c, second);
-            Ok(is_readable_finished(c, subject, strict).map(|value| tri(c, value))?)
-        }
-        Predicate::IsReadableErrored => readable_errored(c, subject),
-        Predicate::IsWritableEnded => Ok(is_writable_ended(c, subject).map(|value| tri(c, value))?),
-        Predicate::IsWritableFinished => {
-            let strict = as_bool(c, second);
-            Ok(is_writable_finished(c, subject, strict).map(|value| tri(c, value))?)
-        }
-        Predicate::IsWritableErrored => writable_errored(c, subject),
-        Predicate::IsClosed => is_closed(c, subject),
-        Predicate::WillEmitClose => Ok(will_emit_close(c, subject).map(|value| tri(c, value))?),
-        Predicate::IsServerRequest => {
-            let value = is_server_request(c, subject)?;
-            boolean(c, value)
-        }
-        Predicate::IsServerResponse => {
-            let value = is_server_response(c, subject)?;
-            boolean(c, value)
-        }
-        Predicate::IsReadableStream => {
-            let value = is_readable_stream(c, subject)?;
-            boolean(c, value)
-        }
-        Predicate::IsWritableStream => {
-            let value = is_writable_stream(c, subject)?;
-            boolean(c, value)
-        }
-        Predicate::IsTransformStream => {
-            let value = is_transform_stream(c, subject)?;
-            boolean(c, value)
-        }
-        Predicate::IsWebStream => {
-            let value = is_web_stream(c, subject)?;
-            boolean(c, value)
-        }
-    }
+    PREDICATES[index].1(c, subject, second)
 }
 
 /// `internal/streams/utils`' predicates and constants.

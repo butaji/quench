@@ -75,15 +75,15 @@ impl Region {
     }
 
     fn is_main_text(&self, start: usize, size: usize, page: usize) -> bool {
-        page.is_power_of_two()
-            && start != 0
-            && size != 0
-            && start.is_multiple_of(page)
-            && size.is_multiple_of(page)
-            && start.checked_add(size).is_some()
+        is_page_span(start, size, page)
             && self.address == start as u64
             && self.size == size as u64
-            && self.offset == 0
+            && self.is_private_text()
+    }
+
+    /// Whether the region is a private, unwired, copy-inherited RX mapping of its own entry.
+    fn is_private_text(&self) -> bool {
+        self.offset == 0
             && self.protection == TEXT_PROTECTION as u32
             && self.max_protection == TEXT_PROTECTION as u32
             && self.inheritance == VM_INHERIT_COPY as u32
@@ -92,14 +92,25 @@ impl Region {
     }
 }
 
-#[allow(deprecated)] // libc's public Darwin task/dyld declarations match the SDK.
-fn remap_main_text() -> bool {
+/// Whether `[start, start + size)` is a non-empty, page-aligned span of pages.
+fn is_page_span(start: usize, size: usize, page: usize) -> bool {
+    page.is_power_of_two()
+        && start != 0
+        && size != 0
+        && start.is_multiple_of(page)
+        && size.is_multiple_of(page)
+        && start.checked_add(size).is_some()
+}
+
+/// The main image's `__TEXT` segment as `(start, size)`, when it is one complete region that
+/// the kernel admits for remapping.
+fn main_text_segment() -> Option<(usize, usize)> {
     let mut size = 0;
     // SAFETY: dyld owns the main image and getsegmentdata reads its load commands.
     let (header, start, page) = unsafe {
         let header = libc::_dyld_get_image_header(0);
         if header.is_null() {
-            return false;
+            return None;
         }
         (
             header,
@@ -107,14 +118,22 @@ fn remap_main_text() -> bool {
             libc::sysconf(libc::_SC_PAGESIZE),
         )
     };
-    let Ok(page) = usize::try_from(page) else {
+    let page = usize::try_from(page).ok()?;
+    let admitted = start == header as usize
+        && Region::read(start).is_some_and(|region| region.is_main_text(start, size, page));
+    admitted.then_some((start, size))
+}
+
+fn remap_main_text() -> bool {
+    let Some((start, size)) = main_text_segment() else {
         return false;
     };
-    if start != header as usize
-        || Region::read(start).is_none_or(|region| !region.is_main_text(start, size, page))
-    {
-        return false;
-    }
+    remap_segment(start, size)
+}
+
+/// Replaces the mapping of `[start, start + size)` with a copy of itself, in place.
+#[allow(deprecated)] // libc's public Darwin task declarations match the SDK.
+fn remap_segment(start: usize, size: usize) -> bool {
     let mut target = start as u64;
     let (mut current, mut maximum) = (0, 0);
     // SAFETY: this is one complete, unwired, private RX/RX main-image region, not a

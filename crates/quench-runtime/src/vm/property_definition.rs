@@ -61,7 +61,7 @@ impl Vm {
             }
             let key = self.to_property_key(p, key)?;
             self.active.call_roots.push(key);
-            let record = self.to_property_descriptor(p, descriptor)?;
+            let record = self.property_descriptor_fields(p, descriptor)?;
             match kind {
                 PropertyDefinitionKind::Reflect => {
                     let accepted = self.define_own_property_record(p, target, key, record)?;
@@ -215,7 +215,8 @@ impl Vm {
             return self.define_array_length(p, object, descriptor).map(Some);
         }
         self.settle_string_key_lazy_state(p, object, property, descriptor)?;
-        if self.heap.array(object).is_some()
+        // Every object's index keys live in its indexed store, which `define_array_property` answers.
+        if self.is_element_store_owner(object)
             && let Some(index) = super::object_static::array_index(self.atom_name(atom))
         {
             return self
@@ -349,7 +350,7 @@ impl Vm {
         key: RootId,
         record: &DescriptorFields<RootId>,
     ) -> Result<bool, JsError> {
-        let descriptor = self.from_property_descriptor(record.resolve(&self.heap))?;
+        let descriptor = self.descriptor_object_of(record.resolve(&self.heap))?;
         let descriptor = self.heap.root(descriptor);
         let outcome = (|| {
             let callee = self.heap.root_value(trap).unwrap();

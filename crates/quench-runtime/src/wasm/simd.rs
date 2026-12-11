@@ -107,48 +107,56 @@ impl super::Lowering<'_> {
             return Ok(true);
         }
         if let Some((op, lane)) = SimdOperator::from_wasm(operator) {
-            if SimdOperator::from_selector(op.selector(lane)).is_none() {
-                return Err(crate::Diagnostic::unsupported(
-                    self.name,
-                    "invalid SIMD lane",
-                ));
-            }
-            if self.path == super::Reachability::Dead {
-                return Ok(true);
-            }
-            let right = if op.right_type().is_some() {
-                self.pop()?
-            } else {
-                0
-            };
-            let left = self.pop()?;
-            let result = self.push()?;
-            self.emit_simd(op, lane, result, left, right)?;
-            self.produced(result);
+            self.lane_simd_operator(op, lane)?;
             return Ok(true);
         }
         match operator {
-            wasmparser::Operator::I8x16Shuffle { lanes } => {
-                if !shuffle_indices_valid(lanes) {
-                    return Err(crate::Diagnostic::unsupported(
-                        self.name,
-                        "invalid SIMD shuffle",
-                    ));
-                }
-                if self.path == super::Reachability::Dead {
-                    return Ok(true);
-                }
-                let right = self.pop()?;
-                let left = self.pop()?;
-                let result = self.push()?;
-                let constant =
-                    self.scalar_constant(WasmValue::V128(u128::from_le_bytes(*lanes)))?;
-                self.emit_emission(wasm_emit::simd_shuffle(result, left, right, constant))?;
-                self.produced(result);
-            }
+            wasmparser::Operator::I8x16Shuffle { lanes } => self.shuffle_operator(lanes)?,
             _ => return Ok(false),
         }
         Ok(true)
+    }
+
+    /// A binary or unary lane operator: its operands are popped and its result pushed.
+    fn lane_simd_operator(&mut self, op: SimdOperator, lane: u8) -> Result<(), crate::Diagnostic> {
+        if SimdOperator::from_selector(op.selector(lane)).is_none() {
+            return Err(crate::Diagnostic::unsupported(
+                self.name,
+                "invalid SIMD lane",
+            ));
+        }
+        if self.path == super::Reachability::Dead {
+            return Ok(());
+        }
+        let right = if op.right_type().is_some() {
+            self.pop()?
+        } else {
+            0
+        };
+        let left = self.pop()?;
+        let result = self.push()?;
+        self.emit_simd(op, lane, result, left, right)?;
+        self.produced(result);
+        Ok(())
+    }
+
+    fn shuffle_operator(&mut self, lanes: &[u8; V128_BYTES]) -> Result<(), crate::Diagnostic> {
+        if !shuffle_indices_valid(lanes) {
+            return Err(crate::Diagnostic::unsupported(
+                self.name,
+                "invalid SIMD shuffle",
+            ));
+        }
+        if self.path == super::Reachability::Dead {
+            return Ok(());
+        }
+        let right = self.pop()?;
+        let left = self.pop()?;
+        let result = self.push()?;
+        let constant = self.scalar_constant(WasmValue::V128(u128::from_le_bytes(*lanes)))?;
+        self.emit_emission(wasm_emit::simd_shuffle(result, left, right, constant))?;
+        self.produced(result);
+        Ok(())
     }
 }
 
@@ -169,13 +177,22 @@ impl super::Lowering<'_> {
         let depth = self.depth;
         self.depth = third + 1;
         let first = self.push()?;
+        self.emit_ternary(composition, [left, right, third, first])?;
+        self.depth = depth;
+        self.push()?;
+        Ok(true)
+    }
+
+    /// Composes a ternary operator from SIMD primitives; `[left, right, third, first]` are its
+    /// operands and the scratch register.
+    fn emit_ternary(
+        &mut self,
+        composition: TernaryComposition,
+        operands: [Register; 4],
+    ) -> Result<(), crate::Diagnostic> {
+        let [left, right, third, first] = operands;
         match composition {
-            TernaryComposition::Bitselect => {
-                let second = self.push()?;
-                self.emit_simd(SimdOperator::V128And, 0, first, left, third)?;
-                self.emit_simd(SimdOperator::V128AndNot, 0, second, right, third)?;
-                self.emit_simd(SimdOperator::V128Or, 0, left, first, second)?;
-            }
+            TernaryComposition::Bitselect => self.emit_bitselect(operands)?,
             TernaryComposition::MultiplyAdd {
                 negate,
                 multiply,
@@ -202,8 +219,16 @@ impl super::Lowering<'_> {
                 self.emit_simd(SimdOperator::I32x4Add, 0, left, first, third)?;
             }
         }
-        self.depth = depth;
-        self.push()?;
-        Ok(true)
+        Ok(())
+    }
+
+    fn emit_bitselect(
+        &mut self,
+        [left, right, third, first]: [Register; 4],
+    ) -> Result<(), crate::Diagnostic> {
+        let second = self.push()?;
+        self.emit_simd(SimdOperator::V128And, 0, first, left, third)?;
+        self.emit_simd(SimdOperator::V128AndNot, 0, second, right, third)?;
+        self.emit_simd(SimdOperator::V128Or, 0, left, first, second)
     }
 }

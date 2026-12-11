@@ -66,10 +66,10 @@ impl<'b> inline::SourceTable<'b, wasmparser::OperatorsReader<'b>> for &'b WasmLa
         let reader = self
             .body(index)?
             .get_locals_reader()
-            .map_err(|error| Diagnostic::unsupported("wasm", &error.to_string()))?;
+            .map_err(|error| Diagnostic::unsupported("wasm", error.to_string()))?;
         for local in reader {
             let (count, ty) =
-                local.map_err(|error| Diagnostic::unsupported("wasm", &error.to_string()))?;
+                local.map_err(|error| Diagnostic::unsupported("wasm", error.to_string()))?;
             let length = usize::try_from(count)
                 .ok()
                 .and_then(|count| locals.len().checked_add(count))
@@ -84,7 +84,7 @@ impl<'b> inline::SourceTable<'b, wasmparser::OperatorsReader<'b>> for &'b WasmLa
         let this: &'b WasmLazyCode = self;
         this.body(index)?
             .get_operators_reader()
-            .map_err(|error| Diagnostic::unsupported("wasm", &error.to_string()))
+            .map_err(|error| Diagnostic::unsupported("wasm", error.to_string()))
     }
 }
 

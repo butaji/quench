@@ -1,8 +1,10 @@
 //! The frame slots, data symbols and tagged words a closed function addresses: where a value lives in memory
 //! and the tag its pointer carries.
 use super::*;
-use cranelift_codegen::ir::InstBuilder;
+use crate::compiled::emit_machine::{of_in_lane, raw};
+use cranelift_codegen::ir::{InstBuilder, MemFlagsData};
 use cranelift_frontend::FunctionBuilder;
+use quench_runtime::staged::machine::{Binary, MachineAccess, MachineScalar};
 
 /// The address of the frame slot `slot`.
 pub fn slot_address(
@@ -19,12 +21,7 @@ pub fn slot_word(
     pointer: ir::Type,
     address: ir::Value,
 ) -> ir::Value {
-    builder.ins().load(
-        pointer,
-        cranelift_codegen::ir::MemFlagsData::trusted(),
-        address,
-        0,
-    )
+    raw(builder).raw_load(of_in_lane(pointer), MemFlagsData::trusted(), address, 0)
 }
 
 /// The address of the data symbol `symbol`.
@@ -39,12 +36,13 @@ pub fn data_address(
 /// The word of a closure set's member (`tag` in 1..=`CLOSURE_TAG_MASK`): the record address `word`
 /// (`CLOSURE_RECORD_ALIGN`-aligned, 0 for a closure with no record) with the member's tag in its low bits.
 pub fn tagged(builder: &mut FunctionBuilder<'_>, word: ir::Value, tag: i64) -> ir::Value {
-    builder.ins().bor_imm_s(word, tag)
+    raw(builder).raw_binary_imm(Binary::Or, word, tag)
 }
 
 /// A closure set's word as its member's tag and its record's address.
 pub fn untagged(builder: &mut FunctionBuilder<'_>, word: ir::Value) -> (ir::Value, ir::Value) {
-    let tag = builder.ins().band_imm_s(word, CLOSURE_TAG_MASK);
-    let record = builder.ins().band_imm_s(word, !CLOSURE_TAG_MASK);
+    let machine = raw(builder);
+    let tag = machine.raw_binary_imm(Binary::And, word, CLOSURE_TAG_MASK);
+    let record = machine.raw_binary_imm(Binary::And, word, !CLOSURE_TAG_MASK);
     (tag, record)
 }

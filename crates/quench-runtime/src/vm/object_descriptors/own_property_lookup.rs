@@ -127,8 +127,8 @@ impl Vm {
         }
     }
 
-    /// The own element of `target` that the array index `key` names, held in its elements or its
-    /// sparse part or as a string's unit, with the attributes of `atom`. An accessor answers
+    /// The own element of `target` that the array index `key` names, held in its indexed store
+    /// (dense or sparse) or as a string's unit, with the attributes of `atom`. An accessor answers
     /// `undefined` with its attributes. `None` where `key` is no array index or no element is held.
     fn array_element_own(
         &mut self,
@@ -145,8 +145,7 @@ impl Vm {
         }
         let value = self
             .heap
-            .array_elements(target)
-            .and_then(|elements| elements.get(index).filter(|value| !value.is_deleted()))
+            .indexed_present_element(target, index)
             .or_else(|| {
                 self.heap
                     .sparse_get(target, index)
@@ -253,13 +252,17 @@ impl Vm {
 
     /// `plain_own_query` of an ordinary object other than an arguments object or a primitive wrapper (a
     /// String wrapper's indices are virtual), from its
-    /// `shape` alone: presence reads the slot, enumerability also its attributes.
+    /// `shape` alone: presence reads the slot, enumerability also its attributes. An index key
+    /// is in no shape, so it declines to the indexed store.
     pub(super) fn shape_own_query<const ENUMERABLE: bool>(
         &mut self,
         shape: u32,
         key: Value,
     ) -> Option<Option<bool>> {
         let atom = self.string_key_atom(key)?;
+        if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX) {
+            return None;
+        }
         let slot = self.shape_slot(shape, atom);
         Some(if ENUMERABLE {
             slot.and_then(|slot| self.shape_slot_attributes(shape, slot))

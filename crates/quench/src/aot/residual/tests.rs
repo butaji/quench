@@ -60,8 +60,7 @@ fn residual_readline_lines_need_stdin_alone() {
 }
 
 /// The input row's decoder (`replay_support/utf8.rs`), which the support object links.
-#[path = "../replay_support/utf8.rs"]
-mod utf8;
+use super::utf8;
 
 /// The decoder's units for `bytes` read in two chunks split at `cut`.
 fn decoded(bytes: &[u8], cut: usize) -> Vec<u16> {
@@ -109,7 +108,7 @@ fn loops_of(file: &str, name: &str) -> Vec<Option<super::loop_access::Summary>> 
         function
             .name
             .and_then(|atom| program.atoms.get(atom as usize))
-            .is_some_and(|text| format!("{text}") == name)
+            .is_some_and(|text| text == name)
     };
     let index = (0..analysis.functions.len())
         .find(|&index| named(index) && analysis.functions[index].is_some())
@@ -138,7 +137,7 @@ fn only_summary(
 /// the row bases (`currentRow` 11, `lastRow` 10, `nextRow` 12) and their steps. The outer loops stay without a summary.
 #[test]
 fn loop_access_row_bases_are_forms_of_the_counter() {
-    use super::{loop_access::Access, loop_counter::Bound};
+    use super::loop_counter::Bound;
     let summary = only_summary(loops_of("loop_row_bases.js", "lin_solve"))
         .expect("the inner loop has a summary");
     assert_eq!(summary.counter.register, 14);
@@ -153,21 +152,7 @@ fn loop_access_row_bases_are_forms_of_the_counter() {
         (22, 0, 12, 1, 1, false),
         (27, 0, 11, 1, 0, true),
     ];
-    let accesses: Vec<(usize, u16, u16, i64, i64, bool)> = summary
-        .accesses
-        .iter()
-        .map(
-            |&Access {
-                 pc,
-                 array,
-                 base,
-                 stride,
-                 delta,
-                 store,
-             }| (pc, array, base, stride, delta, store),
-        )
-        .collect();
-    assert_eq!(accesses, expected);
+    assert_eq!(access_tuples(&summary.accesses), expected);
     let guards: Vec<(u16, u16, i64, i64)> = super::loop_access::guards_of(&summary.accesses)
         .iter()
         .map(|g| (g.array, g.base, g.low, g.high))
@@ -176,6 +161,25 @@ fn loop_access_row_bases_are_forms_of_the_counter() {
         guards,
         [(1, 11, 0, 0), (0, 11, 0, 1), (0, 10, 1, 1), (0, 12, 1, 1)]
     );
+}
+
+/// The `(pc, array, base, stride, delta, store)` of each access of a loop summary.
+fn access_tuples(
+    accesses: &[super::loop_access::Access],
+) -> Vec<(usize, u16, u16, i64, i64, bool)> {
+    accesses
+        .iter()
+        .map(
+            |&super::loop_access::Access {
+                 pc,
+                 array,
+                 base,
+                 stride,
+                 delta,
+                 store,
+             }| (pc, array, base, stride, delta, store),
+        )
+        .collect()
 }
 
 /// A loop that pushes (a call may grow any array) has no summary. An append `a[a.length] = i` is no fixture: the

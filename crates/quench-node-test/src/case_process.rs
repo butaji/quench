@@ -4,11 +4,19 @@ use std::{
     fs,
     hash::{Hash, Hasher},
     path::Path,
-    process::{Command, ExitCode, Stdio},
+    process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
 use crate::NodeOutcome;
+mod process_wait;
+mod reaping;
+mod worker;
+
+use process_wait::{try_wait, wait};
+pub use reaping::cleanup_adopted_children;
+use reaping::{enable_child_subreaper, reap_process_group, terminate_case_descendants};
+pub use worker::worker_entry;
 
 pub const DEFAULT_CASE_TIMEOUT_SECS: u64 = 30;
 /// How often a running case is checked for exit; it bounds the error of `CaseObservation::wall`.
@@ -89,96 +97,6 @@ impl CaseObservation {
 /// Unix exec preserves the process ID, groups, descriptors and signal boundary.
 pub const NODE_TEST_EXECUTABLE_ENV: &str = "QUENCH_NODE_TEST_EXECUTABLE";
 
-/// Both runner binaries consume this private mode before parsing public options.
-pub fn worker_entry(arguments: &[String]) -> Option<ExitCode> {
-    if arguments.first().map(String::as_str) != Some(WORKER_OPTION) {
-        // Fixtures can launch process.argv[0], which is this embedding
-        // executable. Its children must execute the requested Node entry,
-        // rather than interpreting those arguments as a suite invocation.
-        if std::env::var_os(quench::shared_run::CHILD_RUNNER_ENV).is_some() {
-            if let Some(executable) = std::env::var_os(NODE_TEST_EXECUTABLE_ENV) {
-                #[cfg(unix)]
-                {
-                    use std::os::unix::process::CommandExt;
-                    let current = std::env::current_exe().and_then(std::fs::canonicalize);
-                    let selected = std::fs::canonicalize(&executable);
-                    if matches!((&current, &selected), (Ok(current), Ok(selected)) if current == selected)
-                    {
-                        eprintln!("{NODE_TEST_EXECUTABLE_ENV} must select a distinct CLI");
-                        return Some(ExitCode::from(2));
-                    }
-                    let error = Command::new(executable).args(arguments).exec();
-                    eprintln!("external Node-compatible CLI: {error}");
-                    return Some(ExitCode::from(1));
-                }
-                #[cfg(not(unix))]
-                {
-                    let _ = executable;
-                    eprintln!("{NODE_TEST_EXECUTABLE_ENV} requires Unix exec for process parity");
-                    return Some(ExitCode::from(2));
-                }
-            }
-            let code = match quench::shared_run::run_shared_cli(arguments.iter().cloned()) {
-                Ok(code) => code,
-                Err(error) => {
-                    eprintln!("{error}");
-                    ExitCode::from(1)
-                }
-            };
-            if let Some(result_path) = std::env::var_os(CASE_RESULT_ENV) {
-                let outcome = if code == ExitCode::SUCCESS {
-                    NodeOutcome::Pass
-                } else {
-                    NodeOutcome::Fail {
-                        reason: format!("process replacement exited with {code:?}"),
-                    }
-                };
-                match serde_json::to_vec(&outcome)
-                    .map_err(|error| error.to_string())
-                    .and_then(|bytes| {
-                        fs::write(result_path, bytes).map_err(|error| error.to_string())
-                    }) {
-                    Ok(()) => {}
-                    Err(error) => {
-                        eprintln!("write replaced Node worker result: {error}");
-                        return Some(ExitCode::from(2));
-                    }
-                }
-            }
-            return Some(code);
-        }
-        return None;
-    }
-    let [_, fixture, result] = arguments else {
-        eprintln!("invalid Node case-worker invocation");
-        return Some(ExitCode::from(2));
-    };
-    #[cfg(target_os = "linux")]
-    if let Err(error) = enable_child_subreaper() {
-        eprintln!("enable fixture-worker reaping: {error}");
-        return Some(ExitCode::from(1));
-    }
-    let outcome = crate::shared_runner::run_file(Path::new(fixture));
-    #[cfg(target_os = "linux")]
-    cleanup_adopted_children();
-    let code = match &outcome {
-        NodeOutcome::Pass | NodeOutcome::Skip { .. } | NodeOutcome::GuestExit { .. } => {
-            ExitCode::SUCCESS
-        }
-        NodeOutcome::Fail { .. } => ExitCode::from(1),
-    };
-    let write = serde_json::to_vec(&outcome)
-        .map_err(|error| error.to_string())
-        .and_then(|bytes| fs::write(result, bytes).map_err(|error| error.to_string()));
-    Some(match write {
-        Ok(()) => code,
-        Err(error) => {
-            eprintln!("write Node worker result: {error}");
-            ExitCode::from(2)
-        }
-    })
-}
-
 /// Output is file-backed, so a noisy worker cannot block on a full pipe.
 /// The worker result has its own channel; guest stdout never classifies a case.
 pub fn observe_case(
@@ -255,22 +173,27 @@ fn observe_case_with_environment(
         .env(quench::shared_run::CHILD_RUNNER_ENV, "1");
     command.envs(env.iter().cloned());
     if skip_flag_check {
-        if let Some(project) = parallel_checkout_root(&fixture) {
-            command.current_dir(project);
-        }
-        // The official Node test runner sets this after applying fixture Env.
-        command.env("NODE_SKIP_FLAG_CHECK", "true");
-        // Node's common/tmpdir.js otherwise defaults every isolated fixture to
-        // the same `.tmp.0` path. Parallel workers then delete and recreate one
-        // another's files, making the recursive inventory nondeterministic.
-        let mut hasher = DefaultHasher::new();
-        fixture.hash(&mut hasher);
-        command.env(
-            "TEST_SERIAL_ID",
-            format!("{}-{:x}", std::process::id(), hasher.finish()),
-        );
+        apply_parallel_environment(&mut command, &fixture);
     }
     observe_process_in(command, timeout, &directory, Some(&result))
+}
+
+/// Apply the official runner's parallel-fixture directory and environment.
+fn apply_parallel_environment(command: &mut Command, fixture: &Path) {
+    if let Some(project) = parallel_checkout_root(fixture) {
+        command.current_dir(project);
+    }
+    // The official Node test runner sets this after applying fixture Env.
+    command.env("NODE_SKIP_FLAG_CHECK", "true");
+    // Node's common/tmpdir.js otherwise defaults every isolated fixture to
+    // the same `.tmp.0` path. Parallel workers then delete and recreate one
+    // another's files, making the recursive inventory nondeterministic.
+    let mut hasher = DefaultHasher::new();
+    fixture.hash(&mut hasher);
+    command.env(
+        "TEST_SERIAL_ID",
+        format!("{}-{:x}", std::process::id(), hasher.finish()),
+    );
 }
 
 /// Capture a raw local process using the same deadline and output path as workers.
@@ -282,6 +205,17 @@ pub fn observe_command(command: Command, timeout: Duration) -> Result<CaseObserv
     observe_process_in(command, timeout, &directory, None)
 }
 
+#[cfg(unix)]
+fn exit_signal(status: &std::process::ExitStatus) -> Option<i32> {
+    use std::os::unix::process::ExitStatusExt;
+    status.signal()
+}
+
+#[cfg(not(unix))]
+fn exit_signal(_status: &std::process::ExitStatus) -> Option<i32> {
+    None
+}
+
 fn observe_process_in(
     mut command: Command,
     timeout: Duration,
@@ -290,15 +224,7 @@ fn observe_process_in(
 ) -> Result<CaseObservation, String> {
     #[cfg(target_os = "linux")]
     enable_child_subreaper()?; // AUDIT(TOD-2545 #60) open work order (do it, then delete this comment; never delete it unfixed): express this timeout and kill path through the one shared bounded-run primitive (argv, timeout, stderr to status plus output) used by all five runners.
-    let stdout = directory.path().join("stdout");
-    let stderr = directory.path().join("stderr");
-    command
-        .stdout(Stdio::from(
-            fs::File::create(&stdout).map_err(|error| error.to_string())?,
-        ))
-        .stderr(Stdio::from(
-            fs::File::create(&stderr).map_err(|error| error.to_string())?,
-        ));
+    redirect_output(&mut command, directory)?;
     let case_id = format!(
         "{}-{}",
         std::process::id(),
@@ -308,35 +234,12 @@ fn observe_process_in(
     if let Some(result_path) = result_path {
         command.env(CASE_RESULT_ENV, result_path);
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        unsafe {
-            command.pre_exec(|| {
-                if libc::setpgid(0, 0) != 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-    }
+    own_process_group(&mut command);
     let mut child = command
         .spawn()
         .map_err(|error| format!("spawn observed process: {error}"))?;
-    let started = Instant::now();
-    let deadline = started + timeout;
     let mut usage = None;
-    let waited = loop {
-        match try_wait(&mut child, &mut usage) {
-            Ok(Some(status)) => break Ok(Some(status)),
-            Ok(None) if Instant::now() < deadline => {
-                std::thread::sleep(POLL_INTERVAL);
-            }
-            Ok(None) => break Ok(None),
-            Err(error) => break Err(error),
-        }
-    };
-    let wall = started.elapsed();
+    let (waited, wall) = wait_for_deadline(&mut child, timeout, &mut usage);
     let timed_out = matches!(waited, Ok(None));
     // A fixture may leave child processes running even when its worker exits
     // normally or fails early. The case owns the entire process group, so
@@ -345,226 +248,108 @@ fn observe_process_in(
     unsafe {
         libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL);
     }
-    let status = match waited {
-        Ok(Some(status)) => status,
-        pending => {
-            #[cfg(not(unix))]
-            let _ = child.kill();
-            let status = wait(&mut child, &mut usage).map_err(|error| error.to_string())?;
-            pending.map_err(|error| format!("wait for Node worker: {error}"))?;
-            status
-        }
-    };
+    let status = settle_status(&mut child, waited, &mut usage)?;
     #[cfg(target_os = "linux")]
     reap_process_group(child.id() as libc::pid_t)?;
     #[cfg(target_os = "linux")]
     terminate_case_descendants(&case_id);
-    #[cfg(unix)]
-    let signal = {
-        use std::os::unix::process::ExitStatusExt;
-        status.signal()
-    };
-    #[cfg(not(unix))]
-    let signal = None;
+    collect_observation(directory, result_path, &status, timed_out, usage, wall)
+}
+
+/// Start the child in its own process group so the case can close every descendant.
+#[cfg(unix)]
+fn own_process_group(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setpgid(0, 0) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+}
+
+#[cfg(not(unix))]
+fn own_process_group(_command: &mut Command) {}
+
+/// Send the child's stdout and stderr to files in the case directory.
+fn redirect_output(command: &mut Command, directory: &tempfile::TempDir) -> Result<(), String> {
+    let stdout = directory.path().join("stdout");
+    let stderr = directory.path().join("stderr");
+    command
+        .stdout(Stdio::from(
+            fs::File::create(&stdout).map_err(|error| error.to_string())?,
+        ))
+        .stderr(Stdio::from(
+            fs::File::create(&stderr).map_err(|error| error.to_string())?,
+        ));
+    Ok(())
+}
+
+/// Read the case's result and captured output after its process group is closed.
+fn collect_observation(
+    directory: &tempfile::TempDir,
+    result_path: Option<&Path>,
+    status: &std::process::ExitStatus,
+    timed_out: bool,
+    usage: Option<ResourceUsage>,
+    wall: Duration,
+) -> Result<CaseObservation, String> {
     Ok(CaseObservation {
         exit_code: status.code(),
-        signal,
+        signal: exit_signal(status),
         timed_out,
         worker: result_path
             .and_then(|path| fs::read(path).ok())
             .and_then(|bytes| serde_json::from_slice(&bytes).ok()),
-        stdout: fs::read(stdout).map_err(|error| format!("read worker stdout: {error}"))?,
-        stderr: fs::read(stderr).map_err(|error| format!("read worker stderr: {error}"))?,
+        stdout: fs::read(directory.path().join("stdout"))
+            .map_err(|error| format!("read worker stdout: {error}"))?,
+        stderr: fs::read(directory.path().join("stderr"))
+            .map_err(|error| format!("read worker stderr: {error}"))?,
         usage,
         wall,
     })
 }
 
-/// `wait4` reports the reaped child's resource usage; Linux counts `ru_maxrss` in KiB.
-#[cfg(target_os = "linux")]
-const MAXRSS_UNIT_BYTES: u64 = 1024;
-/// `timeval` counts microseconds.
-#[cfg(target_os = "linux")]
-const NANOS_PER_MICRO: u32 = 1_000;
-
-/// Reap `child` if it has exited, recording its peak RSS.
-#[cfg(target_os = "linux")]
-fn try_wait(
+/// Poll `child` until it exits or `timeout` elapses; returns the outcome and elapsed time.
+fn wait_for_deadline(
     child: &mut std::process::Child,
+    timeout: Duration,
     usage: &mut Option<ResourceUsage>,
-) -> std::io::Result<Option<std::process::ExitStatus>> {
-    reap(child, libc::WNOHANG, usage)
+) -> (std::io::Result<Option<std::process::ExitStatus>>, Duration) {
+    let started = Instant::now();
+    let deadline = started + timeout;
+    let waited = loop {
+        match try_wait(child, usage) {
+            Ok(Some(status)) => break Ok(Some(status)),
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(POLL_INTERVAL);
+            }
+            Ok(None) => break Ok(None),
+            Err(error) => break Err(error),
+        }
+    };
+    (waited, started.elapsed())
 }
 
-/// Reap `child`, blocking until it exits, recording its peak RSS.
-#[cfg(target_os = "linux")]
-fn wait(
+/// Return the exit status of a timed-out or exited child, blocking for it when still pending.
+fn settle_status(
     child: &mut std::process::Child,
+    waited: std::io::Result<Option<std::process::ExitStatus>>,
     usage: &mut Option<ResourceUsage>,
-) -> std::io::Result<std::process::ExitStatus> {
-    loop {
-        if let Some(status) = reap(child, 0, usage)? {
-            return Ok(status);
+) -> Result<std::process::ExitStatus, String> {
+    match waited {
+        Ok(Some(status)) => Ok(status),
+        pending => {
+            #[cfg(not(unix))]
+            let _ = child.kill();
+            let status = wait(child, usage).map_err(|error| error.to_string())?;
+            pending.map_err(|error| format!("wait for Node worker: {error}"))?;
+            Ok(status)
         }
     }
 }
-
-#[cfg(target_os = "linux")]
-fn reap(
-    child: &mut std::process::Child,
-    options: libc::c_int,
-    observed: &mut Option<ResourceUsage>,
-) -> std::io::Result<Option<std::process::ExitStatus>> {
-    use std::os::unix::process::ExitStatusExt;
-    let mut status = 0;
-    // SAFETY: zeroed rusage is a valid output buffer for wait4.
-    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
-    // SAFETY: `child` is this process's unreaped child.
-    let pid = unsafe { libc::wait4(child.id() as libc::pid_t, &mut status, options, &mut usage) };
-    match pid {
-        0 => Ok(None),
-        pid if pid < 0 => Err(std::io::Error::last_os_error()),
-        _ => {
-            let time = |time: libc::timeval| {
-                Duration::new(time.tv_sec as u64, (time.tv_usec as u32) * NANOS_PER_MICRO)
-            };
-            *observed = u64::try_from(usage.ru_maxrss)
-                .ok()
-                .map(|kib| ResourceUsage {
-                    peak_rss_bytes: kib * MAXRSS_UNIT_BYTES,
-                    cpu: time(usage.ru_utime) + time(usage.ru_stime),
-                });
-            Ok(Some(std::process::ExitStatus::from_raw(status)))
-        }
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn try_wait(
-    child: &mut std::process::Child,
-    _: &mut Option<ResourceUsage>,
-) -> std::io::Result<Option<std::process::ExitStatus>> {
-    child.try_wait()
-}
-
-#[cfg(not(target_os = "linux"))]
-fn wait(
-    child: &mut std::process::Child,
-    _: &mut Option<ResourceUsage>,
-) -> std::io::Result<std::process::ExitStatus> {
-    child.wait()
-}
-
-// Containers may have a PID 1 that does not reap orphaned fixture children.
-// Adopt those children here so each case can reap its own process group.
-#[cfg(target_os = "linux")]
-fn enable_child_subreaper() -> Result<(), String> {
-    static SETUP: std::sync::OnceLock<Result<(), i32>> = std::sync::OnceLock::new();
-    SETUP
-        .get_or_init(|| {
-            if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) } == 0 {
-                Ok(())
-            } else {
-                Err(std::io::Error::last_os_error()
-                    .raw_os_error()
-                    .unwrap_or(libc::EINVAL))
-            }
-        })
-        .map_err(|code| {
-            format!(
-                "enable fixture child reaping: {}",
-                std::io::Error::from_raw_os_error(code)
-            )
-        })
-}
-
-#[cfg(target_os = "linux")]
-fn reap_process_group(group: libc::pid_t) -> Result<(), String> {
-    loop {
-        if unsafe { libc::waitpid(-group, std::ptr::null_mut(), 0) } >= 0 {
-            continue;
-        }
-        let error = std::io::Error::last_os_error();
-        match error.raw_os_error() {
-            Some(libc::ECHILD) => return Ok(()),
-            Some(libc::EINTR) => continue,
-            _ => return Err(format!("reap fixture process group: {error}")),
-        }
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn terminate_case_descendants(case_id: &str) {
-    let marker = format!("{CASE_ID_ENV}={case_id}");
-    if let Ok(entries) = fs::read_dir("/proc") {
-        for entry in entries.flatten() {
-            let Some(pid) = entry
-                .file_name()
-                .to_str()
-                .and_then(|name| name.parse::<libc::pid_t>().ok())
-            else {
-                continue;
-            };
-            let matches = fs::read(entry.path().join("environ")).is_ok_and(|contents| {
-                contents
-                    .split(|byte| *byte == 0)
-                    .any(|value| value == marker.as_bytes())
-            });
-            if matches {
-                unsafe {
-                    libc::kill(pid, libc::SIGKILL);
-                }
-            }
-        }
-    }
-}
-
-#[cfg(target_os = "linux")]
-pub fn cleanup_adopted_children() {
-    use std::time::Instant;
-
-    let deadline = Instant::now() + Duration::from_secs(2);
-    loop {
-        let task_root = format!("/proc/{}/task", std::process::id());
-        let mut children = Vec::new();
-        if let Ok(tasks) = fs::read_dir(task_root) {
-            for task in tasks.flatten() {
-                let path = task.path().join("children");
-                if let Ok(contents) = fs::read_to_string(path) {
-                    children.extend(
-                        contents
-                            .split_whitespace()
-                            .filter_map(|pid| pid.parse::<libc::pid_t>().ok()),
-                    );
-                }
-            }
-        }
-        children.sort_unstable();
-        children.dedup();
-        if children.is_empty() {
-            return;
-        }
-        for child in children {
-            unsafe {
-                libc::kill(child, libc::SIGKILL);
-            }
-        }
-        loop {
-            let waited = unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG) };
-            if waited > 0 {
-                continue;
-            }
-            break;
-        }
-        if Instant::now() >= deadline {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-pub fn cleanup_adopted_children() {}
 
 #[cfg(all(test, unix))]
 #[path = "case_process/tests.rs"]

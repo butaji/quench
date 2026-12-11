@@ -1,5 +1,5 @@
 //! Calls: the row's call site decoded to a callee, Math and builtin calls, and number methods.
-use super::super::kinds::{Val, RANK_INT32, RANK_NUMBER};
+use super::super::kinds::{RANK_INT32, RANK_NUMBER, Val};
 use super::super::lower::Edge;
 use super::super::{builtins, kinds, ops};
 use super::{Emitter, Held};
@@ -172,7 +172,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
         match self.after(call.pc)?.get(usize::from(call.result)) {
             Some(Val::Int(unit)) if unit.min == unit.max => Ok(Held::Number(
-                code::constant(self.b, types::I32, i64::from(unit.min)),
+                code::constant(self.b, types::I32, unit.min),
                 RANK_INT32,
             )),
             kind => self.text_unit(state, receiver, call.window, kind),
@@ -375,7 +375,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                     let register = window.base + at;
                     let kind = kinds::register(state, register)?;
                     // An object's Number is its `valueOf`'s answer, called with it as `this` (`ops::to_number`).
-                    let held = match kind.clone() {
+                    let held = match kind {
                         Val::Object(class) => {
                             let function = ops::value_of(
                                 self.module.program,

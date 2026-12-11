@@ -53,10 +53,7 @@ impl Chain {
         let mut bound = WORD_MAGNITUDE;
         let mut pair = (Part::Const(1), Part::Const(0));
         for link in links {
-            let Some((operand, magnitude)) = self.operand(link, scalars, scratch, len, iotas, x)
-            else {
-                return None;
-            };
+            let (operand, magnitude) = self.operand(link, scalars, scratch, len, iotas, x)?;
             pair = compose_link(link, operand, pair, (&mut *a_column, &mut *b_column), x)?;
             bound = if matches!(link.code, Code::Multiply) {
                 bound * magnitude
@@ -223,10 +220,10 @@ fn sequence<const WRITE: bool>(
     out: &mut [f64],
     unsigned: bool,
 ) -> i32 {
-    for k in 0..len {
+    for (k, slot) in out.iter_mut().enumerate().take(len) {
         value = last(value.wrapping_mul(a(k)).wrapping_add(b(k)), k);
         if WRITE {
-            out[k] = word_number(value, unsigned);
+            *slot = word_number(value, unsigned);
         }
     }
     value

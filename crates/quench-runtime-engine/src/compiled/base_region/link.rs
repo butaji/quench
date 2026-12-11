@@ -192,7 +192,7 @@ pub(crate) fn leave_chain(
     let rows: Vec<Placed> = chain
         .iter()
         .map(|(stencil, hole)| Placed {
-            stencil: *stencil,
+            stencil,
             hole,
             taken: None,
             cold: false,

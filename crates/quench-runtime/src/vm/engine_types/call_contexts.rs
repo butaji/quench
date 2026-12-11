@@ -204,6 +204,9 @@ pub struct LaneWalks {
     /// The instance environment the run's Wasm bindings last read and its dense slot storage
     /// (`wasm_instance_slot`), found this run as `frame_storage` is.
     pub instance_slots: (Value, *const usize),
+    /// The last outer capture a store wrote through (`outer_capture_store`): the slots of a
+    /// function environment that admits every direct store, whose barrier the store took once.
+    pub outer_store: OuterWalk,
 }
 
 /// The Wasm table and signature state a lane run found for its running instance.
@@ -266,8 +269,7 @@ impl CallerView for WindowScope {
     }
 
     fn held_bindings(&self) -> &[(Atom, Value)] {
-        self.record_bindings()
-            .map_or(&[], |bindings| bindings.as_slice())
+        self.record_bindings().unwrap_or(&[])
     }
 
     fn scope_chain<'a>(&'a self, _entered: &'a [Value]) -> &'a [Value] {
@@ -277,7 +279,6 @@ impl CallerView for WindowScope {
 
 impl NativeRoots {
     #[inline]
-
     pub fn new() -> Box<Self> {
         // Zeroed words, not `Value::UNDEFINED`, in a mapping of their own: untouched zero pages,
         // so the buffer costs memory only as deep as roots are ever pushed. (A zeroed allocation
@@ -308,10 +309,18 @@ impl WindowScope {
     /// The dynamic bindings the activation's record holds, until a closure's environment takes
     /// them over (`captured`); none for an activation without a record.
     #[inline]
-    pub fn record_bindings(&self) -> Option<&mut Vec<(Atom, Value)>> {
+    pub fn record_bindings_mut(&mut self) -> Option<&mut Vec<(Atom, Value)>> {
         // SAFETY: the record is the running activation's own, which nothing else accesses.
         (!self.captured && !self.record.is_null())
             .then(|| unsafe { (*self.record).dynamic_bindings_mut() })
+    }
+
+    /// `record_bindings_mut`, read only.
+    #[inline]
+    pub fn record_bindings(&self) -> Option<&[(Atom, Value)]> {
+        // SAFETY: as `record_bindings_mut`.
+        (!self.captured && !self.record.is_null())
+            .then(|| unsafe { (*self.record).dynamic_bindings() })
     }
 
     /// The window's locals.
@@ -336,7 +345,6 @@ impl WindowScope {
     }
 
     #[inline]
-
     pub fn set_register(&self, register: u16, value: Value) {
         self.registers.set(register, value);
     }
@@ -383,7 +391,6 @@ unsafe impl Send for NativeRoots {}
 
 impl InstructionField {
     #[inline]
-
     pub const fn accumulator(self) -> u8 {
         match self {
             Self::A => ACC_A,

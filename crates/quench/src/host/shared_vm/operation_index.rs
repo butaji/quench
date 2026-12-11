@@ -2,8 +2,8 @@
 //! bit set of operations that run beside activations, and name-to-identity resolution.
 
 use super::catalog::OPERATION_DESCRIPTORS;
-use quench_runtime::property_names::same_text;
 use quench_runtime::HostFunctionId;
+use quench_runtime::property_names::same_text;
 
 const ABI_HASH_OFFSET: u64 = 0xcbf29ce484222325;
 const ABI_HASH_PRIME: u64 = 0x100000001b3;

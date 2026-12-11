@@ -5,14 +5,12 @@ use super::*;
 use crate::vm::engine_types::OperandKinds;
 
 impl Vm {
-    /// The data element an array holds at `index` (present, not a hole), which a read takes with no
-    /// guest code and no allocation. Accessor indices are stored as holes, so a present dense element is
-    /// a data property. `None` leaves the read to the general path.
+    /// The data element an object's indexed store holds at `index` (present, not a hole), which a
+    /// read takes with no guest code and no allocation. Accessor indices are stored as holes, so a
+    /// present dense element is a data property. `None` leaves the read to the general path.
     #[inline(always)]
     pub(in crate::vm) fn dense_element(&self, object: Value, index: usize) -> Option<Value> {
-        let array = self.heap.array(object)?;
-        let slot = index.checked_sub(array.origin())?;
-        array.element_at(slot).filter(|value| !value.is_deleted())
+        self.heap.indexed_present_element(object, index)
     }
 
     /// `element_read_fast` with the element kind it read (`DENSE` or `TYPED`), for the site's feedback.
@@ -37,6 +35,7 @@ impl Vm {
         key: Value,
         index: usize,
     ) -> Option<Result<Value, JsError>> {
+        // An exotic object's own indexed store stays empty, so a present element answers first.
         if let Some(value) = self.dense_element(object, index) {
             return Some(Ok(value));
         }
@@ -52,12 +51,12 @@ impl Vm {
         if let Some(unit) = self.string_index_value(object, index) {
             return Some(Ok(unit));
         }
-        self.indexed_array_entry_get(p, object, index)
+        self.indexed_entry_get(p, object, index)
     }
 
-    /// `get_index` of an array at an index held as an accessor descriptor or a sparse element;
+    /// `get_index` of an object at an index held as an accessor descriptor or a sparse element;
     /// `None` for any other read.
-    fn indexed_array_entry_get(
+    fn indexed_entry_get(
         &mut self,
         p: &ResidualProgram,
         object: Value,
@@ -68,15 +67,10 @@ impl Vm {
         {
             return Some(self.get_property(p, object, atom));
         }
-        if self.heap.array(object).is_some()
-            && let Some(value) = self
-                .heap
-                .sparse_get(object, index)
-                .filter(|value| !value.is_deleted())
-        {
-            return Some(Ok(value));
-        }
-        None
+        self.heap
+            .sparse_get(object, index)
+            .filter(|value| !value.is_deleted())
+            .map(Ok)
     }
 
     /// `get_index` of a Proxy: its trap called with the key as a string; `None` for any other base.

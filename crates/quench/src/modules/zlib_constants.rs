@@ -272,7 +272,7 @@ fn vernum(version: &str) -> f64 {
 pub(crate) fn constants(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     const CACHE_KEY: &str = "\0builtin:zlib/constants";
     let shared = node_state(context);
-    if let Some(value) = shared.borrow().builtin_cache.get(CACHE_KEY).copied() {
+    if let Some(value) = shared.borrow().apis.builtin_cache.get(CACHE_KEY).copied() {
         return Ok(value);
     }
     let object = context.object_rooted()?;
@@ -289,6 +289,7 @@ pub(crate) fn constants(context: &mut NativeContext<'_>) -> Result<RootId, Roote
     let retained = context.retain(object)?;
     shared
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(CACHE_KEY.to_owned(), retained);
     Ok(object)

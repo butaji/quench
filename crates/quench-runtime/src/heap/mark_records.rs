@@ -148,7 +148,7 @@ impl Heap {
         ephemeron_tail!(self, ctx, value, Some(cell));
     }
 
-    /// Traces the parts of a small string and counts them when the string survives.
+    /// Traces the parts of a small string.
     #[inline(never)]
     pub(super) fn mark_small_string(&mut self, local: RecordId, work: &mut Vec<Value>) {
         if self.small_strings.mark(local) {

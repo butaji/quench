@@ -242,7 +242,7 @@ fn enter_generator_window(
     let entry = generator_entry(plan, unsafe { &*frame });
     // SAFETY: the record keeps the frame, and so its registers, until the activation ends; the
     // window, laid out above, moves the registers no more.
-    let (window, pc) = unsafe { ((&mut (*frame).registers).as_mut_ptr(), (*frame).pc) };
+    let (window, pc) = unsafe { ((*frame).registers.as_mut_ptr(), (*frame).pc) };
     push_generator_window(
         cx,
         vm,

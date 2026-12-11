@@ -212,12 +212,12 @@ fn run_interpreted_and_compiled(
 ) -> (Vm, Rc<RefCell<Vec<String>>>) {
     let expected = Rc::new(RefCell::new(Vec::new()));
     let mut interpreter = Vm::new(TestHost::writing_to(expected.clone()));
-    interpreter.execute(&program).unwrap();
+    interpreter.execute(program).unwrap();
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     vm.programs.enable_js_jit_diagnostics();
-    vm.execute(&program).unwrap();
+    vm.execute(program).unwrap();
     assert_eq!(*output.borrow(), *expected.borrow());
     (vm, expected)
 }
@@ -237,15 +237,14 @@ fn grow_past_collection_debt(
     seed: Value,
 ) -> Value {
     vm.heap.make_collection_due_after_growth_for_test();
-    let result = vm
-        .call_value(
-            &program,
-            function,
-            Value::UNDEFINED,
-            &[seed, seed, seed, Value::integer(6000)],
-        )
-        .unwrap();
-    result
+
+    vm.call_value(
+        program,
+        function,
+        Value::UNDEFINED,
+        &[seed, seed, seed, Value::integer(6000)],
+    )
+    .unwrap()
 }
 
 /// The program of the key-effects append growth test.
@@ -319,6 +318,5 @@ fn shared_osr_append_growth_preserves_key_effects_and_rejected_receivers() {
 }
 
 /// The program of the hole-filling append test.
-
 #[path = "osr_array_growth/fills_and_windows.rs"]
 mod fills_and_windows;

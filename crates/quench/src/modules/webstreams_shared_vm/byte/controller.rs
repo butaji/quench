@@ -138,7 +138,12 @@ pub(super) fn handle_queue_drain(c: &mut Context<'_>, controller: RootId) -> Don
 
 pub(super) fn call_pull_if_needed(c: &mut Context<'_>, controller: RootId) -> Done {
     let due = should_call_pull(c, controller)?;
-    super::super::readable::pull_when(c, controller, due, [Member::PullFulfilled, Member::PullRejected])
+    super::super::readable::pull_when(
+        c,
+        controller,
+        due,
+        [Member::PullFulfilled, Member::PullRejected],
+    )
 }
 
 /// The element size and constructor of the view a BYOB read fills.

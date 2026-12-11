@@ -27,9 +27,7 @@ for (const name of ['getDefaultHighWaterMark','setDefaultHighWaterMark']) {
     compare_node_stream_source(source);
 }
 
-#[test]
-fn console_write_error_policy_preserves_identity_and_guards_stream_errors() {
-    const SOURCE: &str = r#"
+const CONSOLE_WRITE_ERROR_POLICY_PRESERVES_IDENTITY_AND_GUARDS_STREAM_ERRORS_SOURCE: &str = r#"
 const {Console}=require('console'),EE=require('events');const result=[];
 const marker={},overflow=new RangeError('Maximum call stack size exceeded');
 for(const ignoreErrors of [undefined,true,false,0,null]){
@@ -46,14 +44,17 @@ asyncStream.write=function(text,callback){result.push(['write',text,this.listene
 new Console({stdout:asyncStream}).log('async');result.push(['after-log',asyncStream.listenerCount('error')]);
 setImmediate(()=>{console.log(JSON.stringify(result))});
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+
+#[test]
+fn console_write_error_policy_preserves_identity_and_guards_stream_errors() {
+    const SOURCE: &str =
+        CONSOLE_WRITE_ERROR_POLICY_PRESERVES_IDENTITY_AND_GUARDS_STREAM_ERRORS_SOURCE;
+    let observations = compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -84,25 +85,12 @@ for(const name of ['Readable','Writable','Duplex'])for(const emitClose of [true,
 console.log(JSON.stringify(result));
 })().catch(error=>{console.error(error);process.exitCode=1});
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(15)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(15),
+    );
 }
 
 #[test]

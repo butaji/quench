@@ -30,7 +30,7 @@ script_handler! {
             step_in_place_call_of(&mut Concrete::new(std::ptr::null()), &mut body, registers, identity, site, ())
         });
         let Some(value) = value.map(Value::from_bits) else {
-            requicken(ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>());
+            requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>());
             sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
         };
         if !returns {
@@ -150,7 +150,7 @@ script_handler! {
     pub(super) fn row_returning_field_first<LEAF: u8>(cx, r, ip, i, view) {
         // SAFETY: the context's program outlives the lane run.
         let handler = returning_field_first_kind::<LEAF>(unsafe { vm(cx) }, unsafe { &*(*cx).code }, i);
-        requicken(ip, handler);
+        requicken(cx, ip, handler);
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
@@ -180,7 +180,7 @@ script_handler! {
         // keeps the general cached read.
         let cell_receiver = unsafe { single_field_base_in_lane(cx, r, i.b) }
             .is_some_and(|object| object.direct_object_index().is_none());
-        let handler: Option<Handler> = match field_site_tier_in_lane(unsafe { vm(cx) }, code, i) {
+        let handler: Option<LaneRow> = match field_site_tier_in_lane(unsafe { vm(cx) }, code, i) {
             // A local base has no single-base kind (`is_single_field_base`).
             tier if tier != FieldSiteTier::Nested && !is_single_field_base(i.b) => {
                 Some(field_return_row::<LEAF>(RETURNING_FIELD))
@@ -197,7 +197,7 @@ script_handler! {
             FieldSiteTier::Own => None,
         };
         if let Some(handler) = handler {
-            requicken(ip, handler);
+            requicken(cx, ip, handler);
         }
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
@@ -208,7 +208,7 @@ script_handler! {
     /// or listed call) leaves the lane, its record resolving anew.
     pub(super) fn script_call_frame_miss<>(cx, r, ip, i, view) {
         let _ = (cx, r, view);
-        requicken(ip, script_call_handler(i.imm()));
+        requicken(cx, ip, script_call_handler(i.imm()));
         exit(ip)
     }
 }
@@ -218,12 +218,12 @@ script_handler! {
 /// its result register and carries the written value into that record.
 #[derive(Clone, Copy)]
 pub(crate) struct LaneHandler {
-    pub(super) handler: Handler,
+    pub(super) handler: LaneRow,
     pub(super) produces: bool,
 }
 
 impl LaneHandler {
-    pub(super) const fn producer(handler: Handler) -> Option<Self> {
+    pub(super) const fn producer(handler: LaneRow) -> Option<Self> {
         Some(Self {
             handler,
             produces: true,

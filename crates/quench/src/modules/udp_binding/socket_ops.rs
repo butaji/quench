@@ -16,6 +16,7 @@ fn connect(
     let shared = node_state(c);
     let result = shared
         .borrow_mut()
+        .modules
         .udp
         .endpoints
         .get_mut(&id)
@@ -47,6 +48,7 @@ fn name(
     let shared = node_state(c);
     let result = shared
         .borrow()
+        .modules
         .udp
         .endpoints
         .get(&id)
@@ -85,6 +87,7 @@ pub(crate) fn fd(c: &mut Context<'_>, r: RootId, _: &[RootId]) -> Result<RootId,
     let shared = node_state(c);
     let fd = shared
         .borrow()
+        .modules
         .udp
         .endpoints
         .get(&id)
@@ -99,7 +102,7 @@ pub(crate) fn reference(
     let id = id(c, r)?;
     let shared = node_state(c);
     let mut state = shared.borrow_mut();
-    if let Some(socket) = state.udp.endpoints.get_mut(&id) {
+    if let Some(socket) = state.modules.udp.endpoints.get_mut(&id) {
         socket.io.referenced = referenced;
     } else {
         crate::modules::net_shared_vm::udp_close_reference(&mut state.tcp, id, referenced);
@@ -111,6 +114,7 @@ pub(crate) fn has_ref(c: &mut Context<'_>, r: RootId) -> Result<RootId, RootedEr
     let shared = node_state(c);
     let state = shared.borrow();
     let referenced = state
+        .modules
         .udp
         .endpoints
         .get(&id)
@@ -128,15 +132,17 @@ pub(crate) fn recv_start(
     let shared = node_state(c);
     let result = shared
         .borrow_mut()
+        .modules
         .udp
         .endpoints
         .get_mut(&id)
         .ok_or_else(|| std::io::Error::from_raw_os_error(libc::EBADF))
         .and_then(|s| s.io.recv_start());
-    if result.is_ok() && shared.borrow().udp.endpoints[&id].reader.is_none() {
+    if result.is_ok() && shared.borrow().modules.udp.endpoints[&id].reader.is_none() {
         let root = c.retain(r)?;
         shared
             .borrow_mut()
+            .modules
             .udp
             .endpoints
             .get_mut(&id)
@@ -152,7 +158,7 @@ pub(crate) fn recv_stop(
 ) -> Result<RootId, RootedError> {
     let id = id(c, r)?;
     let shared = node_state(c);
-    let root = if let Some(s) = shared.borrow_mut().udp.endpoints.get_mut(&id) {
+    let root = if let Some(s) = shared.borrow_mut().modules.udp.endpoints.get_mut(&id) {
         s.io.recv_stop();
         s.reader.take()
     } else {
@@ -167,7 +173,7 @@ fn queue(c: &mut Context<'_>, r: RootId, size: bool) -> Result<RootId, RootedErr
     let id = id(c, r)?;
     let shared = node_state(c);
     let state = shared.borrow();
-    let Some(s) = state.udp.endpoints.get(&id) else {
+    let Some(s) = state.modules.udp.endpoints.get(&id) else {
         return Ok(c.number(-f64::from(libc::EBADF)));
     };
     let value = if size {
@@ -201,6 +207,7 @@ pub(crate) fn disconnect(
     let shared = node_state(c);
     let result = shared
         .borrow()
+        .modules
         .udp
         .endpoints
         .get(&id)
@@ -219,9 +226,21 @@ pub(crate) fn open(
     let fd = uint32_value(c, args.first().copied().unwrap_or(missing))? as i32;
     let shared = node_state(c);
     let mut state = shared.borrow_mut();
+    let result = open_endpoint(&mut state, id, fd);
+    drop(state);
+    Ok(status(c, result))
+}
+
+/// Opens the endpoint `id` on `fd`: refused while another endpoint on `fd` is active, sharing the
+/// descriptor of an idle endpoint on `fd` when there is one.
+fn open_endpoint(
+    state: &mut crate::host::SharedNodeState,
+    id: u64,
+    fd: i32,
+) -> std::io::Result<()> {
     let mut duplicate = None;
     let mut active = false;
-    for (owner_id, socket) in &state.udp.endpoints {
+    for (owner_id, socket) in &state.modules.udp.endpoints {
         if *owner_id != id && socket.io.fd() == fd {
             if socket.io.receiving || !socket.io.pending.is_empty() {
                 active = true;
@@ -230,10 +249,11 @@ pub(crate) fn open(
             duplicate = socket.io.descriptor();
         }
     }
-    let result = if active {
+    if active {
         Err(std::io::Error::from_raw_os_error(libc::EEXIST))
     } else {
         state
+            .modules
             .udp
             .endpoints
             .get_mut(&id)
@@ -245,7 +265,5 @@ pub(crate) fn open(
                     socket.io.open(fd)
                 }
             })
-    };
-    drop(state);
-    Ok(status(c, result))
+    }
 }

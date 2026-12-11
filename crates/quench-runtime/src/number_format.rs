@@ -466,7 +466,7 @@ fn put_leading_zeros_fraction(
 
 /// `Number.prototype.toPrecision(digits)` of a finite `number` with 1 <= `digits` <= 100: writes the text into `out`, returns its length.
 pub(crate) fn precision(number: f64, digits: usize, out: &mut [u8; FORMAT_BYTES]) -> usize {
-    let digits = digits.max(1).min(MAX_PRECISION);
+    let digits = digits.clamp(1, MAX_PRECISION);
     let mut writer = Writer::new(out);
     let bits = number.to_bits();
     let magnitude = bits & !SIGN_MASK;

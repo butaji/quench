@@ -166,6 +166,47 @@ impl TypedViewTable {
     }
 }
 
+// The shared layout numbers (`staged::layout_offsets`) are this build's own.
+const _: () = assert!(L::NATIVE_TYPED_ARRAY_LAYOUT.entry_size == std::mem::size_of::<usize>());
+const _: () = assert!(L::NATIVE_TYPED_ARRAY_LAYOUT.page_shift == PAGE_SHIFT);
+const _: () = assert!(L::NATIVE_TYPED_ARRAY_LAYOUT.page_mask == PAGE_ENTRIES - 1);
+const _: () = assert!(
+    L::NATIVE_TYPED_ARRAY_LAYOUT.kind_offset
+        == super::cell::NATIVE_VIEW_OFFSET
+            + std::mem::offset_of!(NativeView, head)
+            + std::mem::offset_of!(NativeViewHead, kind)
+);
+const _: () = assert!(
+    L::NATIVE_TYPED_ARRAY_LAYOUT.detached_offset
+        == super::cell::NATIVE_VIEW_OFFSET
+            + std::mem::offset_of!(NativeView, head)
+            + std::mem::offset_of!(NativeViewHead, detached)
+);
+const _: () = assert!(
+    L::NATIVE_TYPED_ARRAY_LAYOUT.unshared_offset
+        == super::cell::NATIVE_VIEW_OFFSET
+            + std::mem::offset_of!(NativeView, head)
+            + std::mem::offset_of!(NativeViewHead, unshared)
+);
+const _: () = assert!(
+    L::NATIVE_TYPED_ARRAY_LAYOUT.data_offset
+        == super::cell::NATIVE_VIEW_OFFSET
+            + std::mem::offset_of!(NativeView, head)
+            + std::mem::offset_of!(NativeViewHead, data)
+);
+const _: () = assert!(
+    L::NATIVE_TYPED_ARRAY_LAYOUT.length_offset
+        == super::cell::NATIVE_VIEW_OFFSET
+            + std::mem::offset_of!(NativeView, head)
+            + std::mem::offset_of!(NativeViewHead, length)
+);
+const _: () = assert!(
+    L::NATIVE_TYPED_ARRAY_LAYOUT.stamp_offset
+        == super::cell::NATIVE_VIEW_OFFSET
+            + std::mem::offset_of!(NativeView, head)
+            + std::mem::offset_of!(NativeViewHead, stamp)
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,44 +288,3 @@ mod tests {
         assert_eq!(view.detached, 1);
     }
 }
-
-// The shared layout numbers (`staged::layout_offsets`) are this build's own.
-const _: () = assert!(L::NATIVE_TYPED_ARRAY_LAYOUT.entry_size == std::mem::size_of::<usize>());
-const _: () = assert!(L::NATIVE_TYPED_ARRAY_LAYOUT.page_shift == PAGE_SHIFT);
-const _: () = assert!(L::NATIVE_TYPED_ARRAY_LAYOUT.page_mask == PAGE_ENTRIES - 1);
-const _: () = assert!(
-    L::NATIVE_TYPED_ARRAY_LAYOUT.kind_offset
-        == super::cell::NATIVE_VIEW_OFFSET
-            + std::mem::offset_of!(NativeView, head)
-            + std::mem::offset_of!(NativeViewHead, kind)
-);
-const _: () = assert!(
-    L::NATIVE_TYPED_ARRAY_LAYOUT.detached_offset
-        == super::cell::NATIVE_VIEW_OFFSET
-            + std::mem::offset_of!(NativeView, head)
-            + std::mem::offset_of!(NativeViewHead, detached)
-);
-const _: () = assert!(
-    L::NATIVE_TYPED_ARRAY_LAYOUT.unshared_offset
-        == super::cell::NATIVE_VIEW_OFFSET
-            + std::mem::offset_of!(NativeView, head)
-            + std::mem::offset_of!(NativeViewHead, unshared)
-);
-const _: () = assert!(
-    L::NATIVE_TYPED_ARRAY_LAYOUT.data_offset
-        == super::cell::NATIVE_VIEW_OFFSET
-            + std::mem::offset_of!(NativeView, head)
-            + std::mem::offset_of!(NativeViewHead, data)
-);
-const _: () = assert!(
-    L::NATIVE_TYPED_ARRAY_LAYOUT.length_offset
-        == super::cell::NATIVE_VIEW_OFFSET
-            + std::mem::offset_of!(NativeView, head)
-            + std::mem::offset_of!(NativeViewHead, length)
-);
-const _: () = assert!(
-    L::NATIVE_TYPED_ARRAY_LAYOUT.stamp_offset
-        == super::cell::NATIVE_VIEW_OFFSET
-            + std::mem::offset_of!(NativeView, head)
-            + std::mem::offset_of!(NativeViewHead, stamp)
-);

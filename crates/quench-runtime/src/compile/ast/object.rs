@@ -2,6 +2,8 @@ use super::*;
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 
+mod prototype;
+
 /// The most data properties one `MakeObjectLiteral` window of registers holds; a longer
 /// literal defines its fields one by one, so its registers stay within the encoded domain.
 const OBJECT_LITERAL_WINDOW_MAX: usize = SET_THIS_REGISTER as usize / 4;
@@ -24,6 +26,27 @@ impl FunctionCompiler<'_, '_> {
         // A literal led by `__proto__: value` starts as an object of that prototype
         // (`object_literal_create`): its new object is unobservable before the value is.
         let leading_prototype = self.start_literal(dst, value);
+        let super_atom = self.object_home(dst, value);
+        // Each property's temporaries are dead once it is defined on `dst`.
+        let temporaries = self.regs.next_reg;
+        for property in &value.properties[usize::from(leading_prototype)..] {
+            self.regs.next_reg = temporaries;
+            match property {
+                ObjectPropertyKind::ObjectProperty(property) => {
+                    self.define_literal_property(dst, property, super_atom);
+                }
+                ObjectPropertyKind::SpreadProperty(spread) => {
+                    self.object_spread(dst, &spread.argument);
+                }
+            }
+        }
+        self.regs.next_reg = temporaries;
+        dst
+    }
+
+    /// The hidden local holding a literal's home object, when one of its methods or accessors
+    /// needs `super`; it stores the literal `dst` there.
+    fn object_home(&mut self, dst: Register, value: &ObjectExpression<'_>) -> Option<Atom> {
         let super_atom = value
             .properties
             .iter()
@@ -37,25 +60,11 @@ impl FunctionCompiler<'_, '_> {
             // whose methods cannot reference it shares the binding, rather than cloning the
             // environment, which every later closure of the scope would then capture.
             if Self::object_methods_may_reference_super(value) {
-                self.clone_environment_slots(vec![self.local_slots[&super_atom]]);
+                self.clone_environment_slots(vec![self.regs.local_slots[&super_atom]]);
             }
             self.store_atom(super_atom, dst);
         }
-        // Each property's temporaries are dead once it is defined on `dst`.
-        let temporaries = self.next_reg;
-        for property in &value.properties[usize::from(leading_prototype)..] {
-            self.next_reg = temporaries;
-            match property {
-                ObjectPropertyKind::ObjectProperty(property) => {
-                    self.define_literal_property(dst, property, super_atom);
-                }
-                ObjectPropertyKind::SpreadProperty(spread) => {
-                    self.object_spread(dst, &spread.argument);
-                }
-            }
-        }
-        self.next_reg = temporaries;
-        dst
+        super_atom
     }
 
     /// A literal of two plain data fields with distinct static keys: `MakeObject2` defines both at once.
@@ -68,7 +77,7 @@ impl FunctionCompiler<'_, '_> {
             return false;
         };
         let (Some(first_key), Some(second_key)) =
-            (Self::static_key(&first.key), Self::static_key(&second.key))
+            (Self::named_static_key(&first.key), Self::named_static_key(&second.key))
         else {
             return false;
         };
@@ -117,12 +126,12 @@ impl FunctionCompiler<'_, '_> {
             let count = properties.len() as u16;
             let value_registers = (0..count).map(|_| self.reg()).collect::<Vec<_>>();
             // Each value's temporaries are dead once it moves into its register.
-            let temporaries = self.next_reg;
+            let temporaries = self.regs.next_reg;
             for ((property, _), destination) in properties.into_iter().zip(value_registers.iter()) {
-                self.next_reg = temporaries;
+                self.regs.next_reg = temporaries;
                 self.expression_into(&property.value, *destination);
             }
-            self.next_reg = temporaries;
+            self.regs.next_reg = temporaries;
             self.emit(Op::MakeObjectLiteral, dst, value_registers[0], count, site);
             return true;
         }
@@ -344,6 +353,12 @@ impl FunctionCompiler<'_, '_> {
         }
     }
 
+    /// The static key of a literal field that is a name, not an array index: an index key is
+    /// an element of the object's indexed store, which the per-property define path writes.
+    fn named_static_key<'c>(key: &'c PropertyKey<'c>) -> Option<&'c str> {
+        Self::static_key(key).filter(|name| crate::vm::object_static::array_index(name).is_none())
+    }
+
     pub(super) fn static_object_data_properties<'property, 'ast>(
         value: &'property ObjectExpression<'ast>,
     ) -> Option<Vec<(&'property ObjectProperty<'ast>, &'property str)>> {
@@ -358,81 +373,11 @@ impl FunctionCompiler<'_, '_> {
                         && !Self::is_object_literal_prototype(property)
                         && !Self::anonymous_function_definition(&property.value) =>
                 {
-                    Some((&**property, Self::static_key(&property.key)?))
+                    Some((&**property, Self::named_static_key(&property.key)?))
                 }
                 _ => None,
             })
             .collect()
-    }
-
-    fn is_object_literal_prototype(property: &ObjectProperty<'_>) -> bool {
-        property.kind == PropertyKind::Init
-            && !property.method
-            && !property.computed
-            && !property.shorthand
-            && Self::static_key(&property.key) == Some("__proto__")
-    }
-
-    fn object_literal_create(&mut self, object: Register, prototype: Register) {
-        let callee = self.load_name("\0quench:object-literal-create");
-        let this = self.literal(Constant::Undefined);
-        let start = self.next_reg;
-        let slot = self.reg();
-        self.emit(Op::Move, slot, prototype, 0, 0);
-        self.emit(
-            Op::Call,
-            object,
-            callee,
-            this,
-            crate::bytecode::ImmediateLayout::call_immediate(start, 1, false, false),
-        );
-    }
-
-    fn object_literal_prototype(&mut self, object: Register, prototype: Register) {
-        let callee = self.load_name("\0quench:object-literal-prototype");
-        let this = self.literal(Constant::Undefined);
-        let start = self.next_reg;
-        for argument in [object, prototype] {
-            let slot = self.reg();
-            self.emit(Op::Move, slot, argument, 0, 0);
-        }
-        let result = self.reg();
-        self.emit(
-            Op::Call,
-            result,
-            callee,
-            this,
-            crate::bytecode::ImmediateLayout::call_immediate(start, 2, false, false),
-        );
-    }
-
-    /// Whether a method or accessor of `value` may read its home object: some `super`
-    /// within it, nested functions and classes included, or a direct `eval`, whose code
-    /// may name `super`.
-    fn object_methods_may_reference_super(value: &ObjectExpression<'_>) -> bool {
-        use oxc_ast_visit::{Visit, walk};
-        struct SuperFinder(bool);
-        impl<'a> Visit<'a> for SuperFinder {
-            fn visit_super(&mut self, _: &oxc_ast::ast::Super) {
-                self.0 = true;
-            }
-            fn visit_call_expression(&mut self, call: &oxc_ast::ast::CallExpression<'a>) {
-                if super::super::early::is_direct_eval_call(call) {
-                    self.0 = true;
-                } else {
-                    walk::walk_call_expression(self, call);
-                }
-            }
-        }
-        let mut finder = SuperFinder(false);
-        for property in &value.properties {
-            if let ObjectPropertyKind::ObjectProperty(property) = property
-                && (property.method || property.kind != PropertyKind::Init)
-            {
-                finder.visit_expression(&property.value);
-            }
-        }
-        finder.0
     }
 
     fn object_method(

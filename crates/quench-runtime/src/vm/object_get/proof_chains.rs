@@ -54,24 +54,6 @@ enum OwnSlot {
 }
 
 impl Vm {
-    /// Whether every object from `object` up its prototype chain is ordinary and no arguments
-    /// object, so an index key is a string key of its shape like any other.
-    pub(super) fn ordinary_index_chain(&self, object: Value) -> bool {
-        let mut current = object;
-        loop {
-            let Some(data) = self.heap.ordinary_object(current) else {
-                return false;
-            };
-            if data.is_arguments_object() || self.string_wrapper_primitive(current).is_some() {
-                return false;
-            }
-            current = data.proto();
-            if current.is_null() {
-                return true;
-            }
-        }
-    }
-
     /// The object a proved read of `key` starts from: an ordinary object for any key, and for
     /// a symbol any object but a Proxy, since exotic objects differ only on string keys (a
     /// typed array's, iterator's or collection's `@@iterator`). An array's reads walk unproved

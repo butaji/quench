@@ -21,13 +21,13 @@ use callee_frames::{fill_callee_window, running_instance_address};
 use js_imports::{js_import_entry, js_import_of};
 
 /// The known call's handler, for the shared handler table.
-pub(crate) const fn known_call_handler() -> Handler {
-    lane_call_known
+pub(crate) const fn known_call_handler() -> LaneRow {
+    lane_row!(lane_call_known)
 }
 
 /// The reference call's handler, for Wasm views.
-pub(crate) const fn reference_call_handler() -> Handler {
-    lane_call_wasm_reference
+pub(crate) const fn reference_call_handler() -> LaneRow {
+    lane_row!(lane_call_wasm_reference)
 }
 
 /// A Wasm call as the lane makes it: the context, the caller's registers and record, and its
@@ -319,7 +319,8 @@ impl WasmActivation for LaneCall<'_> {
 
     fn materialize_activations(&mut self) {
         let vm = unsafe { vm(self.cx) };
-        vm.materialize_lane_activations(self.cx);
+        // SAFETY: the lane context is live while its run materializes.
+        unsafe { vm.materialize_lane_activations(self.cx) };
     }
 
     fn grow_stack(&mut self, full: LaneStackFull, room: usize) {

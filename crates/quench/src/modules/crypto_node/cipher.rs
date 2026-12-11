@@ -1,8 +1,8 @@
 //! `Cipheriv` and `Decipheriv`, `getCiphers()` and `getCipherInfo()`.
 
 use super::errors::{self, CryptoError};
-use super::{attach, construct_if_called, with_variant, Class, Native};
-use crate::modules::js::{arg, put, Context, Outcome};
+use super::{Class, Native, attach, construct_if_called, with_variant};
+use crate::modules::js::{Context, Outcome, arg, put};
 use crate::modules::string_decoder_codec::{self as decoder, DecoderState, Layout};
 use foreign_types::ForeignTypeRef;
 use openssl::cipher::{Cipher, CipherRef};
@@ -315,30 +315,34 @@ pub(crate) fn set_aad(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Out
             CryptoError::MissingArgs("options.plaintextLength required for CCM mode with AAD"),
         ));
     }
-    let applied = state(c, this, |state| {
-        if !state.is_active() || !state.aead {
-            return false;
-        }
-        if state.mode == mode::CCM {
-            let length = plaintext_length.unwrap_or_default();
-            if length > state.max_message_size || (state.decrypt && !state.pass_tag()) {
-                return false;
-            }
-            if state
-                .active_mut()
-                .is_none_or(|context| context.set_data_len(length).is_err())
-            {
-                return false;
-            }
-        }
-        state
-            .active_mut()
-            .is_some_and(|context| context.cipher_update(&aad, None).is_ok())
-    })?;
+    let applied = state(c, this, |state| apply_aad(state, &aad, plaintext_length))?;
     if !applied {
         return Err(errors::throw(c, CryptoError::InvalidState(Some("setAAD"))));
     }
     Ok(this)
+}
+
+/// Feeds `aad` to an active AEAD cipher, first declaring the message length for CCM.
+fn apply_aad(state: &mut CipherState, aad: &[u8], plaintext_length: Option<usize>) -> bool {
+    if !state.is_active() || !state.aead {
+        return false;
+    }
+    if state.mode == mode::CCM && !declare_ccm_length(state, plaintext_length.unwrap_or_default()) {
+        return false;
+    }
+    state
+        .active_mut()
+        .is_some_and(|context| context.cipher_update(aad, None).is_ok())
+}
+
+/// Sets the CCM message length, which must fit the cipher's limit and precede AAD.
+fn declare_ccm_length(state: &mut CipherState, length: usize) -> bool {
+    if length > state.max_message_size || (state.decrypt && !state.pass_tag()) {
+        return false;
+    }
+    state
+        .active_mut()
+        .is_some_and(|context| context.set_data_len(length).is_ok())
 }
 
 /// `_transform(chunk, encoding, callback)`: push the chunk's output.

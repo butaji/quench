@@ -28,7 +28,7 @@ use crate::engine_prelude::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use cranelift_codegen::entity::{SecondaryMap, packed_option::PackedOption};
-use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, Signature, UserFuncName, types};
+use cranelift_codegen::ir::{self, MemFlagsData, Signature, UserFuncName, types};
 #[cfg(test)]
 use cranelift_frontend::FunctionBuilderContext;
 use cranelift_frontend::{FunctionBuilder, Variable};

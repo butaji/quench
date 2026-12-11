@@ -262,13 +262,42 @@ pub const MAX_IN_PLACE_ROWS: usize = 256;
 
 pub type Ip = *const LaneInstruction;
 
+impl LaneInstruction {
+    /// The handler the lane dispatches the record to.
+    #[inline(always)]
+    pub fn handler(&self) -> *const () {
+        self.handler
+    }
+
+    /// Gives a record outside every view (a tier prologue, a callback trampoline's) `handler`:
+    /// no column holds its kind, and no reader asks it.
+    #[inline]
+    pub fn set_detached_handler(&mut self, handler: *const ()) {
+        self.handler = handler;
+    }
+
+    /// A record outside every view (`set_detached_handler`) that runs `handler`.
+    #[inline]
+    pub const fn detached(handler: *const (), a: u16, operand: LaneOperand, call_link: u16) -> Self {
+        Self {
+            handler,
+            a,
+            b: 0,
+            c: 0,
+            call_link: std::cell::Cell::new(call_link),
+            operand,
+            mode: 0,
+        }
+    }
+}
+
 /// One instruction of a lane view. The first 16 bytes hold what every dispatch reads: the handler
 /// and the three register fields, with the call link filling the word. Two records share a 64-byte
 /// cache line. The operand and the fused `mode` word follow.
 #[repr(C)]
 pub struct LaneInstruction {
-    /// The opcode's [`Handler`] for the VM that built the view.
-    pub handler: *const (),
+    /// The handler of the record's row, written only with its kind (`LaneRow`, `set_record_row`).
+    pub(super) handler: *const (),
     pub a: u16,
     pub b: u16,
     pub c: u16,
@@ -325,15 +354,7 @@ miss_reasons! {
     Returning => "returning",
     ConstructNotConstructor => "construct:not-constructor",
     NoPlan => "no-plan",
-    HelperConstructContext => "helper-construct:context",
-    PlanNoUnit => "plan:no-unit",
-    PlanInvalidBindings => "plan:invalid-bindings",
-    PlanFrameNotAdmitted => "plan:frame-not-admitted",
-    PlanNoEntry => "plan:no-entry-instruction",
-    PlanCompileBound => "plan:compile-bound",
-    PlanNothingNative => "plan:nothing-native",
     PlanNotAmortized => "plan:not-amortized",
-    PlanDependencies => "plan:dependencies",
     NativeNotNative => "native:not-native",
     NativeNotCompleted => "native:not-completed",
 }
@@ -414,7 +435,6 @@ impl Completion {
 
 impl ExitKind {
     #[inline]
-
     pub const fn word(self, place: u64) -> u64 {
         (self as u64) << Self::SHIFT | place
     }

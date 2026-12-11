@@ -453,15 +453,16 @@ impl Vm {
         atom: Atom,
         value: Value,
     ) -> Result<Option<bool>, JsError> {
-        if !self.heap.array(receiver).is_some() {
-            return Ok(None);
-        }
         if atom == self.atom.length
+            && self.heap.array(receiver).is_some()
             && !self
                 .object_data(receiver)
                 .is_some_and(Object::is_arguments_object)
         {
             return self.set_array_length(p, receiver, value).map(Some);
+        }
+        if !self.is_element_store_owner(receiver) {
+            return Ok(None);
         }
         let Some(index) = super::object_static::array_index(self.atom_name(atom)) else {
             return Ok(None);

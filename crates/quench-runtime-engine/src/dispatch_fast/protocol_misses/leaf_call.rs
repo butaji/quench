@@ -43,37 +43,37 @@ pub(crate) const fn leaf_of(parameters: u8) -> Option<(u8, u16)> {
 
 /// The miss body of a record of this family with static parameters `parameters`
 /// (`protocol_row!(OP, ACC, { protocol_family::LEAF_CALL | parameters })`).
-pub(crate) const fn leaf_call_miss_of(parameters: u8) -> Handler {
+pub(crate) const fn leaf_call_miss_of(parameters: u8) -> LaneRow {
     let payload = parameters & PAYLOAD_MASK;
     match parameters & KIND_MASK {
         BUILTIN_KIND => builtin_miss_of(payload),
         MATH_KIND => math_miss_of(payload),
-        REFLECT_GET_KIND => reflect_get_miss,
+        REFLECT_GET_KIND => lane_row!(reflect_get_miss),
         _ => leaf_miss_of_form(payload),
     }
 }
 
 /// The leaf call body of a leaf-form payload (`leaf_parameters`).
-const fn leaf_miss_of_form(payload: u8) -> Handler {
+const fn leaf_miss_of_form(payload: u8) -> LaneRow {
     let argc = payload & ARGC_MASK;
     match payload >> LEAF_SHIFT {
         PLAIN_LEAF => leaf_argc_miss_of::<PLAIN_LEAF>(argc),
         CAPTURE_LEAF => leaf_argc_miss_of::<CAPTURE_LEAF>(argc),
         CONTEXT_LEAF => leaf_argc_miss_of::<CONTEXT_LEAF>(argc),
         THIS_LEAF => leaf_argc_miss_of::<THIS_LEAF>(argc),
-        _ => script_call_full_miss,
+        _ => lane_row!(script_call_full_miss),
     }
 }
 
 /// The leaf call body of form `LEAF` at argument count `argc`, where the counts the rows name
 /// (0, 1, `ARGC_2`..`ARGC_4`) each take their own instance and any other count is the full miss.
-const fn leaf_argc_miss_of<const LEAF: u8>(argc: u8) -> Handler {
+const fn leaf_argc_miss_of<const LEAF: u8>(argc: u8) -> LaneRow {
     match argc {
-        0 => script_call_leaf_prove_miss::<LEAF, 0> as Handler,
-        1 => script_call_leaf_prove_miss::<LEAF, 1> as Handler,
-        ARGC_2 => script_call_leaf_prove_miss::<LEAF, { ARGC_2 as u16 }> as Handler,
-        ARGC_3 => script_call_leaf_prove_miss::<LEAF, { ARGC_3 as u16 }> as Handler,
-        ARGC_4 => script_call_leaf_prove_miss::<LEAF, { ARGC_4 as u16 }> as Handler,
-        _ => script_call_full_miss,
+        0 => lane_row!(script_call_leaf_prove_miss::<LEAF, 0>; LEAF, 0),
+        1 => lane_row!(script_call_leaf_prove_miss::<LEAF, 1>; LEAF, 1),
+        ARGC_2 => lane_row!(script_call_leaf_prove_miss::<LEAF, { ARGC_2 as u16 }>; LEAF, ARGC_2 as u16),
+        ARGC_3 => lane_row!(script_call_leaf_prove_miss::<LEAF, { ARGC_3 as u16 }>; LEAF, ARGC_3 as u16),
+        ARGC_4 => lane_row!(script_call_leaf_prove_miss::<LEAF, { ARGC_4 as u16 }>; LEAF, ARGC_4 as u16),
+        _ => lane_row!(script_call_full_miss),
     }
 }

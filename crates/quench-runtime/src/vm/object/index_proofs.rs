@@ -4,9 +4,8 @@ use super::*;
 
 impl Vm {
     /// The attributes of `holder`'s own property at array index `index`, named by `atom` when
-    /// one exists (an index no atom names keys no named property): an element of an array or
-    /// arguments object, or a named property such as a String wrapper's character. A frozen
-    /// holder's elements are read-only.
+    /// one exists: an element of its indexed store, or a named property such as a String
+    /// wrapper's character. A frozen holder's elements are read-only.
     pub(in crate::vm) fn own_index_attributes(
         &self,
         holder: Value,
@@ -28,57 +27,15 @@ impl Vm {
         }
         let held = self
             .string_wrapper_length(holder)
-            .is_some_and(|length| index < length)
-            || atom.is_some_and(|atom| self.own_property(holder, atom).is_some());
+            .is_some_and(|length| index < length);
         named.filter(|attributes| held || attributes.accessor)
     }
 
-    /// Whether `holder` provably has no own property at array index `index` without naming
-    /// it: no element there, no index-keyed descriptor and no index name among its shape's
-    /// keys.
+    /// Whether `holder` provably has no own property at array index `index`: no element there
+    /// and no index-keyed descriptor.
     pub(super) fn lacks_own_index(&self, holder: Value, index: usize) -> bool {
         self.object_data(holder)
             .is_some_and(|data| self.object_lacks_own_index(holder, data, index))
-    }
-
-    /// Whether any key of `shape` is an array-index name, memoized on the immutable shape
-    /// from its nearest known ancestor. A dictionary shape answers conservatively.
-    pub(in crate::vm) fn shape_has_index_key(&self, shape: u32) -> bool {
-        if self.shape_is_dictionary(shape) {
-            return true;
-        }
-        if let Some(known) = self.shapes[shape as usize].index_keys() {
-            return known;
-        }
-        let mut current = Some(shape);
-        let found = loop {
-            let Some(id) = current else {
-                break false;
-            };
-            let candidate = &self.shapes[id as usize];
-            if let Some(known) = candidate.index_keys() {
-                break known;
-            }
-            if let ShapeTransition::Add {
-                key: PropertyKey::String(atom),
-                ..
-            } = candidate.transition
-                && self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
-            {
-                break true;
-            }
-            current = candidate.parent();
-        };
-        self.shapes[shape as usize].set_index_keys(found);
-        found
-    }
-
-    /// Whether array `array` has no element, dense or sparse.
-    pub(super) fn array_holds_no_element(&self, array: Value) -> bool {
-        self.heap
-            .array_elements(array)
-            .is_none_or(|elements| elements.is_empty())
-            && self.heap.sparse_length(array).is_none()
     }
 
     /// Records the proof that the chain from `first` holds no index name, over its watched `subjects`.
@@ -102,18 +59,6 @@ impl Vm {
                 crate::heap::set_index_free_chain_link(link);
             },
         );
-    }
-
-    /// Whether `object` (its `data`) may answer an index key itself: indexed descriptors, an
-    /// exotic or boxed-primitive object, an index key in its shape, or no ordinary object.
-    pub(super) fn may_hold_index(&self, object: Value, data: &Object, is_array: bool) -> bool {
-        data.has_indexed_descriptors()
-            || data.is_arguments_object()
-            || data.boxed_primitive().is_some()
-            || data.is_module_namespace()
-            || data.deferred_module().is_some()
-            || self.shape_has_index_key(data.shape())
-            || (!is_array && self.heap.ordinary_object(object).is_none())
     }
 
     /// Whether OrdinarySet of array index `index` on `object`, which holds no own property
@@ -237,18 +182,16 @@ impl Vm {
         true
     }
 
-    /// Whether a prototype `holder` (its object `data`) may hold an index name, which the walk of
-    /// `chain_from_holds_no_index` cannot prove absent: exotic or indexed state, a shape with an
-    /// index key, a sparse length, or a live element.
+    /// Whether an object `holder` (its object `data`) may hold an index the walk of
+    /// `chain_from_holds_no_index` cannot prove absent: own state that decides an index
+    /// (`own_state_decides_index`), a sparse part, or a live dense element.
     pub(super) fn holder_may_hold_index(&self, holder: Value, data: &Object) -> bool {
-        data.has_exotic_access()
-            || data.boxed_primitive().is_some()
-            || data.has_indexed_descriptors()
-            || self.shape_has_index_key(data.shape())
+        let is_array = data.is_array();
+        self.own_state_decides_index(holder, data)
             || self.heap.sparse_length(holder).is_some()
-            || self.heap.array(holder).is_some_and(|array| {
-                (0..array.element_len())
-                    .any(|slot| array.element_at(slot).is_some_and(|value| !value.is_deleted()))
+            || (0..data.element_len_where(is_array)).any(|slot| {
+                data.element_at_where(is_array, slot)
+                    .is_some_and(|value| !value.is_deleted())
             })
     }
 }

@@ -1,6 +1,7 @@
 //! Object static builtins: for in enumeration.
 
 use super::*;
+use crate::bitset::BitSet;
 
 impl Vm {
     /// The for-in key snapshot of `object` (`Vm::for_in_start`): every enumerable string key
@@ -19,9 +20,7 @@ impl Vm {
             return Ok(keys);
         }
         let mut visited_objects = FxHashMap::default();
-        // `JsString` caches its flattened units in a `OnceCell`; `Hash` and `Eq` read only the units.
-        #[allow(clippy::mutable_key_type)]
-        let mut visited_names = FxHashSet::default();
+        let mut visited_names = BitSet::default();
         let mut keys = Vec::new();
         let mut own_keys = Vec::new();
         let outcome = (|| {
@@ -62,7 +61,7 @@ impl Vm {
         p: &ResidualProgram,
         object: Value,
         visited_objects: &mut FxHashMap<Value, crate::heap::RootId>,
-        visited_names: &mut FxHashSet<crate::vm::wtf16::JsString>,
+        visited_names: &mut BitSet,
         keys: &mut Vec<crate::heap::RootId>,
         own_keys: &mut Vec<crate::heap::RootId>,
     ) -> Result<(), JsError> {
@@ -70,12 +69,11 @@ impl Vm {
         while !current.is_null() && !visited_objects.contains_key(&current) {
             let current_root = self.heap.root(current);
             visited_objects.insert(current, current_root);
-            if self.shape_lists_enumerable_keys(self.heap.root_value(current_root).unwrap()) {
-                self.collect_ordinary_for_in_names(
-                    self.heap.root_value(current_root).unwrap(),
-                    visited_names,
-                    keys,
-                );
+            let current_value = self.heap.root_value(current_root).unwrap();
+            if self.shape_lists_enumerable_keys(current_value)
+                && !self.holds_index_keys(current_value)
+            {
+                self.collect_ordinary_for_in_names(current_value, visited_names, keys);
             } else {
                 self.collect_own_for_in_keys(p, current_root, visited_names, keys, own_keys)?;
             }
@@ -90,21 +88,16 @@ impl Vm {
     fn collect_ordinary_for_in_names(
         &mut self,
         object: Value,
-        visited_names: &mut FxHashSet<crate::vm::wtf16::JsString>,
+        visited_names: &mut BitSet,
         keys: &mut Vec<RootId>,
     ) {
         // No guest code runs for an ordinary object, so its names are held unrooted
         // until each is rooted as a key.
         for (atom, enumerable) in self.for_in_ordinary_names(object) {
             let name = self.atom_string(atom);
-            let Some(text) = self.heap.string(name) else {
-                continue;
-            };
-            let text = text.clone();
-            if visited_names.contains(&text) {
+            if !self.heap.is_string(name) || !visited_names.insert_growing(atom as usize) {
                 continue;
             }
-            visited_names.insert(text);
             if enumerable {
                 keys.push(self.heap.root(name));
             }
@@ -118,7 +111,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         current_root: RootId,
-        visited_names: &mut FxHashSet<crate::vm::wtf16::JsString>,
+        visited_names: &mut BitSet,
         keys: &mut Vec<RootId>,
         own_keys: &mut Vec<RootId>,
     ) -> Result<(), JsError> {
@@ -129,11 +122,10 @@ impl Vm {
             .map(|key| self.heap.root(key))
             .collect();
         for key in own_keys.iter() {
-            let Some(name) = self.heap.string(self.heap.root_value(*key).unwrap()) else {
+            let Some(name) = self.string_key_atom(self.heap.root_value(*key).unwrap()) else {
                 continue;
             };
-            let name = name.clone();
-            if visited_names.contains(&name) {
+            if visited_names.contains(name as usize) {
                 continue;
             }
             let Some(enumerable) =
@@ -141,7 +133,7 @@ impl Vm {
             else {
                 continue;
             };
-            visited_names.insert(name);
+            visited_names.insert_growing(name as usize);
             if enumerable {
                 keys.push(self.heap.root(self.heap.root_value(*key).unwrap()));
             }

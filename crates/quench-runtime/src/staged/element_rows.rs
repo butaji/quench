@@ -352,37 +352,61 @@ fn write_step<const KIND: u16, S: NumericStage, F: ElementFrame<S>>(
 }
 
 /// The VM's indexed read of `base[key]` into `destination`, which the frame takes where the dense
-/// arm leaves it.
-#[cold]
-#[cfg_attr(not(stencil_build), inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
+/// arm leaves it and it makes general loads (`general_loads`): a frame that makes none leaves here, in
+/// line, so the cold call never takes it, and a row whose frame never escapes keeps it in registers.
+#[inline(always)]
 fn load_element<S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (base, key): (Operand, Operand),
+    operands: (Operand, Operand),
     destination: Register,
 ) -> Step<S::Word, F::Control> {
     if !frame.general_loads() {
         return Step::Unresolved;
     }
+    element_load_call(stage, frame, operands, destination)
+}
+
+/// `load_element`'s call-out.
+#[cold]
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
+fn element_load_call<S: NumericStage, F: ElementFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    (base, key): (Operand, Operand),
+    destination: Register,
+) -> Step<S::Word, F::Control> {
     let answer = frame.element_load(stage, [base, key], destination);
     super::callout::defining(stage, frame, answer, Some(destination))
 }
 
 /// The VM's keyed store of `object[index] = value`, which the frame takes where the dense arm
-/// leaves it.
-#[cold]
-#[cfg_attr(not(stencil_build), inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
+/// leaves it and it makes general stores (`general_stores`): a frame that makes none leaves here, in
+/// line, as `load_element`'s does.
+#[inline(always)]
 fn store_element<S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (object, index, value): (Register, Register, Register),
+    operands: (Register, Register, Register),
     strict: bool,
 ) -> Step<S::Word, F::Control> {
     if !frame.general_stores() {
         return Step::Unresolved;
     }
+    element_store_call(stage, frame, operands, strict)
+}
+
+/// `store_element`'s call-out.
+#[cold]
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
+fn element_store_call<S: NumericStage, F: ElementFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    (object, index, value): (Register, Register, Register),
+    strict: bool,
+) -> Step<S::Word, F::Control> {
     let store = super::KeyedStore {
         object,
         index,

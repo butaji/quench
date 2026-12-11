@@ -371,7 +371,7 @@ fn call_between_slot_store_and_load_keeps_load(isa: &OwnedTargetIsa) {
             b.ins().return_(&[v]);
         },
     );
-    let text = optimized(&isa, function);
+    let text = optimized(isa, function);
     assert_eq!(
         loads(&text),
         1,
@@ -404,7 +404,7 @@ fn store_to_other_region_keeps_both_untagged_loads(isa: &OwnedTargetIsa) {
             b.ins().return_(&[sum]);
         },
     );
-    let text = optimized(&isa, function);
+    let text = optimized(isa, function);
     assert_eq!(
         loads(&text),
         2,

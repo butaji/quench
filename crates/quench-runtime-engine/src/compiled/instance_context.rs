@@ -187,11 +187,8 @@ impl Vm {
     /// The environment slot of `env`'s instance record: the last before the imported functions,
     /// which end the layout (`wasm_function_reference` derives their base from the end).
     pub(crate) fn wasm_context_slot(&self, env: Value, program: ProgramId) -> Option<usize> {
-        let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) =
-            self.heap_reads().environment(env)
-        else {
-            return None;
-        };
+        let quench_runtime::tier_surface::EnvironmentRecord { slots, .. } =
+            self.heap_reads().environment(env)?;
         let imports = self.programs.wasm_signatures(program)?.imports().len();
         slots.len().checked_sub(imports + 1)
     }
@@ -222,11 +219,8 @@ impl Vm {
     /// function of the instance.
     pub(crate) fn install_wasm_instance(&mut self, env: Value, program: ProgramId) -> Option<()> {
         let slot = self.wasm_context_slot(env, program)?;
-        let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) =
-            self.heap_reads().environment(env)
-        else {
-            return None;
-        };
+        let quench_runtime::tier_surface::EnvironmentRecord { slots, .. } =
+            self.heap_reads().environment(env)?;
         let record = InstanceRecord::new(env, program, slots.len());
         let record = self.allocate_cell(Cell::WasmInstance(record));
         *self.environment_slot_mut(env, slot)? = record;
@@ -411,7 +405,7 @@ mod tests {
     #[test]
     fn a_record_is_unpublished_until_an_artifact_is() {
         let record = record();
-        assert!(record.table != std::ptr::null() && record.abi == ABI_NOT_DIRECT);
+        assert!(!record.table.is_null() && record.abi == ABI_NOT_DIRECT);
         let arguments = MemoryArguments {
             base: true,
             length: false,

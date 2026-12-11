@@ -5,15 +5,8 @@
 use super::*;
 
 pub(crate) fn identity(c: &mut Context<'_>, receiver: RootId) -> Result<Option<u64>, RootedError> {
-    let entries = node_state(c).borrow().udp.identities.clone();
-    for (weak, id) in entries {
-        if let Some(object) = c.resolve_host_weak_root(weak) {
-            if c.strict_equal_rooted(object, receiver)? {
-                return Ok(Some(id));
-            }
-        }
-    }
-    Ok(None)
+    let entries = node_state(c).borrow().modules.udp.identities.clone();
+    crate::modules::js::weak_id(c, entries, receiver)
 }
 pub(super) fn id(c: &mut Context<'_>, r: RootId) -> Result<u64, RootedError> {
     if let Some(id) = identity(c, r)? {
@@ -59,12 +52,12 @@ pub(crate) fn construct(
     let owner = c.retain(receiver)?;
     {
         let mut state = shared.borrow_mut();
-        state.udp.identities.push((weak, id));
+        state.modules.udp.identities.push((weak, id));
         state.poll_on(
             crate::host::node_host::PollSlot::Udp,
             |runtime, _, shared| poll(runtime, shared),
         );
-        state.udp.endpoints.insert(
+        state.modules.udp.endpoints.insert(
             id,
             Socket {
                 owner,
@@ -83,10 +76,15 @@ pub(crate) fn send_wrap(
 ) -> Result<RootId, RootedError> {
     crate::modules::native_async_wrap::require_construct(c)?;
     let weak = c.host_weak_root(receiver)?;
-    node_state(c).borrow_mut().udp.send_brands.push(SendBrand {
-        weak,
-        resource: Rc::new(Cell::new(None)),
-    });
+    node_state(c)
+        .borrow_mut()
+        .modules
+        .udp
+        .send_brands
+        .push(SendBrand {
+            weak,
+            resource: Rc::new(Cell::new(None)),
+        });
     Ok(receiver)
 }
 

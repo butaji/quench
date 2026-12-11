@@ -115,7 +115,7 @@ impl Vm {
         Some(elements)
     }
 
-    pub(super) fn to_relative_index(
+    pub(super) fn coerce_relative_index(
         &mut self,
         p: &ResidualProgram,
         value: Value,

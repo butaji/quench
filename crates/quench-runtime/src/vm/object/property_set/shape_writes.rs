@@ -46,6 +46,20 @@ impl Vm {
         value: Value,
         attributes: DataAttributes,
     ) -> Result<(), JsError> {
+        // Every object keeps its index keys in its element store, never in its shape.
+        if let PropertyKey::String(atom) = key
+            && self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
+            && self.is_element_store_owner(object)
+            && let Some(index) = super::super::super::object_static::array_index(self.atom_name(atom))
+        {
+            let descriptor = crate::api::DescriptorFields {
+                writable: Some(attributes.writable),
+                enumerable: Some(attributes.enumerable),
+                configurable: Some(attributes.configurable),
+                ..crate::api::DescriptorFields::data(value)
+            };
+            return self.define_array_property(object, index as usize, descriptor).map(drop);
+        }
         let shape = self
             .object_data(object)
             .ok_or_else(|| JsError("property write on non-object".into()))?

@@ -44,7 +44,7 @@ use std::process::ExitCode;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 const ENGINES: [&str; 3] = ["quench", "node", "bun"];
 /// Quench must beat every other engine by this fraction in an area: its value at most
@@ -71,7 +71,7 @@ use process::measure;
 
 #[path = "conformance-compare/summary.rs"]
 mod summary;
-use summary::{summarize, METRICS};
+use summary::{METRICS, summarize};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Suite {
@@ -146,65 +146,117 @@ fn main() -> ExitCode {
     }
 }
 
+/// Reads the flag's value and parses it, reporting `message` when it does not parse.
+fn parsed<T: std::str::FromStr>(
+    value: &mut impl FnMut() -> Result<String, String>,
+    message: &str,
+) -> Result<T, String> {
+    value()?.parse().map_err(|_| message.to_owned())
+}
+
+/// Flags as the command line gives them; `finish` applies the defaults and required flags.
+struct Flags {
+    suite: Option<Suite>,
+    mode: Option<Mode>,
+    out: Option<PathBuf>,
+    quench: Option<PathBuf>,
+    node: Option<PathBuf>,
+    bun: Option<PathBuf>,
+    wasm_json: Option<PathBuf>,
+    jobs: usize,
+    timeout: Duration,
+    every: usize,
+    rounds: usize,
+}
+
+impl Flags {
+    fn new() -> Self {
+        Self {
+            suite: None,
+            mode: None,
+            out: None,
+            quench: None,
+            node: None,
+            bun: None,
+            wasm_json: None,
+            jobs: thread::available_parallelism().map_or(1, |jobs| jobs.get()),
+            timeout: Duration::from_millis(DEFAULT_TIMEOUT_MS),
+            every: 1,
+            rounds: 1,
+        }
+    }
+
+    /// The field a path-valued flag sets.
+    fn path_slot(&mut self, flag: &str) -> Option<&mut Option<PathBuf>> {
+        match flag {
+            "--out" => Some(&mut self.out),
+            "--quench" => Some(&mut self.quench),
+            "--node" => Some(&mut self.node),
+            "--bun" => Some(&mut self.bun),
+            "--wasm-json" => Some(&mut self.wasm_json),
+            _ => None,
+        }
+    }
+
+    fn apply(
+        &mut self,
+        flag: &str,
+        value: &mut impl FnMut() -> Result<String, String>,
+    ) -> Result<(), String> {
+        if let Some(slot) = self.path_slot(flag) {
+            *slot = Some(PathBuf::from(value()?));
+            return Ok(());
+        }
+        match flag {
+            "--suite" => self.suite = Some(suite_named(&value()?)?),
+            "--mode" => self.mode = Some(mode_named(&value()?)?),
+            "--rounds" => self.rounds = parsed(value, "--rounds needs a count")?,
+            "--every" => self.every = parsed(value, "--every needs a count")?,
+            "--jobs" => self.jobs = parsed(value, "--jobs needs a count")?,
+            "--timeout-ms" => {
+                self.timeout =
+                    Duration::from_millis(parsed(value, "--timeout-ms needs milliseconds")?)
+            }
+            other => return Err(format!("unexpected argument {other}")),
+        }
+        Ok(())
+    }
+
+    fn finish(self) -> Result<Options, String> {
+        let suite = self.suite.ok_or("--suite is required")?;
+        if suite == Suite::Wasm && self.wasm_json.is_none() {
+            return Err("--suite wasm needs --wasm-json (the wast-json output)".into());
+        }
+        Ok(Options {
+            suite,
+            mode: self.mode.ok_or("--mode is required")?,
+            out: self.out.ok_or("--out is required")?,
+            quench: self.quench.ok_or("--quench is required")?,
+            node: self.node.ok_or("--node is required")?,
+            bun: self.bun.ok_or("--bun is required")?,
+            wasm_json: self.wasm_json,
+            jobs: self.jobs.max(1),
+            timeout: self.timeout,
+            every: self.every.max(1),
+            rounds: self.rounds.max(1),
+            rss_exec: std::env::current_exe()
+                .map_err(|error| error.to_string())?
+                .with_file_name("rss-exec"),
+        })
+    }
+}
+
 fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String> {
-    let mut suite = None;
-    let mut mode = None;
-    let mut out = None;
-    let mut quench = None;
-    let mut node = None;
-    let mut bun = None;
-    let mut wasm_json = None;
-    let mut jobs = thread::available_parallelism().map_or(1, |jobs| jobs.get());
-    let mut timeout = Duration::from_millis(DEFAULT_TIMEOUT_MS);
-    let mut every = 1;
-    let mut rounds = 1;
+    let mut flags = Flags::new();
     while let Some(argument) = arguments.next() {
         let mut value = || {
             arguments
                 .next()
                 .ok_or_else(|| format!("{argument} needs a value"))
         };
-        match argument.as_str() {
-            "--suite" => suite = Some(suite_named(&value()?)?),
-            "--mode" => mode = Some(mode_named(&value()?)?),
-            "--out" => out = Some(PathBuf::from(value()?)),
-            "--quench" => quench = Some(PathBuf::from(value()?)),
-            "--node" => node = Some(PathBuf::from(value()?)),
-            "--bun" => bun = Some(PathBuf::from(value()?)),
-            "--wasm-json" => wasm_json = Some(PathBuf::from(value()?)),
-            "--rounds" => rounds = value()?.parse().map_err(|_| "--rounds needs a count")?,
-            "--every" => every = value()?.parse().map_err(|_| "--every needs a count")?,
-            "--jobs" => jobs = value()?.parse().map_err(|_| "--jobs needs a count")?,
-            "--timeout-ms" => {
-                timeout = Duration::from_millis(
-                    value()?
-                        .parse()
-                        .map_err(|_| "--timeout-ms needs milliseconds")?,
-                )
-            }
-            other => return Err(format!("unexpected argument {other}")),
-        }
+        flags.apply(&argument, &mut value)?;
     }
-    let suite = suite.ok_or("--suite is required")?;
-    if suite == Suite::Wasm && wasm_json.is_none() {
-        return Err("--suite wasm needs --wasm-json (the wast-json output)".into());
-    }
-    Ok(Options {
-        suite,
-        mode: mode.ok_or("--mode is required")?,
-        out: out.ok_or("--out is required")?,
-        quench: quench.ok_or("--quench is required")?,
-        node: node.ok_or("--node is required")?,
-        bun: bun.ok_or("--bun is required")?,
-        wasm_json,
-        jobs: jobs.max(1),
-        timeout,
-        every: every.max(1),
-        rounds: rounds.max(1),
-        rss_exec: std::env::current_exe()
-            .map_err(|error| error.to_string())?
-            .with_file_name("rss-exec"),
-    })
+    flags.finish()
 }
 
 /// The suite a `--suite` value names.

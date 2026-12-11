@@ -13,7 +13,10 @@ pub(super) fn mkdtemp(c: &mut Context<'_>, args: &[RootId]) -> Call {
 /// trailing `X` of the prefix joins the random suffix.
 fn warn_platform_dependent_template(c: &mut Context<'_>) -> Result<(), RootedError> {
     let shared = crate::modules::js::node_state(c);
-    if std::mem::replace(&mut shared.borrow_mut().fs_classes.template_warned, true) {
+    if std::mem::replace(
+        &mut shared.borrow_mut().modules.fs_classes.template_warned,
+        true,
+    ) {
         return Ok(());
     }
     let global = c.global_root()?;

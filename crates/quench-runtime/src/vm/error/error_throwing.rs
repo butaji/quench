@@ -29,14 +29,14 @@ impl Vm {
             ));
         }
         let (name, message) = self.error_name_and_message(program, receiver)?;
-        let text = if name.len() == 0 {
+        let text = if name.is_empty() {
             message
-        } else if message.len() == 0 {
+        } else if message.is_empty() {
             name
         } else {
             let mut text = super::super::wtf16::JsStringBuilder::default();
             text.append(&name);
-            text.append(&JsString::from_str(": "));
+            text.append(&JsString::from_text(": "));
             text.append(&message);
             self.string_build_result(program, text.finish())?
         };
@@ -54,13 +54,13 @@ impl Vm {
         let message_atom = self.intern_atom("message");
         let name = self.get_property(program, receiver, name_atom)?;
         let name = if name.is_undefined() {
-            JsString::from_str("Error")
+            JsString::from_text("Error")
         } else {
             self.coerce_js_string(program, name)?
         };
         let message = self.get_property(program, receiver, message_atom)?;
         let message = if message.is_undefined() {
-            JsString::from_str("")
+            JsString::from_text("")
         } else {
             self.coerce_js_string(program, message)?
         };
@@ -99,7 +99,7 @@ impl Vm {
     }
 
     pub fn type_error(&mut self, program: &ResidualProgram, text: String) -> JsError {
-        let message = self.heap.alloc_string(JsString::from_str(&text));
+        let message = self.heap.alloc_string(JsString::from_text(&text));
         let object = self
             .construct_error_native(program, Native::TypeError, &[message])
             .unwrap_or(Value::UNDEFINED);
@@ -131,15 +131,15 @@ impl Vm {
             crate::ModuleLoadErrorKind::Error => Native::Error,
             crate::ModuleLoadErrorKind::TypeError => Native::TypeError,
         };
-        let message = self.heap.alloc_string(JsString::from_str(&error.message));
+        let message = self.heap.alloc_string(JsString::from_text(&error.message));
         let object = match self.construct_error_native(program, native, &[message]) {
             Ok(object) => object,
             Err(failure) => return failure,
         };
         let code = error.code.map(|code| ("code", code.to_owned()));
         for (name, value) in code.into_iter().chain(error.fields) {
-            let name = self.heap.alloc_string(JsString::from_str(name));
-            let value = self.heap.alloc_string(JsString::from_str(&value));
+            let name = self.heap.alloc_string(JsString::from_text(name));
+            let value = self.heap.alloc_string(JsString::from_text(&value));
             let defined = self.to_property_key(program, name).and_then(|key| {
                 let record = DescriptorFields::<Value>::data(value);
                 self.define_own_property_record(program, object, key, record)
@@ -156,7 +156,7 @@ impl Vm {
         program: &ResidualProgram,
         text: String,
     ) -> JsError {
-        let message = self.heap.alloc_string(JsString::from_str(&text));
+        let message = self.heap.alloc_string(JsString::from_text(&text));
         let object = self
             .construct_error_native(program, Native::ReferenceError, &[message])
             .unwrap_or(Value::UNDEFINED);
@@ -219,7 +219,7 @@ impl Vm {
     }
 
     pub fn range_error(&mut self, program: &ResidualProgram, text: String) -> JsError {
-        let message = self.heap.alloc_string(JsString::from_str(&text));
+        let message = self.heap.alloc_string(JsString::from_text(&text));
         let object = self
             .construct_error_native(program, Native::RangeError, &[message])
             .unwrap_or(Value::UNDEFINED);
@@ -227,7 +227,7 @@ impl Vm {
     }
 
     pub(in crate::vm) fn uri_error(&mut self, program: &ResidualProgram, text: String) -> JsError {
-        let message = self.heap.alloc_string(JsString::from_str(&text));
+        let message = self.heap.alloc_string(JsString::from_text(&text));
         let object = self
             .construct_error_native(program, Native::URIError, &[message])
             .unwrap_or(Value::UNDEFINED);
@@ -246,7 +246,7 @@ impl Vm {
         }
         let text = error.into_message();
         let native = native_for_error_text(&text);
-        let message = self.heap.alloc_string(JsString::from_str(&text));
+        let message = self.heap.alloc_string(JsString::from_text(&text));
         self.construct_error_native(program, native, &[message])
             .unwrap_or(Value::UNDEFINED)
     }

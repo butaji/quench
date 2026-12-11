@@ -78,7 +78,7 @@ pub struct LaneView {
     pub name_records: Box<[u32]>,
     /// The operator records whose proven form reads a `Kind::Speculative` register, each with that proven handler and its
     /// checked form: what `retire_int_speculation` restores once an update overflowed one.
-    pub int_speculating: Box<[(u32, *const (), *const ())]>,
+    pub int_speculating: Box<[(u32, LaneRow, LaneRow)]>,
     /// The held back edges' `IncDec` records whose counter the kinds prove, with it and whether it is speculative (`int_steps`).
     pub proven_counters: Box<[(u32, u16, bool)]>,
     /// The registers its records read as `Speculative` int32s (`int_steps::native_handed_doubles`).
@@ -147,37 +147,28 @@ impl LaneView {
     /// a loop header's handler is held by its site.
     pub fn retire_int_speculation(&self) {
         for &(pc, proven, checked) in &self.int_speculating {
-            let record = std::cell::UnsafeCell::raw_get(&self.records[pc as usize]);
-            // SAFETY: the lane runs on the view's thread, and no reference to a handler field is
-            // live while the VM's increment runs.
-            unsafe {
-                if (*record).handler == proven {
-                    (*record).handler = checked;
-                }
+            if self.records.kind(pc as usize) == proven.kind() {
+                self.records.set_row(pc as usize, checked);
             }
             for site in &self.loops {
-                if site.header == pc && site.header_handler.get() == proven {
-                    site.header_handler.set(checked);
+                if site.header == pc && site.header_row.get().kind() == proven.kind() {
+                    site.header_row.set(checked);
                 }
             }
         }
     }
 
-    /// Gives every record whose handler `map` names another that one, the loop headers' held
-    /// handlers too: a retired speculation's rows take their checked forms.
-    pub fn rewrite_handlers(&self, map: &impl Fn(*const ()) -> Option<*const ()>) {
-        for cell in self.records.cells.iter() {
-            let record = std::cell::UnsafeCell::raw_get(cell);
-            // SAFETY: the lane runs on the view's thread, and no reference to a handler field is live.
-            unsafe {
-                if let Some(checked) = map((*record).handler) {
-                    (*record).handler = checked;
-                }
+    /// Gives every record whose row `map` names another that one, the loop headers' held
+    /// rows too: a retired speculation's rows take their checked forms.
+    pub fn rewrite_rows(&self, map: &impl Fn(RowKind) -> Option<LaneRow>) {
+        for pc in 0..self.records.len() {
+            if let Some(checked) = map(self.records.kind(pc)) {
+                self.records.set_row(pc, checked);
             }
         }
         for site in &self.loops {
-            if let Some(checked) = map(site.header_handler.get()) {
-                site.header_handler.set(checked);
+            if let Some(checked) = map(site.header_row.get().kind()) {
+                site.header_row.set(checked);
             }
         }
     }
@@ -278,7 +269,6 @@ impl LaneView {
     }
 
     #[inline]
-
     pub fn clear_hints(&self, pcs: &[u32]) {
         for &pc in pcs {
             let record = std::cell::UnsafeCell::raw_get(&self.records[pc as usize]);
@@ -312,7 +302,7 @@ impl LaneView {
             TierEvent::Demote
         };
         // SAFETY: as `claim_for_tier`; the prologue's handler runs no more for this entry.
-        unsafe { (*self.prologue.get()).handler = *tier_prologue };
+        unsafe { (*self.prologue.get()).set_detached_handler(*tier_prologue) };
         let LaneBody::Specialized { method, .. } = std::mem::replace(body, next) else {
             unreachable!()
         };

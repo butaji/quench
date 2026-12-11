@@ -20,8 +20,8 @@ mod results;
 #[path = "shared_wast/tests.rs"]
 mod tests;
 
-use host::{configure_execution_mode, spectest_module, ScriptHost, SPECTEST_FUNCTIONS};
-pub use host::{mode_named, EXECUTION_MODE_VARIABLE};
+pub use host::{EXECUTION_MODE_VARIABLE, mode_named};
+use host::{SPECTEST_FUNCTIONS, ScriptHost, configure_execution_mode, spectest_module};
 
 #[derive(Clone, Copy)]
 enum Export {

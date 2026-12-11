@@ -32,8 +32,25 @@ impl FunctionCompiler<'_, '_> {
         let already_done = self.emit(Op::Jump, 0, 0, 0, 0);
         self.patch(call_next);
 
-        let result = self.reg();
         let next_start = self.code.len() as u32;
+        let next_end = self.call_iterator_next(iterator, value);
+        let after_next_error = self.emit(Op::Jump, 0, 0, 0, 0);
+        let next_error_target = self.code.len() as u32;
+        let error_atom = self.hidden_local("\0quench:iterator-next-error");
+        self.push_local_handler(next_start, next_end, next_error_target, error_atom);
+        let original_error = self.load_atom(error_atom);
+        let done = self.literal(Constant::Boolean(true));
+        self.emit(Op::Move, iterator.done, done, 0, 0);
+        self.emit(Op::Throw, original_error, 0, 0, 0);
+        self.patch(after_next_error);
+        self.patch(already_done);
+        value
+    }
+
+    /// Calls the iterator's `next`, records the step's `done` flag and, unless the step is done,
+    /// reads the result's `value` into `value`. Returns the code offset past the step.
+    fn call_iterator_next(&mut self, iterator: BindingIterator, value: Register) -> u32 {
+        let result = self.reg();
         self.emit(Op::Call, result, iterator.next, iterator.iterator, 0);
         self.emit(Op::RequireIteratorResult, 0, result, 0, 0);
         let done_value = self.reg();
@@ -60,18 +77,7 @@ impl FunctionCompiler<'_, '_> {
             value_atom,
         );
         self.patch(end_step);
-        let next_end = self.code.len() as u32;
-        let after_next_error = self.emit(Op::Jump, 0, 0, 0, 0);
-        let next_error_target = self.code.len() as u32;
-        let error_atom = self.hidden_local("\0quench:iterator-next-error");
-        self.push_local_handler(next_start, next_end, next_error_target, error_atom);
-        let original_error = self.load_atom(error_atom);
-        let done = self.literal(Constant::Boolean(true));
-        self.emit(Op::Move, iterator.done, done, 0, 0);
-        self.emit(Op::Throw, original_error, 0, 0, 0);
-        self.patch(after_next_error);
-        self.patch(already_done);
-        value
+        self.code.len() as u32
     }
 
     pub(super) fn binding_iterator_rest(&mut self, iterator: BindingIterator) -> Register {
@@ -113,7 +119,7 @@ impl FunctionCompiler<'_, '_> {
             0,
             0,
         );
-        self.iterator_closures.push(IteratorClosure {
+        self.iterations.closures.push(IteratorClosure {
             iterator: iterator_atom,
             asynchronous: false,
             control_depth: self.controls.len(),
@@ -136,17 +142,21 @@ impl FunctionCompiler<'_, '_> {
         let return_target = self.code.len() as u32;
         self.emit(Op::IteratorCleanupPop, 0, 0, 0, 0);
         self.binding_iterator_close(iterator);
-        let closure = self.iterator_closures.pop().expect("pattern cleanup owner");
+        let closure = self
+            .iterations
+            .closures
+            .pop()
+            .expect("pattern cleanup owner");
         let value = self.load_atom(return_atom);
         self.emit_return(value);
-        self.iterator_closures.push(closure);
+        self.iterations.closures.push(closure);
         (Some(return_target), self.local_slot(return_atom))
     }
 
     /// Pushes a handler over `start..end` that enters `target` with the thrown value in the
     /// local `error_atom`, with no return path.
     fn push_local_handler(&mut self, start: u32, end: u32, target: u32, error_atom: Atom) {
-        self.handlers.push(crate::bytecode::Handler {
+        self.records.handlers.push(crate::bytecode::Handler {
             start,
             end,
             target,
@@ -155,6 +165,29 @@ impl FunctionCompiler<'_, '_> {
                 .map(crate::bytecode::ThrownValueSlot::Local),
             return_target: None,
             return_slot: None,
+            with_depth: self.with_depth,
+        });
+    }
+
+    /// Pushes the handler of a pattern's abrupt completions over `range`: it enters `target` with
+    /// the thrown value in `error_atom`, and returns through `return_path` when a generator is
+    /// resumed with `return`.
+    fn push_abrupt_handler(
+        &mut self,
+        (start, end): (u32, u32),
+        target: u32,
+        error_atom: Atom,
+        (return_target, return_slot): (Option<u32>, Option<u16>),
+    ) {
+        self.records.handlers.push(crate::bytecode::Handler {
+            start,
+            end,
+            target,
+            slot: self
+                .local_slot(error_atom)
+                .map(crate::bytecode::ThrownValueSlot::Local),
+            return_target,
+            return_slot,
             with_depth: self.with_depth,
         });
     }
@@ -169,17 +202,12 @@ impl FunctionCompiler<'_, '_> {
         let normal_exit = self.emit(Op::Jump, 0, 0, 0, 0);
         let (return_target, return_slot) = self.binding_iterator_return_path(iterator);
         let abrupt_target = self.code.len() as u32;
-        self.handlers.push(crate::bytecode::Handler {
-            start,
-            end,
-            target: abrupt_target,
-            slot: self
-                .local_slot(error_atom)
-                .map(crate::bytecode::ThrownValueSlot::Local),
-            return_target,
-            return_slot,
-            with_depth: self.with_depth,
-        });
+        self.push_abrupt_handler(
+            (start, end),
+            abrupt_target,
+            error_atom,
+            (return_target, return_slot),
+        );
 
         let close = self.emit(Op::JumpFalse, iterator.done, 0, 0, 0);
         let close_exit = self.emit(Op::Jump, 0, 0, 0, 0);
@@ -200,7 +228,7 @@ impl FunctionCompiler<'_, '_> {
         self.patch_to(normal_exit, self.code.len() as u32);
         self.binding_iterator_close(iterator);
         self.emit(Op::IteratorCleanupPop, 0, 0, 0, 0);
-        self.iterator_closures.pop();
+        self.iterations.closures.pop();
     }
 
     pub(super) fn emit_copy_data_properties(

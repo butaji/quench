@@ -69,12 +69,12 @@ pub(super) fn table(selector: u16, cases: &[usize], default: usize) -> Vec<Plann
 /// tests for a short run, else a comparison that splits it in two.
 fn table_search(rows: &mut Vec<Planned>, selector: u16, cases: &[usize], low: usize, high: usize) {
     if high - low <= LINEAR_SEARCH_CASES {
-        for case in low..high - 1 {
+        for (case, &target) in cases.iter().enumerate().take(high - 1).skip(low) {
             rows.push(compare(
                 Binary::Equal,
                 selector,
                 case as u32,
-                Target::Pc(cases[case]),
+                Target::Pc(target),
             ));
         }
         rows.push(goto_row(cases[high - 1]));

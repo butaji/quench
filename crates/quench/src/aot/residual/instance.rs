@@ -5,8 +5,8 @@
 //! it holds for.
 use super::heap::Facts;
 use super::kinds::{Intrinsic, Val};
-use quench_runtime::staged::residual_word as word;
 use oxc_ast::ast::BinaryOperator as B;
+use quench_runtime::staged::residual_word as word;
 
 /// How an `instanceof` answers.
 #[derive(Clone, Copy, PartialEq)]
@@ -25,7 +25,14 @@ pub(super) fn by_class(facts: &Facts, operator: u32, left: &Val, right: &Val) ->
     if operator != B::Instanceof as u32 || instance(facts, operator, left, right).is_some() {
         return None;
     }
-    Some(classes.get().iter().copied().filter(|class| instance_of(facts, *class, *function)).collect())
+    Some(
+        classes
+            .get()
+            .iter()
+            .copied()
+            .filter(|class| instance_of(facts, *class, *function))
+            .collect(),
+    )
 }
 
 /// Whether an object of `class` is an instance of the constructor `function`.
@@ -74,12 +81,10 @@ pub(super) fn instance(facts: &Facts, operator: u32, left: &Val, right: &Val) ->
         return Some(Instance::Decided(false));
     }
     let (classes, always) = objects(left)?;
-    let (all, any) = classes
-        .iter()
-        .fold((true, false), |(all, any), class| {
-            let holds = instance_of(facts, *class, *function);
-            (all && holds, any || holds)
-        });
+    let (all, any) = classes.iter().fold((true, false), |(all, any), class| {
+        let holds = instance_of(facts, *class, *function);
+        (all && holds, any || holds)
+    });
     match (all, any) {
         (true, _) if always => Some(Instance::Decided(true)),
         (true, _) => Some(Instance::Tagged(word::OBJECT_TAG)),

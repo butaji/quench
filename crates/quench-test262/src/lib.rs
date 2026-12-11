@@ -18,9 +18,8 @@ pub mod ratchet;
 pub mod reporting;
 mod runner_support;
 pub use runner_support::{
-    cached_harness as harness_sources, negative as classify_test_outcome,
+    WORK_BATCH, cached_harness as harness_sources, negative as classify_test_outcome,
     outcome as execution_outcome, required_timeout_ms, script_source, select_files, worker_jobs,
-    WORK_BATCH,
 };
 pub mod runtime_host;
 mod stages;
@@ -37,7 +36,7 @@ pub const NATIVE_SUPPORT_IS_EXECUTION_ONLY: bool =
 /// A hybrid native image requires the shared interpreter and JIT.
 pub const NATIVE_SUPPORT_HAS_JIT: bool =
     quench_runtime::NativeImageSupport::DynamicSource.is_available();
-pub use stages::{list_stages, resolve_stages, ConformanceStage, ResolvedStage};
+pub use stages::{ConformanceStage, ResolvedStage, list_stages, resolve_stages};
 
 use quench_runtime::{ExecutionMode, JitMode};
 
@@ -301,13 +300,16 @@ pub fn aggregate_variants(outcomes: &[VariantOutcome]) -> TestOutcome {
     TestOutcome::Fail { reason }
 }
 
+// Links the runtime layer crates (quench-layers).
+extern crate quench_layers;
+
 #[cfg(test)]
 mod tests {
     use super::TestMetadata;
 
     #[test]
     fn variant_aggregation_preserves_waiver_reasons_and_rejects_missing_records() {
-        use super::{aggregate_variants, TestOutcome, TestVariant, VariantOutcome};
+        use super::{TestOutcome, TestVariant, VariantOutcome, aggregate_variants};
         let failed = |variant, reason: &str| VariantOutcome {
             variant,
             outcome: TestOutcome::Fail {
@@ -360,6 +362,3 @@ mod tests {
         assert_eq!(metadata.variants(), vec![super::TestVariant::Raw]);
     }
 }
-
-// Links the runtime layer crates (quench-layers).
-extern crate quench_layers;

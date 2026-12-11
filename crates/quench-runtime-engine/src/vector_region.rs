@@ -359,16 +359,16 @@ lane_handler! {
 }
 
 /// The handler of a region's first record.
-pub(crate) fn region_handler() -> Handler {
-    vector_region_row
+pub(crate) fn region_handler() -> LaneRow {
+    lane_row!(vector_region_row)
 }
 
 #[path = "vector_region/exec.rs"]
 mod exec;
 use exec::Exec;
 
-/// What an admitted instruction is to a run: the admission decision, with the record's staged
-/// operation decoded once (`decode_row`) where a row computes it.
+// What an admitted instruction is to a run: the admission decision, with the record's staged
+// operation decoded once (`decode_row`) where a row computes it.
 
 #[path = "vector_region/plan.rs"]
 mod plan;

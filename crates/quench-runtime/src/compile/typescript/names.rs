@@ -8,10 +8,11 @@ use std::rc::Rc;
 use oxc_ast::ast::*;
 use oxc_ast_visit::{Visit, walk};
 use oxc_syntax::operator::{BinaryOperator, UnaryOperator};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 use super::{DECLARED_ANY, declared_language_in};
 use crate::ValueType as V;
+use crate::bitset::BitSet;
 use crate::bytecode::SavedTypeName;
 use crate::typed_ir::language_bit;
 
@@ -54,7 +55,7 @@ impl<'a> TypeNames<'a> {
         saved: Option<Rc<[SavedTypeName]>>,
     ) -> Self {
         let mut names = Self::from_saved(saved);
-        let mut top = FxHashSet::default();
+        let mut top = BitSet::default();
         for statement in &program.body {
             names.top_level(statement, &mut top);
         }
@@ -285,7 +286,7 @@ impl<'a> TypeNames<'a> {
     }
 
     /// Record the top-level declarations of one statement; `top` collects their span starts.
-    fn top_level(&mut self, statement: &'a Statement<'a>, top: &mut FxHashSet<u32>) {
+    fn top_level(&mut self, statement: &'a Statement<'a>, top: &mut BitSet) {
         match statement {
             Statement::ClassDeclaration(class) => self.class(class, top),
             Statement::TSInterfaceDeclaration(declaration) => self.interface(declaration, top),
@@ -317,7 +318,7 @@ impl<'a> TypeNames<'a> {
         }
     }
 
-    fn exported(&mut self, declaration: &'a Declaration<'a>, top: &mut FxHashSet<u32>) {
+    fn exported(&mut self, declaration: &'a Declaration<'a>, top: &mut BitSet) {
         match declaration {
             Declaration::ClassDeclaration(class) => self.class(class, top),
             Declaration::TSInterfaceDeclaration(declaration) => self.interface(declaration, top),
@@ -327,14 +328,14 @@ impl<'a> TypeNames<'a> {
         }
     }
 
-    fn class(&mut self, class: &'a Class<'a>, top: &mut FxHashSet<u32>) {
+    fn class(&mut self, class: &'a Class<'a>, top: &mut BitSet) {
         let Some(id) = &class.id else { return };
-        top.insert(class.span.start);
+        top.insert_growing(class.span.start as usize);
         self.declare(id.name.as_str(), Named::Class(class.span.start));
     }
 
-    fn interface(&mut self, declaration: &'a TSInterfaceDeclaration<'a>, top: &mut FxHashSet<u32>) {
-        top.insert(declaration.span.start);
+    fn interface(&mut self, declaration: &'a TSInterfaceDeclaration<'a>, top: &mut BitSet) {
+        top.insert_growing(declaration.span.start as usize);
         let name = declaration.id.name.as_str();
         self.interfaces
             .entry(name.to_string())
@@ -343,8 +344,8 @@ impl<'a> TypeNames<'a> {
         self.declare(name, Named::Interface);
     }
 
-    fn alias(&mut self, declaration: &'a TSTypeAliasDeclaration<'a>, top: &mut FxHashSet<u32>) {
-        top.insert(declaration.span.start);
+    fn alias(&mut self, declaration: &'a TSTypeAliasDeclaration<'a>, top: &mut BitSet) {
+        top.insert_growing(declaration.span.start as usize);
         let named = Named::Alias {
             annotation: &declaration.type_annotation,
             open: declaration.type_parameters.is_some(),
@@ -352,8 +353,8 @@ impl<'a> TypeNames<'a> {
         self.declare(declaration.id.name.as_str(), named);
     }
 
-    fn enumeration(&mut self, declaration: &'a TSEnumDeclaration<'a>, top: &mut FxHashSet<u32>) {
-        top.insert(declaration.span.start);
+    fn enumeration(&mut self, declaration: &'a TSEnumDeclaration<'a>, top: &mut BitSet) {
+        top.insert_growing(declaration.span.start as usize);
         let languages = enum_languages(&declaration.body.members);
         let named = if languages == DECLARED_ANY {
             Named::Unknown
@@ -379,13 +380,13 @@ impl<'a> TypeNames<'a> {
 struct Shadowing<'n, 'a> {
     names: &'n mut TypeNames<'a>,
     /// The span starts of the top-level declarations, which `TypeNames::of` has recorded.
-    top: &'n FxHashSet<u32>,
+    top: &'n BitSet,
 }
 
 impl Shadowing<'_, '_> {
     /// A nested declaration of `name` starting at `start` shadows any top-level name it repeats.
     fn nested(&mut self, name: &str, start: u32) {
-        if !self.top.contains(&start) {
+        if !self.top.contains(start as usize) {
             self.names.names.insert(name.to_string(), Named::Unknown);
         }
     }

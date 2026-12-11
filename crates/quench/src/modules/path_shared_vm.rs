@@ -1,7 +1,7 @@
 //! Shared-VM adapter for the canonical Node Path string algorithms.
 
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 #[path = "path_shared_vm/object_format.rs"]
@@ -133,7 +133,7 @@ impl Method {
 }
 
 pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    if let Some(module) = node_state(context).borrow().path_module {
+    if let Some(module) = node_state(context).borrow().apis.path_module {
         return Ok(module);
     }
 
@@ -163,7 +163,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
 
     let platform = if cfg!(windows) { *win32 } else { *posix };
     let retained = context.retain(platform)?;
-    node_state(context).borrow_mut().path_module = Some(retained);
+    node_state(context).borrow_mut().apis.path_module = Some(retained);
     Ok(platform)
 }
 

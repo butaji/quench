@@ -1,7 +1,7 @@
 //! dispatch_fast: frame calls and construction.
 #![allow(unused_imports)]
-use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 use super::*;
+use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 
 /// Whether `args` lie in the running function's registers, as its call record's window does:
 /// the frame parked at the call (the lane's own, or the one the innermost activation becomes,
@@ -42,8 +42,9 @@ pub(super) fn call_from_frame_in_lane(
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     // SAFETY: `ip` is a record of the active view, which is the running function's.
-    let call_pc = unsafe { record_pc(cx, ip) } as usize;
-    vm.materialize_lane_activations(cx);
+    let call_pc = unsafe { record_pc(cx, ip) };
+    // SAFETY: the lane context is live while its run materializes.
+    unsafe { vm.materialize_lane_activations(cx) };
     // SAFETY: the context's program outlives the lane run, and `ip` is a record of the
     // active view, which is the running frame's.
     let (code, frame) = unsafe { (&*(*cx).code, (*cx).frame()) };
@@ -107,7 +108,7 @@ pub(super) fn construct_native_in_lane(
     let arguments = quench_runtime::vm::call_arguments::CallArguments::from_slice(args);
     // SAFETY: the context's program outlives the lane run, and `ip` is a record of the
     // running function's view.
-    let call_pc = unsafe { record_pc(cx, ip) } as usize;
+    let call_pc = unsafe { record_pc(cx, ip) };
     let beside = enter_construction_in_lane(vm, cx, callee, call_pc);
     // SAFETY: as above; the construction runs from the running function's program.
     let code = unsafe { &*(*cx).code };
@@ -137,7 +138,8 @@ fn enter_construction_in_lane(
             frames: vm.frames.len(),
         });
     } else {
-        vm.materialize_lane_activations(cx);
+        // SAFETY: the lane context is live while its run materializes.
+        unsafe { vm.materialize_lane_activations(cx) };
         let frame = unsafe { (*cx).frame() };
         vm.frames[frame].pc = call_pc + 1;
         vm.frames[frame].pc_is_resume = true;

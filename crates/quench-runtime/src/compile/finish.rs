@@ -120,7 +120,7 @@ impl Compiler<'_> {
         let (room, nested) = self.take_first_call_state();
         let atoms = self.atoms.table();
         let sites = self.site_tables(&room);
-        let program = ResidualProgram {
+        ResidualProgram {
             specialized: self.mode == SpecializationMode::Enabled,
             kind: self.program_kind(),
             declared_types: self.program_declared_types(),
@@ -147,8 +147,7 @@ impl Compiler<'_> {
             load_encoding: crate::bytecode::LoadRecords::new(self.replays.load_encoding.take()),
             atoms,
             ..ResidualProgram::default()
-        };
-        program
+        }
     }
 
     /// Takes the first-call room and the nested scopes it stubs out of the compiler, which the program

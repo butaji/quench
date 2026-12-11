@@ -1,7 +1,10 @@
 //! The calls a closed function makes: plain, protected by a handler, through a class set's dispatch table.
 use super::*;
+use crate::compiled::emit_machine::{of_in_lane, raw};
+use crate::compiled::slow_paths::EngineEntry;
 use cranelift_codegen::ir::InstBuilder;
 use cranelift_frontend::FunctionBuilder;
+use quench_runtime::staged::machine::{Binary, MachineAccess, MachineScalar};
 
 /// Calls `callee` with `arguments`: its results.
 pub fn call(
@@ -9,24 +12,14 @@ pub fn call(
     callee: ir::FuncRef,
     arguments: &[ir::Value],
 ) -> Vec<ir::Value> {
-    let call = call_site(builder, callee, arguments);
-    builder.inst_results(call).to_vec()
+    let passed = passed(builder, callee, arguments);
+    raw(builder).call_function(callee, &passed)
 }
 
 /// Bytes of one word of a call's argument record (`passed`): a trampoline loads word `n` from `n` times this.
 const RECORD_WORD_BYTES: u32 = 8;
 /// The alignment of an argument record, as a power of two: its words'.
 const RECORD_ALIGN_SHIFT: u8 = 3;
-
-/// The call instruction of `callee` with `arguments`.
-pub(super) fn call_site(
-    builder: &mut FunctionBuilder<'_>,
-    callee: ir::FuncRef,
-    arguments: &[ir::Value],
-) -> cranelift_codegen::ir::Inst {
-    let passed = passed(builder, callee, arguments);
-    builder.ins().call(callee, &passed)
-}
 
 /// What a call of `callee` passes for `arguments`: themselves, or, where `callee` keeps every register (`preserve_all`,
 /// a rare path's row through its trampoline), the address of a frame record of them, its one parameter. Such a call
@@ -46,9 +39,10 @@ fn passed(
         RECORD_WORD_BYTES * arguments.len() as u32,
         RECORD_ALIGN_SHIFT,
     ));
+    let lane = of_in_lane(pointer);
     for (word, argument) in arguments.iter().enumerate() {
         let offset = (RECORD_WORD_BYTES * word as u32) as i32;
-        builder.ins().stack_store(pointer, *argument, slot, offset);
+        raw(builder).slot_store(slot, lane, *argument, offset);
     }
     vec![slot_address(builder, pointer, slot)]
 }
@@ -115,13 +109,12 @@ pub fn table_call(
     let pointer = builder.func.dfg.value_type(table);
     let bytes = i64::from(pointer.bytes());
     // The lowest class's bias is the load's displacement, so the address is one `table + word * 8 - bias` operand.
-    let offset = builder.ins().imul_imm_s(word, bytes);
-    let entry = builder.ins().iadd(table, offset);
+    let offset = raw(builder).raw_binary_imm(Binary::Mul, word, bytes);
+    let entry = raw(builder).raw_binary(Binary::Add, table, offset);
     let flags = cranelift_codegen::ir::MemFlagsData::trusted()
         .with_readonly()
         .with_can_move();
     let bias = i32::try_from(lowest * bytes).unwrap_or(i32::MAX);
-    let callee = builder.ins().load(pointer, flags, entry, -bias);
-    let call = builder.ins().call_indirect(signature, callee, arguments);
-    builder.inst_results(call).to_vec()
+    let callee = raw(builder).entry_target(EngineEntry::CompiledEntry, flags, entry, -bias);
+    raw(builder).call_signature(signature, callee, arguments)
 }

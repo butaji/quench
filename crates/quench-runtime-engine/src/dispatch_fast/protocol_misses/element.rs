@@ -18,12 +18,12 @@ pub(crate) const GET_FIELD_GETTER: u8 = 5;
 
 /// The miss body of a record of this family with static parameters `parameters`
 /// (`protocol_row!(OP, ACC, { protocol_family::ELEMENT | parameters })`).
-pub(crate) const fn element_miss_of(parameters: u8) -> Handler {
+pub(crate) const fn element_miss_of(parameters: u8) -> LaneRow {
     match parameters {
-        GET_INDEX => get_index_miss as Handler,
-        SET_INDEX => set_index_miss as Handler,
-        GET_FIELD_NESTED => get_field_nested_miss as Handler,
-        GET_FIELD_GETTER => get_field_getter_miss as Handler,
-        _ => general_step_in_lane,
+        GET_INDEX => lane_row!(get_index_miss),
+        SET_INDEX => lane_row!(set_index_miss),
+        GET_FIELD_NESTED => lane_row!(get_field_nested_miss),
+        GET_FIELD_GETTER => lane_row!(get_field_getter_miss),
+        _ => lane_row!(general_step_in_lane),
     }
 }

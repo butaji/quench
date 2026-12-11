@@ -150,12 +150,11 @@ fn member_call_rows(
 }
 
 fn identity_guard(value: quench_runtime::Value, holder: u32, callee: Register) -> Decoded {
-    let guard = Decoded {
+    Decoded {
         hole: value.to_bits(),
         holder: Some(holder),
         ..Decoded::heap(Heap::Identity, None, Some(Source::Register(callee)), None)
-    };
-    guard
+    }
 }
 
 /// Whether the read at the local index `defined` of `region` is the only definition of `callee` that reaches the call at `local`:

@@ -38,14 +38,12 @@ const o={data:1};Object.defineProperties(o,{get:{get(){throw Error('getter invok
 for(const object of [a,o,new Uint8Array(3),Object.create(null)])for(const flags of [0,1,2,3,4,8,16,17,31])console.log(JSON.stringify([flags,u.getOwnNonIndexProperties(object,flags).map(k=>typeof k==='symbol'?String(k):k)]));
 for(const flags of [0,1,2,3,4,8,16,17,31]){const trace=[];const p=new Proxy({a:1},{ownKeys(){trace.push('keys');return ['a','ghost','0']},getOwnPropertyDescriptor(t,k){trace.push('desc:'+k);return Object.getOwnPropertyDescriptor(t,k)}});console.log(JSON.stringify([flags,u.getOwnNonIndexProperties(p,flags),trace]));}
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["--no-warnings", "--expose-internals", "-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(10)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command.args(["--no-warnings", "--expose-internals", "-e", SOURCE]);
+        },
+        Duration::from_secs(10),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -77,26 +75,12 @@ console.log(JSON.stringify([typeof globalThis.crypto,descriptor.enumerable,descr
         vec!["entry.cjs"],
         vec!["--require", "./preload.cjs", "entry.cjs"],
     ] {
-        let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-            let mut command = Command::new(executable);
-            command.current_dir(directory.path()).args(&arguments);
-            if executable != "node" {
-                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-            }
-            quench_node_test::case_process::observe_command(command, Duration::from_secs(5))
-                .unwrap()
-        });
-        for observation in &observations {
-            assert!(!observation.timed_out);
-            assert_eq!(
-                observation.exit_code,
-                Some(0),
-                "{}",
-                String::from_utf8_lossy(&observation.stderr)
-            );
-            assert!(observation.stderr.is_empty());
-        }
-        assert_eq!(observations[0].stdout, observations[1].stdout);
+        compare_node_command(
+            |command| {
+                command.current_dir(directory.path()).args(&arguments);
+            },
+            Duration::from_secs(5),
+        );
     }
 }
 

@@ -34,7 +34,11 @@ impl JsStepDispatch {
     /// from the same full-VM pointer as semantic callouts, without creating a
     /// shared borrow that later mutable callouts would invalidate. Rebind on
     /// every entry, including reuse of the thread-local lane frame by another VM.
-    pub(super) fn bind_native_storage(&mut self, vm: *mut Vm) {
+    ///
+    /// # Safety
+    ///
+    /// `vm` must be a live VM that outlives the lane entries this storage binds.
+    pub(super) unsafe fn bind_native_storage(&mut self, vm: *mut Vm) {
         let offset = Vm::PROPERTY_BUFFER_OFFSET;
         self.property_buffer = vm.cast::<u8>().wrapping_add(offset) as usize;
         self.frameless = frameless::general_frameless_admit as *const () as usize;

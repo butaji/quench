@@ -1,5 +1,6 @@
 //! Compiled-tier regressions: loop induction.
 
+use cranelift_codegen::ir::InstBuilder;
 use super::*;
 
 #[path = "loop_induction/rotated_countdown.rs"]

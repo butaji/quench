@@ -66,10 +66,10 @@ impl<'a> Graph<'a> {
     fn node(&mut self, op: SymOp, a: Sym, b: Sym) -> Option<Sym> {
         // An operator of the same operands computed before is the same column (loads, which
         // stores order, are kept apart).
-        if !matches!(op, SymOp::Load { .. }) {
-            if let Some(id) = self.nodes.iter().position(|&node| node == (op, a, b)) {
-                return Some(Sym::Node(id as u16));
-            }
+        if !matches!(op, SymOp::Load { .. })
+            && let Some(id) = self.nodes.iter().position(|&node| node == (op, a, b))
+        {
+            return Some(Sym::Node(id as u16));
         }
         (self.nodes.len() < MAX_NODES).then_some(())?;
         self.nodes.push((op, a, b));

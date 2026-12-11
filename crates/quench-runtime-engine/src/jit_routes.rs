@@ -32,7 +32,7 @@ pub(crate) struct JitRoutes {
 }
 
 pub(crate) type LaneFusion = fn(
-    &mut [crate::dispatch_fast::LaneInstruction],
+    &mut [crate::dispatch_fast::RecordDraft],
     &[quench_runtime::bytecode::WideInstruction],
     &[quench_runtime::value::Value],
     Option<&quench_runtime::compile::liveness::RegisterMasks>,
@@ -82,9 +82,9 @@ const JUMP_DIRECTIONS: usize = 2;
 /// One opcode's lane handlers, by jump direction and accumulator field, as a static of its own
 /// (`lane_rows`): a binary links an opcode's handlers exactly when it names the opcode's row,
 /// which this crate instantiated, so naming it compiles nothing again.
-pub struct LaneRow(u16, [[Option<LaneHandler>; ACC_POSITIONS]; 2]);
+pub struct JitLaneRow(u16, [[Option<LaneHandler>; ACC_POSITIONS]; 2]);
 
-impl LaneRow {
+impl JitLaneRow {
     const fn of(op: u16) -> Self {
         let tables = LaneTable::TABLES;
         let mut row = [[None; ACC_POSITIONS]; JUMP_DIRECTIONS];
@@ -106,15 +106,15 @@ impl LaneRow {
 /// The lane's rows by opcode, in groups of `TABLE_ROW`; `None` for an opcode without lane
 /// handlers.
 #[cfg(feature = "lane")]
-type LaneRows = [[Option<&'static LaneRow>; TABLE_ROW as usize]; TABLE_ROWS];
+type LaneRows = [[Option<&'static JitLaneRow>; TABLE_ROW as usize]; TABLE_ROWS];
 
 #[cfg(feature = "lane")]
 macro_rules! lane_rows {
     ($($group:ident = $index:literal),*) => {
-        /// Each opcode's row (`LaneRow`): opcode `LANE_ROW_GROUP * g + r` is `g{g}::R{r}`.
+        /// Each opcode's row (`JitLaneRow`): opcode `LANE_ROW_GROUP * g + r` is `g{g}::R{r}`.
         pub mod lane_rows {
             $(pub mod $group {
-                use super::super::{LaneRow, TABLE_ROW};
+                use super::super::{JitLaneRow, TABLE_ROW};
                 lane_rows!(@group $index R0 0 R1 1 R2 2 R3 3 R4 4 R5 5 R6 6 R7 7 R8 8 R9 9 R10 10 R11 11 R12 12 R13 13 R14 14 R15 15);
             })*
         }
@@ -122,7 +122,7 @@ macro_rules! lane_rows {
         static ALL_LANE_ROWS: LaneRows = [$(lane_rows!(@all $group R0 R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11 R12 R13 R14 R15)),*];
     };
     (@group $index:literal $($row:ident $offset:literal)*) => {
-        $(pub static $row: LaneRow = LaneRow::of($index * TABLE_ROW + $offset);)*
+        $(pub static $row: JitLaneRow = JitLaneRow::of($index * TABLE_ROW + $offset);)*
     };
     (@all $group:ident $($row:ident)*) => { [$(Some(&lane_rows::$group::$row)),*] };
 }
@@ -156,7 +156,7 @@ pub mod lane_rows {}
 pub const LANE_ROW_GROUP: u16 = TABLE_ROW;
 
 static LANE_ROWS: std::sync::OnceLock<
-    &'static [[Option<&'static LaneRow>; TABLE_ROW as usize]; TABLE_ROWS],
+    &'static [[Option<&'static JitLaneRow>; TABLE_ROW as usize]; TABLE_ROWS],
 > = std::sync::OnceLock::new();
 
 /// Installs every opcode's lane handlers; the first installation holds.
@@ -185,9 +185,9 @@ pub fn install_lane_fusion() {
 /// rows of the opcodes its programs run and links no other opcode's handlers. An instruction of
 /// another opcode has no lane handler and runs on the general path, as one whose fields do not
 /// fit the lane does.
-pub fn install_lane_rows(rows: &[&'static LaneRow]) {
-    static JUMP: LaneRow = LaneRow::of(quench_runtime::staged::JUMP_ROW);
-    let mut installed: Box<[[Option<&'static LaneRow>; TABLE_ROW as usize]; TABLE_ROWS]> =
+pub fn install_lane_rows(rows: &[&'static JitLaneRow]) {
+    static JUMP: JitLaneRow = JitLaneRow::of(quench_runtime::staged::JUMP_ROW);
+    let mut installed: Box<[[Option<&'static JitLaneRow>; TABLE_ROW as usize]; TABLE_ROWS]> =
         Box::new([[None; TABLE_ROW as usize]; TABLE_ROWS]);
     for row in rows.iter().copied().chain([&JUMP]) {
         installed[usize::from(row.0 / TABLE_ROW)][usize::from(row.0 % TABLE_ROW)] = Some(row);

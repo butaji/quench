@@ -129,8 +129,7 @@ fn read_first_call_scopes(
         let stub = input.u32()?;
         let strict = input.bool()?;
         let levels = input.u16()?;
-        let names =
-            input.list(|input| Ok((input.string()?.to_owned(), input.u16()?, input.u16()?)))?;
+        let names = input.list(|input| Ok((input.string()?, input.u16()?, input.u16()?)))?;
         if names.iter().any(|(_, level, _)| *level >= levels) {
             return Err("invalid residual first-call scope level".into());
         }

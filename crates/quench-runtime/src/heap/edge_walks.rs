@@ -88,6 +88,13 @@ impl Heap {
             work,
         );
         object.visit_extras_roots(|value| work.push(value));
+        // An array's elements are its walk's own (`array_children`); any other object keeps
+        // its indexed store in its extras, so only this branch reaches one.
+        if !object.is_array() {
+            Self::push_heap_elements(object.elements(), work, &mut |value, work| {
+                work.push(value);
+            });
+        }
     }
 
     /// Pushes a prototype the walk did not push last (`PushedProtos::first_push`), when it is a heap value.

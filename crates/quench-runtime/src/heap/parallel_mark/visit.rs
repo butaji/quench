@@ -103,7 +103,7 @@ impl<'heap> ParallelMarkView<'heap> {
         self.note_marked_key(value, visit.batch);
     }
 
-    /// The array kind of `mark_value`: marked if new, with its children, sparse elements and
+    /// The array kind of `mark_value`: marked if new, with its children (extras hold its sparse elements) and
     /// roots.
     fn mark_array(&self, value: Value, id: RecordId, visit: &mut Visit<'_>) {
         if !self.arrays.mark_if_new(id) {
@@ -126,7 +126,6 @@ impl<'heap> ParallelMarkView<'heap> {
                 visit.last_proto,
             );
         }
-        self.sparse_elements(value, visit.work);
         self.note_marked_key(value, visit.batch);
     }
 

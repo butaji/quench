@@ -145,23 +145,21 @@ fn loaded_read(
 }
 
 fn folded_at(known: Known, second: Option<u16>, first: u16) -> Option<(Folded, u64)> {
-    let folded = second
+    second
         .is_none()
         .then(|| folded_read(known, first))
-        .flatten();
-    folded
+        .flatten()
 }
 
 fn read_heap(object: Option<Register>, second: Option<u16>, folded: bool) -> Heap {
-    let heap = match (object.is_none(), second.is_some(), folded) {
+    match (object.is_none(), second.is_some(), folded) {
         (false, false, false) => Heap::Site,
         (false, true, _) => Heap::SiteChain,
         (true, false, false) => Heap::ThisSite,
         (true, true, _) => Heap::ThisChain,
         (false, false, true) => Heap::Held,
         (true, false, true) => Heap::ThisHeld,
-    };
-    heap
+    }
 }
 
 /// The row of a field the loop's entry recorded: its value, which the loop does not write (`Facts::Entry`).

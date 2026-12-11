@@ -22,7 +22,8 @@ pub(in crate::dispatch_fast) fn frame_construct_in_lane(
     if !construct_admitted(cx, vm, callee, returns) {
         return exit(ip);
     }
-    vm.materialize_lane_activations(cx);
+    // SAFETY: the lane context is live while its run materializes.
+    unsafe { vm.materialize_lane_activations(cx) };
     // The caller is now the innermost frame, its registers the frame's.
     let frame = unsafe { (*cx).frame() };
     let Some(target) = construct_target_in_lane(cx, vm, frame, callee) else {

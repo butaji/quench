@@ -20,8 +20,7 @@ pub(super) unsafe fn retire_lane_binding(context: *mut ()) {
     // live while it is the thread's running or a suspended outer one.
     unsafe {
         (*cx).registers.set_capture(std::ptr::null());
-        (*cx).walks.outer = NO_OUTER_WALK;
-        (*cx).walks.root_walk = NO_OUTER_WALK;
+        forget_environment_walks(&mut (*cx).walks);
         (*cx).walks.frame_storage = NO_FRAME_STORAGE;
         (*cx).walks.instance_slots = (Value::DELETED, std::ptr::null());
     }
@@ -348,7 +347,7 @@ pub(crate) unsafe fn vm<'a>(cx: *mut LaneContext) -> &'a mut Vm {
 pub(super) fn handler(ip: Ip) -> Handler {
     // SAFETY: a view is only run by the VM type whose handlers built it, and
     // every reachable record is initialized.
-    unsafe { std::mem::transmute::<*const (), Handler>((*ip).handler) }
+    unsafe { std::mem::transmute::<*const (), Handler>((*ip).handler()) }
 }
 
 /// The lane context record `OP`'s row runs in: the view's bytes, which `MemoryView::script` makes
@@ -398,13 +397,13 @@ pub(crate) const fn numeric_row(ops: &[u16]) -> bool {
     use quench_runtime::staged::RowStep;
     let mut index = 0;
     while index < ops.len() {
-        if let Some(op) = quench_runtime::bytecode::Op::from_index(ops[index] as usize) {
-            if matches!(
+        if let Some(op) = quench_runtime::bytecode::Op::from_index(ops[index] as usize)
+            && matches!(
                 quench_runtime::staged::row_step(op),
                 RowStep::Number | RowStep::Arith | RowStep::Generic
-            ) {
-                return true;
-            }
+            )
+        {
+            return true;
         }
         index += 1;
     }

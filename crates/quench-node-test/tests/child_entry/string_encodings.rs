@@ -2,9 +2,7 @@
 
 use super::*;
 
-#[test]
-fn util_text_operations_match_node_without_utf16_loss() {
-    let source = r#"
+const UTIL_TEXT_OPERATIONS_MATCH_NODE_WITHOUT_UTF16_LOSS_SOURCE: &str = r#"
       const util = require('util');
       const texts = ['', 'plain', '\x1b', '\x1b[', '\x1b[31mred\x1b[0m',
         '\x1b(Btext', '\x9b2Jtext', '\x1b]8;;https://a/b?x=1&y=2\x07link\x1b]8;;\x07',
@@ -34,15 +32,19 @@ fn util_text_operations_match_node_without_utf16_loss() {
           try{util[name](value);return 'pass'}catch(e){return [e.name,e.code,e.message]}
         })])));
     "#;
+
+#[test]
+fn util_text_operations_match_node_without_utf16_loss() {
     let directory = tempfile::tempdir().unwrap();
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.current_dir(directory.path()).args(["-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command.current_dir(directory.path()).args([
+                "-e",
+                UTIL_TEXT_OPERATIONS_MATCH_NODE_WITHOUT_UTF16_LOSS_SOURCE,
+            ]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -116,25 +118,12 @@ for(let i=0;i<inputs.length;i++) {
 assert.strictEqual(arrayCalls,0);assert.strictEqual(typedCalls,0);assert.strictEqual(constructorCalls,0);
 console.log(JSON.stringify([result,arrayCalls,typedCalls,constructorCalls]));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["--expose-gc", "-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(10)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["--expose-gc", "-e", SOURCE]);
+        },
+        Duration::from_secs(10),
+    );
 }
 
 #[test]
@@ -162,25 +151,12 @@ try {
 assert.strictEqual(written,3);result.push(written,target.toString('hex'));
 console.log(JSON.stringify(result));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(10)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(10),
+    );
 }
 
 #[test]

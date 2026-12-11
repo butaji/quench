@@ -145,5 +145,5 @@ pub(super) fn memoize_read_in_lane(
         read,
     };
     store_read_memo(&mut vm.lane_stack.resolved.read_memos, site, memo);
-    requicken(site, handler);
+    requicken(cx, site, handler);
 }

@@ -85,6 +85,7 @@ pub(super) fn install_api(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let root = c.retain(api)?;
     node_state(c)
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(CACHE.into(), root);
     Ok(root)

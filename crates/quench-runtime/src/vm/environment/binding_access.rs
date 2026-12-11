@@ -184,8 +184,8 @@ impl Vm {
         }
     }
 
-    /// Whether `environment_admits_direct_store` admits a store to every slot of `env` in
-    /// the executing program: its function has no self binding and maps no parameter.
+    /// Whether a store to every slot of `env` in the executing program is the whole write
+    /// (`environment_admits_every_direct_store`).
     pub fn admits_every_direct_store(
         &self,
         p: &ResidualProgram,
@@ -198,13 +198,6 @@ impl Vm {
         else {
             return false;
         };
-        if *function == super::super::ROOT_FUNCTION_ID {
-            return scope.program() == Some(program.raw())
-                && self.programs.root_slots_are_bindings(program)
-                && p.function_get(0)
-                    .is_some_and(owner_admits_every_direct_store);
-        }
-        direct_store_owner(p, program, *function, scope)
-            .is_some_and(owner_admits_every_direct_store)
+        environment_admits_every_direct_store(p, &self.programs, program, *function, scope)
     }
 }

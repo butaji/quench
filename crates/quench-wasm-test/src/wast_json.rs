@@ -3,7 +3,7 @@
 //! `wast2json`: one command per directive, each module as its encoded binary (hex), each
 //! value as its bit pattern in decimal so 64-bit integers and NaN payloads survive JSON.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use wast::core::{AbstractHeapType, HeapType, NanPattern, V128Pattern, WastArgCore, WastRetCore};
 use wast::lexer::Lexer;
 use wast::parser::{self, ParseBuffer};
@@ -274,10 +274,12 @@ mod tests {
         .unwrap();
         let commands = json["commands"].as_array().unwrap();
         assert_eq!(commands[0]["cmd"], "module");
-        assert!(commands[0]["binary"]
-            .as_str()
-            .unwrap()
-            .starts_with("0061736d"));
+        assert!(
+            commands[0]["binary"]
+                .as_str()
+                .unwrap()
+                .starts_with("0061736d")
+        );
         assert_eq!(
             commands[1]["action"]["args"][0]["bits"],
             u64::MAX.to_string()

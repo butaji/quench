@@ -155,6 +155,18 @@ pub(super) unsafe fn read_answer_in_lane(
     unsafe { call_read_in_lane(cx, target, arguments, this) }
 }
 
+/// Every bound own-field read (`own_formed_handler`), of `this` and of a register.  // AUDIT(TOD-2538 #55) open work order (do it, then delete this comment; never delete it unfixed): classify each bound handler once at link time into the class stored in ScriptCallTarget; delete this per-call scan.
+pub(super) fn own_bound_handlers() -> [LaneRow; OWN_FORMS.len() + OWN_FORMS.len()] {
+    if cfg!(not(feature = "lane")) {
+        return [LaneRow::NONE; OWN_FORMS.len() + OWN_FORMS.len()];
+    }
+    macro_rules! row {
+        ($site:expr) => {
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, $site)
+        };
+    }
+    own_sites!(row)
+}
 /// A memo leaf's first step (`MemoLeaf::run`): `field` of the object `base` names, read
 /// from `this`'s record where the caller holds it (a forwarding body's receiver, already
 /// proven a direct object).
@@ -179,7 +191,7 @@ pub(super) fn memo_first_step(
 }
 
 /// The `script_call_memo_miss` instantiation of memo shape `shape` (`MemoRead::shape`).
-pub(super) fn script_call_memo_handler(shape: u8) -> Handler {
+pub(super) fn script_call_memo_handler(shape: u8) -> LaneRow {
     const _: () = assert!(MEMO_NESTED < MEMO_FORWARD);
     macro_rules! shapes {
         ($($shape:expr),*) => {
@@ -400,15 +412,15 @@ pub(super) fn operation_in_place(
 /// The protocol miss body of a returning constant-right `Binary` of operator `operator` (a
 /// `BinaryOperator`'s value) at leaf form `LEAF` (`protocol_misses::returns`): `returning_operator_miss`
 /// of an arithmetic operator, `returning_relation_miss` of a relational one; `None` for any other value.
-pub(super) const fn returning_operator_miss_of<const LEAF: u8>(operator: u8) -> Option<Handler> {
+pub(super) const fn returning_operator_miss_of<const LEAF: u8>(operator: u8) -> Option<LaneRow> {
     macro_rules! pick {
         ($op:expr) => {
-            returning_operator_miss::<{ $op }, LEAF> as Handler
+            lane_row!(returning_operator_miss::<{ $op }, LEAF>; $op, LEAF)
         };
     }
     macro_rules! relation {
         ($op:expr) => {
-            returning_relation_miss::<{ $op }, LEAF> as Handler
+            lane_row!(returning_relation_miss::<{ $op }, LEAF>; $op, LEAF)
         };
     }
     match arithmetic_operators!(operator as u32, pick) {
@@ -423,16 +435,16 @@ pub(super) fn returning_field_first_kind<const LEAF: u8>(
     vm: &Vm,
     code: &ResidualProgram,
     i: &LaneInstruction,
-) -> Handler {
+) -> LaneRow {
     if i.b != quench_runtime::bytecode::FieldBase::NESTED && vm.is_private_name(i.imm()) {
         return field_return_row::<LEAF>(RETURNING_FIELD_PRIVATE);
     }
     if is_single_field_base(i.b) && !vm.reads_function_info(i.imm()) {
         by_leaf!(LEAF, |L| single_base_handler(
             i.b,
-            generated_row!(FIELD_LEAF_READ, ACC_NONE, returning_site(true, L)),
-            generated_row!(FIELD_LEAF_READ, ACC_NONE, returning_site(false, L)),
-            returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD, L) as Handler
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(true, L)),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(false, L)),
+            lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD, L) as u16))
         ))
     } else if field_site_tier_in_lane(vm, code, i) == FieldSiteTier::Nested {
         field_return_row::<LEAF>(RETURNING_FIELD_NESTED)
@@ -443,51 +455,26 @@ pub(super) fn returning_field_first_kind<const LEAF: u8>(
 
 /// The protocol row of a returning `GetField` of `kind` (a `RETURNING_FIELD*` kind) at leaf form
 /// `LEAF`: its RETURN code (`returning_code`), which `returning_miss` completes.
-pub(super) fn field_return_row<const LEAF: u8>(kind: u8) -> Handler {
+pub(super) fn field_return_row<const LEAF: u8>(kind: u8) -> LaneRow {
     by_leaf!(LEAF, |L| match kind {
         RETURNING_FIELD =>
-            returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD, L) as Handler,
+            lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD, L) as u16)),
         RETURNING_FIELD_OWN =>
-            returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_OWN, L)
-                as Handler,
-        RETURNING_FIELD_POLYMORPHIC => returning_row_of!(
-            quench_runtime::bytecode::FIELD_READ,
-            RETURNING_FIELD_POLYMORPHIC,
-            L
-        ) as Handler,
-        RETURNING_FIELD_HOLDER => returning_row_of!(
-            quench_runtime::bytecode::FIELD_READ,
-            RETURNING_FIELD_HOLDER,
-            L
-        ) as Handler,
-        RETURNING_FIELD_INHERITED => returning_row_of!(
-            quench_runtime::bytecode::FIELD_READ,
-            RETURNING_FIELD_INHERITED,
-            L
-        ) as Handler,
+            lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD_OWN, L) as u16)),
+        RETURNING_FIELD_POLYMORPHIC => lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD_POLYMORPHIC, L) as u16)),
+        RETURNING_FIELD_HOLDER => lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD_HOLDER, L) as u16)),
+        RETURNING_FIELD_INHERITED => lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD_INHERITED, L) as u16)),
         _ => field_return_special::<L>(kind),
     })
 }
 
 /// The protocol row of a returning `GetField` of a nested, private or getter `kind` at leaf form
 /// `LEAF` (`field_return_row`).
-fn field_return_special<const LEAF: u8>(kind: u8) -> Handler {
+fn field_return_special<const LEAF: u8>(kind: u8) -> LaneRow {
     by_leaf!(LEAF, |L| match kind {
-        RETURNING_FIELD_NESTED => returning_row_of!(
-            quench_runtime::bytecode::FIELD_READ,
-            RETURNING_FIELD_NESTED,
-            L
-        ) as Handler,
-        RETURNING_FIELD_PRIVATE => returning_row_of!(
-            quench_runtime::bytecode::FIELD_READ,
-            RETURNING_FIELD_PRIVATE,
-            L
-        ) as Handler,
-        RETURNING_FIELD_GETTER => returning_row_of!(
-            quench_runtime::bytecode::FIELD_READ,
-            RETURNING_FIELD_GETTER,
-            L
-        ) as Handler,
+        RETURNING_FIELD_NESTED => lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD_NESTED, L) as u16)),
+        RETURNING_FIELD_PRIVATE => lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD_PRIVATE, L) as u16)),
+        RETURNING_FIELD_GETTER => lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD_GETTER, L) as u16)),
         _ => unreachable!("a returning GetField's kind is a field kind"),
     })
 }

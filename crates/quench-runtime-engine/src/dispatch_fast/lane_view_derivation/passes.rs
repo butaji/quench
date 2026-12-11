@@ -84,8 +84,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             }
             .into_boxed_slice();
         for region in &regions {
-            self.scanned.records[region.first()].handler =
-                vector_region::region_handler() as *const ();
+            self.scanned.records[region.first()].set_row(vector_region::region_handler());
             self.scanned.records[region.first()].operand = LaneOperand { region };
         }
         self.spec.vector_regions = regions;
@@ -101,7 +100,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 && quench_runtime::bytecode::branch_table_entries(pc, instruction)
                     .any(|entry| self.scanned.exits.contains(entry))
             {
-                self.scanned.records[pc].handler = exit_lane as Handler as *const ();
+                self.scanned.records[pc].set_row(lane_row!(exit_lane));
                 self.scanned.exits.insert(pc);
                 self.scanned.accumulator_registers[pc] = NO_ACCUMULATOR;
             }
@@ -272,14 +271,14 @@ impl<'a, 'live> Lane<'a, 'live> {
             }
             let op = self.facts.decoded[pc].op() as u16;
             let Some((backward, _)) = plain_served(
-                self.scanned.records[pc].handler,
+                self.scanned.records[pc].kind(),
                 op,
                 &[ACC_A, ACC_B, ACC_C, ACC_PAIR],
             ) else {
                 continue;
             };
             if let Some(plain) = handler_in_lane(backward, ACC_NONE, usize::from(op)) {
-                self.scanned.records[pc].handler = plain.handler as *const ();
+                self.scanned.records[pc].set_row(plain.handler);
             }
         }
     }
@@ -288,7 +287,7 @@ impl<'a, 'live> Lane<'a, 'live> {
     fn changed_records(&self) -> BitSet {
         let records = &self.scanned.records;
         BitSet::from_fn(records.len(), |pc| {
-            records[pc].handler != self.scanned.selected[pc]
+            records[pc].kind() != self.scanned.selected[pc].kind()
         })
     }
 

@@ -4,6 +4,8 @@
 
 use super::huffman;
 use std::collections::VecDeque;
+mod tables;
+use tables::{STATIC_TABLE, UNINDEXED_NAMES};
 
 /// A header field: its name and value octets, and whether it must never be indexed
 /// (Node's `sensitiveHeaders`).
@@ -13,71 +15,6 @@ pub(super) struct Field {
     pub(super) value: Vec<u8>,
     pub(super) sensitive: bool,
 }
-
-/// The static table (RFC 7541 Appendix A); index 1 is its first entry.
-const STATIC_TABLE: [(&str, &str); 61] = [
-    (":authority", ""),
-    (":method", "GET"),
-    (":method", "POST"),
-    (":path", "/"),
-    (":path", "/index.html"),
-    (":scheme", "http"),
-    (":scheme", "https"),
-    (":status", "200"),
-    (":status", "204"),
-    (":status", "206"),
-    (":status", "304"),
-    (":status", "400"),
-    (":status", "404"),
-    (":status", "500"),
-    ("accept-charset", ""),
-    ("accept-encoding", "gzip, deflate"),
-    ("accept-language", ""),
-    ("accept-ranges", ""),
-    ("accept", ""),
-    ("access-control-allow-origin", ""),
-    ("age", ""),
-    ("allow", ""),
-    ("authorization", ""),
-    ("cache-control", ""),
-    ("content-disposition", ""),
-    ("content-encoding", ""),
-    ("content-language", ""),
-    ("content-length", ""),
-    ("content-location", ""),
-    ("content-range", ""),
-    ("content-type", ""),
-    ("cookie", ""),
-    ("date", ""),
-    ("etag", ""),
-    ("expect", ""),
-    ("expires", ""),
-    ("from", ""),
-    ("host", ""),
-    ("if-match", ""),
-    ("if-modified-since", ""),
-    ("if-none-match", ""),
-    ("if-range", ""),
-    ("if-unmodified-since", ""),
-    ("last-modified", ""),
-    ("link", ""),
-    ("location", ""),
-    ("max-forwards", ""),
-    ("proxy-authenticate", ""),
-    ("proxy-authorization", ""),
-    ("range", ""),
-    ("referer", ""),
-    ("refresh", ""),
-    ("retry-after", ""),
-    ("server", ""),
-    ("set-cookie", ""),
-    ("strict-transport-security", ""),
-    ("transfer-encoding", ""),
-    ("user-agent", ""),
-    ("vary", ""),
-    ("via", ""),
-    ("www-authenticate", ""),
-];
 
 /// The octets an entry costs beyond its name and value (RFC 7541 §4.1).
 const ENTRY_OVERHEAD: usize = 32;
@@ -126,17 +63,6 @@ impl Representation {
     }
 }
 
-/// Names nghttp2 never adds to its dynamic table: values that rarely repeat.
-const UNINDEXED_NAMES: [&[u8]; 8] = [
-    b":path",
-    b"age",
-    b"content-length",
-    b"etag",
-    b"if-modified-since",
-    b"if-none-match",
-    b"location",
-    b"set-cookie",
-];
 /// nghttp2 sends `authorization`, and cookies shorter than this, as never indexed.
 const SHORT_COOKIE: usize = 20;
 /// nghttp2 indexes an entry only when it fills at most this share of the table.
@@ -468,17 +394,13 @@ impl Encoder {
             value,
             sensitive,
         } = field;
-        let never = *sensitive
-            || name == b"authorization"
-            || (name == b"cookie" && value.len() < SHORT_COOKIE);
+        let never = never_indexed(name, value, *sensitive);
         let (exact, by_name) = self.table.search(name, value);
         if let (Some(index), false) = (exact, never) {
             encode_integer(index, INDEXED, out);
             return;
         }
-        let indexing = !never
-            && entry_size(name, value) * INDEXED_SHARE.1 <= self.table.capacity * INDEXED_SHARE.0
-            && !UNINDEXED_NAMES.contains(&&name[..]);
+        let indexing = self.may_index(name, value, never);
         let representation = match (never, indexing) {
             (true, _) => NEVER_INDEXED,
             (false, true) => INCREMENTAL,
@@ -493,6 +415,18 @@ impl Encoder {
             self.table.insert(name.clone(), value.clone());
         }
     }
+
+    /// Whether a literal field enters the dynamic table, keeping it within its share.
+    fn may_index(&self, name: &[u8], value: &[u8], never: bool) -> bool {
+        !never
+            && entry_size(name, value) * INDEXED_SHARE.1 <= self.table.capacity * INDEXED_SHARE.0
+            && !UNINDEXED_NAMES.contains(&name)
+    }
+}
+
+/// Sensitive fields, `authorization` and short-enough cookies are never indexed.
+fn never_indexed(name: &[u8], value: &[u8], sensitive: bool) -> bool {
+    sensitive || name == b"authorization" || (name == b"cookie" && value.len() < SHORT_COOKIE)
 }
 
 #[cfg(test)]

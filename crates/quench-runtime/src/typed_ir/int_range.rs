@@ -12,7 +12,7 @@ pub(crate) const EXACT_BITS: u32 = f64::MANTISSA_DIGITS;
 /// A closed interval of integers a Number may hold, exact over `i64`: arithmetic on ranges is
 /// mathematical, not wrapping, and a result `None` where it leaves even `i64`. Whether a range
 /// fits int32 (`fits_int32`) is the caller's question.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct IntRange {
     pub min: i64,
     pub max: i64,
@@ -140,7 +140,7 @@ impl IntRange {
         self.min <= other.min && other.max <= self.max
     }
 
-    pub fn add(self, other: Self) -> Option<Self> {
+    pub fn checked_add(self, other: Self) -> Option<Self> {
         Some(Self {
             min: self.min.checked_add(other.min)?,
             max: self.max.checked_add(other.max)?,
@@ -225,6 +225,11 @@ mod tests {
 
     #[test]
     fn signed_width_encloses_bitwise_results_across_zero_and_word_boundaries() {
+        assert_small_ranges_enclose_bitwise_results();
+        assert_signed_width_ranges_enclose_bitwise_results();
+    }
+
+    fn assert_small_ranges_enclose_bitwise_results() {
         for a in -4..=4 {
             for b in a..=4 {
                 for c in -4..=4 {
@@ -242,6 +247,9 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn assert_signed_width_ranges_enclose_bitwise_results() {
         for width in 1..=i32::BITS {
             let half = 1_i64 << (width - 1);
             let range = IntRange::bounds(-half, half - 1).unwrap();
@@ -297,7 +305,7 @@ mod tests {
         assert!(packed.contains(positive.subtract(IntRange::singleton(1)).unwrap()));
         assert!(!packed.contains(packed.subtract(IntRange::singleton(1)).unwrap()));
         let beyond = |range: Option<IntRange>| !range.unwrap().fits_int32();
-        assert!(beyond(IntRange::FULL.add(IntRange::singleton(1))));
+        assert!(beyond(IntRange::FULL.checked_add(IntRange::singleton(1))));
         assert!(beyond(IntRange::FULL.subtract(IntRange::singleton(1))));
         assert_eq!(
             IntRange::singleton(i32::MIN).subtract(IntRange::singleton(i32::MIN)),
@@ -308,7 +316,7 @@ mod tests {
             IntRange::singleton(i32::MIN).multiply(IntRange::singleton(-1))
         ));
         assert_eq!(
-            IntRange::singleton(i64::MAX).add(IntRange::singleton(1)),
+            IntRange::singleton(i64::MAX).checked_add(IntRange::singleton(1)),
             None
         );
         assert_eq!(
@@ -337,7 +345,7 @@ mod tests {
                                         .contains(IntRange::singleton(x * y))
                                 );
                                 assert!(
-                                    left.add(right)
+                                    left.checked_add(right)
                                         .unwrap()
                                         .contains(IntRange::singleton(x + y))
                                 );

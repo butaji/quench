@@ -1,7 +1,7 @@
 //! Process credentials: user and group ids, by id or by name, and the OS errors their calls raise.
 
 use super::*;
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, throw_with_code, Plain};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded, throw_with_code};
 
 /// `process.getuid()`, `geteuid()`, `getgid()` and `getegid()`: the libc call of the same
 /// name, `0` off Unix.
@@ -296,22 +296,26 @@ pub(super) fn throw_process_error(
     ))
 }
 
+const ERRNO_NAMES: &[(i32, &str)] = &[
+    (libc::EPERM, "EPERM"),
+    (libc::EACCES, "EACCES"),
+    (libc::ENOENT, "ENOENT"),
+    (libc::EIO, "EIO"),
+    (libc::EBADF, "EBADF"),
+    (libc::EAGAIN, "EAGAIN"),
+    (libc::ENOMEM, "ENOMEM"),
+    (libc::EFAULT, "EFAULT"),
+    (libc::ENOTDIR, "ENOTDIR"),
+    (libc::ELOOP, "ELOOP"),
+    (libc::ETXTBSY, "ETXTBSY"),
+    (libc::E2BIG, "E2BIG"),
+    (libc::EINVAL, "EINVAL"),
+    (libc::ENOSYS, "ENOSYS"),
+];
+
 fn errno_name(errno: i32) -> &'static str {
-    match errno {
-        libc::EPERM => "EPERM",
-        libc::EACCES => "EACCES",
-        libc::ENOENT => "ENOENT",
-        libc::EIO => "EIO",
-        libc::EBADF => "EBADF",
-        libc::EAGAIN => "EAGAIN",
-        libc::ENOMEM => "ENOMEM",
-        libc::EFAULT => "EFAULT",
-        libc::ENOTDIR => "ENOTDIR",
-        libc::ELOOP => "ELOOP",
-        libc::ETXTBSY => "ETXTBSY",
-        libc::E2BIG => "E2BIG",
-        libc::EINVAL => "EINVAL",
-        libc::ENOSYS => "ENOSYS",
-        _ => "UNKNOWN",
-    }
+    ERRNO_NAMES
+        .iter()
+        .find(|&&(code, _)| code == errno)
+        .map_or("UNKNOWN", |&(_, name)| name)
 }

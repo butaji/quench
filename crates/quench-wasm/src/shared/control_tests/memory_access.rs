@@ -8,7 +8,20 @@ use quench_runtime::{ExecutionMode, WasmValue, WasmValue::I32};
 /// results match a direct model in both execution modes.
 #[test]
 fn f64_memory_updates_match_model_in_both_modes() {
-    const UPDATES: &str = r#"(module
+    for_each_mode(UPDATES, |mode, runtime, instance| {
+        for n in [1, 2, 7, 100] {
+            assert_eq!(
+                runtime
+                    .invoke_wasm(instance, 0, &[WasmValue::I32(n)])
+                    .unwrap(),
+                Some(WasmValue::F64(f64_model(n).to_bits())),
+                "{mode:?} n={n}"
+            );
+        }
+    });
+}
+
+const UPDATES: &str = r#"(module
       (memory 1)
       (func (export "f") (param $n i32) (result f64)
         (local $i i32) (local $k i32) (local $x f64) (local $sum f64)
@@ -43,44 +56,25 @@ fn f64_memory_updates_match_model_in_both_modes() {
           (local.set $i (i32.add (local.get $i) (i32.const 1)))
           (br_if $total (i32.lt_u (local.get $i) (i32.const 8))))
         (local.get $sum)))"#;
-    fn model(n: i32) -> f64 {
-        let mut a: [f64; 8] = std::array::from_fn(|i| (i + 1) as f64);
-        let mut b = [0.0_f64; 8];
-        let mut c = [0.0_f64; 8];
-        let mut k = 0;
-        loop {
-            for i in 0..8 {
-                let x = f64::from(i as i32 + k);
-                a[i] += x * 0.5;
-                b[i] = x - b[i];
-                c[i] = x / (x + 1.0);
-            }
-            k += 1;
-            if (k as u32) >= (n as u32) {
-                break;
-            }
+
+fn f64_model(n: i32) -> f64 {
+    let mut a: [f64; 8] = std::array::from_fn(|i| (i + 1) as f64);
+    let mut b = [0.0_f64; 8];
+    let mut c = [0.0_f64; 8];
+    let mut k = 0;
+    loop {
+        for i in 0..8 {
+            let x = f64::from(i as i32 + k);
+            a[i] += x * 0.5;
+            b[i] = x - b[i];
+            c[i] = x / (x + 1.0);
         }
-        (0..8).fold(0.0, |sum, i| sum + (a[i] + (b[i] + c[i])))
-    }
-    let engine = crate::Engine::new().compile_wat(UPDATES).unwrap();
-    for mode in [
-        quench_runtime::ExecutionMode::Interpreted,
-        quench_runtime::ExecutionMode::Compiled,
-    ] {
-        let module = engine.lower_shared_module_for(mode).unwrap();
-        let mut runtime = Runtime::new(TestHost);
-        runtime.set_execution_mode(mode);
-        let instance = runtime.instantiate_wasm_module(&module).unwrap();
-        for n in [1, 2, 7, 100] {
-            assert_eq!(
-                runtime
-                    .invoke_wasm(&instance, 0, &[quench_runtime::WasmValue::I32(n)])
-                    .unwrap(),
-                Some(quench_runtime::WasmValue::F64(model(n).to_bits())),
-                "{mode:?} n={n}"
-            );
+        k += 1;
+        if (k as u32) >= (n as u32) {
+            break;
         }
     }
+    (0..8).fold(0.0, |sum, i| sum + (a[i] + (b[i] + c[i])))
 }
 
 /// Addresses formed by an i32 add wrap modulo 2^32 (a biased index such
@@ -89,30 +83,10 @@ fn f64_memory_updates_match_model_in_both_modes() {
 /// both execution modes.
 #[test]
 fn wrapping_addresses_match_wasm_semantics_in_both_modes() {
-    const WRAPS: &str = r#"(module
-      (memory 1)
-      (data (i32.const 0) "\00\01\02\03\04\05\06\07\08\09")
-      (func (export "sum") (param $x i32) (param $c i32) (result i32)
-        (i32.load8_u (i32.add (local.get $x) (local.get $c))))
-      (func (export "biased") (param $x i32) (result i32)
-        (i32.load8_u (i32.add (local.get $x) (i32.const 8))))
-      (func (export "offset") (param $x i32) (result i32)
-        (i32.load8_u offset=4 (local.get $x)))
-      (func (export "store") (param $x i32) (result i32)
-        (i32.store8 (i32.add (local.get $x) (i32.const 9)) (i32.const 42))
-        (i32.load8_u (i32.const 5))))"#;
-    let engine = crate::Engine::new().compile_wat(WRAPS).unwrap();
-    for mode in [
-        quench_runtime::ExecutionMode::Interpreted,
-        quench_runtime::ExecutionMode::Compiled,
-    ] {
-        let module = engine.lower_shared_module_for(mode).unwrap();
-        let mut runtime = Runtime::new(TestHost);
-        runtime.set_execution_mode(mode);
-        let instance = runtime.instantiate_wasm_module(&module).unwrap();
-        let mut call = |index: u32, args: &[quench_runtime::WasmValue]| {
+    for_each_mode(WRAPS, |mode, runtime, instance| {
+        let mut call = |index: u32, args: &[WasmValue]| {
             runtime
-                .invoke_wasm(&instance, index, args)
+                .invoke_wasm(instance, index, args)
                 .map_err(|error| error.wasm_trap())
         };
         assert_eq!(call(0, &[I32(-4), I32(8)]), Ok(Some(I32(4))), "{mode:?}");
@@ -134,8 +108,21 @@ fn wrapping_addresses_match_wasm_semantics_in_both_modes() {
             "{mode:?}"
         );
         assert_eq!(call(3, &[I32(-4)]), Ok(Some(I32(42))), "{mode:?}");
-    }
+    });
 }
+
+const WRAPS: &str = r#"(module
+      (memory 1)
+      (data (i32.const 0) "\00\01\02\03\04\05\06\07\08\09")
+      (func (export "sum") (param $x i32) (param $c i32) (result i32)
+        (i32.load8_u (i32.add (local.get $x) (local.get $c))))
+      (func (export "biased") (param $x i32) (result i32)
+        (i32.load8_u (i32.add (local.get $x) (i32.const 8))))
+      (func (export "offset") (param $x i32) (result i32)
+        (i32.load8_u offset=4 (local.get $x)))
+      (func (export "store") (param $x i32) (result i32)
+        (i32.store8 (i32.add (local.get $x) (i32.const 9)) (i32.const 42))
+        (i32.load8_u (i32.const 5))))"#;
 
 /// A full vector access traps before any partial store or subsequent effect,
 /// including when the loaded value is unused. Growth retains the same semantics.
@@ -231,17 +218,10 @@ fn check_growth(offset: u32, call: &mut Call<'_>) {
 #[test]
 fn vector_memory_boundaries_preserve_traps_effects_and_growth() {
     for offset in [0u32, 1, 17, u32::MAX] {
-        let engine = crate::Engine::new()
-            .compile_wat(&boundary_source(offset))
-            .unwrap();
-        for mode in [ExecutionMode::Interpreted, ExecutionMode::Compiled] {
-            let module = engine.lower_shared_module_for(mode).unwrap();
-            let mut runtime = Runtime::new(TestHost);
-            runtime.set_execution_mode(mode);
-            let instance = runtime.instantiate_wasm_module(&module).unwrap();
+        for_each_mode(&boundary_source(offset), |mode, runtime, instance| {
             let mut call = |index: u32, args: &[WasmValue]| {
                 runtime
-                    .invoke_wasm(&instance, index, args)
+                    .invoke_wasm(instance, index, args)
                     .map_err(|error| error.wasm_trap())
             };
             if offset < 65520 {
@@ -250,6 +230,6 @@ fn vector_memory_boundaries_preserve_traps_effects_and_growth() {
             check_straddling_accesses(offset, mode, &mut call);
             check_negative_addresses(&mut call);
             check_growth(offset, &mut call);
-        }
+        });
     }
 }

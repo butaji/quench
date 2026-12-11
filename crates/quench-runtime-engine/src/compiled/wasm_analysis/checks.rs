@@ -29,7 +29,7 @@ impl Analysis<'_> {
         callable: &quench_runtime::bitset::BitSet,
         memory: (Option<u16>, &mut Option<u32>),
         result: Option<quench_runtime::WasmType>,
-        states: &mut Vec<Option<AnalysisState>>,
+        states: &mut [Option<AnalysisState>],
         work: &mut Vec<usize>,
     ) -> Option<()> {
         if self

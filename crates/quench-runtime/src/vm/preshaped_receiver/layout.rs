@@ -159,7 +159,7 @@ fn declared_layout_fields(
         names
             .iter()
             .map(|name| {
-                let seed = declared_seed(program, class_start, &**name);
+                let seed = declared_seed(program, class_start, name);
                 (
                     LayoutName::Text(name.clone()),
                     FieldConstant::Undefined,

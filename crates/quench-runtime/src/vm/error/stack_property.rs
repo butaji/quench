@@ -15,7 +15,7 @@ impl Vm {
         receiver: Value,
     ) -> Result<Value, JsError> {
         let records = match self.object_data(receiver).and_then(Object::stack_data) {
-            Some(StackData::Formatted(value)) => return Ok(value.clone()),
+            Some(StackData::Formatted(value)) => return Ok(*value),
             Some(StackData::Captured { records, .. }) => records.clone(),
             _ => return Ok(Value::UNDEFINED),
         };
@@ -150,7 +150,7 @@ impl Vm {
         let header = self.coerce_js_string(program, header)?;
         let mut stack = super::super::wtf16::JsStringBuilder::default();
         stack.append(&header);
-        let prefix = JsString::from_str("\n    at ");
+        let prefix = JsString::from_text("\n    at ");
         for record in records {
             stack.append(&prefix);
             stack.append(&self.format_call_site(program, record)?);

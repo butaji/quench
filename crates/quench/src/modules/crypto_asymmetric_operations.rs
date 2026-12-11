@@ -98,60 +98,104 @@ pub(crate) fn rsa(
     input: &[u8],
     options: &RsaOptions<'_>,
 ) -> Result<Vec<u8>, KeyError> {
-    // Public and private contexts each retain their typed native PKey borrow until
-    // completion. OAEP controls use the actual owned Md, including provider-only IDs.
-    macro_rules! configure {
-        ($context:expr) => {{
-            let context = &mut $context;
-            context.set_rsa_padding(options.padding)?;
-            if let Some(digest) = options.digest {
-                context.set_rsa_oaep_md(digest.native_md())?
-            }
-            if let Some(digest) = options.mgf1_digest {
-                context.set_rsa_mgf1_md(digest.native_md())?
-            }
-            if let Some(label) = options.label {
-                context.set_rsa_oaep_label(label)?
-            }
-        }};
-    }
-    let mut output = Vec::new();
     match operation {
-        RsaOperation::PublicEncrypt => {
-            let mut context = PkeyCtx::new(key.public_ref())?;
-            context.encrypt_init()?;
-            configure!(context);
-            context.encrypt_to_vec(input, &mut output)?;
-        }
-        RsaOperation::PrivateDecrypt => {
-            let key = key
-                .private_ref()
-                .ok_or(KeyError::Unsupported("private key required"))?;
-            let mut context = PkeyCtx::new(key)?;
-            context.decrypt_init()?;
-            configure!(context);
-            context.decrypt_to_vec(input, &mut output)?;
-        }
-        RsaOperation::PrivateEncrypt => {
-            let key = key
-                .private_ref()
-                .ok_or(KeyError::Unsupported("private key required"))?;
-            let mut context = PkeyCtx::new(key)?;
-            context.sign_init()?;
-            configure!(context);
-            context.sign_to_vec(input, &mut output)?;
-        }
-        RsaOperation::PublicDecrypt => {
-            let mut context = PkeyCtx::new(key.public_ref())?;
-            context.verify_recover_init()?;
-            configure!(context);
-            let size = context.verify_recover(input, None)?;
-            output.resize(size, 0);
-            let size = context.verify_recover(input, Some(&mut output))?;
-            output.truncate(size);
-        }
+        RsaOperation::PublicEncrypt => public_encrypt(key, input, options),
+        RsaOperation::PrivateDecrypt => private_decrypt(key, input, options),
+        RsaOperation::PrivateEncrypt => private_encrypt(key, input, options),
+        RsaOperation::PublicDecrypt => public_decrypt(key, input, options),
     }
+}
+
+// Public and private contexts each retain their typed native PKey borrow until
+// completion. OAEP controls use the actual owned Md, including provider-only IDs.
+fn public_encrypt(
+    key: &OwnedKey,
+    input: &[u8],
+    options: &RsaOptions<'_>,
+) -> Result<Vec<u8>, KeyError> {
+    let mut output = Vec::new();
+    let mut context = PkeyCtx::new(key.public_ref())?;
+    context.encrypt_init()?;
+    configure_rsa(&mut context, options)?;
+    context.encrypt_to_vec(input, &mut output)?;
     Ok(output)
+}
+
+fn private_decrypt(
+    key: &OwnedKey,
+    input: &[u8],
+    options: &RsaOptions<'_>,
+) -> Result<Vec<u8>, KeyError> {
+    with_private_context(key, options, |c| c.decrypt_init(), |context, output| {
+        context.decrypt_to_vec(input, output)
+    })
+}
+
+fn private_encrypt(
+    key: &OwnedKey,
+    input: &[u8],
+    options: &RsaOptions<'_>,
+) -> Result<Vec<u8>, KeyError> {
+    with_private_context(key, options, |c| c.sign_init(), |context, output| {
+        context.sign_to_vec(input, output)
+    })
+}
+
+/// A private-key RSA context: `init`, the padding and digest of `options`, then `run` into
+/// a fresh buffer.
+fn with_private_context<I, R, T>(
+    key: &OwnedKey,
+    options: &RsaOptions<'_>,
+    init: I,
+    run: R,
+) -> Result<Vec<u8>, KeyError>
+where
+    I: FnOnce(&mut PkeyCtx<openssl::pkey::Private>) -> Result<(), openssl::error::ErrorStack>,
+    R: FnOnce(&mut PkeyCtx<openssl::pkey::Private>, &mut Vec<u8>) -> Result<T, openssl::error::ErrorStack>,
+{
+    let mut output = Vec::new();
+    let key = key
+        .private_ref()
+        .ok_or(KeyError::Unsupported("private key required"))?;
+    let mut context = PkeyCtx::new(key)?;
+    init(&mut context)?;
+    configure_rsa(&mut context, options)?;
+    run(&mut context, &mut output)?;
+    Ok(output)
+}
+
+fn public_decrypt(
+    key: &OwnedKey,
+    input: &[u8],
+    options: &RsaOptions<'_>,
+) -> Result<Vec<u8>, KeyError> {
+    let mut output = Vec::new();
+    let mut context = PkeyCtx::new(key.public_ref())?;
+    context.verify_recover_init()?;
+    configure_rsa(&mut context, options)?;
+    let size = context.verify_recover(input, None)?;
+    output.resize(size, 0);
+    let size = context.verify_recover(input, Some(&mut output))?;
+    output.truncate(size);
+    Ok(output)
+}
+
+/// Applies the padding and OAEP controls of an RSA operation's options.
+fn configure_rsa<T>(
+    context: &mut openssl::pkey_ctx::PkeyCtxRef<T>,
+    options: &RsaOptions<'_>,
+) -> Result<(), KeyError> {
+    context.set_rsa_padding(options.padding)?;
+    if let Some(digest) = options.digest {
+        context.set_rsa_oaep_md(digest.native_md())?;
+    }
+    if let Some(digest) = options.mgf1_digest {
+        context.set_rsa_mgf1_md(digest.native_md())?;
+    }
+    if let Some(label) = options.label {
+        context.set_rsa_oaep_label(label)?;
+    }
+    Ok(())
 }
 
 fn signature_width<T: openssl::pkey::HasPublic>(

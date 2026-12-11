@@ -110,7 +110,7 @@ impl ArrayElements {
             }
             word.write(double_word(number));
         }
-        return true;
+        true
     }
 
     #[cfg(test)]

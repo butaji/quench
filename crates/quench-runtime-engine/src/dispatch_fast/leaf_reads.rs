@@ -33,8 +33,15 @@ impl ReadArguments {
     }
 }
 
+/// Whether a quickened field record hits directly on the receiver (`Own`) or on a prototype (`Holder`).
+#[derive(Clone, Copy)]
+pub(super) enum FieldOrigin {
+    Own,
+    Holder,
+}
+
 /// The hit a field record of a read body answers with: its quickened primary entry, own or
-/// held by a record prototype (`own_formed_handler`, `lane_get_field_holder`). Each hit is
+/// held by a record prototype (`own_bound_handlers`, `lane_get_field_holder`). Each hit is
 /// its cache's own validated read, whatever the record's state when it runs.
 #[derive(Clone, Copy)]
 pub(super) enum FieldHit {
@@ -42,19 +49,17 @@ pub(super) enum FieldHit {
     Holder(u16),
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum FieldOrigin {
-    Own,
-    Holder,
-}
-
 impl FieldHit {
-    /// Classifies `handler` as an own, holder, or other read row.
-    pub(super) fn classify(handler: *const ()) -> Option<FieldOrigin> {
-        if is_own_bound_handler(handler) || math_field_call_handlers().contains(&handler) {
+    /// Classifies `kind` as an own, holder, or other read row (`RowKind`).
+    #[inline(always)]
+    pub(super) fn classify(kind: RowKind) -> Option<FieldOrigin> {
+        if own_bound_handlers().iter().any(|row| row.kind() == kind)
+            || math_field_call_handlers().iter().any(|row| row.kind() == kind)
+        {
             Some(FieldOrigin::Own)
-        } else if handler == generated_row!(FIELD_LEAF_READ, ACC_NONE, HELD_SITE_THIS) as *const ()
-            || handler == generated_row!(FIELD_LEAF_READ, ACC_NONE, HELD_SITE_REGISTER) as *const ()
+        } else if kind == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_THIS).kind()
+            || kind
+                == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_REGISTER).kind()
         {
             Some(FieldOrigin::Holder)
         } else {
@@ -72,29 +77,29 @@ impl FieldHit {
     }
 }
 
-/// Classifies `target`'s `view` records for link/refresh caching (`LeafReadClass::None` when unquickened).
+/// Classifies `target`'s `view` records into `LeafReadClass` (`LeafReadClass::None` when unquickened).
 pub(super) fn classify_target_leaf(entry: CallEntry, view: *const LaneView) -> LeafReadClass {
     if view.is_null() {
         return LeafReadClass::None;
     }
     // SAFETY: the program store keeps a derived view alive with its program.
     let records = unsafe { (*view).records() };
+    let first = unsafe { record_kind(records, records) };
     match entry {
-        CallEntry::Reads => classify_returning_record(unsafe { (*records).handler }),
-        CallEntry::ReadsElement => match FieldHit::classify(unsafe { (*records).handler }) {
+        CallEntry::Reads => classify_returning_record(first),
+        CallEntry::ReadsElement => match FieldHit::classify(first) {
             Some(FieldOrigin::Own) => LeafReadClass::ElementOwn,
             Some(FieldOrigin::Holder) => LeafReadClass::ElementHolder,
             None => LeafReadClass::None,
         },
-        CallEntry::ForwardsRead => classify_forward_records(
-            unsafe { (*records).handler },
-            unsafe { (*records.add(1)).handler },
-        ),
+        CallEntry::ForwardsRead => {
+            classify_forward_records(first, unsafe { record_kind(records, records.add(1)) })
+        }
         _ => LeafReadClass::None,
     }
 }
 
-fn classify_forward_records(field: *const (), method: *const ()) -> LeafReadClass {
+fn classify_forward_records(field: RowKind, method: RowKind) -> LeafReadClass {
     match (FieldHit::classify(field), FieldHit::classify(method)) {
         (Some(FieldOrigin::Own), Some(FieldOrigin::Own)) => LeafReadClass::ForwardOwnOwn,
         (Some(FieldOrigin::Own), Some(FieldOrigin::Holder)) => LeafReadClass::ForwardOwnHolder,
@@ -129,7 +134,7 @@ pub(super) fn clear_leaf_class(vm: &mut Vm, callee: Value) {
 }
 
 impl LeafRead {
-    /// The read `target` answers with, using its cached `LeafReadClass` or classifying once.
+    /// The read `target`'s records answer with, using its cached `LeafReadClass` or classifying once.
     ///
     /// # Safety
     /// `target` is a `CallEntry::reads` target of the running program, whose view holds its
@@ -235,28 +240,25 @@ const fn returning_kind(class: LeafReadClass) -> Option<u8> {
     }
 }
 
-/// Classifies a returning field read record handler (`CallEntry::Reads`) into its `LeafReadClass`.
-fn classify_returning_record(handler: *const ()) -> LeafReadClass {
-    use quench_runtime::bytecode::FIELD_READ;
-    macro_rules! returning {
-        ($kind:expr) => {
-            returning_row_of!(FIELD_READ, $kind, NOT_LEAF) as *const ()
-        };
-    }
-    if returning_own_row(handler) {
+/// Classifies a returning field read row kind (`CallEntry::Reads`) into its `LeafReadClass`.
+fn classify_returning_record(kind: RowKind) -> LeafReadClass {
+    if returning_own_row(kind) {
         return LeafReadClass::FieldOwn;
     }
-    let rows = [
-        (returning!(RETURNING_FIELD_NESTED), LeafReadClass::FieldNested),
-        (returning!(RETURNING_FIELD_PRIVATE), LeafReadClass::FieldPrivate),
-        (returning!(RETURNING_FIELD_POLYMORPHIC), LeafReadClass::FieldPolymorphic),
-        (returning!(RETURNING_FIELD_OWN), LeafReadClass::FieldOwn),
-        (returning!(RETURNING_FIELD_HOLDER), LeafReadClass::FieldHolder),
-        (returning!(RETURNING_FIELD_INHERITED), LeafReadClass::FieldInherited),
-    ];
-    rows.into_iter()
-        .find(|&(candidate, _)| candidate == handler)
-        .map_or(LeafReadClass::None, |(_, class)| class)
+    macro_rules! returning_kind {
+        ($variant:expr) => {
+            returning_row_of!(quench_runtime::bytecode::FIELD_READ, $variant, NOT_LEAF).kind()
+        };
+    }
+    match kind {
+        k if k == returning_kind!(RETURNING_FIELD_NESTED) => LeafReadClass::FieldNested,
+        k if k == returning_kind!(RETURNING_FIELD_PRIVATE) => LeafReadClass::FieldPrivate,
+        k if k == returning_kind!(RETURNING_FIELD_POLYMORPHIC) => LeafReadClass::FieldPolymorphic,
+        k if k == returning_kind!(RETURNING_FIELD_OWN) => LeafReadClass::FieldOwn,
+        k if k == returning_kind!(RETURNING_FIELD_HOLDER) => LeafReadClass::FieldHolder,
+        k if k == returning_kind!(RETURNING_FIELD_INHERITED) => LeafReadClass::FieldInherited,
+        _ => LeafReadClass::None,
+    }
 }
 
 /// The dense element a parameter `index` names, of the array `field` reads from `object`.
@@ -323,7 +325,7 @@ pub(super) struct ForwardRead {
 }
 
 impl ForwardRead {
-    /// The reads `target`'s records answer with now, dispatching on its cached `LeafReadClass`.
+    /// The reads `target`'s records answer with, dispatching on its cached `LeafReadClass`.
     ///
     /// # Safety
     /// `target` is a `CallEntry::ForwardsRead` target of the running program, whose view
@@ -338,9 +340,7 @@ impl ForwardRead {
         let records = unsafe { (*target.view).records() };
         let (field, method) = unsafe { (&*records, &*records.add(1)) };
         let (field_hit, method_hit) = match class {
-            LeafReadClass::ForwardOwnOwn => {
-                (FieldHit::Own(field.c), FieldHit::Own(method.c))
-            }
+            LeafReadClass::ForwardOwnOwn => (FieldHit::Own(field.c), FieldHit::Own(method.c)),
             LeafReadClass::ForwardOwnHolder => {
                 (FieldHit::Own(field.c), FieldHit::Holder(method.c))
             }

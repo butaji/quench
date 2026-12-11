@@ -51,7 +51,7 @@ impl Vm {
                 };
                 self.enter_pushed_callee(s, call)
             }
-            Ok(StepResult::ResumeFrames(recovered)) => self.adopt_recovered_calls(s, recovered),
+            Ok(StepResult::ResumeFrames(recovered)) => self.adopt_recovered_calls(s, *recovered),
             Ok(StepResult::TailCall) => self.adopt_tail_call(s),
             Ok(StepResult::Suspend(suspended)) => self.suspend_step(s, suspended),
             Err(error) => self
@@ -362,7 +362,7 @@ impl Vm {
     fn adopt_recovered_calls(
         &mut self,
         s: &mut GeneralLoop<'_>,
-        recovered: Box<RecoveredCalls>,
+        recovered: RecoveredCalls,
     ) -> Result<Flow, JsError> {
         s.pending_calls.extend(recovered.calls);
         s.frame = self.frames.len() - 1;

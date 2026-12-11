@@ -333,13 +333,9 @@ impl ShapeMemo {
     pub(in crate::vm) const PROTOTYPE_MASK: u16 = (1 << 10) - 1;
     pub(in crate::vm) const PROTOTYPE_UNKNOWN: u16 = Self::PROTOTYPE_MASK;
     pub(in crate::vm) const PROTOTYPE_NONE: u16 = Self::PROTOTYPE_MASK - 1;
-    pub(in crate::vm) const INDEX_KEYS_SHIFT: u32 = 10;
-    pub(in crate::vm) const INDEX_KEYS_MASK: u16 = 0b11 << Self::INDEX_KEYS_SHIFT;
     pub(in crate::vm) const LONG_WALKS_SHIFT: u32 = 12;
     pub(in crate::vm) const LONG_WALKS_MAX: u8 = 15;
     pub(in crate::vm) const INITIAL: u16 = Self::PROTOTYPE_UNKNOWN;
-    pub(in crate::vm) const INDEX_KEYS_FOUND: u16 = 2;
-    pub(in crate::vm) const INDEX_KEYS_NOT_FOUND: u16 = 1;
     pub(in crate::vm) const LONG_WALKS_MASK: u16 = 0xF;
 }
 
@@ -406,26 +402,6 @@ impl Shape {
         };
         self.memo
             .set((self.memo.get() & !ShapeMemo::PROTOTYPE_MASK) | bits);
-    }
-
-    /// The memo of whether this shape's keys include an array-index name, once derived.
-    #[inline(always)]
-    pub(in crate::vm) fn index_keys(&self) -> Option<bool> {
-        match (self.memo.get() & ShapeMemo::INDEX_KEYS_MASK) >> ShapeMemo::INDEX_KEYS_SHIFT {
-            0 => None,
-            1 => Some(false),
-            _ => Some(true),
-        }
-    }
-
-    pub(in crate::vm) fn set_index_keys(&self, found: bool) {
-        let bits: u16 = (if found {
-            ShapeMemo::INDEX_KEYS_FOUND
-        } else {
-            ShapeMemo::INDEX_KEYS_NOT_FOUND
-        }) << ShapeMemo::INDEX_KEYS_SHIFT;
-        self.memo
-            .set((self.memo.get() & !ShapeMemo::INDEX_KEYS_MASK) | bits);
     }
 
     /// Lookups that walked at least `SHAPE_INDEX_WALK_DISTANCE` transitions from this shape

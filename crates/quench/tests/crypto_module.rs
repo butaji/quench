@@ -59,9 +59,8 @@ fn assert_matches_node(expected: &Output, actual: Output, jit: bool) {
     let differences: Vec<_> = actual_output
         .lines()
         .zip(expected_output.lines())
-        .filter_map(|(actual, expected)| {
-            (actual != expected).then(|| format!("expected {expected}\nactual   {actual}"))
-        })
+        .filter(|&(actual, expected)| actual != expected)
+        .map(|(actual, expected)| format!("expected {expected}\nactual   {actual}"))
         .collect();
     assert!(
         differences.is_empty(),

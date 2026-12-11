@@ -154,7 +154,7 @@ fn method_entry_for_test(shape: u32, atom: quench_runtime::bytecode::Atom) -> Me
         atom,
         proto: quench_runtime::Value::NULL,
         callee: quench_runtime::Value::NULL,
-        guard: super::EMPTY_METHOD_GUARD,
+        fact: super::EMPTY_METHOD_FACT,
         target: Some(CallTarget::User(
             quench_runtime::vm::program_store::ProgramId::MAIN,
             shape,

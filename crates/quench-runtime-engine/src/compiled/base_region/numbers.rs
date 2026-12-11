@@ -18,6 +18,7 @@ use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bitset::BitSet;
+use quench_runtime::dataflow::Dataflow;
 
 /// The frame slots (original registers) that hold a Number on every path into a row.
 type Held = BitSet;
@@ -115,7 +116,7 @@ fn operand_states(
     ending: Ending,
     entries: &[(u32, u32)],
 ) -> Vec<Option<Held>> {
-    let state = solve(
+    solve(
         span,
         decoded,
         ending,
@@ -129,8 +130,7 @@ fn operand_states(
                 held,
             )
         },
-    );
-    state
+    )
 }
 
 /// Per row, whether each operand (`a`, `b`) is an int32 on every path into it: the int32 counterpart of
@@ -390,11 +390,65 @@ pub(crate) fn self_checking(row: &Decoded, kinds: Option<&OperandKinds>) -> bool
     bare && leaves_on_other(row.kind) && variant_of(row.kind, kinds) != Variant::Concat
 }
 
-/// The slots of `from` in `into`.
-fn union(into: &mut Held, from: &Held) {
-    for slot in from.iter() {
-        into.insert_growing(slot);
+/// A backward problem over the rows of a region, for `dataflow::solve`: each row is a block, its edges are the rows
+/// that reach it (its predecessors), and every row starts with no slot live.
+struct EntryLiveness<'a> {
+    decoded: &'a [Decoded],
+    homes: &'a Homes,
+    kinds: &'a [Option<OperandKinds>],
+    preds: Vec<Vec<usize>>,
+}
+
+impl Dataflow for EntryLiveness<'_> {
+    type State = Held;
+
+    fn blocks(&self) -> usize {
+        self.decoded.len()
     }
+
+    fn edges(&self, block: usize) -> &[usize] {
+        &self.preds[block]
+    }
+
+    fn entry_state(&self, _: usize) -> Option<Held> {
+        Some(Held::new(self.homes.orig.len().max(1)))
+    }
+
+    fn join(&self, into: &mut Held, incoming: &Held) -> bool {
+        let mut changed = false;
+        for slot in incoming.iter() {
+            changed |= into.insert_growing(slot);
+        }
+        changed
+    }
+
+    fn transfer(&mut self, block: usize, live_out: &Held) -> Held {
+        let slot = |web: Register| usize::from(self.homes.orig[usize::from(web)]);
+        let row = &self.decoded[block];
+        let mut before = live_out.clone();
+        for written in [row.dst, row.also].into_iter().flatten() {
+            before.remove(slot(written));
+        }
+        if !self_checking(row, self.kinds.get(block).and_then(Option::as_ref)) {
+            for read in row.registers() {
+                before.insert_growing(slot(read));
+            }
+        }
+        before
+    }
+}
+
+fn predecessors(span: &Span, decoded: &[Decoded]) -> Vec<Vec<usize>> {
+    let count = decoded.len();
+    let mut preds = vec![Vec::new(); count];
+    for (k, row) in decoded.iter().enumerate() {
+        for next in row.successors(k, count, span) {
+            if let Next::Row(n) = next {
+                preds[n].push(k);
+            }
+        }
+    }
+    preds
 }
 
 /// The entry reads of a region's rows: a backward analysis of the slots a native read reaches before a write.
@@ -407,49 +461,21 @@ pub(crate) fn entry_reads(
     kinds: &[Option<OperandKinds>],
     kept: &[Register],
 ) -> EntryReads {
-    let count = decoded.len();
     let capacity = homes.orig.len().max(1);
-    let slot = |web: Register| usize::from(homes.orig[usize::from(web)]);
-    let mut live: Vec<Held> = vec![Held::new(capacity); count];
-    // One scratch set, swapped in where a row's set changed: a pass allocates nothing.
-    let mut before = Held::new(capacity);
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for k in (0..count).rev() {
-            let row = &decoded[k];
-            before.clear();
-            union_successors(&mut before, row, k, count, span, &live);
-            for written in [row.dst, row.also].into_iter().flatten() {
-                before.remove(slot(written));
-            }
-            if !self_checking(row, kinds.get(k).and_then(Option::as_ref)) {
-                for read in row.registers() {
-                    before.insert_growing(slot(read));
-                }
-            }
-            if !before.iter().eq(live[k].iter()) {
-                std::mem::swap(&mut live[k], &mut before);
-                changed = true;
-            }
-        }
-    }
+    let mut flow = EntryLiveness {
+        decoded,
+        homes,
+        kinds,
+        preds: predecessors(span, decoded),
+    };
+    let outs = quench_runtime::dataflow::solve(&mut flow);
+    let live: Vec<Held> = outs
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .map(|(row, live_out)| flow.transfer(row, &live_out))
+        .collect();
     finish_reads(span, kept, capacity, live)
-}
-
-fn union_successors(
-    before: &mut Held,
-    row: &Decoded,
-    k: usize,
-    count: usize,
-    span: &Span,
-    live: &[Held],
-) {
-    for next in row.successors(k, count, span) {
-        if let Next::Row(n) = next {
-            union(before, &live[n]);
-        }
-    }
 }
 
 /// The set of the frame slots `registers` name.

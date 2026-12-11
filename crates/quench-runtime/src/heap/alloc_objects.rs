@@ -228,8 +228,7 @@ impl Heap {
         };
         // SAFETY: the id is claimed uninitialized and written whole here, before any safepoint.
         unsafe { self.object_records.record_ptr(record_id).write(object) };
-        let value = Value::direct_object(record_id);
-        value
+        Value::direct_object(record_id)
     }
 
     /// Admit initial named properties before any object-bearing cell or record

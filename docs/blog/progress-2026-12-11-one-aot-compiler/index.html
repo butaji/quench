@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Progress, 11 December 2026: one AOT compiler, Lua runs on the JavaScript engine, and purity debt falls to 199 · Quench blog</title>
+<meta name="description" content="Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust. The pure residual compiler is now the only AOT compiler: strict build-time evaluation, replay images and the engine-backed image are deleted. Lua 5.1 programs run on the JavaScript engine through every tier. Dead code, trace channels and dev modes go, and the purity debt fell from 207 to 199." />
+<meta name="robots" content="index, follow, max-image-preview:large" />
+<meta name="theme-color" content="#EF5102" />
+<link rel="canonical" href="https://quench.run/blog/progress-2026-12-11-one-aot-compiler/" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111716'/%3E%3Ctext x='8' y='46' font-family='Arial,sans-serif' font-weight='700' font-size='44' fill='%23EDEDED'%3EQ%3C/text%3E%3Ccircle cx='50' cy='42' r='6' fill='%23EF5102'/%3E%3C/svg%3E" />
+<link rel="alternate" type="application/atom+xml" title="Quench blog" href="https://quench.run/blog/feed.xml" />
+<meta property="og:site_name" content="Quench" />
+<meta property="og:url" content="https://quench.run/blog/progress-2026-12-11-one-aot-compiler/" />
+<meta property="og:title" content="Progress, 11 December 2026: one AOT compiler, Lua runs on the JavaScript engine, and purity debt falls to 199 · Quench blog" />
+<meta property="og:description" content="Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust. The pure residual compiler is now the only AOT compiler: strict build-time evaluation, replay images and the engine-backed image are deleted. Lua 5.1 programs run on the JavaScript engine through every tier. Dead code, trace channels and dev modes go, and the purity debt fell from 207 to 199." />
+<meta property="og:image" content="https://quench.run/og.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta property="og:type" content="article" />
+<meta property="article:published_time" content="2026-12-11" />
+<link rel="preload" href="/assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin="" />
+<link rel="stylesheet" href="/blog/blog.css" />
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Progress, 11 December 2026: one AOT compiler, Lua runs on the JavaScript engine, and purity debt falls to 199", "description": "Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust. The pure residual compiler is now the only AOT compiler: strict build-time evaluation, replay images and the engine-backed image are deleted. Lua 5.1 programs run on the JavaScript engine through every tier. Dead code, trace channels and dev modes go, and the purity debt fell from 207 to 199.", "datePublished": "2026-12-11", "dateModified": "2026-12-11", "url": "https://quench.run/blog/progress-2026-12-11-one-aot-compiler/", "image": "https://quench.run/og.png", "author": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}, "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}, "mainEntityOfPage": "https://quench.run/blog/progress-2026-12-11-one-aot-compiler/", "keywords": "compile JavaScript to native executable, JavaScript AOT compiler, Lua on a JavaScript engine, partial evaluation, Futamura projection, TypeScript runtime in Rust, Quench progress"}</script>
+</head>
+<body>
+<div class="wrap">
+<header class="topbar">
+<a class="brand" href="/" aria-label="Quench home">Quench<span>.</span></a>
+<nav class="badges" aria-label="Links">
+<a class="badge" href="/blog/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10.5L20 7.5V21H5V3zm2 2v14h11V8.5h-3.5V5H7zm2 6h7v1.6H9V11zm0 3.2h7v1.6H9v-1.6zM9 7.8h3.5v1.6H9V7.8z"/></svg>Blog</a>
+<a class="badge" href="https://github.com/butaji/quench" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>GitHub</a>
+</nav>
+</header>
+<main>
+<article>
+<header class="frame hero">
+<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>DAILY PROGRESS</span><span>11 DEC 2026</span></div></div>
+<div class="tile title">
+<p class="mono meta"><a href="/blog/">blog</a> / <time datetime="2026-12-11">11 December 2026</time> · 4 min read · progress</p>
+<h1>Progress, 11 December 2026: one AOT compiler, Lua runs on the JavaScript engine, and purity debt falls to 199</h1>
+<p class="lead">Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust. The pure residual compiler is now the only AOT compiler: strict build-time evaluation, replay images and the engine-backed image are deleted. Lua 5.1 programs run on the JavaScript engine through every tier. Dead code, trace channels and dev modes go, and the purity debt fell from 207 to 199.</p>
+</div>
+<div class="tile metal" aria-hidden="true"></div>
+</header>
+<div class="frame"><div class="tile prose">
+<p>Twelfth daily post, covering 10 December 13:02 UTC to 11 December 12:52 UTC: 83 commits reached the main line. No new benchmark-board run was published, so this post has no new score or memory ratios; the latest are in the <a href="/blog/progress-2026-12-05-all-eight-v8-benchmarks-measured/">5 December post</a>. The numbers below come from the repository's own shrink-only gate files.</p>
+<h2 id="one-aot-compiler-and-a-correction">One AOT compiler, and a correction</h2>
+<p>Yesterday's post said that <code>quench compile</code> no longer refuses programs, because a program the pure gate declined got an image with the engine inside. That was reversed the same afternoon, and the post now carries a note.</p>
+<p>The rule is now simple: <b>AOT is the u-jit's projection applied to the closed program, with no other compiler beside it.</b> Three things were other compilers or glue, and all three are deleted:</p>
+<ul><li><b>Strict AOT.</b> Build-time evaluation of the program up to its first input, the replay image that printed the output computed at build time, the saved runs at a first wait, and the <code>--strict-aot</code> flag. The 9,160-byte static executable described in earlier posts was this replay image; it is gone with it.</li><li><b>The engine image's residual prelink.</b> An image that ran residual code first and restarted on the interpreter.</li><li><b>The last hand lowerings in the residual emitter.</b> Every instruction is now a staged row or a static fold; anything else declines the program.</li></ul>
+<p>A program the residual compiler refuses is refused, with the reason in the report and no image. The one exception is code that cannot be compiled ahead by nature: a program that runs <code>eval</code>, a <code>with</code> statement or the <code>Function</code> constructor can ask for an image with the interpreter, with <code>--engine-for-dynamic-code</code>. The deletion did not change a single instruction of the pure images: the instruction counts of richards, deltablue, splay and navier-stokes were identical before and after.</p>
+<h2 id="five-pure-images-cheaper-again">Five pure images, cheaper again</h2>
+<p>The gate file of benchmarks whose stock program compiles to a pure residual image pins each image's instructions per run, and those numbers may only fall:</p>
+<div class="table-scroll"><table><thead><tr><th>benchmark</th><th>10 December</th><th>11 December</th></tr></thead><tbody><tr><td>richards</td><td class="n">383,722</td><td class="n">383,722</td></tr><tr><td>deltablue</td><td class="n">681,131</td><td class="n">630,174</td></tr><tr><td>splay</td><td class="n">1,401,393</td><td class="n">1,308,184</td></tr><tr><td>navier-stokes</td><td class="n">12,948,569</td><td class="n">12,948,569</td></tr><tr><td>raytrace</td><td class="n">3,290,316</td><td class="n">3,086,839</td></tr></tbody></table></div>
+<p>These are instruction counts of the images, not comparisons with C. Loops whose iterations own their objects now rewind their memory region each iteration.</p>
+<h2 id="lua-on-the-javascript-engine">Lua on the JavaScript engine</h2>
+<p>A Lua 5.1 front end landed. It parses, resolves and lowers Lua onto the engine's JavaScript semantics, so every tier runs it, and <code>quench program.lua</code> works from the command line. Fourteen Lua programs with their <code>lua5.4</code> output are in the repository, and a new board compares Quench with the JIT off against <code>lua5.4</code> and LuaJIT with its JIT off on score, memory and startup. No board results have been published yet.</p>
+<h2 id="less-code-fewer-places-to-decide">Less code, fewer places to decide</h2>
+<ul><li><b>Dead code everywhere.</b> The crate-wide <code>dead_code</code> allows are lifted and everything rustc reported is deleted. With it went 31 trace channels, 21 dev modes, several cargo features and the gate scripts nothing called. The workspace is clippy-clean.</li><li><b>One way to set a handler.</b> Lane records name their row, and <code>LaneRow</code> is the only way to set a handler; the count of handlers identified by function pointer fell from 53 to 0.</li><li><b>The residual compiler runs the rows.</b> Arithmetic, bitwise and negation kinds are now the staged rows run on an abstract stage, instead of separate transfer functions, and the code that builds machine code goes through one set of primitives.</li><li><b>Method sites on an edge fact.</b> A method call site no longer re-reads the slot and compares the callee on every hit; a watch on the owner's value replaces both.</li></ul>
+<h2 id="purity-debt">Purity debt</h2>
+<p>The count of places where a tier decides what an opcode means outside its staged row fell from <b>207 to 199</b>.</p>
+<h2 id="next">Next</h2>
+<p>Publish a benchmark-board run on the current build, with every run cold. Measure the five pure images against C. Publish the first Lua board.</p>
+<p>Quench is open source under the MIT license: <a href="https://github.com/butaji/quench">github.com/butaji/quench</a>.</p>
+</div></div>
+</article>
+<nav class="frame cols-2" aria-label="More posts"><a class="tile navt" href="/blog/progress-2026-12-10-aot-without-refusals-and-cold-runs-only/"><span class="mono">← earlier · 10 December 2026</span><b>Progress, 7 to 10 December 2026: AOT stops refusing programs, every run is cold, and purity debt falls to 207</b></a><a class="tile navt right" href="/blog/"><span class="mono">that is the latest →</span><b>All posts</b></a></nav>
+<section class="frame cols-3 cta-frame" aria-label="Get involved">
+<div class="tile orange"><h2>Try it</h2><p>Quench builds from source with Cargo and runs TypeScript, JavaScript and WebAssembly.</p><a class="btn" href="/#start">Build and run</a></div>
+<div class="tile"><h2>Work on it</h2><p>Interpreter, JIT, AOT, GC, Node APIs. Every claim on this blog has a measurement you can rerun.</p><a class="btn" href="/#contribute">Where to start</a></div>
+<div class="tile"><h2>Follow it</h2><p>New posts land here as the engine moves. Star the repository or subscribe to the feed.</p><a class="btn" href="https://github.com/butaji/quench" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>Star on GitHub</a> <a class="btn ghost" href="/blog/feed.xml"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4a16 16 0 0116 16h-3A13 13 0 004 7V4zm0 6a10 10 0 0110 10h-3a7 7 0 00-7-7v-3zm2.2 6.6a2.2 2.2 0 110 4.4 2.2 2.2 0 010-4.4z"/></svg>Feed</a></div>
+</section>
+</main>
+<footer class="foot">Quench · MIT licensed · <a href="/">home</a> · <a href="/blog/">blog</a> · <a href="/blog/feed.xml">feed</a> · <a href="https://github.com/butaji/quench">github.com/butaji/quench</a></footer>
+</div>
+</body>
+</html>

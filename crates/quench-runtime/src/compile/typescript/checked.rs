@@ -13,7 +13,6 @@ use oxc_ast::ast::*;
 use oxc_ast_visit::{Visit, walk};
 use oxc_span::GetSpan;
 use oxc_syntax::scope::ScopeFlags;
-use rustc_hash::FxHashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, RwLock};
@@ -22,18 +21,27 @@ use std::sync::{Arc, LazyLock, RwLock};
 /// `typed_ir::Type::language` set per formal parameter (`DECLARED_ANY` where unknown).
 #[derive(Debug, Default)]
 pub struct CheckedParameters {
-    by_formals: FxHashMap<u32, Box<[u16]>>,
+    /// Each parameter list's languages, by the list's start, sorted by start.
+    by_formals: Vec<(u32, Box<[u16]>)>,
 }
 
 impl CheckedParameters {
     pub fn insert(&mut self, formals_start: u32, languages: Box<[u16]>) {
-        self.by_formals.insert(formals_start, languages);
+        match self
+            .by_formals
+            .binary_search_by_key(&formals_start, |(start, _)| *start)
+        {
+            Ok(index) => self.by_formals[index].1 = languages,
+            Err(index) => self.by_formals.insert(index, (formals_start, languages)),
+        }
     }
 
     pub(in crate::compile) fn get(&self, formals_start: u32) -> Option<&[u16]> {
-        self.by_formals
-            .get(&formals_start)
-            .map(|languages| &languages[..])
+        let index = self
+            .by_formals
+            .binary_search_by_key(&formals_start, |(start, _)| *start)
+            .ok()?;
+        Some(&self.by_formals[index].1[..])
     }
 }
 
@@ -53,9 +61,8 @@ struct Entry {
     text: Arc<str>,
     checked: Arc<CheckedParameters>,
 }
-/// By text length, then by text hash, then by text itself: a compile of a text of another length
-/// hashes nothing, and a hash collision never hands one text's answer to another text.
-static REGISTRY: LazyLock<RwLock<FxHashMap<usize, Vec<Entry>>>> = LazyLock::new(Default::default);
+/// By text hash, then by text itself: a hash collision never hands one text's answer to another text.
+static REGISTRY: LazyLock<RwLock<Vec<Entry>>> = LazyLock::new(Default::default);
 
 fn hash(text: &str) -> u64 {
     let mut hasher = rustc_hash::FxHasher::default();
@@ -71,14 +78,13 @@ pub fn register(text: &str, checked: CheckedParameters) {
     let mut registry = REGISTRY
         .write()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let entries = registry.entry(text.len()).or_default();
     let checked = Arc::new(checked);
-    match entries
+    match registry
         .iter_mut()
         .find(|entry| entry.hash == hash && *entry.text == *text)
     {
         Some(entry) => entry.checked = checked,
-        None => entries.push(Entry {
+        None => registry.push(Entry {
             hash,
             text: Arc::from(&*text),
             checked,
@@ -96,44 +102,11 @@ pub(in crate::compile) fn lookup(text: &str) -> Option<Arc<CheckedParameters>> {
     let registry = REGISTRY
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let entries = registry.get(&text.len())?;
     let hash = hash(text);
-    entries
+    registry
         .iter()
         .find(|entry| entry.hash == hash && &*entry.text == text)
         .map(|entry| entry.checked.clone())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn answer(language: u16) -> CheckedParameters {
-        let mut checked = CheckedParameters::default();
-        checked.insert(0, vec![language].into());
-        checked
-    }
-
-    #[test]
-    fn lookup_finds_the_registered_text_and_not_a_same_length_stranger() {
-        let text = "function checkedTextLookup(a) { return a; }";
-        let stranger = "function checkedTextLookup(b) { return b; }";
-        assert_eq!(text.len(), stranger.len());
-        register(text, answer(1));
-        assert_eq!(lookup(text).unwrap().get(0), Some(&[1u16][..]));
-        assert!(lookup(stranger).is_none());
-    }
-
-    #[test]
-    fn register_replaces_an_equal_text_and_keeps_a_different_one_of_the_same_length() {
-        let text = "function checkedTextReplace(a) { return a; }";
-        let other = "function checkedTextReplace(b) { return b; }";
-        register(text, answer(1));
-        register(other, answer(2));
-        register(text, answer(3));
-        assert_eq!(lookup(text).unwrap().get(0), Some(&[3u16][..]));
-        assert_eq!(lookup(other).unwrap().get(0), Some(&[2u16][..]));
-    }
 }
 
 /// Every function and arrow of `program` with at least one formal parameter.
@@ -167,4 +140,36 @@ pub(in crate::compile) fn parameter_sites(program: &Program<'_>) -> Vec<Paramete
     let mut sites = Sites::default();
     sites.visit_program(program);
     sites.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn answer(language: u16) -> CheckedParameters {
+        let mut checked = CheckedParameters::default();
+        checked.insert(0, vec![language].into());
+        checked
+    }
+
+    #[test]
+    fn lookup_finds_the_registered_text_and_not_a_same_length_stranger() {
+        let text = "function checkedTextLookup(a) { return a; }";
+        let stranger = "function checkedTextLookup(b) { return b; }";
+        assert_eq!(text.len(), stranger.len());
+        register(text, answer(1));
+        assert_eq!(lookup(text).unwrap().get(0), Some(&[1u16][..]));
+        assert!(lookup(stranger).is_none());
+    }
+
+    #[test]
+    fn register_replaces_an_equal_text_and_keeps_a_different_one_of_the_same_length() {
+        let text = "function checkedTextReplace(a) { return a; }";
+        let other = "function checkedTextReplace(b) { return b; }";
+        register(text, answer(1));
+        register(other, answer(2));
+        register(text, answer(3));
+        assert_eq!(lookup(text).unwrap().get(0), Some(&[3u16][..]));
+        assert_eq!(lookup(other).unwrap().get(0), Some(&[2u16][..]));
+    }
 }

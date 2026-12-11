@@ -114,7 +114,7 @@ mod tests {
         // `tier_policy`'s `each_lane_body_tier_has_its_own_amortizing_length`.
         let priors = &tier_policy::TEST_PRIORS;
         assert_eq!(
-            quench_runtime::test_support::repaying_length(&priors, priors.body_share),
+            quench_runtime::test_support::repaying_length(priors, priors.body_share),
             48
         );
     }

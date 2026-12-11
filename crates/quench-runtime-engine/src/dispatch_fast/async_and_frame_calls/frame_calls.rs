@@ -106,7 +106,7 @@ fn started_call_in_lane(
     super::start_async_call_in_lane(cx, r, ip, i, callee)
         .or_else(|| generator_windows::start_called_generator(cx, r, ip, i, callee))
         .unwrap_or_else(|| {
-            requicken(ip, script_call_handler(i.imm()));
+            requicken(cx, ip, script_call_handler(i.imm()));
             Resumed::Exit(exit(ip))
         })
 }
@@ -116,9 +116,9 @@ pub(in crate::dispatch_fast) fn frame_call_form(
     cx: *mut LaneContext,
     ip: Ip,
     i: &LaneInstruction,
-) -> Option<Handler> {
+) -> Option<LaneRow> {
     let row = frame_call_row(cx, i)?;
-    requicken(ip, row);
+    requicken(cx, ip, row);
     Some(row)
 }
 
@@ -127,13 +127,13 @@ pub(in crate::dispatch_fast) fn frame_call_form(
 pub(in crate::dispatch_fast) fn frame_call_row(
     cx: *mut LaneContext,
     i: &LaneInstruction,
-) -> Option<Handler> {
+) -> Option<LaneRow> {
     use protocol_misses::script_call::{FRAME, RETURNS};
     if i.a & quench_runtime::bytecode::RETURN_REGISTER == 0 {
         return Some(call_row::<{ protocol_family::SCRIPT_CALL | FRAME as u16 }>());
     }
     returning_call_admitted(cx)
-        .then(|| call_row::<{ protocol_family::SCRIPT_CALL | (FRAME | RETURNS) as u16 }>())
+        .then(call_row::<{ protocol_family::SCRIPT_CALL | (FRAME | RETURNS) as u16 }>)
 }
 
 /// Whether the lane runs a frame call to its target itself. A callee of another program runs in the
@@ -195,11 +195,12 @@ fn direct_call_arguments<'a>(
 fn loop_frame_in_lane(call: &FrameCall, vm: &mut Vm) -> Resumed {
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*call.cx).code };
-    vm.materialize_lane_activations(call.cx);
+    // SAFETY: the lane context is live while its run materializes.
+    unsafe { vm.materialize_lane_activations(call.cx) };
     // The caller is now the innermost frame, its registers the frame's.
     let (frame, r) = unsafe { ((*call.cx).frame(), (*call.cx).registers) };
     // SAFETY: the call record lies in the running view.
-    let call_pc = unsafe { record_pc(call.cx, call.ip) } as usize;
+    let call_pc = unsafe { record_pc(call.cx, call.ip) };
     let arguments = pushed_call_arguments(r, call.i, call.passed);
     // SAFETY: the call's window is registers of the caller frame, which the push neither
     // moves nor frees before it copies them; a list outlives the push.

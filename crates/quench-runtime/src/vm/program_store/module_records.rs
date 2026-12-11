@@ -239,7 +239,7 @@ impl ProgramStore {
         let masks = entry
             .residual
             .function_get(function as usize)
-            .and_then(|record| crate::compile::liveness::raw_webs::raw_live(record))
+            .and_then(crate::compile::liveness::raw_webs::raw_live)
             .map(|live| Rc::new(crate::compile::liveness::RegisterMasks::new(live)));
         let mut raw_masks = entry.raw_masks.borrow_mut();
         *grown_slot(&mut *raw_masks, function as usize) = Some(masks.clone());

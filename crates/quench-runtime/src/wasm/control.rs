@@ -111,54 +111,83 @@ impl Control {
 
 impl Lowering<'_> {
     pub(super) fn control_operator(&mut self, operator: &Operator<'_>) -> Result<bool, Diagnostic> {
+        Ok(self.exception_operator(operator)?
+            || self.scope_operator(operator)?
+            || self.branch_operator(operator)?
+            || self.straight_line_operator(operator)?)
+    }
+
+    fn exception_operator(&mut self, operator: &Operator<'_>) -> Result<bool, Diagnostic> {
         match operator {
             Operator::TryTable { try_table } => self.begin_try(try_table)?,
-            Operator::Try { blockty } => {
-                let slot = self.exception_slot()?;
-                self.begin(
-                    Kind::LegacyTry(LegacyTry {
-                        slot,
-                        arm: LegacyArm::Body {
-                            start: self.code.len(),
-                        },
-                    }),
-                    *blockty,
-                )?;
-            }
+            Operator::Try { blockty } => self.begin_legacy_try(*blockty)?,
             Operator::Catch { tag_index } => self.legacy_catch(Some(*tag_index))?,
             Operator::CatchAll => self.legacy_catch(None)?,
             Operator::Rethrow { relative_depth } => self.legacy_rethrow(*relative_depth)?,
             Operator::Delegate { relative_depth } => self.legacy_delegate(*relative_depth)?,
             Operator::Throw { tag_index } => self.throw_tag(*tag_index)?,
-            Operator::ThrowRef => {
-                if self.path == Reachability::Live {
-                    let exception = self.pop()?;
-                    self.emit_emission(wasm_emit::throw_ref(exception))?;
-                    self.make_dead();
-                }
-            }
-            Operator::Block { blockty } => self.begin(Kind::Block, *blockty)?,
+            Operator::ThrowRef => self.throw_exception_ref()?,
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    fn begin_legacy_try(&mut self, blockty: BlockType) -> Result<(), Diagnostic> {
+        let slot = self.exception_slot()?;
+        self.begin(
+            Kind::LegacyTry(LegacyTry {
+                slot,
+                arm: LegacyArm::Body {
+                    start: self.code.len(),
+                },
+            }),
+            blockty,
+        )
+    }
+
+    fn throw_exception_ref(&mut self) -> Result<(), Diagnostic> {
+        if self.path == Reachability::Live {
+            let exception = self.pop()?;
+            self.emit_emission(wasm_emit::throw_ref(exception))?;
+            self.make_dead();
+        }
+        Ok(())
+    }
+
+    fn scope_operator(&mut self, operator: &Operator<'_>) -> Result<bool, Diagnostic> {
+        match *operator {
+            Operator::Block { blockty } => self.begin(Kind::Block, blockty)?,
             Operator::Loop { blockty } => self.begin(
                 Kind::Loop {
                     head: self.code.len(),
                 },
-                *blockty,
+                blockty,
             )?,
-            Operator::If { blockty } => {
-                let condition = if self.path == Reachability::Live {
-                    Some(self.pop_condition()?)
-                } else {
-                    None
-                };
-                self.materialize_aliases()?;
-                self.begin(Kind::If(IfArm::Then { false_jump: None }), *blockty)?;
-                let false_jump = condition
-                    .map(|condition| self.jump_on(condition, false))
-                    .transpose()?;
-                self.controls.last_mut().unwrap().kind = Kind::If(IfArm::Then { false_jump });
-            }
+            Operator::If { blockty } => self.begin_if(blockty)?,
             Operator::Else => self.else_arm()?,
             Operator::End => self.end()?,
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    fn begin_if(&mut self, blockty: BlockType) -> Result<(), Diagnostic> {
+        let condition = if self.path == Reachability::Live {
+            Some(self.pop_condition()?)
+        } else {
+            None
+        };
+        self.materialize_aliases()?;
+        self.begin(Kind::If(IfArm::Then { false_jump: None }), blockty)?;
+        let false_jump = condition
+            .map(|condition| self.jump_on(condition, false))
+            .transpose()?;
+        self.controls.last_mut().unwrap().kind = Kind::If(IfArm::Then { false_jump });
+        Ok(())
+    }
+
+    fn branch_operator(&mut self, operator: &Operator<'_>) -> Result<bool, Diagnostic> {
+        match operator {
             Operator::Br { relative_depth } => {
                 if self.path == Reachability::Live {
                     self.branch(*relative_depth)?;
@@ -173,29 +202,7 @@ impl Lowering<'_> {
                 }
             }
             Operator::BrOnNull { relative_depth } | Operator::BrOnNonNull { relative_depth } => {
-                if self.path == Reachability::Live {
-                    let reference = self.pop()?;
-                    let without_reference = self.depth;
-                    // Reserve the reference while allocating the null-test scratch slot.
-                    self.push()?;
-                    let condition = self.push()?;
-                    self.depth = without_reference;
-                    self.emit_emission(wasm_emit::ref_is_null(condition, reference))?;
-                    let carry_reference = matches!(operator, Operator::BrOnNonNull { .. });
-                    if carry_reference {
-                        self.emit_emission(wasm_emit::i32_unary(
-                            condition,
-                            condition,
-                            I32UnaryOperator::EqualZero,
-                        ))?;
-                        self.push()?;
-                    }
-                    self.branch_if(*relative_depth, Condition::Value(condition))?;
-                    self.depth = without_reference;
-                    if !carry_reference {
-                        self.push()?;
-                    }
-                }
+                self.branch_on_null(operator, *relative_depth)?
             }
             Operator::BrTable { targets } => {
                 if self.path == Reachability::Live {
@@ -211,29 +218,71 @@ impl Lowering<'_> {
                     self.make_dead();
                 }
             }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// Branches on a reference's nullness, carrying the reference down the path that keeps it.
+    fn branch_on_null(
+        &mut self,
+        operator: &Operator<'_>,
+        relative_depth: u32,
+    ) -> Result<(), Diagnostic> {
+        if self.path == Reachability::Live {
+            let reference = self.pop()?;
+            let without_reference = self.depth;
+            // Reserve the reference while allocating the null-test scratch slot.
+            self.push()?;
+            let condition = self.push()?;
+            self.depth = without_reference;
+            self.emit_emission(wasm_emit::ref_is_null(condition, reference))?;
+            let carry_reference = matches!(operator, Operator::BrOnNonNull { .. });
+            if carry_reference {
+                self.emit_emission(wasm_emit::i32_unary(
+                    condition,
+                    condition,
+                    I32UnaryOperator::EqualZero,
+                ))?;
+                self.push()?;
+            }
+            self.branch_if(relative_depth, Condition::Value(condition))?;
+            self.depth = without_reference;
+            if !carry_reference {
+                self.push()?;
+            }
+        }
+        Ok(())
+    }
+
+    fn straight_line_operator(&mut self, operator: &Operator<'_>) -> Result<bool, Diagnostic> {
+        match operator {
             Operator::Unreachable => {
                 if self.path == Reachability::Live {
                     self.emit_emission(wasm_emit::unreachable())?;
                     self.make_dead();
                 }
             }
-            Operator::Select | Operator::TypedSelect { .. } => {
-                if self.path == Reachability::Live {
-                    let condition = self.pop()?;
-                    let right = self.pop()?;
-                    let left = self.pop()?;
-                    let result = self.push()?;
-                    self.emit_emission(wasm_emit::select(result, left, right, condition))?;
-                    self.produced(result);
-                }
-            }
+            Operator::Select | Operator::TypedSelect { .. } => self.select_value()?,
             _ => return Ok(false),
         }
         Ok(true)
     }
 
-    fn begin(&mut self, kind: Kind, block_type: BlockType) -> Result<(), Diagnostic> {
-        let (params, results) = match block_type {
+    fn select_value(&mut self) -> Result<(), Diagnostic> {
+        if self.path == Reachability::Live {
+            let condition = self.pop()?;
+            let right = self.pop()?;
+            let left = self.pop()?;
+            let result = self.push()?;
+            self.emit_emission(wasm_emit::select(result, left, right, condition))?;
+            self.produced(result);
+        }
+        Ok(())
+    }
+
+    fn block_arity(&self, block_type: BlockType) -> Result<(Register, Register), Diagnostic> {
+        Ok(match block_type {
             BlockType::Empty => (0, 0),
             BlockType::Type(_) => (0, 1),
             BlockType::FuncType(index) => {
@@ -250,7 +299,11 @@ impl Lowering<'_> {
                     count(signature.results().len())?,
                 )
             }
-        };
+        })
+    }
+
+    fn begin(&mut self, kind: Kind, block_type: BlockType) -> Result<(), Diagnostic> {
+        let (params, results) = self.block_arity(block_type)?;
         let base = if self.path == Reachability::Live {
             self.depth
                 .checked_sub(params)
@@ -270,20 +323,11 @@ impl Lowering<'_> {
         }
         // Then and else consume the same input values, even when then rewrites
         // their operand registers. Hidden frame locals preserve those inputs.
-        let saved_inputs =
-            if matches!(kind, Kind::If(_)) && params != 0 && self.path == Reachability::Live {
-                let first = self.temporary_base + self.temporary_locals;
-                first
-                    .checked_add(params)
-                    .ok_or_else(|| self.control_error("too many Wasm locals"))?;
-                self.temporary_locals += params;
-                for offset in 0..params {
-                    self.emit_emission(wasm_emit::store_local(base + offset, first + offset))?;
-                }
-                Some(first)
-            } else {
-                None
-            };
+        let saved_inputs = if matches!(kind, Kind::If(_)) && params != 0 {
+            self.save_if_inputs(base, params)?
+        } else {
+            None
+        };
         self.depth = input_end;
         self.registers = self.registers.max(input_end.max(result_end));
         self.controls.push(Control {
@@ -297,6 +341,26 @@ impl Lowering<'_> {
             exits: Vec::new(),
         });
         Ok(())
+    }
+
+    /// Hidden frame locals keep an `if`'s inputs, which both arms consume.
+    fn save_if_inputs(
+        &mut self,
+        base: Register,
+        params: Register,
+    ) -> Result<Option<Register>, Diagnostic> {
+        if self.path != Reachability::Live {
+            return Ok(None);
+        }
+        let first = self.temporary_base + self.temporary_locals;
+        first
+            .checked_add(params)
+            .ok_or_else(|| self.control_error("too many Wasm locals"))?;
+        self.temporary_locals += params;
+        for offset in 0..params {
+            self.emit_emission(wasm_emit::store_local(base + offset, first + offset))?;
+        }
+        Ok(Some(first))
     }
 
     fn else_arm(&mut self) -> Result<(), Diagnostic> {
@@ -337,11 +401,11 @@ impl Lowering<'_> {
             .pop()
             .ok_or_else(|| self.control_error("extra Wasm end"))?;
         let mut live = self.path == Reachability::Live || !control.exits.is_empty();
-        if let Kind::If(IfArm::Then { false_jump }) = control.kind {
-            if let Some(false_jump) = false_jump {
-                self.patch_jump(false_jump, self.code.len())?;
-                live = true;
-            }
+        if let Kind::If(IfArm::Then { false_jump }) = control.kind
+            && let Some(false_jump) = false_jump
+        {
+            self.patch_jump(false_jump, self.code.len())?;
+            live = true;
         }
         if let Kind::Try(ref region) = control.kind {
             self.finish_try(region, control.base)?;
@@ -349,7 +413,7 @@ impl Lowering<'_> {
         if let Kind::LegacyTry(ref region) = control.kind {
             self.finish_legacy_try(region, control.base)?;
         }
-        for exit in control.exits {
+        for &exit in &control.exits {
             self.patch_jump(exit, self.code.len())?;
         }
         self.depth = control.base + control.results;
@@ -360,26 +424,31 @@ impl Lowering<'_> {
             Reachability::Dead
         };
         if matches!(control.kind, Kind::Function) {
-            if control.results == 0 {
-                self.emit_emission(wasm_emit::load_constant(control.base, VOID_RESULT_CONSTANT))?;
-            }
-            let result = if usize::from(control.results) > SCALAR_RETURN_ARITY {
-                let bundle = self.push()?;
-                self.emit_emission(wasm_emit::make_array(bundle, control.results))?;
-                for offset in 0..control.results {
-                    self.emit_emission(wasm_emit::define_array_element(
-                        control.base + offset,
-                        bundle,
-                        offset,
-                    ))?;
-                }
-                bundle
-            } else {
-                control.base
-            };
-            self.emit_emission(wasm_emit::return_value(result))?;
+            self.return_function_results(&control)?;
         }
         Ok(())
+    }
+
+    /// The function's results leave through its return value: one register, or a bundle.
+    fn return_function_results(&mut self, control: &Control) -> Result<(), Diagnostic> {
+        if control.results == 0 {
+            self.emit_emission(wasm_emit::load_constant(control.base, VOID_RESULT_CONSTANT))?;
+        }
+        let result = if usize::from(control.results) > SCALAR_RETURN_ARITY {
+            let bundle = self.push()?;
+            self.emit_emission(wasm_emit::make_array(bundle, control.results))?;
+            for offset in 0..control.results {
+                self.emit_emission(wasm_emit::define_array_element(
+                    control.base + offset,
+                    bundle,
+                    offset,
+                ))?;
+            }
+            bundle
+        } else {
+            control.base
+        };
+        self.emit_emission(wasm_emit::return_value(result))
     }
 
     pub(super) fn control_base(&self) -> Register {

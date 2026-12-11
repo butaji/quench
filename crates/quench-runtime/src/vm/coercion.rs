@@ -112,10 +112,6 @@ impl Vm {
         }
     }
 
-    #[expect(
-        clippy::wrong_self_convention,
-        reason = "named for the spec abstract operation, which may run guest code"
-    )]
     pub fn to_bigint(
         &mut self,
         p: &ResidualProgram,
@@ -153,10 +149,6 @@ impl Vm {
         )
     }
 
-    #[expect(
-        clippy::wrong_self_convention,
-        reason = "named for the spec abstract operation, which may run guest code"
-    )]
     pub fn to_property_key(
         &mut self,
         program: &ResidualProgram,
@@ -240,10 +232,6 @@ impl Vm {
         })
     }
 
-    #[expect(
-        clippy::wrong_self_convention,
-        reason = "named for the spec abstract operation, which may run guest code"
-    )]
     pub fn to_number(&mut self, program: &ResidualProgram, value: Value) -> Result<f64, JsError> {
         if let Some(number) = self.primitive_to_number(value) {
             return Ok(number);
@@ -295,7 +283,6 @@ impl Vm {
         }
     }
 
-    #[expect(clippy::wrong_self_convention)]
     pub fn to_string(
         &mut self,
         program: &ResidualProgram,
@@ -326,10 +313,6 @@ impl Vm {
         Ok("[object Object]".into())
     }
 
-    #[expect(
-        clippy::wrong_self_convention,
-        reason = "named for the spec abstract operation, which may run guest code"
-    )]
     pub fn to_primitive(
         &mut self,
         program: &ResidualProgram,
@@ -453,9 +436,9 @@ pub fn typeof_text(kind: crate::ValueType) -> &'static str {
 /// may run guest code. A Number's digits are written straight into the string.
 pub fn immediate_to_string(value: Value) -> Option<JsString> {
     match value.as_bool() {
-        _ if value.is_undefined() || value.is_deleted() => Some(JsString::from_str("undefined")),
-        _ if value.is_null() => Some(JsString::from_str("null")),
-        Some(value) => Some(JsString::from_str(if value { "true" } else { "false" })),
+        _ if value.is_undefined() || value.is_deleted() => Some(JsString::from_text("undefined")),
+        _ if value.is_null() => Some(JsString::from_text("null")),
+        Some(value) => Some(JsString::from_text(if value { "true" } else { "false" })),
         None => value.as_number().map(JsString::from_number),
     }
 }
@@ -480,7 +463,7 @@ pub fn heap_cell_truthy_in(heap: &crate::heap::Heap, v: Value) -> bool {
         return length != Value::integer(0);
     }
     if let Some(text) = heap.string(v) {
-        return text.len() != 0;
+        return !text.is_empty();
     }
     match heap.get(v) {
         Some(Cell::ExactInt64(value)) => *value != 0,

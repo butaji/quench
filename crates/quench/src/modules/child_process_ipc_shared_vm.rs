@@ -1,10 +1,10 @@
 //! Node IPC serialization (`json` and `advanced`) and duplex channel lifecycle. The channel's
 //! state and I/O, outbound sends, inbound polling, message delivery and handle transfer are
 //! child modules.
-use crate::host::shared_vm::marked_operation;
 use crate::host::SharedNodeState;
+use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{get, node_state, set};
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
 use channel::Phase;
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
 use std::cell::RefCell;
@@ -239,6 +239,7 @@ fn install_control(
 ) -> Result<RootId, RootedError> {
     let emitter_api = state
         .borrow()
+        .apis
         .event_targets_api
         .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
     let emitter = get(context, emitter_api, "emitterCtor")?;
@@ -460,7 +461,7 @@ impl State {
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
+        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
         let Self {
             channel,
             parse,

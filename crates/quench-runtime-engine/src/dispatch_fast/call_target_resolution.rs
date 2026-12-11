@@ -1,6 +1,7 @@
 //! Call target resolution: resolving a call site to the target body it runs in the lane.
 
 use super::*;
+use quench_runtime::vm::environment::environment_admits_every_direct_store;
 
 #[path = "call_target_resolution/forms.rs"]
 mod forms;
@@ -137,8 +138,11 @@ impl Vm {
             return Some(self.frame_target(site));
         };
         let tier_may_claim = self.js_tier_may_claim(code, site.program, site.function);
-        let shape = self.target_body_shape(code, body, view, tier_may_claim, facts.environment);
-        self.claim_tier_prologue(view, body, &plan, site, shape, facts, tier_may_claim);
+        // SAFETY: the view is the one the program store keeps for this site's target.
+        let shape =
+            unsafe { self.target_body_shape(code, body, view, tier_may_claim, facts.environment) };
+        // SAFETY: as above.
+        unsafe { self.claim_tier_prologue(view, body, &plan, site, shape, facts, tier_may_claim) };
         let target =
             self.body_entry_target(code, body, &plan, site, view, shape, facts, lexical_this)?;
         self.remember_target(target, site.numeric, site.cross);
@@ -247,7 +251,7 @@ impl Vm {
     }
 
     /// The body shape of a view's target, derived once per view (`TargetBody`).
-    fn target_body_shape(
+    unsafe fn target_body_shape(
         &self,
         code: &ResidualProgram,
         body: &quench_runtime::bytecode::Function,
@@ -287,7 +291,7 @@ impl Vm {
 
     /// Claim the view's body for the tier prologue where the tier may run it.
     #[allow(clippy::too_many_arguments)]
-    fn claim_tier_prologue(
+    unsafe fn claim_tier_prologue(
         &self,
         view: *const LaneView,
         body: &quench_runtime::bytecode::Function,
@@ -333,7 +337,12 @@ impl Vm {
         facts: ActivationFacts,
         lexical_this: Option<Option<Value>>,
     ) -> Option<ScriptCallTarget> {
-        let entry = target_entry(body, plan, &shape, (facts.settles, facts.environment, site.cross));
+        let entry = target_entry(
+            body,
+            plan,
+            &shape,
+            (facts.settles, facts.environment, site.cross),
+        );
         Some(ScriptCallTarget {
             callee: site.callee,
             admission: self.lane_stack.target_admission(site.program),
@@ -347,6 +356,8 @@ impl Vm {
             lexical_this: self.lexical_value(lexical_this, body.strict),
             forms: call_forms(code, body, plan, site, shape, facts, lexical_this),
             fill: u8::try_from(code.entry_fill(body)).unwrap_or(u8::MAX),
+            // A read target answers its call through the callee's own field sites, which
+            // only its program's caches index.
             entry,
             capture: self.target_capture(code, site.program, site.env),
             forwarded_method: self.forwarded_method(code, body, plan, shape),
@@ -436,7 +447,7 @@ impl Vm {
         let Some(capture) = slots.dense_storage() else {
             return std::ptr::null();
         };
-        if self.admits_every_direct_store(code, program, env) {
+        if environment_admits_every_direct_store(code, &self.programs, program, *function, scope) {
             self.write_barrier(env);
             return capture.map_addr(|address| address | CAPTURE_STORES);
         }
@@ -450,5 +461,8 @@ fn build_target_binding(
     entry: CallEntry,
     view: *const LaneView,
 ) -> TargetBinding {
-    TargetBinding::new(this_binding(lexical_this, body.strict), classify_target_leaf(entry, view))
+    TargetBinding::new(
+        this_binding(lexical_this, body.strict),
+        classify_target_leaf(entry, view),
+    )
 }

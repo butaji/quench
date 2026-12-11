@@ -31,8 +31,12 @@ impl Vm {
     }
 
     /// Whether the instruction at `pc` of `view` runs in the lane.
+    ///
+    /// # Safety
+    ///
+    /// A non-null `view` must be a live lane view of a program, as `LaneView` entries are read in place.
     #[inline(always)]
-    pub(crate) fn runs_in_lane(view: *const LaneView, pc: usize) -> bool {
+    pub(crate) unsafe fn runs_in_lane(view: *const LaneView, pc: usize) -> bool {
         // SAFETY: a non-null view has an entry for every validated PC.
         !view.is_null()
             && unsafe {
@@ -44,17 +48,25 @@ impl Vm {
 
     /// Whether a call from a native enters `view` at its first instruction: where the general
     /// loop would, or where the lane runs the call whole (`LaneView::returns_from_entry`).
+    ///
+    /// # Safety
+    ///
+    /// As `runs_in_lane`: a non-null `view` is a live lane view.
     #[inline(always)]
-    pub(crate) fn runs_call_in_lane(view: *const LaneView) -> bool {
+    pub(crate) unsafe fn runs_call_in_lane(view: *const LaneView) -> bool {
         // SAFETY: a non-null view lives with its program.
-        Self::runs_in_lane(view, 0) || !view.is_null() && unsafe { (*view).returns_from_entry }
+        unsafe { Self::runs_in_lane(view, 0) || !view.is_null() && (*view).returns_from_entry }
     }
 
     /// Run lane instructions from `pc` in `frame` up to the first one that needs the general path.
+    ///
+    /// # Safety
+    ///
+    /// `view` must be a live lane view of `program` (`LaneView`), which outlives the run.
     #[cfg(feature = "lane")]
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn run_fast_lane(
+    pub(crate) unsafe fn run_fast_lane(
         &mut self,
         code: &ResidualProgram,
         program: ProgramId,
@@ -80,6 +92,25 @@ impl Vm {
             executing,
             inline_calls,
         );
+        // SAFETY: as `drive_frame_lane`, the view outlives the run.
+        unsafe { self.drive_frame_lane(start, entered, frame, view, registers, pc) }
+    }
+
+    /// Drives the lane run `start` of `frame` from `pc`, and returns the PC it stops at in `view`.
+    ///
+    /// # Safety
+    ///
+    /// `view` must be the live lane view of `start`, which outlives the run.
+    #[inline(always)]
+    unsafe fn drive_frame_lane(
+        &mut self,
+        start: LaneStart<'_>,
+        entered: LaneFloor,
+        frame: &mut usize,
+        view: &LaneView,
+        registers: Registers,
+        pc: usize,
+    ) -> usize {
         let mut context = self.context_for_start(start);
         let function = self.frames[*frame].function;
         let ip = self.drive_lane(&mut context, entered, |cx| {
@@ -148,7 +179,8 @@ impl Vm {
         let cx: *mut LaneContext = site.cx.cast();
         // The native runs from the lane's frame, the innermost, with no activation above it:
         // `call_native_in_lane` made them frames, and only this run makes more.
-        if self.native_callback_refused(site, cx) {
+        // SAFETY: the site's context lives while its native runs.
+        if unsafe { self.native_callback_refused(site, cx) } {
             return None;
         }
         // Each nested run takes native stack, as the general loop's would (`Vm::enter_stack`),
@@ -159,10 +191,27 @@ impl Vm {
             .enter_generation((self.cache_epochs.gc, self.realm.globals));
         let (target, crosses) = native_callback_target_in_lane(cx, callee)?;
         let this = call_this_in_lane(self, &target, receiver)?;
+        // SAFETY: as the refusal above: the site's context lives while its native runs.
+        unsafe { self.run_native_callback_in_lane(cx, site, &target, this, args, crosses) }
+    }
+
+    /// Starts and runs a native callback from `site` in `cx` over the lane's copy, then ends its run in the
+    /// lane (`end_callback_run`); `None` where the push found no room.
+    unsafe fn run_native_callback_in_lane(
+        &mut self,
+        cx: *mut LaneContext,
+        site: LaneNativeCall,
+        target: &ScriptCallTarget,
+        this: Value,
+        args: &[Value],
+        crosses: bool,
+    ) -> Option<Result<Value, JsError>> {
         let registers = self.active.registers;
+        // SAFETY: the site's context lives while its native runs.
         let (mut run, start) =
-            self.start_native_callback(cx, site, &target, this, args, crosses)?;
-        let outcome = self.run_native_callback(cx, &mut run, site, &target, crosses, start);
+            unsafe { self.start_native_callback(cx, site, target, this, args, crosses) }?;
+        let outcome =
+            unsafe { self.run_native_callback(cx, &mut run, site, target, crosses, start) };
         self.end_callback_run(run, registers);
         Some(outcome)
     }
@@ -187,7 +236,8 @@ impl Vm {
         }
         let deferred = self.lane.deferred?;
         let cx: *mut LaneContext = deferred.cx.cast();
-        if !self.deferred_callback_admitted(deferred, cx) {
+        // SAFETY: the deferred call's context lives while its native runs.
+        if !unsafe { self.deferred_callback_admitted(deferred, cx) } {
             return None;
         }
         let _stack = quench_runtime::stack::StackGuard::enter().ok()?;
@@ -200,9 +250,10 @@ impl Vm {
         }
         let this = call_this_in_lane(self, &target, receiver)?;
         let registers = self.active.registers;
+        // SAFETY: as the admission above: the deferred call's context lives while its native runs.
         let (run, lower, start) =
-            self.start_deferred_callback(cx, deferred, &target, this, args)?;
-        Some(self.run_deferred_callback(cx, deferred, run, lower, start, registers))
+            unsafe { self.start_deferred_callback(cx, deferred, &target, this, args) }?;
+        Some(unsafe { self.run_deferred_callback(cx, deferred, run, lower, start, registers) })
     }
 }
 

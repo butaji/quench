@@ -198,13 +198,8 @@ impl Collect<'_> {
         let languages = declared_language_in(&annotation.type_annotation, self.names);
         let elements = element_languages(&annotation.type_annotation, self.names);
         if languages != DECLARED_ANY || elements != DECLARED_ANY {
-            self.declarations.declare_field(
-                class_start,
-                &name.to_string(),
-                languages,
-                elements,
-                false,
-            );
+            self.declarations
+                .declare_field(class_start, name.as_ref(), languages, elements, false);
         }
     }
 }

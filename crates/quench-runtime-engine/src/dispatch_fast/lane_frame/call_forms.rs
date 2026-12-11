@@ -345,7 +345,7 @@ sharded_handler! { script_handler, returning_row_shards, returning_row_handler, 
         if const { quench_runtime::staged::computes_binary(LaneFields::<OP>::OPCODE) }
             || i.a & !quench_runtime::bytecode::REGISTER_MASK != quench_runtime::bytecode::RETURN_REGISTER
         {
-            sibling!(const { protocol_miss(MISS) }, r, ip, view)
+            sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view)
         }
         let fields = LaneFields::<OP, FLAG_COMPLETING>(i);
         // A superinstruction's pair decodes from its parts in the program's table (`super_parts_in_lane`).
@@ -355,7 +355,7 @@ sharded_handler! { script_handler, returning_row_shards, returning_row_handler, 
             Operation::decode(quench_runtime::staged::Fields::wide(fields), quench_runtime::staged::DecodeContext::EMPTY)
         };
         let Some(operation) = decoded else {
-            sibling!(const { protocol_miss(MISS) }, r, ip, view)
+            sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view)
         };
         let mut stage = Concrete::new(std::ptr::null());
         let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
@@ -363,7 +363,7 @@ sharded_handler! { script_handler, returning_row_shards, returning_row_handler, 
             Step::Value(value) => {
                 lane_return_value!(cx, ip, Value::from_bits(value), LEAF)
             }
-            Step::Control(_) | Step::Unresolved => sibling!(const { protocol_miss(MISS) }, r, ip, view),
+            Step::Control(_) | Step::Unresolved => sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view),
         }
     }
 }

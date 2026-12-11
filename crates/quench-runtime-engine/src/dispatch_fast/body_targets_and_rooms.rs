@@ -242,7 +242,8 @@ pub(super) fn room_prepare_in_lane(cx: *mut LaneContext, room: LaneRecoverySpace
     if !values && !activations {
         return false;
     }
-    vm.materialize_lane_activations(cx);
+    // SAFETY: the lane context is live while its run materializes.
+    unsafe { vm.materialize_lane_activations(cx) };
     if values {
         vm.lane_stack.reserve_values(room.values);
     }
@@ -270,11 +271,14 @@ pub(super) fn body_inlined_activation_in_lane(
     let frames = run.frames;
     if run.framed {
         // Only the frames' own reach: the scratch window may be wider (another code's), past this storage.
-        Vm::adopt_window_in_lane(
-            r.0.cast_const(),
-            usize::from(run.caller_registers),
-            crate::compiled::window_width(frames, run.caller_registers),
-        );
+        // SAFETY: the run's registers hold the activation the inlined frames adopt (`LaneRecoverySpace`).
+        unsafe {
+            Vm::adopt_window_in_lane(
+                r.0.cast_const(),
+                usize::from(run.caller_registers),
+                crate::compiled::window_width(frames, run.caller_registers),
+            );
+        }
     }
     let (registers, records, view) = enter_inlined_chain(cx, &run, frame, (r, base), pc);
     // SAFETY: the innermost activation's view holds a record for each of its function's PCs.

@@ -1,4 +1,4 @@
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::{
@@ -146,6 +146,31 @@ fn run_observed(
         &resources,
         empty_environment,
     )?;
+    let run = run_child(&mut command, timeout, sample_tree)?;
+    let text = std::fs::read_to_string(&resources).unwrap_or_default();
+    let maximum_resident_bytes = resident_bytes_of(&text);
+    Ok(
+        json!({"program":program,"arguments":arguments,"exit":run.status.code(),"success":run.status.success() && !run.timed_out,
+        "timed_out":run.timed_out,"wall_nanoseconds":run.elapsed.as_nanos(),"maximum_resident_bytes":maximum_resident_bytes,
+        "sampled_process_tree":run.tree,
+        "memory_scope":"OS time per-command maximum RSS; concurrent process-tree peak not measured",
+        "stdout":stdout,"stderr":stderr,"resources":resources,"empty_environment":empty_environment}),
+    )
+}
+
+/// What one timed child run observed.
+struct ChildRun {
+    status: std::process::ExitStatus,
+    timed_out: bool,
+    elapsed: Duration,
+    tree: Option<Value>,
+}
+
+fn run_child(
+    command: &mut Command,
+    timeout: Duration,
+    sample_tree: bool,
+) -> Result<ChildRun, String> {
     let mut observer = if sample_tree {
         Some(process_tree::Monitor::prepare()?)
     } else {
@@ -161,15 +186,12 @@ fn run_observed(
     let status = finish_child(&mut child, status)?;
     let elapsed = started.elapsed();
     let tree = observer.map(process_tree::Monitor::finish).transpose()?;
-    let text = std::fs::read_to_string(&resources).unwrap_or_default();
-    let maximum_resident_bytes = resident_bytes_of(&text);
-    Ok(
-        json!({"program":program,"arguments":arguments,"exit":status.code(),"success":status.success() && !timed_out,
-        "timed_out":timed_out,"wall_nanoseconds":elapsed.as_nanos(),"maximum_resident_bytes":maximum_resident_bytes,
-        "sampled_process_tree":tree,
-        "memory_scope":"OS time per-command maximum RSS; concurrent process-tree peak not measured",
-        "stdout":stdout,"stderr":stderr,"resources":resources,"empty_environment":empty_environment}),
-    )
+    Ok(ChildRun {
+        status,
+        timed_out,
+        elapsed,
+        tree,
+    })
 }
 
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]

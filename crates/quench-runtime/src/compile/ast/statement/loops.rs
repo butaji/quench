@@ -60,32 +60,14 @@ impl FunctionCompiler<'_, '_> {
 
     pub(super) fn for_statement_labeled(&mut self, item: &ForStatement<'_>, label: Option<Atom>) {
         self.clear_statement_completion();
-        let disposal_error = matches!(
-            item.init.as_ref(),
-            Some(ForStatementInit::VariableDeclaration(declaration))
-                if matches!(
-                    declaration.kind,
-                    VariableDeclarationKind::Using | VariableDeclarationKind::AwaitUsing
-                )
-        )
-        .then(|| self.frame_temporary("for-using-error"));
-        if disposal_error.is_some() {
-            self.push_disposal_scope();
-            self.push_disposal_context();
-        }
+        let disposal_error = self.open_for_disposal(item.init.as_ref());
         let start = self.code.len() as u32;
         let scoped = self.enter_loop_head_scope(item.init.as_ref());
-        let per_iteration = matches!(item.init.as_ref(), Some(ForStatementInit::VariableDeclaration(declaration)) if declaration.kind == VariableDeclarationKind::Let)
-            && super::super::iteration::for_loop_may_capture_bindings(
-                item,
-                self.iteration_call_only(),
-            );
+        let per_iteration = self.copies_head_bindings(item);
         self.for_initializer(item.init.as_ref());
-        let cloned = if per_iteration {
-            self.clone_lexical_environment()
-        } else {
-            None
-        };
+        let cloned = per_iteration
+            .then(|| self.clone_lexical_environment())
+            .flatten();
         let head = self.code.len() as u32;
         let condition_end = item
             .test
@@ -113,10 +95,43 @@ impl FunctionCompiler<'_, '_> {
             self.pop_lexical_scope();
         }
         if let Some(error_atom) = disposal_error {
-            let context = self.finally_contexts.pop().expect("for disposal context");
-            self.emit_disposal_scope_exit(start, end, error_atom, Some(context));
-            self.pop_disposal_scope();
+            self.close_for_disposal(error_atom, start, end);
         }
+    }
+
+    /// Opens the disposal scope and context of a `for` head declared `using` or `await using`,
+    /// returning the hidden local its error is caught in.
+    fn open_for_disposal(&mut self, init: Option<&ForStatementInit<'_>>) -> Option<Atom> {
+        let using = matches!(init, Some(ForStatementInit::VariableDeclaration(declaration))
+            if super::super::disposal::disposes(declaration.kind));
+        using.then(|| {
+            let error_atom = self.frame_temporary("for-using-error");
+            self.push_disposal_scope();
+            self.push_disposal_context();
+            error_atom
+        })
+    }
+
+    /// Ends the disposal of a `for` head opened by `open_for_disposal`, which covers `start..end`.
+    fn close_for_disposal(&mut self, error_atom: Atom, start: u32, end: u32) {
+        let context = self
+            .pending
+            .finally_contexts
+            .pop()
+            .expect("for disposal context");
+        self.emit_disposal_scope_exit(start, end, error_atom, Some(context));
+        self.pop_disposal_scope();
+    }
+
+    /// Whether the loop's `let` head gets a copy of its bindings for each iteration: only when a
+    /// closure of the loop may outlive the iteration that captured them.
+    fn copies_head_bindings(&self, item: &ForStatement<'_>) -> bool {
+        matches!(item.init.as_ref(), Some(ForStatementInit::VariableDeclaration(declaration))
+            if declaration.kind == VariableDeclarationKind::Let)
+            && super::super::iteration::for_loop_may_capture_bindings(
+                item,
+                self.iteration_call_only(),
+            )
     }
 
     /// Opens the lexical scope of a `for` head's `let`, `const`, `using` or `await using`

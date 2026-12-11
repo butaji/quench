@@ -157,7 +157,7 @@ fn assert_truthiness_loop_compiled(vm: &Vm, function_id: usize) {
 
 /// The numeric truthiness program: branches over numbers and other values.
 fn numeric_truthiness_program() -> quench_runtime::ResidualProgram {
-    let program = Engine::compile(quench_runtime::ExecutionRequest::script(
+    Engine::compile(quench_runtime::ExecutionRequest::script(
         r#"
           function zero() { return 0; }
           function whileTruthy(value) {
@@ -183,8 +183,7 @@ fn numeric_truthiness_program() -> quench_runtime::ResidualProgram {
         "#,
         "osr-numeric-truthiness.js",
     ))
-    .unwrap();
-    program
+    .unwrap()
 }
 
 #[test]

@@ -53,7 +53,7 @@ impl Vm {
         let mut writer = self.json_writer(options);
         let text = self
             .json_write_root(p, value, &mut writer)
-            .map(|written| written.then(|| JsString::from_str(json_text_str(&writer.output))));
+            .map(|written| written.then(|| JsString::from_text(json_text_str(&writer.output))));
         self.json_keep_writer(writer);
         Ok(match text? {
             Some(text) => self.heap.alloc_string(text),
@@ -418,7 +418,7 @@ impl Vm {
     }
 
     /// The member plan of `value`, an ordinary object of non-dictionary shape whose own
-    /// record holds no side-table descriptors, raw JSON or boxed primitive, when no replacer
+    /// record holds no side-table descriptors, raw JSON, boxed primitive or indexed element, when no replacer
     /// property list names its keys (`json_plain_members`).
     fn json_plain_plan(
         &mut self,
@@ -429,10 +429,12 @@ impl Vm {
             return None;
         }
         let data = self.heap.object_record(value)?;
-        // Shape facts decide the plan; these per-object facts do not.
+        // Shape facts decide the plan; these per-object facts do not. An index key lives in the
+        // indexed store, which the plan does not list.
         if data.is_raw_json()
             || data.has_side_descriptors()
             || self.boxed_primitive_data(value).is_some()
+            || self.holds_index_keys(value)
         {
             return None;
         }

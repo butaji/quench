@@ -129,20 +129,24 @@ fn image_prologue_entry(
 
 /// The protocol row of a frameless activation's tier prologue record (`TierPrologue`): the staged prologue
 /// row (`PrologueFrame::tier_prologue`); a record it leaves takes the general step.
-pub(super) const fn tier_prologue_row() -> Handler {
-    protocol_row!(
-        { quench_runtime::bytecode::TIER_PROLOGUE as u16 },
+pub(super) const fn tier_prologue_row() -> LaneRow {
+    lane_row!(
+        protocol_row;
+        quench_runtime::bytecode::TIER_PROLOGUE as u16,
         ACC_NONE,
-        { protocol_family::ENTRY | protocol_misses::entry::TIER_PROLOGUE as u16 }
+        protocol_family::ENTRY | protocol_misses::entry::TIER_PROLOGUE as u16
     )
 }
 
 /// The protocol row of a specialized body's prologue record (`BodyEntry`): the staged prologue row
 /// (`PrologueFrame::body_entry`); a record it leaves takes the general step.
-pub(super) const fn body_entry_row() -> Handler {
-    protocol_row!({ quench_runtime::bytecode::BODY_ENTRY as u16 }, ACC_NONE, {
+pub(super) const fn body_entry_row() -> LaneRow {
+    lane_row!(
+        protocol_row;
+        quench_runtime::bytecode::BODY_ENTRY as u16,
+        ACC_NONE,
         protocol_family::ENTRY | protocol_misses::entry::BODY_ENTRY as u16
-    })
+    )
 }
 
 /// The receiver word a body is entered with: the activation's `this` (bound by `direct_call_this_in_lane`)

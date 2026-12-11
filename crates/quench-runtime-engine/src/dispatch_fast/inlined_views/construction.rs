@@ -137,13 +137,9 @@ fn mark_unit_calls(
 ) {
     for (frame, &marker) in unit.frames.iter().zip(&unit.markers) {
         // SAFETY: the marker is a record of the view, which no run has entered yet.
-        unsafe {
-            mark_call(
-                &mut *std::cell::UnsafeCell::raw_get(&derived.records[marker]),
-                frame,
-                code,
-            )
-        };
+        let record = unsafe { &mut *std::cell::UnsafeCell::raw_get(&derived.records[marker]) };
+        let row = mark_call(record, frame, code);
+        derived.records.set_row(marker, row);
     }
 }
 
@@ -180,19 +176,20 @@ fn register_inlined_view(
     });
 }
 
-/// Makes `record`, the marker of inlined `frame`, its `inlined_call_marker`: the callee register in
-/// `a`, the call's window in `b`, the callee's first register in `c`; the values passed, the
-/// callee's registers and the receiver register in the immediate; the callee's identity in `mode`.
-/// A call whose values do not land in its callee's first registers in order, or that passes
-/// through `Function.prototype.call`, always leaves at its marker.
+/// Gives `record`, the marker of inlined `frame`, its fields, and returns the row it runs: its
+/// `inlined_call_marker` (the callee register in `a`, the call's window in `b`, the callee's first
+/// register in `c`; the values passed, the callee's registers and the receiver register in the
+/// immediate; the callee's identity in `mode`). A call whose values do not land in its callee's
+/// first registers in order, or that passes through `Function.prototype.call`, always leaves at
+/// its marker (`leave_inlined`).
 fn mark_call(
     record: &mut quench_runtime::vm::engine_types::LaneInstruction,
     frame: &InlinedCall,
     code: &quench_runtime::ResidualProgram,
-) {
-    let leave = || leave_inlined as Handler as *const ();
+) -> LaneRow {
+    let leave = lane_row!(leave_inlined);
     let Some(callee) = code.function_get(frame.target.function as usize) else {
-        return record.handler = leave();
+        return leave;
     };
     let passed = usize::from(frame.arguments.min(callee.params));
     let identity = frame.target.identity();
@@ -206,7 +203,6 @@ fn mark_call(
             let fill = code
                 .entry_fill(callee)
                 .clamp(passed as u16, frame.registers);
-            record.handler = inlined_call_marker as Handler as *const ();
             record.a = frame.callee_register;
             record.b = frame.window;
             record.c = frame.base;
@@ -214,8 +210,9 @@ fn mark_call(
                 | u32::from(fill) << FILL_SHIFT
                 | u32::from(frame.receiver) << RECEIVER_SHIFT;
             record.mode = identity.to_bits();
+            lane_row!(inlined_call_marker)
         }
-        _ => record.handler = leave(),
+        _ => leave,
     }
 }
 

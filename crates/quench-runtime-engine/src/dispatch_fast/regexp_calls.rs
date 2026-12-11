@@ -71,8 +71,8 @@ impl InPlaceBody<Concrete> for ReplaceLength<'_> {
 
 /// The handler of a `String.prototype.replace` site whose result only `.length` reads
 /// (`native_call_handler`): `string_replace_length_miss`.
-pub(crate) fn replace_length_handler() -> Handler {
-    string_replace_length_miss as Handler
+pub(crate) fn replace_length_handler() -> LaneRow {
+    lane_row!(string_replace_length_miss)
 }
 
 /// The record after a `Call`'s that reads its result (`length_read`).
@@ -91,7 +91,7 @@ pub(crate) fn length_read(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction) -> 
     let function = running_function_in_lane(cx);
     let body = code.function(function as usize);
     // SAFETY: `ip` is a record of the running view, which starts at the context's base.
-    let pc = unsafe { record_pc(cx, ip) } as usize;
+    let pc = unsafe { record_pc(cx, ip) };
     let read = pc + CALL_READ_RECORD;
     let Some(packed) = body.code.get(read) else {
         return false;

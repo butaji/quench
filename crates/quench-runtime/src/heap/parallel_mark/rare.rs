@@ -101,9 +101,7 @@ impl<'heap> ParallelMarkView<'heap> {
 
     /// `mark_rare_value` of a vector: marked, and nothing more.
     fn mark_rare_vector(&self, id: RecordId) {
-        if !self.v128s.mark_if_new(id) {
-            return;
-        }
+        self.v128s.mark_if_new(id);
     }
 
     /// `mark_rare_value` of an environment: marked with its children, or set aside for the

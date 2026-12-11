@@ -164,7 +164,7 @@ impl LaneView {
     ) -> bool {
         completed.set(true);
         let completions = self.entry.note_completions(1);
-        if completions % NATIVE_CREDIT_RUNS == 0 {
+        if completions.is_multiple_of(NATIVE_CREDIT_RUNS) {
             credit_native_callees(method);
         }
         // A body compiled quick weighs the optimizing compile at each doubling of its runs.

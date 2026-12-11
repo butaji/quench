@@ -6,10 +6,19 @@ char_code_at quench-runtime/src/vm/string.rs:fn string_unit_index(index: Value) 
 char_code_at quench-runtime/src/vm/string.rs:|| Value::number(f64::NAN),
 clamp_u8 quench-runtime-engine/src/compiled/object_slots/emit/stage.rs:self.raw_const(Lane::F64, f64::from(u8::MAX).to_bits() as i64),
 clz32 quench-bjit/stencils/numeric/math.rs:fn clz32_row(mut frame: Places) -> Out {
-ecma_whitespace quench-runtime/src/vm/date/legacy_parse.rs:ch.is_whitespace() || ch == '\u{feff}'
-ecma_whitespace quench-runtime/src/vm/eval.rs:if character != '\u{0085}' && (character == '\u{feff}' || character.is_whitespace())
-ecma_whitespace quench-runtime/src/vm/regexp.rs:} else if character.is_control() || character.is_whitespace() || character == '\u{FEFF}' {
+ecma_whitespace quench-runtime/src/vm/date/legacy_parse/tokenizer.rs:ch.is_whitespace() || ch == '\u{feff}'
+ecma_whitespace quench-runtime/src/vm/regexp/escape.rs:} else if character.is_control() || character.is_whitespace() || character == '\u{FEFF}' {
+exact_int32 quench-runtime-engine/src/dispatch_fast/loop_kernel/run/ops.rs:const MAGIC: f64 = 6755399441055744.0;
+exact_int32 quench-runtime-engine/src/dispatch_fast/loop_kernel/run/ops.rs:pub(crate) fn exact_int32(x: f64) -> Option<i32> {
 imul quench-runtime-engine/src/compiled/object_slots/emit.rs:fn int_multiply(&mut self, left: ir::Value, right: ir::Value) -> ir::Value {
+increment quench-runtime-engine/src/dispatch_fast/operands_and_in_place.rs:integer.checked_sub(1)
+increment quench-runtime-engine/src/dispatch_fast/operands_and_in_place.rs:integer.checked_add(1)
+increment quench-runtime/src/vm/dispatch/increment.rs:fn increment_delta(is_decrement: bool) -> f64 {
+increment quench-runtime/src/vm/dispatch/increment.rs:pub(in crate::vm) fn number_increment(input: Value, is_decrement: bool) -> Option<Value> {
+increment quench-runtime/src/vm/dispatch/increment.rs:integer.checked_sub(1)
+increment quench-runtime/src/vm/dispatch/increment.rs:integer.checked_add(1)
+increment quench-runtime/src/vm/operations/equality_comparisons.rs:integer.checked_sub(1)
+increment quench-runtime/src/vm/operations/equality_comparisons.rs:integer.checked_add(1)
 int32_tag quench-bjit/stencils/facade.rs:if self.0 & words::TAG_MASK == words::INT_TAG {
 int32_tag quench-bjit/stencils/facade.rs:} else if self.0 & words::TAG_MASK == words::INT_TAG {
 int32_tag quench-bjit/stencils/words.rs:x >> TAG_SHIFT == INT_TAG >> TAG_SHIFT

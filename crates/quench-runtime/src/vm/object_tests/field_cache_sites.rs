@@ -38,6 +38,26 @@ fn shape_slot_index_is_derived_from_immutable_shape_keys() {
     assert_eq!(vm.shape_slot(shape, missing), None);
 }
 
+/// The specialized-VM checks of `static_index_field_cache_admits_only_shape_backed_storage`.
+fn assert_index_keys_skip_field_sites(vm: &mut Vm, program: &ResidualProgram) {
+    // A canonical index literal reads by its integer (`literal_index_key`), never
+    // through a named field site.
+    let index = vm.intern_atom("0");
+    assert!(
+        field_cache_entries(vm, program, index).is_empty(),
+        "canonical index names read as integer keys"
+    );
+    let atom = vm.intern_atom("view");
+    let view = vm.own_property(vm.realm.globals, atom).unwrap();
+    let noncanonical = vm.intern_atom("01");
+    assert!(
+        field_cache_entries(vm, program, noncanonical)
+            .iter()
+            .any(|entry| entry.receiver == vm.object_data(view).unwrap().shape()),
+        "noncanonical typed-array names use ordinary shape storage"
+    );
+}
+
 #[test]
 fn static_index_field_cache_admits_only_shape_backed_storage() {
     let source = r#"
@@ -66,22 +86,7 @@ fn static_index_field_cache_admits_only_shape_backed_storage() {
             "{mode}"
         );
         if vm.specialized {
-            // A canonical index literal reads by its integer (`literal_index_key`), never
-            // through a named field site.
-            let index = vm.intern_atom("0");
-            assert!(
-                field_cache_entries(&vm, &program, index).is_empty(),
-                "canonical index names read as integer keys"
-            );
-            let atom = vm.intern_atom("view");
-            let view = vm.own_property(vm.realm.globals, atom).unwrap();
-            let noncanonical = vm.intern_atom("01");
-            assert!(
-                field_cache_entries(&vm, &program, noncanonical)
-                    .iter()
-                    .any(|entry| entry.receiver == vm.object_data(view).unwrap().shape()),
-                "noncanonical typed-array names use ordinary shape storage"
-            );
+            assert_index_keys_skip_field_sites(&mut vm, &program);
         }
     }
 }

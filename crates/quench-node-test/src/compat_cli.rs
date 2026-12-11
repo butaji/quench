@@ -1,9 +1,10 @@
 //! Shared selection, inventory validation and reporting for Node compatibility runners.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use crate::case_process::{RunResult, DEFAULT_CASE_TIMEOUT_SECS};
+use crate::case_process::{DEFAULT_CASE_TIMEOUT_SECS, RunResult};
+use crate::inventory::NodeInventory;
 use crate::stages::discover_fixtures;
 
 pub fn run(arguments: impl IntoIterator<Item = String>) -> ExitCode {
@@ -19,21 +20,7 @@ pub fn run(arguments: impl IntoIterator<Item = String>) -> ExitCode {
         .iter()
         .any(|argument| argument == "--help" || argument == "-h")
     {
-        println!("{command}: run Node compatibility cases through the selected development entry");
-        println!();
-        println!(
-            "usage: {command} [--list] [--filter NAME] [--subset] [--quiet] [DIR | --inventory PATH]"
-        );
-        println!("  --list           enumerate the suite instead of running it");
-        println!("  --filter NAME    only run scripts whose name contains NAME");
-        println!("  --quiet          skip per-test output, only the summary");
-        println!("  --inventory PATH use reviewed case membership; unfrozen lists are diagnostic");
-        println!(
-            "  --subset         run a filtered inventory subset as diagnostic, never as a gate"
-        );
-        println!(
-            "  DIR              compat suite root (default: crates/quench-node-test/node-tests)"
-        );
+        print_help(&command);
         return ExitCode::SUCCESS;
     }
     let options = match Options::parse(arguments.into_iter()) {
@@ -44,6 +31,20 @@ pub fn run(arguments: impl IntoIterator<Item = String>) -> ExitCode {
         }
     };
     run_with_options(options)
+}
+
+fn print_help(command: &str) {
+    println!("{command}: run Node compatibility cases through the selected development entry");
+    println!();
+    println!(
+        "usage: {command} [--list] [--filter NAME] [--subset] [--quiet] [DIR | --inventory PATH]"
+    );
+    println!("  --list           enumerate the suite instead of running it");
+    println!("  --filter NAME    only run scripts whose name contains NAME");
+    println!("  --quiet          skip per-test output, only the summary");
+    println!("  --inventory PATH use reviewed case membership; unfrozen lists are diagnostic");
+    println!("  --subset         run a filtered inventory subset as diagnostic, never as a gate");
+    println!("  DIR              compat suite root (default: crates/quench-node-test/node-tests)");
 }
 
 struct Options {
@@ -88,19 +89,29 @@ impl Options {
                 _ => return Err("only one directory may be specified".into()),
             }
         }
+        options.apply_positional(positional)?;
+        options.check_combination()?;
+        Ok(options)
+    }
+
+    fn apply_positional(&mut self, positional: Option<PathBuf>) -> Result<(), String> {
         if let Some(dir) = positional {
-            if options.inventory.is_some() {
+            if self.inventory.is_some() {
                 return Err("a directory and --inventory cannot be combined".into());
             }
-            options.dir = dir;
+            self.dir = dir;
         }
-        if options.subset && (options.inventory.is_none() || options.filter.is_none()) {
+        Ok(())
+    }
+
+    fn check_combination(&self) -> Result<(), String> {
+        if self.subset && (self.inventory.is_none() || self.filter.is_none()) {
             return Err("--subset requires --inventory and --filter".into());
         }
-        if options.subset && options.list {
+        if self.subset && self.list {
             return Err("--subset applies only to execution, not listing".into());
         }
-        Ok(options)
+        Ok(())
     }
 }
 
@@ -112,66 +123,20 @@ fn run_with_options(options: Options) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let inventory = match options
-        .inventory
-        .as_deref()
-        .map(|path| crate::inventory::NodeInventory::read(path, &repository))
-        .transpose()
-    {
+    let inventory = match read_inventory(&options, &repository) {
         Ok(inventory) => inventory,
-        Err(error) => {
-            eprintln!("error: Node inventory: {error}");
-            return ExitCode::from(2);
-        }
+        Err(code) => return code,
     };
-    let fixtures = match inventory.as_ref() {
-        Some(inventory) => Ok(inventory.included_paths(&repository)),
-        None => discover_fixtures(&options.dir).map_err(|error| error.to_string()),
-    };
-    let fixtures = match fixtures {
+    let fixtures = match select_fixtures(&options, &repository, inventory.as_ref()) {
         Ok(fixtures) => fixtures,
-        Err(error) => {
-            eprintln!("error: fixture discovery: {error}");
-            return ExitCode::from(2);
-        }
+        Err(code) => return code,
     };
-    if fixtures.is_empty() {
-        eprintln!("error: no executable cases selected");
-        return ExitCode::from(2);
-    }
-    let fixtures = filter_fixtures(fixtures, options.filter.as_deref());
-    if fixtures.is_empty() {
-        if let Some(filter) = options.filter.as_deref() {
-            eprintln!("error: no fixtures match --filter {filter:?}");
-        } else {
-            eprintln!("error: no fixtures remain after discovery");
-        }
-        return ExitCode::from(2);
-    }
     if options.list {
-        if inventory.is_some() {
-            eprintln!(
-                "inventory listing is diagnostic; it does not qualify implemented membership or case outcomes"
-            );
-        }
-        for f in &fixtures {
-            if inventory.is_some() {
-                println!("{}", f.strip_prefix(&repository).unwrap_or(f).display());
-            } else {
-                println!("{}", f.file_name().unwrap().to_string_lossy());
-            }
-        }
-        return ExitCode::SUCCESS;
+        return list_fixtures(&fixtures, &repository, inventory.is_some());
     }
     if let Some(inventory) = &inventory {
-        let validation = if options.subset {
-            inventory.validate_subset_execution(&repository, &fixtures)
-        } else {
-            inventory.validate_execution(&repository, &fixtures)
-        };
-        if let Err(error) = validation {
-            eprintln!("error: {error}");
-            return ExitCode::from(2);
+        if let Err(code) = validate_inventory(&options, inventory, &repository, &fixtures) {
+            return code;
         }
     }
     let summary = match run_suite(&fixtures, options.quiet, &repository) {
@@ -189,10 +154,86 @@ fn run_with_options(options: Options) -> ExitCode {
     }
 }
 
-fn filter_fixtures(
-    fixtures: Vec<std::path::PathBuf>,
-    filter: Option<&str>,
-) -> Vec<std::path::PathBuf> {
+/// Read the reviewed inventory named by `--inventory`, if one was given.
+fn read_inventory(options: &Options, repository: &Path) -> Result<Option<NodeInventory>, ExitCode> {
+    options
+        .inventory
+        .as_deref()
+        .map(|path| NodeInventory::read(path, repository))
+        .transpose()
+        .map_err(|error| {
+            eprintln!("error: Node inventory: {error}");
+            ExitCode::from(2)
+        })
+}
+
+/// Discover the cases from the inventory or directory, then apply `--filter`.
+fn select_fixtures(
+    options: &Options,
+    repository: &Path,
+    inventory: Option<&NodeInventory>,
+) -> Result<Vec<PathBuf>, ExitCode> {
+    let fixtures = match inventory {
+        Some(inventory) => Ok(inventory.included_paths(repository)),
+        None => discover_fixtures(&options.dir).map_err(|error| error.to_string()),
+    };
+    let fixtures = match fixtures {
+        Ok(fixtures) => fixtures,
+        Err(error) => {
+            eprintln!("error: fixture discovery: {error}");
+            return Err(ExitCode::from(2));
+        }
+    };
+    if fixtures.is_empty() {
+        eprintln!("error: no executable cases selected");
+        return Err(ExitCode::from(2));
+    }
+    let fixtures = filter_fixtures(fixtures, options.filter.as_deref());
+    if fixtures.is_empty() {
+        if let Some(filter) = options.filter.as_deref() {
+            eprintln!("error: no fixtures match --filter {filter:?}");
+        } else {
+            eprintln!("error: no fixtures remain after discovery");
+        }
+        return Err(ExitCode::from(2));
+    }
+    Ok(fixtures)
+}
+
+fn list_fixtures(fixtures: &[PathBuf], repository: &Path, inventory: bool) -> ExitCode {
+    if inventory {
+        eprintln!(
+            "inventory listing is diagnostic; it does not qualify implemented membership or case outcomes"
+        );
+    }
+    for f in fixtures {
+        if inventory {
+            println!("{}", f.strip_prefix(repository).unwrap_or(f).display());
+        } else {
+            println!("{}", f.file_name().unwrap().to_string_lossy());
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+fn validate_inventory(
+    options: &Options,
+    inventory: &NodeInventory,
+    repository: &Path,
+    fixtures: &[PathBuf],
+) -> Result<(), ExitCode> {
+    let validation = if options.subset {
+        inventory.validate_subset_execution(repository, fixtures)
+    } else {
+        inventory.validate_execution(repository, fixtures)
+    };
+    validation.map_err(|error| {
+        eprintln!("error: {error}");
+        ExitCode::from(2)
+    })
+}
+
+fn filter_fixtures(fixtures: Vec<PathBuf>, filter: Option<&str>) -> Vec<PathBuf> {
     match filter {
         Some(name) => fixtures
             .into_iter()
@@ -209,11 +250,7 @@ struct SuiteSummary {
     failed_names: Vec<String>,
 }
 
-fn run_suite(
-    fixtures: &[PathBuf],
-    quiet: bool,
-    repository: &std::path::Path,
-) -> Result<SuiteSummary, String> {
+fn run_suite(fixtures: &[PathBuf], quiet: bool, repository: &Path) -> Result<SuiteSummary, String> {
     use std::io::Write;
     let executable = std::env::current_exe().map_err(|error| error.to_string())?;
     let mut summary = SuiteSummary {
@@ -237,26 +274,7 @@ fn run_suite(
             .map_err(|error| error.to_string())?;
         let outcome = observation.outcome();
         if !quiet {
-            match &observation.worker {
-                Some(crate::NodeOutcome::Fail { reason } | crate::NodeOutcome::Skip { reason })
-                    if matches!(outcome, RunResult::Fail | RunResult::Skip) =>
-                {
-                    println!(
-                        "{}  {}: {reason}",
-                        outcome.label().to_uppercase(),
-                        fixture.display()
-                    );
-                }
-                Some(crate::NodeOutcome::GuestExit { code })
-                    if outcome == RunResult::Unclassified =>
-                {
-                    println!(
-                        "UNCLASSIFIED  {}: guest exit status {code} requires harness classification",
-                        fixture.display()
-                    );
-                }
-                _ => println!("{}  {}", outcome.label().to_uppercase(), fixture.display()),
-            }
+            print_case_line(fixture, outcome, observation.worker.as_ref());
         }
         match outcome {
             RunResult::Pass => summary.passed += 1,
@@ -268,6 +286,28 @@ fn run_suite(
         }
     }
     Ok(summary)
+}
+
+/// Print the per-case verdict line, with the worker's reason when it has one.
+fn print_case_line(fixture: &Path, outcome: RunResult, worker: Option<&crate::NodeOutcome>) {
+    match worker {
+        Some(crate::NodeOutcome::Fail { reason } | crate::NodeOutcome::Skip { reason })
+            if matches!(outcome, RunResult::Fail | RunResult::Skip) =>
+        {
+            println!(
+                "{}  {}: {reason}",
+                outcome.label().to_uppercase(),
+                fixture.display()
+            );
+        }
+        Some(crate::NodeOutcome::GuestExit { code }) if outcome == RunResult::Unclassified => {
+            println!(
+                "UNCLASSIFIED  {}: guest exit status {code} requires harness classification",
+                fixture.display()
+            );
+        }
+        _ => println!("{}  {}", outcome.label().to_uppercase(), fixture.display()),
+    }
 }
 
 fn print_summary(summary: &SuiteSummary, total: usize, subset: bool) {

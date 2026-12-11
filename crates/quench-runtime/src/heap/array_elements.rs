@@ -287,7 +287,7 @@ impl ArrayElements {
     }
 
     #[inline(always)]
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
@@ -350,7 +350,23 @@ pub(crate) fn empty_one_based_header_word() -> u64 {
     std::ptr::addr_of!(EMPTY_ONE_BASED) as usize as u64
 }
 
-impl ArrayElements {}
+/// The shared empty backing as an `ArrayElements`: what an object without extras that is no
+/// array reads as its indexed store (`Object::elements`).
+struct EmptyElements(ArrayElements);
+// SAFETY: the shared empty header is never written or freed.
+unsafe impl Sync for EmptyElements {}
+static EMPTY_ELEMENTS: EmptyElements = EmptyElements(ArrayElements {
+    // SAFETY: the address of a static is never null.
+    header: unsafe { NonNull::new_unchecked(std::ptr::addr_of!(EMPTY).cast_mut()) },
+});
+
+impl ArrayElements {
+    /// The shared empty backing, owned by no object.
+    #[inline(always)]
+    pub(super) fn empty_ref() -> &'static ArrayElements {
+        &EMPTY_ELEMENTS.0
+    }
+}
 
 impl UniqueElements {}
 

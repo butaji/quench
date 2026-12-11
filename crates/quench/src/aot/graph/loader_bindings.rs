@@ -1,12 +1,9 @@
 //! Possible Node loader origins. These facts archive dependencies; they never
 //! replace calls or establish a runtime function's identity from a TS type.
 use oxc_ast::ast::*;
-use oxc_ast_visit::{walk, Visit};
+use oxc_ast_visit::Visit;
 use oxc_semantic::Scoping;
-use oxc_syntax::{
-    operator::{AssignmentOperator, LogicalOperator},
-    symbol::SymbolId,
-};
+use oxc_syntax::{operator::LogicalOperator, symbol::SymbolId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -84,6 +81,14 @@ impl<'s> LoaderBindings<'s> {
             origins: BTreeMap::new(),
             constraints: Vec::new(),
         };
+        result.import_origins(program);
+        result.visit_program(program);
+        result.propagate();
+        result
+    }
+
+    /// The origins of the bindings the `module` builtin's imports make.
+    fn import_origins(&mut self, program: &Program<'_>) {
         for statement in &program.body {
             let Statement::ImportDeclaration(import) = statement else {
                 continue;
@@ -91,44 +96,32 @@ impl<'s> LoaderBindings<'s> {
             if !matches!(import.source.value.as_str(), "module" | "node:module") {
                 continue;
             }
-            for specifier in import.specifiers.iter().flatten() {
-                let (local, origin) = match specifier {
-                    ImportDeclarationSpecifier::ImportSpecifier(specifier) => {
-                        match specifier.imported.name().as_str() {
-                            "createRequire" => (&specifier.local, Origin::Factory),
-                            "default" => (&specifier.local, Origin::ModuleNamespace),
-                            _ => continue,
-                        }
-                    }
-                    ImportDeclarationSpecifier::ImportDefaultSpecifier(specifier) => {
-                        (&specifier.local, Origin::ModuleNamespace)
-                    }
-                    ImportDeclarationSpecifier::ImportNamespaceSpecifier(specifier) => {
-                        (&specifier.local, Origin::ModuleNamespace)
-                    }
-                };
+            for (local, origin) in import.specifiers.iter().flatten().filter_map(import_origin) {
                 if let Some(symbol) = local.symbol_id.get() {
-                    result.origins.entry(symbol).or_default().insert(origin);
+                    self.origins.entry(symbol).or_default().insert(origin);
                 }
             }
         }
-        result.visit_program(program);
+    }
+
+    /// Evaluates the constraints to a fixpoint. The lattice is the finite set of origins per
+    /// lexical binding: a constraint is revisited only when a binding it reads gains an origin,
+    /// so there is no pass cap.
+    fn propagate(&mut self) {
         let mut users = BTreeMap::<SymbolId, BTreeSet<usize>>::new();
-        for (index, constraint) in result.constraints.iter().enumerate() {
+        for (index, constraint) in self.constraints.iter().enumerate() {
             constraint.value.bindings(&mut |binding| {
                 users.entry(binding).or_default().insert(index);
             });
         }
-        // The lattice is the finite set of origins per lexical binding. Revisit
-        // only dependent constraints when a binding gains an origin; no pass cap.
-        let mut pending = (0..result.constraints.len()).collect::<BTreeSet<_>>();
+        let mut pending = (0..self.constraints.len()).collect::<BTreeSet<_>>();
         while let Some(index) = pending.pop_first() {
-            let constraint = &result.constraints[index];
-            let values = result.evaluate(&constraint.value);
+            let constraint = &self.constraints[index];
+            let values = self.evaluate(&constraint.value);
             if values.is_empty() {
                 continue;
             }
-            let target = result.origins.entry(constraint.binding).or_default();
+            let target = self.origins.entry(constraint.binding).or_default();
             let previous = target.len();
             target.extend(values);
             if target.len() != previous {
@@ -141,7 +134,6 @@ impl<'s> LoaderBindings<'s> {
                 );
             }
         }
-        result
     }
 
     fn symbol(&self, name: &IdentifierReference<'_>) -> Option<Option<SymbolId>> {
@@ -152,79 +144,82 @@ impl<'s> LoaderBindings<'s> {
 
     fn expression(&self, expression: &Expression<'_>) -> Option<Flow> {
         match expression.get_inner_expression() {
-            Expression::Identifier(name) => match self.symbol(name)? {
-                Some(symbol) => Some(Flow::Binding(symbol, name.span.start)),
-                None if self.commonjs && name.name == "require" => {
-                    Some(Flow::Root(Origin::RequireCurrent, name.span.start))
-                }
-                None if self.commonjs && name.name == "module" => {
-                    Some(Flow::Root(Origin::ModuleRecord, name.span.start))
-                }
-                None => None,
-            },
-            Expression::StaticMemberExpression(member) => {
-                let kind = match member.property.name.as_str() {
-                    "createRequire" => Member::CreateRequire,
-                    "constructor" => Member::Constructor,
-                    "require" => Member::Require,
-                    _ => return None,
-                };
-                Some(Flow::Member(
-                    Box::new(self.expression(&member.object)?),
-                    kind,
-                ))
-            }
-            Expression::CallExpression(call) => {
-                let input = match call.arguments.as_slice() {
-                    [argument] => match argument
-                        .as_expression()
-                        .map(Expression::get_inner_expression)
-                    {
-                        Some(Expression::StaticMemberExpression(member))
-                            if member.property.name == "url"
-                                && matches!(
-                                    member.object.get_inner_expression(),
-                                    Expression::ImportMeta(_)
-                                ) =>
-                        {
-                            Input::CurrentModuleBase
-                        }
-                        Some(Expression::StringLiteral(value))
-                            if matches!(value.value.as_str(), "module" | "node:module") =>
-                        {
-                            Input::ModuleBuiltin
-                        }
-                        Some(Expression::StringLiteral(value))
-                            if self.is_current_file(value.value.as_str()) =>
-                        {
-                            Input::CurrentModuleBase
-                        }
-                        _ => Input::Other,
-                    },
-                    _ => Input::Other,
-                };
-                Some(Flow::Call(Box::new(self.expression(&call.callee)?), input))
-            }
-            Expression::LogicalExpression(value) => {
-                let left = self.expression(&value.left);
-                let right = self.expression(&value.right);
-                if value.operator == LogicalOperator::And {
-                    // A tracked origin on the left is truthy, so only the right
-                    // can supply the resulting loader. Keep guard uses for the
-                    // passive-reference projection even when the result is unknown.
-                    match left {
-                        Some(left) => Some(Flow::And(Box::new(left), right.map(Box::new))),
-                        None => right,
-                    }
-                } else {
-                    Self::join(left, right)
-                }
-            }
+            Expression::Identifier(name) => self.identifier_flow(name),
+            Expression::StaticMemberExpression(member) => Some(Flow::Member(
+                Box::new(self.expression(&member.object)?),
+                member_of(member.property.name.as_str())?,
+            )),
+            Expression::CallExpression(call) => Some(Flow::Call(
+                Box::new(self.expression(&call.callee)?),
+                self.call_input(&call.arguments),
+            )),
+            Expression::LogicalExpression(value) => self.logical_flow(value),
             Expression::ConditionalExpression(value) => Self::join(
                 self.expression(&value.consequent),
                 self.expression(&value.alternate),
             ),
             _ => None,
+        }
+    }
+
+    fn identifier_flow(&self, name: &IdentifierReference<'_>) -> Option<Flow> {
+        match self.symbol(name)? {
+            Some(symbol) => Some(Flow::Binding(symbol, name.span.start)),
+            None => {
+                let origin = match (self.commonjs, name.name.as_str()) {
+                    (true, "require") => Origin::RequireCurrent,
+                    (true, "module") => Origin::ModuleRecord,
+                    _ => return None,
+                };
+                Some(Flow::Root(origin, name.span.start))
+            }
+        }
+    }
+
+    /// What a call's single argument says about the module it names.
+    fn call_input(&self, arguments: &[Argument<'_>]) -> Input {
+        let [argument] = arguments else {
+            return Input::Other;
+        };
+        match argument
+            .as_expression()
+            .map(Expression::get_inner_expression)
+        {
+            Some(Expression::StaticMemberExpression(member))
+                if member.property.name == "url"
+                    && matches!(
+                        member.object.get_inner_expression(),
+                        Expression::ImportMeta(_)
+                    ) =>
+            {
+                Input::CurrentModuleBase
+            }
+            Some(Expression::StringLiteral(value))
+                if matches!(value.value.as_str(), "module" | "node:module") =>
+            {
+                Input::ModuleBuiltin
+            }
+            Some(Expression::StringLiteral(value))
+                if self.is_current_file(value.value.as_str()) =>
+            {
+                Input::CurrentModuleBase
+            }
+            _ => Input::Other,
+        }
+    }
+
+    fn logical_flow(&self, value: &LogicalExpression<'_>) -> Option<Flow> {
+        let left = self.expression(&value.left);
+        let right = self.expression(&value.right);
+        if value.operator != LogicalOperator::And {
+            return Self::join(left, right);
+        }
+        // A tracked origin on the left is truthy, so only the right
+        // can supply the resulting loader. Keep guard uses for the
+        // passive-reference projection even when the result is unknown.
+        match left {
+            Some(left) => Some(Flow::And(Box::new(left), right.map(Box::new))),
+            None => right,
         }
     }
 
@@ -259,25 +254,12 @@ impl<'s> LoaderBindings<'s> {
             Flow::Member(object, member) => self
                 .evaluate(object)
                 .into_iter()
-                .filter_map(|origin| match (origin, member) {
-                    (Origin::ModuleNamespace, Member::CreateRequire) => Some(Origin::Factory),
-                    (Origin::ModuleRecord, Member::Constructor) => Some(Origin::ModuleNamespace),
-                    (Origin::ModuleRecord, Member::Require) => Some(Origin::RequireMethod),
-                    _ => None,
-                })
+                .filter_map(|origin| member_origin(origin, member))
                 .collect(),
             Flow::Call(callee, input) => self
                 .evaluate(callee)
                 .into_iter()
-                .filter_map(|origin| match (origin, input) {
-                    (Origin::Factory, Input::CurrentModuleBase) => Some(Origin::RequireCurrent),
-                    (Origin::Factory, _) => Some(Origin::RequireUnknown),
-                    (
-                        Origin::RequireCurrent | Origin::RequireUnknown | Origin::RequireMethod,
-                        Input::ModuleBuiltin,
-                    ) => Some(Origin::ModuleNamespace),
-                    _ => None,
-                })
+                .filter_map(|origin| call_origin(origin, input))
                 .collect(),
         }
     }
@@ -342,39 +324,27 @@ impl<'s> LoaderBindings<'s> {
         &self,
         call: &'b CallExpression<'a>,
     ) -> Option<RequireCall<'b, 'a>> {
-        let mut expression = call.callee.get_inner_expression();
-        let mut arguments = call.arguments.as_slice();
-        let mut receiver = None;
-        let mut resolve_only = false;
-        if let Expression::StaticMemberExpression(member) = expression {
-            if member.property.name == "call" {
-                receiver = arguments.first().and_then(Argument::as_expression);
-                arguments = arguments.get(1..).unwrap_or_default();
-                expression = member.object.get_inner_expression();
-            } else if member.property.name == "resolve" {
-                resolve_only = true;
-                expression = member.object.get_inner_expression();
-            }
-        }
-        let values = self.values(expression);
+        let invocation = Invocation::of(call);
+        let reference = match invocation.expression {
+            Expression::Identifier(name) => Some(name.span.start),
+            _ => None,
+        };
+        Some(RequireCall {
+            arguments: invocation.arguments,
+            base: self.base(&invocation)?,
+            resolve_only: invocation.resolve_only,
+            reference,
+        })
+    }
+
+    /// The base of the loader values the invoked expression may hold: unknown as soon as one is.
+    fn base(&self, invocation: &Invocation<'_, '_>) -> Option<Base> {
         let mut base = None;
-        for value in values {
+        for value in self.values(invocation.expression) {
             let candidate = match value {
                 Origin::RequireCurrent => Base::Current,
                 Origin::RequireUnknown => Base::Unknown,
-                Origin::RequireMethod => {
-                    let receiver = receiver.or_else(|| match expression {
-                        Expression::StaticMemberExpression(member) => Some(&member.object),
-                        _ => None,
-                    });
-                    if receiver.is_some_and(|receiver| {
-                        self.values(receiver).contains(&Origin::ModuleRecord)
-                    }) {
-                        Base::Current
-                    } else {
-                        Base::Unknown
-                    }
-                }
+                Origin::RequireMethod => self.method_base(invocation),
                 _ => continue,
             };
             base = Some(if base == Some(Base::Unknown) {
@@ -383,16 +353,114 @@ impl<'s> LoaderBindings<'s> {
                 candidate
             });
         }
-        let reference = match expression {
-            Expression::Identifier(name) => Some(name.span.start),
+        base
+    }
+
+    /// The base of a `require` method: the current module's, when its receiver is the module record.
+    fn method_base(&self, invocation: &Invocation<'_, '_>) -> Base {
+        let receiver = invocation.receiver.or_else(|| match invocation.expression {
+            Expression::StaticMemberExpression(member) => Some(&member.object),
             _ => None,
-        };
-        Some(RequireCall {
+        });
+        if receiver.is_some_and(|receiver| self.values(receiver).contains(&Origin::ModuleRecord)) {
+            Base::Current
+        } else {
+            Base::Unknown
+        }
+    }
+}
+
+/// The function a call invokes, and its arguments, past a `.call(receiver, ...)` or
+/// `.resolve(...)` wrapper.
+struct Invocation<'b, 'a> {
+    expression: &'b Expression<'a>,
+    arguments: &'b [Argument<'a>],
+    receiver: Option<&'b Expression<'a>>,
+    resolve_only: bool,
+}
+
+impl<'b, 'a> Invocation<'b, 'a> {
+    fn of(call: &'b CallExpression<'a>) -> Self {
+        let expression = call.callee.get_inner_expression();
+        let arguments = call.arguments.as_slice();
+        if let Expression::StaticMemberExpression(member) = expression {
+            if member.property.name == "call" {
+                return Self {
+                    expression: member.object.get_inner_expression(),
+                    arguments: arguments.get(1..).unwrap_or_default(),
+                    receiver: arguments.first().and_then(Argument::as_expression),
+                    resolve_only: false,
+                };
+            }
+            if member.property.name == "resolve" {
+                return Self {
+                    expression: member.object.get_inner_expression(),
+                    arguments,
+                    receiver: None,
+                    resolve_only: true,
+                };
+            }
+        }
+        Self {
+            expression,
             arguments,
-            base: base?,
-            resolve_only,
-            reference,
-        })
+            receiver: None,
+            resolve_only: false,
+        }
+    }
+}
+
+/// The local binding an import specifier of `module` makes, with the origin it gives it.
+fn import_origin<'b, 'a>(
+    specifier: &'b ImportDeclarationSpecifier<'a>,
+) -> Option<(&'b BindingIdentifier<'a>, Origin)> {
+    match specifier {
+        ImportDeclarationSpecifier::ImportSpecifier(specifier) => {
+            match specifier.imported.name().as_str() {
+                "createRequire" => Some((&specifier.local, Origin::Factory)),
+                "default" => Some((&specifier.local, Origin::ModuleNamespace)),
+                _ => None,
+            }
+        }
+        ImportDeclarationSpecifier::ImportDefaultSpecifier(specifier) => {
+            Some((&specifier.local, Origin::ModuleNamespace))
+        }
+        ImportDeclarationSpecifier::ImportNamespaceSpecifier(specifier) => {
+            Some((&specifier.local, Origin::ModuleNamespace))
+        }
+    }
+}
+
+/// The origin a member of a value with `origin` has, if it has one.
+fn member_origin(origin: Origin, member: &Member) -> Option<Origin> {
+    match (origin, member) {
+        (Origin::ModuleNamespace, Member::CreateRequire) => Some(Origin::Factory),
+        (Origin::ModuleRecord, Member::Constructor) => Some(Origin::ModuleNamespace),
+        (Origin::ModuleRecord, Member::Require) => Some(Origin::RequireMethod),
+        _ => None,
+    }
+}
+
+/// The origin of calling a value with `origin` with `input`, if calling it yields one.
+fn call_origin(origin: Origin, input: &Input) -> Option<Origin> {
+    match (origin, input) {
+        (Origin::Factory, Input::CurrentModuleBase) => Some(Origin::RequireCurrent),
+        (Origin::Factory, _) => Some(Origin::RequireUnknown),
+        (
+            Origin::RequireCurrent | Origin::RequireUnknown | Origin::RequireMethod,
+            Input::ModuleBuiltin,
+        ) => Some(Origin::ModuleNamespace),
+        _ => None,
+    }
+}
+
+/// The member a static property name of a loader value reads.
+fn member_of(name: &str) -> Option<Member> {
+    match name {
+        "createRequire" => Some(Member::CreateRequire),
+        "constructor" => Some(Member::Constructor),
+        "require" => Some(Member::Require),
+        _ => None,
     }
 }
 
@@ -416,52 +484,7 @@ impl Flow {
     }
 }
 
-impl<'a> Visit<'a> for LoaderBindings<'_> {
-    fn visit_variable_declarator(&mut self, declaration: &VariableDeclarator<'a>) {
-        if let BindingPattern::BindingIdentifier(name) = &declaration.id {
-            if let Some(binding) = name.symbol_id.get() {
-                // Top-level var declarations share the CommonJS wrapper's
-                // parameters; a nested lexical shadow has a different symbol.
-                if self.commonjs
-                    && self.scoping.get_root_binding(name.name) == Some(binding)
-                    && self
-                        .scoping
-                        .symbol_flags(binding)
-                        .is_function_scoped_declaration()
-                {
-                    let origin = match name.name.as_str() {
-                        "require" => Some(Origin::RequireCurrent),
-                        "module" => Some(Origin::ModuleRecord),
-                        _ => None,
-                    };
-                    if let Some(origin) = origin {
-                        self.origins.entry(binding).or_default().insert(origin);
-                    }
-                }
-                if let Some(value) = declaration
-                    .init
-                    .as_ref()
-                    .and_then(|value| self.expression(value))
-                {
-                    self.constraints.push(Constraint { binding, value });
-                }
-            }
-        }
-        walk::walk_variable_declarator(self, declaration);
-    }
-    fn visit_assignment_expression(&mut self, assignment: &AssignmentExpression<'a>) {
-        if assignment.operator == AssignmentOperator::Assign {
-            if let AssignmentTarget::AssignmentTargetIdentifier(name) = &assignment.left {
-                if let (Some(Some(binding)), Some(value)) =
-                    (self.symbol(name), self.expression(&assignment.right))
-                {
-                    self.constraints.push(Constraint { binding, value });
-                }
-            }
-        }
-        walk::walk_assignment_expression(self, assignment);
-    }
-}
+mod visit;
 
 #[cfg(test)]
 mod tests;

@@ -1,6 +1,6 @@
 //! Promise consumers own a private FIFO; the shared event handle owns kernel work.
 use crate::modules::js::{define, get, is_nullish, node_state};
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 const DEFAULT_MAX_QUEUE: f64 = 2048.0;
@@ -9,6 +9,7 @@ fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(context);
     let parent = shared
         .borrow()
+        .modules
         .fs_watch
         .api
         .ok_or_else(|| RootedError::host("watch API missing"))?;
@@ -62,6 +63,16 @@ fn option_boolean(
     }
     Ok(())
 }
+/// The range rule a `maxQueue` value violates, when it does.
+fn max_queue_rule(number: f64) -> Option<String> {
+    if !number.is_finite() || number.fract() != 0.0 {
+        Some("an integer".to_owned())
+    } else if number.abs() > MAX_SAFE_INTEGER {
+        Some(format!(">= -{MAX_SAFE_INTEGER} && <= {MAX_SAFE_INTEGER}"))
+    } else {
+        None
+    }
+}
 fn max_queue(context: &mut NativeContext<'_>, value: RootId) -> Result<(), RootedError> {
     let Some(number) = context
         .rooted_value(value)
@@ -79,14 +90,7 @@ fn max_queue(context: &mut NativeContext<'_>, value: RootId) -> Result<(), Roote
             crate::modules::codes::INVALID_ARG_TYPE,
         )?);
     };
-    let rule = if !number.is_finite() || number.fract() != 0.0 {
-        Some("an integer".to_owned())
-    } else if number.abs() > MAX_SAFE_INTEGER {
-        Some(format!(">= -{MAX_SAFE_INTEGER} && <= {MAX_SAFE_INTEGER}"))
-    } else {
-        None
-    };
-    if let Some(rule) = rule {
+    if let Some(rule) = max_queue_rule(number) {
         let received = crate::modules::util_shared_vm::range_error_received(context, value)?;
         let error = context.range_error_rooted(&format!("The value of \"options.maxQueue\" is out of range. It must be {rule}. Received {received}"))?;
         crate::modules::node_errors_shared_vm::decorate_range_error(
@@ -109,6 +113,33 @@ pub(super) fn create(
     options: RootId,
 ) -> Result<RootId, RootedError> {
     let (_, filename) = super::path_argument(context, filename, "path")?;
+    let saved = saved_options(context, options)?;
+    validate_saved_options(context, saved)?;
+    let signal = get(context, saved, "signal")?;
+    crate::modules::util_shared_vm::validate_abort_signal(context, signal, "options.signal")?;
+    let ignore = get(context, saved, "ignore")?;
+    let matcher = super::ignore_matcher(context, ignore)?;
+    let encoding = get(context, saved, "encoding")?;
+    let encoding = super::validate_encoding(context, encoding)?;
+    reject_if_aborted(context, signal)?;
+    let data = watch_data(context, saved, matcher)?;
+    let callback = context.host_function_with_data(
+        crate::host::shared_vm::operation!("fsPromiseWatchEvent"),
+        data,
+    )?;
+    let persistent = get(context, saved, "persistent")?;
+    let persistent = context.truthy_rooted(persistent)?;
+    let handle = super::raw_watch(context, filename, persistent, encoding, callback)?;
+    define(context, data, "handle", handle)?;
+    if !is_nullish(context, signal) {
+        cancel_on_abort(context, signal, data)?;
+    }
+    let undefined = context.undefined();
+    call(context, "makeIterator", undefined, &[data])
+}
+
+/// A copy of the options with every watch default filled in.
+fn saved_options(context: &mut NativeContext<'_>, options: RootId) -> Result<RootId, RootedError> {
     let saved = context.object_rooted()?;
     for name in [
         "persistent",
@@ -135,6 +166,13 @@ pub(super) fn create(
         }
         define(context, saved, name, value)?;
     }
+    Ok(saved)
+}
+
+fn validate_saved_options(
+    context: &mut NativeContext<'_>,
+    saved: RootId,
+) -> Result<(), RootedError> {
     for name in ["persistent", "recursive"] {
         let value = get(context, saved, name)?;
         option_boolean(context, value, &format!("options.{name}"))?;
@@ -163,19 +201,28 @@ pub(super) fn create(
         )?;
         return Err(context.throw(error));
     }
-    let signal = get(context, saved, "signal")?;
-    crate::modules::util_shared_vm::validate_abort_signal(context, signal, "options.signal")?;
-    let ignore = get(context, saved, "ignore")?;
-    let matcher = super::ignore_matcher(context, ignore)?;
-    let encoding = get(context, saved, "encoding")?;
-    let encoding = super::validate_encoding(context, encoding)?;
-    if !is_nullish(context, signal) {
-        let aborted = get(context, signal, "aborted")?;
-        if context.truthy_rooted(aborted)? {
-            let error = abort_error(context, signal)?;
-            return Err(context.throw(error));
-        }
+    Ok(())
+}
+
+/// An already-aborted signal rejects the watch before anything starts.
+fn reject_if_aborted(context: &mut NativeContext<'_>, signal: RootId) -> Result<(), RootedError> {
+    if is_nullish(context, signal) {
+        return Ok(());
     }
+    let aborted = get(context, signal, "aborted")?;
+    if context.truthy_rooted(aborted)? {
+        let error = abort_error(context, signal)?;
+        return Err(context.throw(error));
+    }
+    Ok(())
+}
+
+/// The shared record a promise consumer drains: its queue, options and matcher.
+fn watch_data(
+    context: &mut NativeContext<'_>,
+    saved: RootId,
+    matcher: RootId,
+) -> Result<RootId, RootedError> {
     let data = context.object_rooted()?;
     let queue = context.array_rooted(&[])?;
     define(context, data, "queue", queue)?;
@@ -183,32 +230,31 @@ pub(super) fn create(
     define(context, data, "matcher", matcher)?;
     let phase = context.string_rooted("watching");
     define(context, data, "phase", phase)?;
-    let callback = context.host_function_with_data(
-        crate::host::shared_vm::operation!("fsPromiseWatchEvent"),
+    Ok(data)
+}
+
+/// Aborting the signal cancels the watch through its `cancel` callback.
+fn cancel_on_abort(
+    context: &mut NativeContext<'_>,
+    signal: RootId,
+    data: RootId,
+) -> Result<(), RootedError> {
+    let cancel = context.host_function_with_data(
+        crate::host::shared_vm::operation!("fsPromiseWatchCancel"),
         data,
     )?;
-    let persistent = get(context, saved, "persistent")?;
-    let persistent = context.truthy_rooted(persistent)?;
-    let handle = super::raw_watch(context, filename, persistent, encoding, callback)?;
-    define(context, data, "handle", handle)?;
-    if !is_nullish(context, signal) {
-        let cancel = context.host_function_with_data(
-            crate::host::shared_vm::operation!("fsPromiseWatchCancel"),
-            data,
-        )?;
-        define(context, data, "cancel", cancel)?;
-        let add = get(context, signal, "addEventListener")?;
-        let event = context.string_rooted("abort");
-        let shared = node_state(context);
-        let events = shared
-            .borrow()
-            .event_targets_api
-            .ok_or_else(|| RootedError::host("event API missing"))?;
-        let once = get(context, events, "abortListenerOptions")?;
-        context.call_rooted(add, signal, &[event, cancel, once])?;
-    }
-    let undefined = context.undefined();
-    call(context, "makeIterator", undefined, &[data])
+    define(context, data, "cancel", cancel)?;
+    let add = get(context, signal, "addEventListener")?;
+    let event = context.string_rooted("abort");
+    let shared = node_state(context);
+    let events = shared
+        .borrow()
+        .apis
+        .event_targets_api
+        .ok_or_else(|| RootedError::host("event API missing"))?;
+    let once = get(context, events, "abortListenerOptions")?;
+    context.call_rooted(add, signal, &[event, cancel, once])?;
+    Ok(())
 }
 fn queue_length(context: &mut NativeContext<'_>, queue: RootId) -> Result<f64, RootedError> {
     let length = get(context, queue, "length")?;

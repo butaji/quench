@@ -2,7 +2,7 @@
 //! No guest roots or runtime callbacks may cross this boundary.
 use std::{
     collections::VecDeque,
-    ffi::{c_char, c_int, CString},
+    ffi::{CString, c_char, c_int},
     io,
     sync::{Arc, Condvar, Mutex},
     thread,
@@ -95,23 +95,8 @@ impl Pool {
             match thread::Builder::new()
                 .name(format!("quench-native-{index}"))
                 .stack_size(LIBUV_STACK_BYTES)
-                .spawn(move || {
-                    loop {
-                        let task = {
-                            let mut queue = shared.queue.lock().unwrap();
-                            while !queue.stopped && queue.tasks.is_empty() {
-                                queue = shared.ready.wait(queue).unwrap();
-                            }
-                            if queue.stopped {
-                                break;
-                            }
-                            queue.tasks.pop_front().expect("ready task")
-                        };
-                        // One native task panic must not silently destroy pool capacity.
-                        // Channel disconnect reports failure to its host-side request.
-                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(task));
-                    }
-                }) {
+                .spawn(move || run_worker(&shared))
+            {
                 Ok(worker) => self.workers.push(worker),
                 Err(error) => {
                     self.shutdown();
@@ -177,6 +162,25 @@ impl Pool {
             started,
         } = self;
         !started && workers.is_empty()
+    }
+}
+
+/// A worker runs queued tasks until the pool stops.
+fn run_worker(shared: &Shared) {
+    loop {
+        let task = {
+            let mut queue = shared.queue.lock().unwrap();
+            while !queue.stopped && queue.tasks.is_empty() {
+                queue = shared.ready.wait(queue).unwrap();
+            }
+            if queue.stopped {
+                break;
+            }
+            queue.tasks.pop_front().expect("ready task")
+        };
+        // One native task panic must not silently destroy pool capacity.
+        // Channel disconnect reports failure to its host-side request.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(task));
     }
 }
 #[cfg(test)]

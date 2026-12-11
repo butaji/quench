@@ -71,11 +71,10 @@ impl FrameOutcome {
 }
 
 #[quench_macros::test_visible]
-pub(in crate::vm) const EMPTY_METHOD_GUARD: MethodGuard = MethodGuard {
+pub(in crate::vm) const EMPTY_METHOD_FACT: MethodFact = MethodFact {
     owner: Value::NULL,
-    owner_shape: u32::MAX,
-    slot: 0,
     depth: 0,
+    watch: None,
 };
 
 #[quench_macros::test_visible]
@@ -84,7 +83,7 @@ pub(in crate::vm) const EMPTY_METHOD_CACHE: MethodCache = MethodCache {
     atom: u32::MAX,
     proto: Value::UNDEFINED,
     callee: Value::NULL,
-    guard: EMPTY_METHOD_GUARD,
+    fact: EMPTY_METHOD_FACT,
     target: None,
 };
 

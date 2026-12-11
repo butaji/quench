@@ -6,11 +6,11 @@
 //!
 //! The word's encoding and its rows are `staged::residual_word`'s.
 use super::kinds::Context;
-use quench_runtime::staged::residual_word as word;
 use super::kinds::Val;
 use oxc_ast::ast::BinaryOperator as B;
 use quench_runtime::bytecode::{FieldLookup, Operand, Traits, WideInstruction};
 use quench_runtime::staged::meaning_residual::{is_get_index_opcode, is_set_index_opcode};
+use quench_runtime::staged::residual_word as word;
 use std::cell::Cell;
 
 std::thread_local! {
@@ -136,7 +136,7 @@ pub(super) fn as_objects(kind: &Val) -> Option<Val> {
     Some(match classes.get()[..] {
         [] => return None,
         [class] => Val::Object(class),
-        _ => Val::Union(classes.clone(), false),
+        _ => Val::Union(*classes, false),
     })
 }
 
@@ -149,7 +149,7 @@ pub(super) fn as_array(kind: &Val) -> Option<Val> {
     match sites.get()[..] {
         [] => None,
         [(function, pc)] => Some(Val::Array(function, pc)),
-        _ => Some(Val::Arrays(sites.clone())),
+        _ => Some(Val::Arrays(*sites)),
     }
 }
 
@@ -158,7 +158,11 @@ pub(super) fn as_array(kind: &Val) -> Option<Val> {
 /// its array and its key a Number, an arithmetic or relational operand a Number. The use checks each word once
 /// (`Emitter::assume`), the run restarting as the engine's where it holds another kind, and the register holds that
 /// kind from there on: the check proves it for every later use.
-pub(super) fn assumed(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> [Option<(usize, Val)>; 2] {
+pub(super) fn assumed(
+    cx: &Context<'_>,
+    instruction: WideInstruction,
+    state: &[Val],
+) -> [Option<(usize, Val)>; 2] {
     // A check needs the run's exact fallback, which withholds the image's output until it ends (`heap::assume`).
     if !super::heap::fallback() {
         return [None, None];
@@ -171,14 +175,22 @@ pub(super) fn assumed(cx: &Context<'_>, instruction: WideInstruction, state: &[V
 }
 
 /// The registers `assumed` checks, before the fallback that lets it check them.
-fn used_as(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> [Option<(usize, Val)>; 2] {
+fn used_as(
+    cx: &Context<'_>,
+    instruction: WideInstruction,
+    state: &[Val],
+) -> [Option<(usize, Val)>; 2] {
     let dynamic = |operand: Operand| {
         let register = usize::from(operand.register_index()?);
         matches!(state.get(register), Some(Val::Dynamic(..))).then_some(register)
     };
     if is_get_index_opcode(instruction) || is_set_index_opcode(instruction) {
-        let base = dynamic(instruction.operand_b()).and_then(|at| Some((at, as_array(&state[at])?)));
-        return [base, dynamic(instruction.operand_c()).map(|at| (at, Val::Number))];
+        let base =
+            dynamic(instruction.operand_b()).and_then(|at| Some((at, as_array(&state[at])?)));
+        return [
+            base,
+            dynamic(instruction.operand_c()).map(|at| (at, Val::Number)),
+        ];
     }
     if instruction.op().traits().has(Traits::OWN_FIELD_WRITE) {
         let object = super::heap::written_object(instruction).and_then(|object| {
@@ -187,7 +199,9 @@ fn used_as(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> [Op
         });
         return [object, None];
     }
-    if let Some(FieldLookup::Atom { atom, base, .. }) = super::heap::field_lookup_if_role(instruction) {
+    if let Some(FieldLookup::Atom { atom, base, .. }) =
+        super::heap::field_lookup_if_role(instruction)
+    {
         return [field_base(cx, atom, base.register_index(), state), None];
     }
     if !super::register_emit::binary_operator_of(instruction).is_some_and(numeric_operator) {
@@ -198,35 +212,52 @@ fn used_as(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> [Op
 }
 
 /// The kind a field read of atom `atom` reads the dynamic word in register `register` as (`assumed`).
-fn field_base(cx: &Context<'_>, atom: u32, register: Option<u16>, state: &[Val]) -> Option<(usize, Val)> {
+fn field_base(
+    cx: &Context<'_>,
+    atom: u32,
+    register: Option<u16>,
+    state: &[Val],
+) -> Option<(usize, Val)> {
     let register = usize::from(register?);
     let kind = state.get(register)?;
     let Val::Dynamic(classes, sites) = kind else {
         return None;
     };
-    let by_class = classes.get().iter().any(|class| cx.facts.field(*class, atom).is_some());
+    let by_class = classes
+        .get()
+        .iter()
+        .any(|class| cx.facts.field(*class, atom).is_some());
     let length = cx.program.atoms.get(atom as usize) == Some("length") && !by_class;
-    Some((register, match (length, as_array(kind)) {
-        (true, Some(array)) => array,
-        (true, None) if sites.get().is_empty() => Val::Str,
-        (true, None) => return None,
-        // A method of `Number.prototype` the program did not shadow on `String.prototype`, read from a word that holds
-        // a primitive: its Number's (a string or a boolean restarts).
-        (false, _) if kind.primitive_word() => {
-            let name = cx.program.atoms.get(atom as usize)?;
-            let shadowed = super::ops::string_method(cx, &Val::Str, atom).is_some();
-            (super::ops::number_method(name).is_some() && !shadowed).then_some(Val::Number)?
-        }
-        (false, _) => as_objects(kind)?,
-    }))
+    Some((
+        register,
+        match (length, as_array(kind)) {
+            (true, Some(array)) => array,
+            (true, None) if sites.get().is_empty() => Val::Str,
+            (true, None) => return None,
+            // A method of `Number.prototype` the program did not shadow on `String.prototype`, read from a word that holds
+            // a primitive: its Number's (a string or a boolean restarts).
+            (false, _) if kind.primitive_word() => {
+                let name = cx.program.atoms.get(atom as usize)?;
+                let shadowed = super::ops::string_method(cx, &Val::Str, atom).is_some();
+                (super::ops::number_method(name).is_some() && !shadowed).then_some(Val::Number)?
+            }
+            (false, _) => as_objects(kind)?,
+        },
+    ))
 }
 
 /// Whether binary operator `operator` reads a Number operand as its Number: arithmetic and the relations.
 fn numeric_operator(operator: u32) -> bool {
     super::ops::reads_text_as_number(operator)
-        || [B::Addition, B::LessThan, B::LessEqualThan, B::GreaterThan, B::GreaterEqualThan]
-            .iter()
-            .any(|op| *op as u32 == operator)
+        || [
+            B::Addition,
+            B::LessThan,
+            B::LessEqualThan,
+            B::GreaterThan,
+            B::GreaterEqualThan,
+        ]
+        .iter()
+        .any(|op| *op as u32 == operator)
 }
 
 /// The tag of the address a dynamic word holds a value of the pointer kind `kind` by: an array's, a string value's,

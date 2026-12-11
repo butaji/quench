@@ -2,7 +2,7 @@
 //! multiply where a division would cost tens of cycles per pointer the marking reads; and which size class holds an
 //! object of a given size.
 
-use super::{CLASSES, CLASS_BYTES, PAGE_BYTES, SMALL_MOST};
+use super::{CLASS_BYTES, CLASSES, PAGE_BYTES, SMALL_MOST};
 
 /// What finding a cell under an address reads of its page's kind, in one word so one load serves the lookup: the
 /// cell's bytes, the cells a page holds (at most a page over the least cell, 2^12) and `ceil(2^32 / bytes)`. For every
@@ -90,9 +90,16 @@ const fn class_table() -> [u8; TIER_STARTS[TIERS.len()]] {
             while CLASS_BYTES[class] < granule << shift {
                 class += 1;
             }
-            let below = if granule == 0 { 0 } else { (granule - 1) << shift };
+            let below = if granule == 0 {
+                0
+            } else {
+                (granule - 1) << shift
+            };
             let read = tier == 0 || below >= TIERS[tier - 1].0;
-            assert!(!read || class == 0 || CLASS_BYTES[class - 1] <= below, "a class boundary inside a granule");
+            assert!(
+                !read || class == 0 || CLASS_BYTES[class - 1] <= below,
+                "a class boundary inside a granule"
+            );
             table[TIER_STARTS[tier] + granule] = class as u8;
             granule += 1;
         }
@@ -105,8 +112,13 @@ const fn class_table() -> [u8; TIER_STARTS[TIERS.len()]] {
 /// panic, which the image's support does not link.
 #[inline(always)]
 pub(super) fn class_of(bytes: usize) -> Option<usize> {
-    let (start, &(_, shift)) = TIER_STARTS.iter().zip(&TIERS).find(|&(_, &(reach, _))| bytes <= reach)?;
-    CLASS_TABLE.get(start + bytes.div_ceil(1 << shift)).map(|&class| usize::from(class))
+    let (start, &(_, shift)) = TIER_STARTS
+        .iter()
+        .zip(&TIERS)
+        .find(|&(_, &(reach, _))| bytes <= reach)?;
+    CLASS_TABLE
+        .get(start + bytes.div_ceil(1 << shift))
+        .map(|&class| usize::from(class))
 }
 
 #[cfg(test)]
@@ -132,7 +144,8 @@ mod tests {
             assert_eq!(bytes, CLASS_BYTES[class], "class {class}");
             assert_eq!(usize::from(cut.cells), PAGE_BYTES / bytes, "class {class}");
             for offset in 0..PAGE_BYTES {
-                let cell = (offset as u64 * u64::from(cut.reciprocal) >> RECIPROCAL_SHIFT) as usize;
+                let cell =
+                    ((offset as u64 * u64::from(cut.reciprocal)) >> RECIPROCAL_SHIFT) as usize;
                 assert_eq!(cell, offset / bytes, "class {class} offset {offset}");
             }
         }

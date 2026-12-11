@@ -2,6 +2,7 @@
 //! words, the method read of its receiver and the image's record names (`plan_call`). Planning only.
 
 use super::*;
+use quench_runtime::vm::pinned::Pinned;
 
 /// The helper address a call's row runs: the ending's call helper for a plain call, the form's own otherwise.
 pub(super) fn call_helper_address(
@@ -59,7 +60,7 @@ pub(super) fn name_image_records(
     shape: CallShape,
     helpers: LaneHelpers,
     parts: &mut [CallPart],
-    record: &[Box<quench_bjit::call_record::CallRecord>],
+    record: &[Pinned<quench_bjit::call_record::CallRecord>],
 ) {
     if helpers != LaneHelpers::Ahead {
         return;

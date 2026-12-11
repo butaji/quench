@@ -318,7 +318,7 @@ fn call_native_copied_out(
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     // SAFETY: `ip` is a record of the active view, which is the running function's.
-    let call_pc = unsafe { record_pc(cx, ip) } as usize;
+    let call_pc = unsafe { record_pc(cx, ip) };
     let arguments = quench_runtime::vm::call_arguments::CallArguments::from_slice(args);
     let call = |vm: &mut Vm, code: &ResidualProgram| {
         call_native_with_arguments(vm, code, native, receiver, &arguments, callee, held)

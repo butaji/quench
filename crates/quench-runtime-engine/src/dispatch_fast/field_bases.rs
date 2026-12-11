@@ -82,10 +82,10 @@ pub(super) unsafe fn known_field_base_in_lane<const THIS: bool>(
 /// takes `nested`.
 pub(super) fn single_base_handler(
     base: u16,
-    this: Handler,
-    register: Handler,
-    nested: Handler,
-) -> Handler {
+    this: LaneRow,
+    register: LaneRow,
+    nested: LaneRow,
+) -> LaneRow {
     match base {
         base if base == quench_runtime::bytecode::FieldBase::THIS.0 => this,
         base if quench_runtime::bytecode::FieldBase(base)

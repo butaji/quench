@@ -44,12 +44,12 @@ pub(super) fn call_forms(
     lexical_this: Option<Option<Value>>,
 ) -> u8 {
     construct_forms(code, body, plan, site, shape, facts)
-        | u8::from(body.rest_view()) * TARGET_REST_VIEW
+        | (u8::from(body.rest_view()) * TARGET_REST_VIEW)
         | rest_forms(body, plan, lexical_this)
-        | u8::from(
+        | (u8::from(
             lexical_this.is_some() && body.arrow_reads_implicit_bindings(code, site.function),
-        ) * TARGET_READS_IMPLICIT
-        | u8::from(facts.settles_in_environment) * TARGET_SETTLES_IN_ENVIRONMENT
+        ) * TARGET_READS_IMPLICIT)
+        | (u8::from(facts.settles_in_environment) * TARGET_SETTLES_IN_ENVIRONMENT)
 }
 
 /// The forms of a construction: `TARGET_CONSTRUCTS`, `TARGET_CONSTRUCTS_IN_ENVIRONMENT` and
@@ -73,8 +73,8 @@ fn construct_forms(
         && !facts.settles
         && !body.rest
         && !(site.cross && plan.keeps_arguments);
-    u8::from(constructs) * TARGET_CONSTRUCTS
-        | u8::from(constructs && environment) * TARGET_CONSTRUCTS_IN_ENVIRONMENT
+    (u8::from(constructs) * TARGET_CONSTRUCTS)
+        | (u8::from(constructs && environment) * TARGET_CONSTRUCTS_IN_ENVIRONMENT)
         | initializes_form(body, shape, site, facts)
 }
 

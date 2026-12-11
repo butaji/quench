@@ -32,9 +32,9 @@ impl FunctionCompiler<'_, '_> {
             // are (`release_temporaries`): a minified body's long comma chains otherwise keep
             // every element's registers, past what liveness and frame registers cover
             // (`ROOT_MAP_REGISTERS`).
-            let temporaries = self.next_reg;
+            let temporaries = self.regs.next_reg;
             self.effect_expression(expression);
-            self.next_reg = temporaries;
+            self.regs.next_reg = temporaries;
         }
         result
     }

@@ -84,6 +84,16 @@ pub fn for_each_instruction_successor(
     }
 }
 
+/// The ordinary successors `for_each_instruction_successor` visits, collected in visit order.
+pub fn instruction_successors(
+    pc: usize,
+    instruction: WideInstruction,
+) -> smallvec::SmallVec<[usize; 2]> {
+    let mut targets = smallvec::SmallVec::new();
+    for_each_instruction_successor(pc, instruction, |target| targets.push(target));
+    targets
+}
+
 /// The PCs of `instructions` control reaches from `starts` by ordinary successors.
 pub fn reachable_from(
     instructions: &[WideInstruction],
@@ -138,10 +148,10 @@ pub(super) fn is_bounded(function: &Function) -> bool {
             .chain(handler.return_target.map(|target| target as usize))
     }));
     while let Some(pc) = work.pop() {
-        if pc >= code.len() || reachable.contains(pc) {
-            if pc >= code.len() {
-                return false;
-            }
+        if pc >= code.len() {
+            return false;
+        }
+        if reachable.contains(pc) {
             continue;
         }
         reachable.insert(pc);

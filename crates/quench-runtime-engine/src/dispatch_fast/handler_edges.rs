@@ -16,8 +16,7 @@ pub(crate) fn drop_environment_caches(cx: *mut LaneContext) {
     // SAFETY: the running lane's context.
     unsafe {
         (*cx).registers.set_capture(std::ptr::null());
-        (*cx).walks.outer = NO_OUTER_WALK;
-        (*cx).walks.root_walk = NO_OUTER_WALK;
+        forget_environment_walks(&mut (*cx).walks);
         (*cx).walks.frame_storage = NO_FRAME_STORAGE;
     }
 }

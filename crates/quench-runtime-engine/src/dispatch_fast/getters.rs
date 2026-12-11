@@ -70,13 +70,15 @@ impl GetterAnswer<Concrete> for LaneGetterAnswer<'_> {
             // takes the kind its first run would.
             // SAFETY: as `call_read_in_lane`; the context's program outlives the lane run.
             let (entry, code) = unsafe { ((*target.view).records(), &*(*cx).code) };
-            if unsafe { (*entry).handler } == row_returning_field_first::<NOT_LEAF> as *const () {
-                requicken(
-                    entry,
-                    returning_field_first_kind::<NOT_LEAF>(unsafe { vm(cx) }, code, unsafe {
-                        &*entry
-                    }),
-                );
+            if unsafe { record_kind(entry, entry) } == lane_row!(row_returning_field_first::<NOT_LEAF>; NOT_LEAF).kind() {
+                // SAFETY: `entry` is the target view's first record, which holds itself.
+                unsafe {
+                    requicken_at(
+                        entry,
+                        entry,
+                        returning_field_first_kind::<NOT_LEAF>(vm(cx), code, &*entry),
+                    )
+                };
             }
         // SAFETY: a cached target of the running program.
         } else if let Some(value) = unsafe { constant_body_value(target) } {
@@ -118,17 +120,21 @@ unsafe fn constant_body_value(target: &ScriptCallTarget) -> Option<Value> {
     }
     // SAFETY: the program store keeps a derived view alive with its program; its first
     // record is the body's first instruction.
-    let first = unsafe { &*(*target.view).records() };
-    let constant = first.handler
+    let records = unsafe { (*target.view).records() };
+    let first = unsafe { &*records };
+    let kind = unsafe { record_kind(records, records) };
+    let constant = kind
         == return_row!(
             quench_runtime::bytecode::RETURN_ROW,
             returning_code(CONSTANT_KIND, NOT_LEAF)
-        ) as Handler as *const ()
-        || first.handler
+        )
+        .kind()
+        || kind
             == return_row!(
                 quench_runtime::bytecode::RETURN_ROW,
                 returning_code(CONSTANT_KIND, PLAIN_LEAF)
-            ) as Handler as *const ();
+            )
+            .kind();
     constant.then(|| first.constant())
 }
 
@@ -459,7 +465,7 @@ script_handler! {
             Some(value)
         });
         let Some(value) = held else {
-            requicken(ip, protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>());
+            requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>());
             sibling!(get_field_getter_miss, r, ip, Carried::script(cx))
         };
         r.set(i.a, value);

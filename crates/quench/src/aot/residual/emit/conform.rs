@@ -1,6 +1,6 @@
 //! Conformance of a value to the kind a join holds it as, and the absent values of optional kinds.
-use super::super::kinds::{Val, RANK_NUMBER, RANK_OPTIONAL};
-use super::{absent, Emitter, Held};
+use super::super::kinds::{RANK_NUMBER, RANK_OPTIONAL, Val};
+use super::{Emitter, Held, absent};
 use quench_layers::engine::closed_code::ir::types;
 use quench_layers::engine::closed_code::{self as code, ir};
 

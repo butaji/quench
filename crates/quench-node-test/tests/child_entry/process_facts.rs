@@ -1,6 +1,8 @@
 //! Node child-process conformance tests: process facts.
 
 use super::*;
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
 
 #[cfg(unix)]
 #[test]
@@ -15,25 +17,12 @@ server.listen(path,()=>{
  child.on('exit',code=>{assert.strictEqual(code,0);server.close(()=>{assert.strictEqual(fs.existsSync(path),false);console.log('external local bytes and unlink')});});
 });
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(10)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(10),
+    );
 }
 
 #[test]
@@ -99,49 +88,36 @@ console.log(JSON.stringify(out));
     );
 }
 
+/// A `pre_exec` hook that lowers the soft data-segment limit of the child to `limit` bytes.
+fn cap_data_segment(limit: u64) -> impl FnMut() -> std::io::Result<()> {
+    move || {
+        let mut current = std::mem::MaybeUninit::<libc::rlimit>::uninit();
+        if unsafe { libc::getrlimit(libc::RLIMIT_DATA, current.as_mut_ptr()) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let mut current = unsafe { current.assume_init() };
+        current.rlim_cur = current.rlim_cur.min(limit as libc::rlim_t);
+        if unsafe { libc::setrlimit(libc::RLIMIT_DATA, &current) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn process_memory_constraints_respect_inherited_data_limits() {
-    use std::os::unix::process::CommandExt;
     const DATA_LIMIT_BYTES: u64 = 12 * 1024 * 1024 * 1024;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", PROCESS_MEMORY_SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        // The lower soft limit applies only to this test child, leaving the runner unchanged.
-        unsafe {
-            command.pre_exec(|| {
-                let mut limit = std::mem::MaybeUninit::<libc::rlimit>::uninit();
-                if libc::getrlimit(libc::RLIMIT_DATA, limit.as_mut_ptr()) != 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                let mut limit = limit.assume_init();
-                limit.rlim_cur = limit.rlim_cur.min(DATA_LIMIT_BYTES as libc::rlim_t);
-                if libc::setrlimit(libc::RLIMIT_DATA, &limit) != 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(15)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(
-            observation.stderr.is_empty(),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["-e", PROCESS_MEMORY_SOURCE]);
+            // The lower soft limit applies only to this test child, leaving the runner unchanged.
+            unsafe {
+                command.pre_exec(cap_data_segment(DATA_LIMIT_BYTES));
+            }
+        },
+        Duration::from_secs(15),
+    );
 }
 
 #[cfg(unix)]
@@ -163,27 +139,16 @@ console.log(JSON.stringify(out));
     );
 }
 
-#[cfg(target_os = "linux")]
-#[test]
-fn os_priority_changes_are_visible_to_the_kernel_on_the_child_process_pid() {
-    struct RunningChild(std::process::Child);
-    impl Drop for RunningChild {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
+struct RunningChild(std::process::Child);
+
+impl Drop for RunningChild {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
     }
-    let directory = tempfile::tempdir().unwrap();
-    let marker = directory.path().join("ready.json");
-    let child = Command::new(env!("CARGO_BIN_EXE_run-parallel"))
-        .env(quench::shared_run::CHILD_RUNNER_ENV, "1")
-        .args(["-e", "const os=require('node:os');const priority=Math.min(19,os.getPriority()+1);os.setPriority(priority);require('node:fs').writeFileSync(process.argv[1],JSON.stringify(priority));setInterval(()=>{},1000)"])
-        .arg(&marker)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-    let mut child = RunningChild(child);
+}
+
+fn wait_for_ready_marker(child: &mut RunningChild, marker: &std::path::Path) {
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while !marker.exists() {
         assert!(
@@ -196,6 +161,23 @@ fn os_priority_changes_are_visible_to_the_kernel_on_the_child_process_pid() {
         );
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn os_priority_changes_are_visible_to_the_kernel_on_the_child_process_pid() {
+    let directory = tempfile::tempdir().unwrap();
+    let marker = directory.path().join("ready.json");
+    let child = Command::new(env!("CARGO_BIN_EXE_run-parallel"))
+        .env(quench::shared_run::CHILD_RUNNER_ENV, "1")
+        .args(["-e", "const os=require('node:os');const priority=Math.min(19,os.getPriority()+1);os.setPriority(priority);require('node:fs').writeFileSync(process.argv[1],JSON.stringify(priority));setInterval(()=>{},1000)"])
+        .arg(&marker)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut child = RunningChild(child);
+    wait_for_ready_marker(&mut child, &marker);
     let expected: i32 = serde_json::from_slice(&std::fs::read(marker).unwrap()).unwrap();
     unsafe {
         *libc::__errno_location() = 0;

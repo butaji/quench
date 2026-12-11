@@ -4,12 +4,14 @@
 
 use crate::modules::host_members::{captured, constructor, current, function, members, methods};
 use crate::modules::http_shared_vm::server;
-use crate::modules::js::{call_method, get, is_nullish, is_undefined, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, call_method, get, is_nullish, is_undefined, put};
 use crate::modules::stream_shared_vm::{on, once, put_number};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "https_shared_vm/agent_name.rs"]
 mod agent_name;
+#[path = "https_shared_vm/members.rs"]
+mod members;
 #[path = "https_shared_vm/session_cache.rs"]
 mod session_cache;
 
@@ -147,87 +149,7 @@ fn construct_without_new(
     Ok(Some(class))
 }
 
-pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let undefined = c.undefined();
-    let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
-    match current::<Https>(c)? {
-        Https::Server => construct_server(c, this, at(0), at(1)),
-        Https::CreateServer => {
-            let class = https_class(c, "Server")?;
-            c.construct_rooted(class, class, &[at(0), at(1)])
-        }
-        Https::TlsClientError => {
-            let (error, connection) = (at(0), at(1));
-            let event = c.string_rooted("clientError");
-            let handled = call_method(c, this, "emit", &[event, error, connection])?;
-            if !c.truthy_rooted(handled)? {
-                call_method(c, connection, "destroy", &[error])?;
-            }
-            Ok(undefined)
-        }
-        Https::Close => {
-            server::pre_close(c, this)?;
-            let tls = tls_module(c)?;
-            let tls_server = get(c, tls, "Server")?;
-            let prototype = get(c, tls_server, "prototype")?;
-            let close = get(c, prototype, "close")?;
-            c.call_rooted(close, this, args)?;
-            Ok(this)
-        }
-        Https::Agent => construct_agent(c, this, at(0)),
-        Https::CreateConnection => create_connection(c, this, at(0), at(1), at(2)),
-        Https::GetName => {
-            let name = name_of(c, this, at(0))?;
-            Ok(c.string_rooted(&name))
-        }
-        Https::GetSession => {
-            let cache = get(c, this, "_sessionCache")?;
-            let map = get(c, cache, "map")?;
-            c.get_property_rooted(map, at(0))
-        }
-        Https::KeepSocketAlive => {
-            let isolated = per_request_check(c, at(0))?;
-            if c.truthy_rooted(isolated)? {
-                return Ok(c.boolean(false));
-            }
-            let http = crate::modules::http_shared_vm::module(c)?;
-            let http_agent = get(c, http, "Agent")?;
-            let prototype = get(c, http_agent, "prototype")?;
-            let keep = get(c, prototype, "keepSocketAlive")?;
-            c.call_rooted(keep, this, args)
-        }
-        Https::CacheSession => {
-            cache_session(c, this, at(0), at(1))?;
-            Ok(undefined)
-        }
-        Https::EvictSession => {
-            evict_session(c, this, at(0))?;
-            Ok(undefined)
-        }
-        Https::Request => {
-            let [module] = captured(c)?;
-            request(c, module, args)
-        }
-        Https::Get => {
-            let [module] = captured(c)?;
-            let request = request(c, module, args)?;
-            call_method(c, request, "end", &[])?;
-            Ok(request)
-        }
-        Https::SessionArrived => {
-            let [agent, key] = captured(c)?;
-            cache_session(c, agent, key, at(0))?;
-            Ok(undefined)
-        }
-        Https::SessionClosed => {
-            let [agent, key] = captured(c)?;
-            if c.truthy_rooted(at(0))? {
-                evict_session(c, agent, key)?;
-            }
-            Ok(undefined)
-        }
-    }
-}
+pub(crate) use members::member;
 
 fn construct_server(
     c: &mut Context<'_>,

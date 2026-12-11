@@ -362,9 +362,10 @@ mod runtime {
         rest: &[u8],
         matches: impl Fn([u8; W]) -> bool,
     ) -> Option<usize> {
-        // `chunks_exact(W)` yields slices of exactly `W` bytes, so the conversion cannot fail.
-        rest.chunks_exact(W)
-            .position(|field| matches(field.try_into().unwrap()))
+        rest.as_chunks::<W>()
+            .0
+            .iter()
+            .position(|field| matches(*field))
     }
 
     /// `find_number_element` for a float kind of `W`-byte fields, decoded to a Number by `decode`. A NaN

@@ -1,7 +1,7 @@
 //! The `crypto` module object: its functions, classes and properties, built on first use.
-use super::{cipher, dh, keys, sign, state, web, x509, Class, Intrinsics};
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{call_method, get, put, Context, Outcome};
+use super::{Class, Intrinsics, cipher, dh, keys, sign, state, web, x509};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::js::{Context, Outcome, call_method, get, put};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 /// The `stream` module's class `name` (`Transform`, `Writable`).
@@ -228,7 +228,7 @@ const DEPRECATED_EXPORTS: [(&str, &str, &str); 2] = [
 
 /// The `crypto` module, built on first use.
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
-    if let Some(intrinsics) = state(c).borrow().crypto.intrinsics {
+    if let Some(intrinsics) = state(c).borrow().modules.crypto.intrinsics {
         return Ok(intrinsics.module);
     }
     // The keys this module makes travel through `structuredClone` by this operation, which
@@ -243,7 +243,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let module = c.retain(module)?;
     let classes = [undefined; Class::COUNT];
     // Publish the symbol and module first: the classes' builders read them.
-    state(c).borrow_mut().crypto.intrinsics = Some(Intrinsics {
+    state(c).borrow_mut().modules.crypto.intrinsics = Some(Intrinsics {
         handle,
         key_type,
         classes,
@@ -253,7 +253,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     match build(c, module) {
         Ok(()) => Ok(module),
         Err(error) => {
-            state(c).borrow_mut().crypto.intrinsics = None;
+            state(c).borrow_mut().modules.crypto.intrinsics = None;
             Err(error)
         }
     }
@@ -263,7 +263,7 @@ fn build(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     let classes = build_classes(c, module)?;
     let webcrypto = web::create_crypto(c)?;
     let webcrypto = c.retain(webcrypto)?;
-    if let Some(intrinsics) = state(c).borrow_mut().crypto.intrinsics.as_mut() {
+    if let Some(intrinsics) = state(c).borrow_mut().modules.crypto.intrinsics.as_mut() {
         intrinsics.webcrypto = webcrypto;
     }
     for &(name, operation, own_name) in FUNCTIONS {
@@ -295,7 +295,7 @@ fn build_classes(
     for (class, constructor) in built {
         classes[class as usize] = c.retain(constructor)?;
     }
-    if let Some(intrinsics) = state(c).borrow_mut().crypto.intrinsics.as_mut() {
+    if let Some(intrinsics) = state(c).borrow_mut().modules.crypto.intrinsics.as_mut() {
         intrinsics.classes = classes;
     }
     Ok(classes)

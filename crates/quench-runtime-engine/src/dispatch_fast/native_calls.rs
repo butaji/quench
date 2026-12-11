@@ -35,12 +35,12 @@ macro_rules! builtin_rows {
             match native { $(Native::$native => Some($row),)* _ => None }
         }
         /// The protocol row of a Call of builtin row `row` (`native_call_handler`).
-        const fn builtin_handler(row: u8) -> Handler {
+        const fn builtin_handler(row: u8) -> LaneRow {
             match row { $($row => protocol_handler::<{ quench_runtime::staged::forms::PLAIN_CALL_ROW }, ACC_NONE, { protocol_family::LEAF_CALL | (BUILTIN_KIND | $row) as u16 }>(),)* _ => call_row::<{ protocol_family::NATIVE_CALL | protocol_misses::native_call::NATIVE as u16 }>() }
         }
         /// The miss body of builtin row `row` (`leaf_call_miss_of`).
-        pub(crate) const fn builtin_miss_of(row: u8) -> Handler {
-            match row { $($row => builtin_miss::<$row> as Handler,)* _ => native_call_miss }
+        pub(crate) const fn builtin_miss_of(row: u8) -> LaneRow {
+            match row { $($row => lane_row!(builtin_miss::<$row>; $row),)* _ => lane_row!(native_call_miss) }
         }
         /// The builtin rows, whose identity slots come first (`NativeIdentities`).
         const BUILTIN_ROWS: usize = [$($row),*].len();
@@ -103,7 +103,7 @@ const fn in_place_row_native(row: u8) -> Native {
 }
 
 /// The lean row handler of `native`, where it runs no guest code.
-fn in_place_handler(native: Native) -> Option<Handler> {
+fn in_place_handler(native: Native) -> Option<LaneRow> {
     let row = IN_PLACE_ROW_OF[native as usize];
     if row == NO_IN_PLACE_ROW {
         return None;
@@ -322,7 +322,7 @@ pub(crate) fn native_call_handler(
     native: Native,
     i: &LaneInstruction,
     length_only: impl FnOnce() -> bool,
-) -> Handler {
+) -> LaneRow {
     if concrete_returns_callee_completion(i.a) {
         return call_row::<
             { protocol_family::NATIVE_CALL | protocol_misses::native_call::NATIVE as u16 },
@@ -346,7 +346,7 @@ pub(crate) fn native_call_handler(
 }
 
 /// The handler of an array callback method's call site (`call_array_callback_miss`).
-fn array_callback_handler() -> Handler {
+fn array_callback_handler() -> LaneRow {
     protocol_handler::<
         { quench_runtime::staged::forms::PLAIN_CALL_ROW },
         ACC_NONE,
@@ -389,7 +389,7 @@ script_handler! {
 }
 
 /// The handler of a `Reflect.get` call site (`native_call_miss`'s sibling).
-pub(crate) fn reflect_get_call_handler() -> Handler {
+pub(crate) fn reflect_get_call_handler() -> LaneRow {
     protocol_handler::<
         { quench_runtime::staged::forms::PLAIN_CALL_ROW },
         ACC_NONE,

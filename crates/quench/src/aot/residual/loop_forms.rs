@@ -6,7 +6,7 @@
 use super::kinds::Context;
 use super::trails;
 use quench_runtime::bytecode::{
-    for_each_instruction_successor, ControlFlowLayout, WideInstruction,
+    ControlFlowLayout, WideInstruction, for_each_instruction_successor,
 };
 
 /// A register's value at a point: register `head`'s value at the head of the iteration, plus `delta`.

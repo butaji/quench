@@ -10,7 +10,7 @@ use crate::ext_traits::*;
 /// or the next record writes it. A keyed element access (`keyed`) reads it as its key alone, so its
 /// base and a store's value must not name the register. Liveness is asked only where the link shape holds.
 pub(super) fn chain_link_raw(
-    records: &[LaneInstruction],
+    records: &[RecordDraft],
     live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
     producer: usize,
     keyed: bool,
@@ -33,9 +33,9 @@ pub(super) fn chain_link_raw(
 /// Records a raw result may pass over between its producer and its consumer (`raw_out_link`): the
 /// plain increment and element read rows (`plain_row`), at any flag. Neither jumps nor calls, and a
 /// jump row or a call row never matches these two opcodes' plain rows.
-fn passed_row(handler: *const ()) -> bool {
-    plain_row::<{ quench_runtime::staged::INC_DEC_ROW }>(handler)
-        || plain_row::<{ quench_runtime::staged::ELEMENT_READ_ROW }>(handler)
+fn passed_row(kind: RowKind) -> bool {
+    plain_row::<{ quench_runtime::staged::INC_DEC_ROW }>(kind)
+        || plain_row::<{ quench_runtime::staged::ELEMENT_READ_ROW }>(kind)
 }
 
 /// The jump targets of a function's decoded instructions, where it has raw results (`raw_results`: no handler in the
@@ -81,7 +81,7 @@ const RAW_PASS: usize = 6;
 /// bits are then only ever read as the Number operand of that row, which reads a raw double as a Number
 /// (`number_operand`). `targets` is `None` where the function's jump targets are unknown: no record passes.
 pub(super) fn raw_out_link(
-    records: &[LaneInstruction],
+    records: &[RecordDraft],
     decoded: &[quench_runtime::bytecode::WideInstruction],
     live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
     targets: Option<&quench_runtime::bitset::BitSet>,
@@ -97,8 +97,8 @@ pub(super) fn raw_out_link(
         .into_iter()
         .any(|field| Operand(field).register_index() == Some(register));
     reads
-        && number_binary_row(next.handler)
-        && !super::super::super::uses_plain_operator_row(next.handler, decoded[consumer])
+        && number_binary_row(next.kind())
+        && !super::super::super::uses_plain_operator_row(next.kind(), decoded[consumer])
         && (next.a == register
             || live
                 .and_then(|masks| masks.get(consumer + 1))
@@ -110,14 +110,14 @@ pub(super) fn raw_out_link(
 /// The first record after `producer` that names `register`, past only `passed_row`s that are no jump target
 /// (`targets`) within `RAW_PASS` records; `None` where a record in between cannot be passed.
 fn raw_pass_consumer(
-    records: &[LaneInstruction],
+    records: &[RecordDraft],
     targets: &quench_runtime::bitset::BitSet,
     register: u16,
     producer: usize,
 ) -> Option<usize> {
     let names = |field: u16| field == register || Operand(field).register_index() == Some(register);
     let names_record =
-        |record: &LaneInstruction| names(record.a) || names(record.b) || names(record.c);
+        |record: &RecordDraft| names(record.a) || names(record.b) || names(record.c);
     let mut consumer = producer + 1;
     loop {
         let record = records.get(consumer)?;
@@ -125,7 +125,7 @@ fn raw_pass_consumer(
             return Some(consumer);
         }
         if consumer - producer > RAW_PASS
-            || !passed_row(record.handler)
+            || !passed_row(record.kind())
             || targets.contains(consumer)
         {
             return None;
@@ -134,10 +134,10 @@ fn raw_pass_consumer(
     }
 }
 
-/// Whether `handler` is a plain Number binary row (`staged::BINARY_ROW`, `NUMERIC_ADD_ROW`, `NUMERIC_MULTIPLY_ROW`):
+/// Whether `kind` is a plain Number binary row's (`staged::BINARY_ROW`, `NUMERIC_ADD_ROW`, `NUMERIC_MULTIPLY_ROW`):
 /// the rows a raw result may feed (`raw_out_link`).
-fn number_binary_row(handler: *const ()) -> bool {
-    plain_row::<{ quench_runtime::staged::BINARY_ROW }>(handler)
-        || plain_row::<{ quench_runtime::staged::NUMERIC_ADD_ROW }>(handler)
-        || plain_row::<{ quench_runtime::staged::NUMERIC_MULTIPLY_ROW }>(handler)
+fn number_binary_row(kind: RowKind) -> bool {
+    plain_row::<{ quench_runtime::staged::BINARY_ROW }>(kind)
+        || plain_row::<{ quench_runtime::staged::NUMERIC_ADD_ROW }>(kind)
+        || plain_row::<{ quench_runtime::staged::NUMERIC_MULTIPLY_ROW }>(kind)
 }

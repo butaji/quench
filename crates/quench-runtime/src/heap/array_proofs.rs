@@ -39,7 +39,10 @@ use std::ptr::NonNull;
 /// lane gives no proved record to a base whose slot another of its loop's bases takes
 /// (`specialize_proved_arrays`). Eight keep a run's bounds in two 64-byte lines.
 pub(crate) const ARRAY_PROOF_SLOTS: usize = 8;
-const _: () = assert!(ARRAY_PROOF_SLOTS <= u8::BITS as usize, "one `declined` bit per slot");
+const _: () = assert!(
+    ARRAY_PROOF_SLOTS <= u8::BITS as usize,
+    "one `declined` bit per slot"
+);
 
 /// A lane run's array storage proofs, by slot. The bounds come first and are the only words
 /// a run starts by writing; a slot's base and values are read only below a nonzero bound,
@@ -62,6 +65,12 @@ pub struct ArrayStorageProofs {
     /// One bit per slot, bit `slot`: whether the proved array uses 1-based indexing (`1`) or
     /// 0-based indexing (`0`). Cleared with the bounds at each retirement.
     one_based: u8,
+}
+
+impl Default for ArrayStorageProofs {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ArrayStorageProofs {

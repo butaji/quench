@@ -1,6 +1,6 @@
 //! Child environment enumeration and coercion shared by async and sync spawn.
 
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::{collections::HashSet, process::Command};
 
@@ -16,25 +16,7 @@ fn keys(
     let mut seen = HashSet::new();
     let mut keys = Vec::new();
     loop {
-        for key in context.own_keys_rooted(current)? {
-            let Some(name) = context.string_text(key)? else {
-                continue;
-            };
-            if !seen.insert(name.clone()) {
-                continue;
-            }
-            let descriptor = context.own_property_descriptor_rooted(current, key)?;
-            if context
-                .rooted_value(descriptor)
-                .is_some_and(|value| value.is_undefined())
-            {
-                continue;
-            }
-            let enumerable = get(context, descriptor, "enumerable")?;
-            if context.truthy_rooted(enumerable)? {
-                keys.push((name, key));
-            }
-        }
+        collect_enumerable(context, current, &mut seen, &mut keys)?;
         current = context.prototype_rooted(current)?;
         if context
             .rooted_value(current)
@@ -45,11 +27,46 @@ fn keys(
     }
     #[cfg(windows)]
     {
-        keys.sort_by_key(|(name, _)| name.encode_utf16().collect::<Vec<_>>());
-        let mut seen = HashSet::new();
-        keys.retain(|(name, _)| seen.insert(name.to_uppercase()));
+        order_for_windows(&mut keys);
     }
     Ok(keys)
+}
+
+/// Appends the enumerable string keys of one object that no nearer object already named.
+fn collect_enumerable(
+    context: &mut NativeContext<'_>,
+    current: RootId,
+    seen: &mut HashSet<String>,
+    keys: &mut Vec<(String, RootId)>,
+) -> Result<(), RootedError> {
+    for key in context.own_keys_rooted(current)? {
+        let Some(name) = context.string_text(key)? else {
+            continue;
+        };
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        let descriptor = context.own_property_descriptor_rooted(current, key)?;
+        if context
+            .rooted_value(descriptor)
+            .is_some_and(|value| value.is_undefined())
+        {
+            continue;
+        }
+        let enumerable = get(context, descriptor, "enumerable")?;
+        if context.truthy_rooted(enumerable)? {
+            keys.push((name, key));
+        }
+    }
+    Ok(())
+}
+
+/// Windows environment names are case-insensitive: sort them and keep the first of each.
+#[cfg(windows)]
+fn order_for_windows(keys: &mut Vec<(String, RootId)>) {
+    keys.sort_by_key(|(name, _)| name.encode_utf16().collect::<Vec<_>>());
+    let mut seen = HashSet::new();
+    keys.retain(|(name, _)| seen.insert(name.to_uppercase()));
 }
 
 fn null_check(

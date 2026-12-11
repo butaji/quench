@@ -2,8 +2,8 @@
 
 use super::install::{base_interface, named_method};
 use super::legacy::legacy_interface;
-use super::{text, MODULE_CACHE, PROMISES_CACHE};
-use crate::modules::js::{get, node_state, Context, Outcome};
+use super::{MODULE_CACHE, PROMISES_CACHE, text};
+use crate::modules::js::{Context, Outcome, get, node_state};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{RootId, RootedError};
 
@@ -76,7 +76,13 @@ fn define_module_commands(c: &mut Context<'_>, module: RootId) -> Result<(), Roo
 /// `readline`.
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let shared = node_state(c);
-    if let Some(module) = shared.borrow().builtin_cache.get(MODULE_CACHE).copied() {
+    if let Some(module) = shared
+        .borrow()
+        .apis
+        .builtin_cache
+        .get(MODULE_CACHE)
+        .copied()
+    {
         return Ok(module);
     }
     let base = base_interface(c)?;
@@ -91,6 +97,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let retained = c.retain(module)?;
     shared
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(MODULE_CACHE.to_owned(), retained);
     Ok(module)
@@ -134,12 +141,8 @@ fn promises_readline_class(c: &mut Context<'_>) -> Outcome {
     Ok(readline)
 }
 
-/// `readline/promises`.
-pub(crate) fn promises_module(c: &mut Context<'_>) -> Outcome {
-    let shared = node_state(c);
-    if let Some(module) = shared.borrow().builtin_cache.get(PROMISES_CACHE).copied() {
-        return Ok(module);
-    }
+/// The `readline/promises` `Interface` constructor: a readline interface whose `question` returns a promise.
+fn promises_interface(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let base = base_interface(c)?;
     let interface = c.host_constructor_named(
         crate::host::shared_vm::operation!("readlinePromisesConstructor"),
@@ -153,6 +156,22 @@ pub(crate) fn promises_module(c: &mut Context<'_>) -> Outcome {
         crate::host::shared_vm::operation!("readlineQuestionPromise"),
         false,
     )?;
+    Ok(interface)
+}
+
+/// `readline/promises`.
+pub(crate) fn promises_module(c: &mut Context<'_>) -> Outcome {
+    let shared = node_state(c);
+    if let Some(module) = shared
+        .borrow()
+        .apis
+        .builtin_cache
+        .get(PROMISES_CACHE)
+        .copied()
+    {
+        return Ok(module);
+    }
+    let interface = promises_interface(c)?;
     let readline = promises_readline_class(c)?;
     let module = c.object_rooted()?;
     let key = text(c, "Interface");
@@ -169,6 +188,7 @@ pub(crate) fn promises_module(c: &mut Context<'_>) -> Outcome {
     let retained = c.retain(module)?;
     shared
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(PROMISES_CACHE.to_owned(), retained);
     Ok(module)

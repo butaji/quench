@@ -209,15 +209,10 @@ impl LaneView {
                 THIS_LEAF => forms!(THIS_LEAF),
                 _ => forms!(PLAIN_LEAF),
             };
-            for record in self.records.iter() {
-                // SAFETY: as `requicken`: the lane runs on the view's thread, and no reference to
-                // the handler field is live.
-                let record = unsafe { &mut *record.get() };
-                if let Some((_, leaf)) = forms
-                    .iter()
-                    .find(|(plain, _)| *plain as *const () == record.handler)
-                {
-                    record.handler = *leaf as *const ();
+            for pc in 0..self.records.len() {
+                let kind = self.records.kind(pc);
+                if let Some((_, leaf)) = forms.iter().find(|(plain, _)| plain.kind() == kind) {
+                    self.records.set_row(pc, *leaf);
                 }
             }
         }

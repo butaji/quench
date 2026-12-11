@@ -91,7 +91,11 @@ impl Vm {
             None
         };
         let Some(value) = value else {
-            return self.finish_exhausted_array_iterator(iterator);
+            if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
+                *done = true;
+                *source = Value::UNDEFINED;
+            }
+            return Some(None);
         };
         // A hole's Get reaches the prototype chain: `undefined` where neither the array nor
         // any prototype holds the index (`absent_array_element`, the chain's proof past the
@@ -105,22 +109,9 @@ impl Vm {
         Some(Some(value))
     }
 
-    #[cold]
-    #[inline(never)]
-    fn finish_exhausted_array_iterator(&mut self, iterator: Value) -> Option<Option<Value>> {
-        if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
-            *done = true;
-            *source = Value::UNDEFINED;
-        }
-        Some(None)
-    }
-
-    /// Whether a Get of any hole of plain array `array` reads `undefined`: neither its own
-    /// shape nor any prototype holds an index (`prototypes_hold_no_index`, the chain's proof).
+    /// Whether a Get of any hole of plain array `array` reads `undefined`: no prototype holds
+    /// an index (`prototypes_hold_no_index`, the chain's proof). A shape holds no index key.
     pub(super) fn holes_read_undefined(&self, array: Value) -> bool {
-        self.heap
-            .array(array)
-            .is_some_and(|data| !self.shape_has_index_key(data.shape()))
-            && self.prototypes_hold_no_index(array)
+        self.heap.array(array).is_some() && self.prototypes_hold_no_index(array)
     }
 }

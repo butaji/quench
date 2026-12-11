@@ -14,7 +14,11 @@ pub(super) fn build_target_dir(workspace: &Path) -> std::path::PathBuf {
     }
     std::env::current_exe()
         .ok()
-        .and_then(|exe| exe.ancestors().nth(EXE_ANCESTOR_OF_TARGET_DIR).map(Path::to_path_buf))
+        .and_then(|exe| {
+            exe.ancestors()
+                .nth(EXE_ANCESTOR_OF_TARGET_DIR)
+                .map(Path::to_path_buf)
+        })
         .unwrap_or_else(|| workspace.join("target"))
 }
 

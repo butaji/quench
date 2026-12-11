@@ -12,8 +12,10 @@ macro_rules! lane_arith_frame {
         impl<const ACC: u8> $frame<ACC> {
             /// The truth of the lane's binary operator of its operands (`ArithFrame::general_decision`): the lane's
             /// steady decision where the row carries it, else the pure operator's boolean (a relation's, an
-            /// equality's). A value that is no boolean leaves the row, whose ToBoolean is the interpreter's.
-            #[inline(never)]
+            /// equality's). A value that is no boolean leaves the row, whose ToBoolean is the interpreter's. The
+            /// operands are read in the row and decided out of line over their values (`Decisions::decide`,
+            /// `generic_binary_values`), so no call takes the frame and the row keeps it in registers.
+            #[inline(always)]
             fn frame_general_decision(
                 &mut self,
                 stage: &mut Concrete,
@@ -74,8 +76,7 @@ macro_rules! lane_arith_frame {
                 unsafe { generic_binary_values(cx, binary.operator, left, right) }
                     .map(|value| (value.to_bits(), Boxing::Value))
             }
-            /// Run in place: its one caller, `staged::compare`'s out-of-line `vm_word`, already holds the frame by
-            /// reference, so a copy (`out_of_line`) would keep nothing in registers and cost two frame copies a call.
+            /// In the row (`frame_general_decision`): only its decision over the operands' values runs out of line.
             #[inline(always)]
             fn general_decision(
                 &mut self,

@@ -74,7 +74,7 @@ impl BinaryWriter {
         let imm = if op.immediate_names_atom(b) { self.encoded_atom(imm) } else { imm };
         let mut record = [0u8; INSTRUCTION_BYTES];
         let fields = [op as u16, a, b, c];
-        for (chunk, field) in record.chunks_exact_mut(size_of::<u16>()).zip(fields) {
+        for (chunk, field) in record.as_chunks_mut::<{ size_of::<u16>() }>().0.iter_mut().zip(fields) {
             chunk.copy_from_slice(&field.to_le_bytes());
         }
         record[INSTRUCTION_FIELDS * size_of::<u16>()..].copy_from_slice(&imm.to_le_bytes());

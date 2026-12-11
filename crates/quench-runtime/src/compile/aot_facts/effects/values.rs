@@ -164,9 +164,7 @@ fn closure_value(instruction: WideInstruction) -> Option<Fact> {
 /// operands' types. A `Binary` record, whatever operation it decodes to (none over a constant operand, a
 /// numeric one over registers), is its operator and operands.
 fn typed_record_value(ctx: &Ctx<'_>, instruction: WideInstruction, state: &[Fact]) -> Option<Fact> {
-    if ctx.types.is_none() {
-        return None;
-    }
+    ctx.types?;
     match instruction.op() {
         // An increment defines a Number, or a BigInt off one; `never` off `never`.
         crate::bytecode::Op::IncDec => {

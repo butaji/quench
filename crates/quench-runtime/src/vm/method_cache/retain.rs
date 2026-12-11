@@ -5,9 +5,8 @@ use super::*;
 pub(super) fn retain_other_atom(entries: &mut [MethodCache], len: usize, atom: Atom) -> usize {
     let mut retained = 0;
     for index in 0..len {
-        let entry = entries[index];
-        if entry.atom != atom {
-            entries[retained] = entry;
+        if entries[index].atom != atom {
+            entries.swap(retained, index);
             retained += 1;
         }
     }
@@ -24,9 +23,8 @@ pub(super) fn retain_unshadowed_entries(
 ) -> usize {
     let mut retained = 0;
     for index in 0..len {
-        let entry = entries[index];
-        if !method_cache_shadowed_by(heap, entry, object, atom) {
-            entries[retained] = entry;
+        if !method_cache_shadowed_by(heap, &entries[index], object, atom) {
+            entries.swap(retained, index);
             retained += 1;
         }
     }
@@ -36,15 +34,15 @@ pub(super) fn retain_unshadowed_entries(
 
 pub(super) fn method_cache_shadowed_by(
     heap: &crate::heap::Heap,
-    entry: MethodCache,
+    entry: &MethodCache,
     object: Value,
     atom: Atom,
 ) -> bool {
-    if entry.atom != atom || entry.guard.depth <= 1 {
+    if entry.atom != atom || entry.fact.depth <= 1 {
         return false;
     }
     let mut prototype = entry.proto;
-    for _ in 1..entry.guard.depth {
+    for _ in 1..entry.fact.depth {
         if prototype == object {
             return true;
         }
@@ -63,9 +61,8 @@ pub(super) fn retain_entries(
 ) -> usize {
     let mut retained = 0;
     for index in 0..len {
-        let entry = entries[index];
-        if method_cache_live(heap, entry) {
-            entries[retained] = entry;
+        if method_cache_live(heap, &entries[index]) {
+            entries.swap(retained, index);
             retained += 1;
         }
     }
@@ -73,9 +70,9 @@ pub(super) fn retain_entries(
     retained
 }
 
-fn method_cache_live(heap: &crate::heap::Heap, entry: MethodCache) -> bool {
+fn method_cache_live(heap: &crate::heap::Heap, entry: &MethodCache) -> bool {
     let key_live = !entry.proto.is_heap() || heap.is_live(entry.proto);
-    let owner_live = !entry.guard.owner.is_heap() || heap.is_live(entry.guard.owner);
+    let owner_live = !entry.fact.owner.is_heap() || heap.is_live(entry.fact.owner);
     let callee_live = !entry.callee.is_heap() || heap.is_live(entry.callee);
     let env = match entry.target {
         Some(CallTarget::User(_, _, env)) => Some(env),

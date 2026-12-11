@@ -194,7 +194,7 @@ fn coalesce_fixture(
     function.code = code;
     function.registers = registers;
     function.params = params;
-    function.local_registers = storage
+    function.regs.local_registers = storage
         .iter()
         .enumerate()
         .map(|(local, &register)| crate::bytecode::LocalRegister {

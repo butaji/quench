@@ -2,8 +2,10 @@
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
 use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime, Value};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 const DEFAULT_POLL_INTERVAL_MS: u32 = 5007; // Node retains libev's historical interval.
@@ -40,13 +42,16 @@ use crate::modules::js::{define, get, node_state};
 
 #[path = "fs_stat_watch_shared_vm/change.rs"]
 mod change;
+#[path = "fs_stat_watch_shared_vm/watch.rs"]
+mod watch;
 pub(crate) use change::dispatch;
 use change::due_watcher;
+pub(crate) use watch::{reference, stop, stop_event, unwatch, watch};
 
 /// `fs.watchFile` or `fs.unwatchFile` (`name`), over the stat-watcher API built on first use.
 pub(crate) fn function(context: &mut NativeContext<'_>, name: &str) -> Result<RootId, RootedError> {
     let shared = node_state(context);
-    let existing = shared.borrow().fs_stat_watch.api;
+    let existing = shared.borrow().modules.fs_stat_watch.api;
     let api = match existing {
         Some(api) => api,
         None => {
@@ -56,8 +61,8 @@ pub(crate) fn function(context: &mut NativeContext<'_>, name: &str) -> Result<Ro
                 context.host_function(crate::host::shared_vm::operation!("fsStatWatchDispatch"))?;
             let dispatcher = context.retain(dispatcher)?;
             let mut state = shared.borrow_mut();
-            state.fs_stat_watch.api = Some(api);
-            state.fs_stat_watch.dispatch = Some(dispatcher);
+            state.modules.fs_stat_watch.api = Some(api);
+            state.modules.fs_stat_watch.dispatch = Some(dispatcher);
             api
         }
     };
@@ -88,6 +93,7 @@ fn find(context: &mut NativeContext<'_>, watcher: RootId) -> Result<Option<usize
     let shared = node_state(context);
     let identities = shared
         .borrow()
+        .modules
         .fs_stat_watch
         .watchers
         .iter()
@@ -133,209 +139,59 @@ fn interval(context: &mut NativeContext<'_>, value: RootId) -> Result<u32, Roote
     }
     Ok((number as u32).max(MIN_POLL_INTERVAL_MS))
 }
-pub(crate) fn watch(
+/// Removes one listener, releasing a reference when the listener count dropped.
+fn remove_counted_listener(
     context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let filename = args.first().copied().unwrap_or_else(|| context.undefined());
-    let path = resolved_path(context, filename)?;
-    let supplied = args.get(1).copied().unwrap_or_else(|| context.undefined());
-    let mut listener = args.get(2).copied().unwrap_or_else(|| context.undefined());
-    let options = context.object_rooted()?;
-    let default_interval = context.number(f64::from(DEFAULT_POLL_INTERVAL_MS));
-    let persistent = context.boolean(true);
-    define(context, options, "interval", default_interval)?;
-    define(context, options, "persistent", persistent)?;
-    let object = context.is_object_rooted(supplied)? && !context.is_callable_rooted(supplied)?;
-    if object {
-        for key in context.enumerable_own_keys_rooted(supplied, true, true)? {
-            let value = context.get_property_rooted(supplied, key)?;
-            context.define_data_property_rooted(options, key, value, true, true, true)?;
-        }
-    } else {
-        listener = supplied;
-    }
-    if !context.is_callable_rooted(listener)? {
-        let error =
-            super::util_shared_vm::argument_type_error(context, listener, "listener", "function")?;
-        return Err(super::net_options_shared_vm::validator_error(
-            context,
-            error,
-            crate::modules::codes::INVALID_ARG_TYPE,
-        )?);
-    }
-    let shared = node_state(context);
-    let cached = shared.borrow().fs_stat_watch.cache.get(&path).copied();
-    let watcher = if let Some(watcher) = cached {
-        let index = find(context, watcher)?
-            .ok_or_else(|| RootedError::host("cached stat watcher lost identity"))?;
-        let mut state = shared.borrow_mut();
-        let entry = &mut state.fs_stat_watch.watchers[index];
-        entry.references += 1;
-        entry.max_references += 1;
-        watcher
-    } else {
-        let bigint = get(context, options, "bigint")?;
-        let bigint = context
-            .rooted_value(bigint)
-            .and_then(|value| value.as_bool())
-            == Some(true);
-        let persistent = get(context, options, "persistent")?;
-        let persistent = context.truthy_rooted(persistent)?;
-        let interval_value = get(context, options, "interval")?;
-        let interval = Duration::from_millis(u64::from(interval(context, interval_value)?));
-        let api = shared
-            .borrow()
-            .fs_stat_watch
-            .api
-            .ok_or_else(|| RootedError::host("stat watcher API missing"))?;
-        let constructor = get(context, api, "StatWatcher")?;
-        let watcher = context.construct_rooted(constructor, constructor, &[])?;
-        let handle = context.object_rooted()?;
-        define(context, watcher, "_handle", handle)?;
-        let identity = context.host_weak_root(watcher)?;
-        let watcher = context.retain(watcher)?;
-        let cache_root = context.retain(watcher)?;
-        let mut state = shared.borrow_mut();
-        state.fs_stat_watch.watchers.push(Watcher {
-            identity,
-            references: usize::from(persistent),
-            max_references: 1,
-            active: Some(Active {
-                watcher,
-                path: path.clone(),
-                interval,
-                due: Instant::now(),
-                previous: PollState::Initial,
-                bigint,
-            }),
-        });
-        state.fs_stat_watch.cache.insert(path, cache_root);
-        watcher
-    };
-    let add = get(context, watcher, "addListener")?;
-    let change = context.string_rooted("change");
-    context.call_rooted(add, watcher, &[change, listener])?;
-    Ok(watcher)
-}
-pub(crate) fn reference(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let watcher = args.first().copied().unwrap_or_else(|| context.undefined());
-    let reference = args
-        .get(1)
-        .copied()
-        .unwrap_or_else(|| context.boolean(false));
-    let reference = context.truthy_rooted(reference)?;
-    if let Some(index) = find(context, watcher)? {
-        let shared = node_state(context);
-        let mut state = shared.borrow_mut();
-        let entry = &mut state.fs_stat_watch.watchers[index];
-        if entry.active.is_some() {
-            if reference && entry.references != entry.max_references {
-                entry.references += 1;
-            } else if !reference && entry.references != 0 {
-                entry.references -= 1;
-            }
-        }
-    }
-    Ok(watcher)
-}
-pub(crate) fn stop(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let watcher = args.first().copied().unwrap_or_else(|| context.undefined());
-    if let Some(index) = find(context, watcher)? {
-        let shared = node_state(context);
-        let active = shared.borrow_mut().fs_stat_watch.watchers[index]
-            .active
-            .take();
-        if let Some(active) = active {
-            let callback =
-                context.host_function(crate::host::shared_vm::operation!("fsStatWatchStopNT"))?;
-            let undefined = context.undefined();
-            super::shared_event_loop::queue_next_tick(context, callback, undefined, &[watcher])?;
-            let null = context.null();
-            define(context, watcher, "_handle", null)?;
-            context.release_root(active.watcher);
-        }
-    }
-    Ok(context.undefined())
-}
-pub(crate) fn stop_event(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let watcher = args.first().copied().unwrap_or_else(|| context.undefined());
-    let emit = get(context, watcher, "emit")?;
-    let stop = context.string_rooted("stop");
-    context.call_rooted(emit, watcher, &[stop])
-}
-pub(crate) fn unwatch(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let filename = args.first().copied().unwrap_or_else(|| context.undefined());
-    let path = resolved_path(context, filename)?;
-    let shared = node_state(context);
-    let Some(watcher) = shared.borrow().fs_stat_watch.cache.get(&path).copied() else {
-        return Ok(context.undefined());
-    };
-    let listener = args.get(1).copied().unwrap_or_else(|| context.undefined());
-    let index = find(context, watcher)?
-        .ok_or_else(|| RootedError::host("cached stat watcher lost identity"))?;
-    let count = get(context, watcher, "listenerCount")?;
-    let change = context.string_rooted("change");
-    if context.is_callable_rooted(listener)? {
-        let before = context.call_rooted(count, watcher, &[change])?;
-        let before = context
-            .rooted_value(before)
-            .and_then(|value| value.as_number())
-            .unwrap_or(0.0);
-        let remove = get(context, watcher, "removeListener")?;
-        context.call_rooted(remove, watcher, &[change, listener])?;
-        let after = context.call_rooted(count, watcher, &[change])?;
-        let after = context
-            .rooted_value(after)
-            .and_then(|value| value.as_number())
-            .unwrap_or(0.0);
-        if after < before {
-            let mut state = shared.borrow_mut();
-            let entry = &mut state.fs_stat_watch.watchers[index];
-            entry.max_references -= 1;
-            if entry.active.is_some() && entry.references != 0 {
-                entry.references -= 1;
-            }
-        }
-    } else {
-        let remove = get(context, watcher, "removeAllListeners")?;
-        context.call_rooted(remove, watcher, &[change])?;
-        let mut state = shared.borrow_mut();
-        let entry = &mut state.fs_stat_watch.watchers[index];
-        entry.references = 0;
-        entry.max_references = 0;
-    }
-    let remaining = context.call_rooted(count, watcher, &[change])?;
-    if context
-        .rooted_value(remaining)
+    shared: &Rc<RefCell<crate::host::SharedNodeState>>,
+    (watcher, index): (RootId, usize),
+    count: RootId,
+    change: RootId,
+    listener: RootId,
+) -> Result<(), RootedError> {
+    let before = context.call_rooted(count, watcher, &[change])?;
+    let before = context
+        .rooted_value(before)
         .and_then(|value| value.as_number())
-        == Some(0.0)
-    {
-        let stop = get(context, watcher, "stop")?;
-        context.call_rooted(stop, watcher, &[])?;
-        let retained = shared.borrow_mut().fs_stat_watch.cache.remove(&path);
-        if let Some(retained) = retained {
-            context.release_root(retained);
+        .unwrap_or(0.0);
+    let remove = get(context, watcher, "removeListener")?;
+    context.call_rooted(remove, watcher, &[change, listener])?;
+    let after = context.call_rooted(count, watcher, &[change])?;
+    let after = context
+        .rooted_value(after)
+        .and_then(|value| value.as_number())
+        .unwrap_or(0.0);
+    if after < before {
+        let mut state = shared.borrow_mut();
+        let entry = &mut state.modules.fs_stat_watch.watchers[index];
+        entry.max_references -= 1;
+        if entry.active.is_some() && entry.references != 0 {
+            entry.references -= 1;
         }
     }
-    Ok(context.undefined())
+    Ok(())
+}
+
+fn reset_references(shared: &Rc<RefCell<crate::host::SharedNodeState>>, index: usize) {
+    let mut state = shared.borrow_mut();
+    let entry = &mut state.modules.fs_stat_watch.watchers[index];
+    entry.references = 0;
+    entry.max_references = 0;
+}
+
+/// Stops a watcher that has no listeners left and releases its cache entry.
+fn stop_watcher(
+    context: &mut NativeContext<'_>,
+    shared: &Rc<RefCell<crate::host::SharedNodeState>>,
+    watcher: RootId,
+    path: &std::path::Path,
+) -> Result<(), RootedError> {
+    let stop = get(context, watcher, "stop")?;
+    context.call_rooted(stop, watcher, &[])?;
+    let retained = shared.borrow_mut().modules.fs_stat_watch.cache.remove(path);
+    if let Some(retained) = retained {
+        context.release_root(retained);
+    }
+    Ok(())
 }
 
 pub(crate) fn has_work(state: &State) -> bool {
@@ -350,12 +206,13 @@ pub(crate) fn poll(
     program: &quench_runtime::ResidualProgram,
 ) -> Result<bool, String> {
     let shared = runtime.host_mut().shared_state();
-    let due = due_watcher(&shared.borrow().fs_stat_watch, Instant::now()).is_some();
+    let due = due_watcher(&shared.borrow().modules.fs_stat_watch, Instant::now()).is_some();
     if !due {
         return Ok(false);
     }
     let function = shared
         .borrow()
+        .modules
         .fs_stat_watch
         .dispatch
         .ok_or("stat watch dispatcher missing")?;
@@ -376,8 +233,8 @@ pub(crate) fn poll(
 
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let watchers = std::mem::take(&mut shared.borrow_mut().fs_stat_watch.watchers);
-    let cache = std::mem::take(&mut shared.borrow_mut().fs_stat_watch.cache);
+    let watchers = std::mem::take(&mut shared.borrow_mut().modules.fs_stat_watch.watchers);
+    let cache = std::mem::take(&mut shared.borrow_mut().modules.fs_stat_watch.cache);
     for entry in watchers {
         if let Some(active) = entry.active {
             runtime.release_root(active.watcher);
@@ -393,6 +250,7 @@ pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
     let dead = shared
         .borrow()
+        .modules
         .fs_stat_watch
         .watchers
         .iter()
@@ -402,7 +260,12 @@ pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
         })
         .collect::<Vec<_>>();
     for index in dead.into_iter().rev() {
-        let entry = shared.borrow_mut().fs_stat_watch.watchers.remove(index);
+        let entry = shared
+            .borrow_mut()
+            .modules
+            .fs_stat_watch
+            .watchers
+            .remove(index);
         debug_assert!(
             entry.active.is_none(),
             "active stat watch retains its watcher"
@@ -416,7 +279,7 @@ impl State {
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
+        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
         let Self {
             api,
             dispatch,

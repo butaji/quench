@@ -130,6 +130,7 @@ pub(crate) fn digest_inventory(c: &mut Context<'_>, aliases: bool) -> Result<Roo
     let shared = node_state(c);
     let synchronized = shared
         .borrow_mut()
+        .modules
         .crypto_secret_jobs
         .digests
         .synchronize(super::super::crypto_provider_shared_vm::fips_generation);
@@ -137,6 +138,7 @@ pub(crate) fn digest_inventory(c: &mut Context<'_>, aliases: bool) -> Result<Roo
     if aliases {
         let values = shared
             .borrow()
+            .modules
             .crypto_secret_jobs
             .digests
             .aliases()
@@ -151,6 +153,7 @@ pub(crate) fn digest_inventory(c: &mut Context<'_>, aliases: bool) -> Result<Roo
     } else {
         let names = shared
             .borrow()
+            .modules
             .crypto_secret_jobs
             .digests
             .names()

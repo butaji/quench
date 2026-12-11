@@ -3,11 +3,9 @@
 mod support;
 
 use quench_node_test::case_process::RunResult;
-use support::{observe_node_source, observe_source};
+use support::{matches_node, observe_node_source, observe_source};
 
-#[test]
-fn strict_assert_aliases_preserve_identity_and_strict_comparison() {
-    let source = r#"
+const SOURCE: &str = r#"
 const assert = require('assert');
 const strict = require('assert/strict');
 for (const [alias, target] of [
@@ -26,41 +24,37 @@ assert.throws(() => strict.notDeepEqual({ value: 1 }, { value: 1 }), { code: 'ER
 assert.throws(() => strict.notEqual(1, 1), { code: 'ERR_ASSERTION' });
 console.log('strict-assert-aliases: ok');
 "#;
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
-    assert_eq!(quench.stdout, node.stdout);
+
+#[test]
+fn strict_assert_aliases_preserve_identity_and_strict_comparison() {
+    matches_node(SOURCE);
 }
 
-/// A lane read of a global name whose site cached the binding must raise once the global
-/// object's property is deleted, as the binding's [[Get]] on an absent name does
-/// (7c042285b): Node's global object reaches the miss path the runtime CLI's does not.
-#[test]
-fn deleted_global_read_in_a_warmed_function_raises_reference_error() {
-    let source = r#"
+const DELETED_GLOBAL_READ_SOURCE: &str = r#"
 globalThis.LateGlobal = 1;
 function read() { try { return LateGlobal; } catch (error) { return error.name; } }
 for (let i = 0; i < 20; i++) read();
 delete globalThis.LateGlobal;
 console.log(String(read()));
 "#;
-    let node = observe_node_source(source);
+
+/// A lane read of a global name whose site cached the binding must raise once the global
+/// object's property is deleted, as the binding's [[Get]] on an absent name does
+/// (7c042285b): Node's global object reaches the miss path the runtime CLI's does not.
+#[test]
+fn deleted_global_read_in_a_warmed_function_raises_reference_error() {
+    let node = observe_node_source(DELETED_GLOBAL_READ_SOURCE);
     assert!(node.status.success(), "Node oracle failed: {node:?}");
     assert_eq!(
         String::from_utf8_lossy(&node.stdout).trim(),
         "ReferenceError"
     );
-    let quench = observe_source(source);
+    let quench = observe_source(DELETED_GLOBAL_READ_SOURCE);
     assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
     assert_eq!(quench.stdout, node.stdout);
 }
 
-/// A base class constructor runs frameless when constructed; its plain calls keep taking a
-/// frame, whose call raises the TypeError, however often the class was constructed first.
-#[test]
-fn warmed_class_constructor_still_rejects_calls_without_new() {
-    let source = r#"
+const WARMED_CLASS_CONSTRUCTOR_STILL_REJECTS_CALLS_WITHOUT_NEW_SOURCE: &str = r#"
 class A { #e; x = 1; constructor(a) { this.#e = a; } get e() { return this.#e; } }
 let sum = 0;
 for (let i = 0; i < 50; i++) sum += new A(i).e + new A(i).x;
@@ -71,20 +65,23 @@ class R { constructor(o) { if (o) return o; } }
 const marker = {};
 console.log(sum, errors[0], errors[49], new R(marker) === marker, new R(0) instanceof R);
 "#;
-    let node = observe_node_source(source);
+
+/// A base class constructor runs frameless when constructed; its plain calls keep taking a
+/// frame, whose call raises the TypeError, however often the class was constructed first.
+#[test]
+fn warmed_class_constructor_still_rejects_calls_without_new() {
+    let node = observe_node_source(WARMED_CLASS_CONSTRUCTOR_STILL_REJECTS_CALLS_WITHOUT_NEW_SOURCE);
     assert!(node.status.success(), "Node oracle failed: {node:?}");
     assert_eq!(
         String::from_utf8_lossy(&node.stdout).trim(),
         "1275 TypeError TypeError true true"
     );
-    let quench = observe_source(source);
+    let quench = observe_source(WARMED_CLASS_CONSTRUCTOR_STILL_REJECTS_CALLS_WITHOUT_NEW_SOURCE);
     assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
     assert_eq!(quench.stdout, node.stdout);
 }
 
-#[test]
-fn strict_call_followed_by_return_of_another_register_matches_node() {
-    let source = r#"
+const STRICT_CALL_FOLLOWED_BY_RETURN_OF_ANOTHER_REGISTER_MATCHES_NODE_SOURCE: &str = r#"
 function g(a, b, c, x) { return arguments.length + 90; }
 function p1(x) {
   "use strict";
@@ -94,9 +91,13 @@ function p1(x) {
 console.log(p1(7));
 "#;
 
-    let node = observe_node_source(source);
+#[test]
+fn strict_call_followed_by_return_of_another_register_matches_node() {
+    let node =
+        observe_node_source(STRICT_CALL_FOLLOWED_BY_RETURN_OF_ANOTHER_REGISTER_MATCHES_NODE_SOURCE);
     assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
+    let quench =
+        observe_source(STRICT_CALL_FOLLOWED_BY_RETURN_OF_ANOTHER_REGISTER_MATCHES_NODE_SOURCE);
     assert_eq!(
         quench.outcome(),
         RunResult::Pass,
@@ -107,11 +108,7 @@ console.log(p1(7));
     assert_eq!(node.stdout, b"7\n");
 }
 
-#[test]
-fn warmed_frameless_calls_keep_arguments_and_legacy_caller_like_node() {
-    // `Array(...)` makes the closure-holding activation a frame between its `arguments`
-    // reads, and `peek.caller` reads the frame stack from a frameless caller.
-    let source = r#"
+const WARMED_FRAMELESS_CALLS_KEEP_ARGUMENTS_AND_LEGACY_CALLER_LIKE_NODE_SOURCE: &str = r#"
 function outer(r) {
   function f() {
     var x = Array(arguments.length);
@@ -129,24 +126,15 @@ for (let k = 0; k < 6; k++) {
 }
 "#;
 
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(
-        quench.outcome(),
-        RunResult::Pass,
-        "Quench failed: {:?}",
-        quench.worker
-    );
-    assert_eq!(quench.stdout, node.stdout, "Node and Quench output differ");
+#[test]
+fn warmed_frameless_calls_keep_arguments_and_legacy_caller_like_node() {
+    // `Array(...)` makes the closure-holding activation a frame between its `arguments`
+    // reads, and `peek.caller` reads the frame stack from a frameless caller.
+
+    matches_node(WARMED_FRAMELESS_CALLS_KEEP_ARGUMENTS_AND_LEGACY_CALLER_LIKE_NODE_SOURCE);
 }
 
-#[test]
-fn warmed_environment_rest_calls_with_fewer_values_than_parameters_match_node() {
-    // A closure-holding function with fixed parameters before a rest list runs as a
-    // frameless environment activation once warm; calls passing fewer values than its
-    // fixed parameters gather an empty rest list (they panicked before cbaf372c1).
-    let source = r#"
+const WARMED_ENVIRONMENT_REST_CALLS_WITH_FEWER_VALUES_THAN_PARAMETERS_MATCH_NODE_SOURCE: &str = r#"
 function outer() {
   function r(a, b, ...m) {
     const f = () => m.length + (a === undefined ? 0 : 1) + (b === undefined ? 0 : 10);
@@ -163,24 +151,16 @@ for (let i = 0; i < 3000; i++) t += o.r(i) + o.r.call(o) + o.r.apply(o, [1]) + o
 console.log(t);
 "#;
 
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(
-        quench.outcome(),
-        RunResult::Pass,
-        "Quench failed: {:?}",
-        quench.worker
-    );
-    assert_eq!(quench.stdout, node.stdout, "Node and Quench output differ");
+#[test]
+fn warmed_environment_rest_calls_with_fewer_values_than_parameters_match_node() {
+    // A closure-holding function with fixed parameters before a rest list runs as a
+    // frameless environment activation once warm; calls passing fewer values than its
+    // fixed parameters gather an empty rest list (they panicked before cbaf372c1).
+
+    matches_node(WARMED_ENVIRONMENT_REST_CALLS_WITH_FEWER_VALUES_THAN_PARAMETERS_MATCH_NODE_SOURCE);
 }
 
-#[test]
-fn server_request_start_publishes_and_emits_like_node() {
-    // A parsed server request enters JavaScript once: it makes the request and response,
-    // publishes `http.server.request.start` to a subscriber snapshot with Node's message
-    // order and the channel name, then emits `request` on the server.
-    let source = r#"
+const SERVER_REQUEST_START_PUBLISHES_AND_EMITS_LIKE_NODE_SOURCE: &str = r#"
 const dc = require('diagnostics_channel');
 const http = require('http');
 const seen = [];
@@ -210,23 +190,16 @@ server.listen(0, async () => {
 });
 "#;
 
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(
-        quench.outcome(),
-        RunResult::Pass,
-        "Quench failed: {:?}",
-        quench.worker
-    );
-    assert_eq!(quench.stdout, node.stdout, "Node and Quench output differ");
+#[test]
+fn server_request_start_publishes_and_emits_like_node() {
+    // A parsed server request enters JavaScript once: it makes the request and response,
+    // publishes `http.server.request.start` to a subscriber snapshot with Node's message
+    // order and the channel name, then emits `request` on the server.
+
+    matches_node(SERVER_REQUEST_START_PUBLISHES_AND_EMITS_LIKE_NODE_SOURCE);
 }
 
-#[test]
-fn diagnostics_subscriber_throws_are_uncaught_on_the_next_tick_like_node() {
-    // A subscriber's throw neither ends `publish` nor the server's request start: Node
-    // reports it as an uncaught exception on the next tick and runs the other subscribers.
-    let source = r#"
+const DIAGNOSTICS_SUBSCRIBER_THROWS_ARE_UNCAUGHT_ON_THE_NEXT_TICK_LIKE_NODE_SOURCE: &str = r#"
 const http = require('http');
 const dc = require('diagnostics_channel');
 const seen = [];
@@ -241,21 +214,15 @@ const srv = http.createServer((req, res) => { seen.push('request'); res.end('x')
 srv.listen(0, () => { http.get({ port: srv.address().port }, (r) => { r.resume(); r.on('end', () => { seen.push('done ' + r.statusCode); setImmediate(() => { console.log(JSON.stringify(seen)); srv.close(); }); }); }); });
 "#;
 
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(
-        quench.outcome(),
-        RunResult::Pass,
-        "Quench failed: {:?}",
-        quench.worker
-    );
-    assert_eq!(quench.stdout, node.stdout, "Node and Quench output differ");
+#[test]
+fn diagnostics_subscriber_throws_are_uncaught_on_the_next_tick_like_node() {
+    // A subscriber's throw neither ends `publish` nor the server's request start: Node
+    // reports it as an uncaught exception on the next tick and runs the other subscribers.
+
+    matches_node(DIAGNOSTICS_SUBSCRIBER_THROWS_ARE_UNCAUGHT_ON_THE_NEXT_TICK_LIKE_NODE_SOURCE);
 }
 
-#[test]
-fn deep_named_calls_raise_catchable_range_error_and_recover() {
-    let source = r#"
+const DEEP_NAMED_CALLS_RAISE_CATCHABLE_RANGE_ERROR_AND_RECOVER_SOURCE: &str = r#"
 function Box() {}
 Box.prototype.walk = function (n, acc) {
   if (n === 0) return acc;
@@ -270,8 +237,11 @@ try {
 if (!caught) throw new Error("deep call did not throw the stack RangeError");
 if (new Box().walk(2, 0) !== 2) throw new Error("runtime did not recover after deep call");
 "#;
+
+#[test]
+fn deep_named_calls_raise_catchable_range_error_and_recover() {
     // Exercise the actual shared resource boundary, not a depth below its limit.
-    let source = source.replace(
+    let source = DEEP_NAMED_CALLS_RAISE_CATCHABLE_RANGE_ERROR_AND_RECOVER_SOURCE.replace(
         "__GUEST_DEPTH__",
         &(quench_stack::MAX_GUEST_CALL_DEPTH + 1).to_string(),
     );
@@ -295,11 +265,7 @@ fn idle_task_combinator_finishes_on_the_shared_worker() {
     );
 }
 
-#[test]
-fn non_callable_calls_name_their_callee_like_node() {
-    // V8's CallPrinter: names, property chains, computed keys, sequences, operators,
-    // literals, nested calls and constructions, optional chains and private fields.
-    let source = r#"
+const NON_CALLABLE_CALLS_NAME_THEIR_CALLEE_LIKE_NODE_SOURCE: &str = r#"
 'use strict';
 const o = { a: { b: 2, 1: 3 }, n: null, s: 'str', arr: [1] };
 const value = { valueOf: 1 };
@@ -318,18 +284,15 @@ const cases = [
 ];
 for (const c of cases) { try { c(); console.log('no error'); } catch (e) { console.log(e.constructor.name + ': ' + e.message); } }
 "#;
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
-    assert_eq!(quench.stdout, node.stdout);
-}
 
 #[test]
-fn vm_context_lexicals_survive_collection_and_prototypes_end_in_the_context() {
-    // A context's script-scope `let` is reachable only through the realm while its code
-    // runs; collections inside that code must keep it alive.
-    let source = r#"
+fn non_callable_calls_name_their_callee_like_node() {
+    // V8's CallPrinter: names, property chains, computed keys, sequences, operators,
+    // literals, nested calls and constructions, optional chains and private fields.
+    matches_node(NON_CALLABLE_CALLS_NAME_THEIR_CALLEE_LIKE_NODE_SOURCE);
+}
+
+const VM_CONTEXT_LEXICALS_SURVIVE_COLLECTION_AND_PROTOTYPES_END_IN_THE_CONTEXT_SOURCE: &str = r#"
 const vm = require('vm');
 const context = vm.createContext({});
 let source = 'let kept = [';
@@ -347,18 +310,15 @@ console.log(vm.runInContext(`
 // Every chain in the context ends at its own %Object.prototype%.
 console.log(vm.runInContext('Object.getPrototypeOf(Object.prototype) === null', context));
 "#;
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
-    assert_eq!(quench.stdout, node.stdout);
-}
 
 #[test]
-fn promise_resolution_with_promises_keeps_job_order_and_species_reads() {
-    // Resolving a promise with an intrinsic promise takes one extra job; the species lookup
-    // `then` performs stays observable (getter order and throws), as in Node.
-    let source = r#"
+fn vm_context_lexicals_survive_collection_and_prototypes_end_in_the_context() {
+    // A context's script-scope `let` is reachable only through the realm while its code
+    // runs; collections inside that code must keep it alive.
+    matches_node(VM_CONTEXT_LEXICALS_SURVIVE_COLLECTION_AND_PROTOTYPES_END_IN_THE_CONTEXT_SOURCE);
+}
+
+const PROMISE_RESOLUTION_WITH_PROMISES_KEEPS_JOB_ORDER_AND_SPECIES_READS_SOURCE: &str = r#"
 const log = [];
 const a = Promise.resolve(1);
 new Promise(r => r(a)).then(v => log.push('b' + v));
@@ -374,11 +334,12 @@ Object.defineProperty(h, 'constructor', { get() { throw new Error('boom'); } });
 new Promise(r => r(h)).catch(error => log.push('h:' + error.message));
 setTimeout(() => console.log(log.join(' ')), 0);
 "#;
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
-    assert_eq!(quench.stdout, node.stdout);
+
+#[test]
+fn promise_resolution_with_promises_keeps_job_order_and_species_reads() {
+    // Resolving a promise with an intrinsic promise takes one extra job; the species lookup
+    // `then` performs stays observable (getter order and throws), as in Node.
+    matches_node(PROMISE_RESOLUTION_WITH_PROMISES_KEEPS_JOB_ORDER_AND_SPECIES_READS_SOURCE);
 }
 
 const PROMISE_JOBS_ISOLATE_ASYNC_LOCAL_STORAGE_AND_KEEP_ORDER_LIKE_NODE_SOURCE: &str = r#"
@@ -416,24 +377,10 @@ setTimeout(() => { out.push('timer ' + als.getStore()); console.log(out.join('\n
 #[test]
 fn promise_jobs_isolate_async_local_storage_and_keep_order_like_node() {
     let source = PROMISE_JOBS_ISOLATE_ASYNC_LOCAL_STORAGE_AND_KEEP_ORDER_LIKE_NODE_SOURCE;
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(
-        quench.outcome(),
-        RunResult::Pass,
-        "Quench failed: {:?}",
-        quench.worker
-    );
-    assert_eq!(quench.stdout, node.stdout, "Node and Quench output differ");
+    matches_node(source);
 }
 
-#[test]
-fn bigint_conversions_and_wasm_export_calls_report_like_node() {
-    // ToBigInt and the BigInt constructor name the value they reject as V8 does, and a call
-    // of a Wasm export converts its arguments in order, once each, through the same
-    // conversions (i64 arguments are BigInts).
-    let source = r#"
+const BIGINT_CONVERSIONS_AND_WASM_EXPORT_CALLS_REPORT_LIKE_NODE_SOURCE: &str = r#"
 const cases = [[], [1.5], [NaN], [Infinity], [undefined], [null], [Symbol('s')], [Symbol()], ['x'], ['1.5'], [{}], [{ valueOf() { return 2.5; } }], [1e21], [-0], ['  12  ']];
 for (const args of cases)
   try { console.log('ok', String(BigInt(...args))); } catch (e) { console.log(e.constructor.name + ': ' + e.message); }
@@ -467,18 +414,16 @@ console.log(show(() => inc64(41n)), show(() => inc64(2n ** 63n - 1n)), show(() =
 console.log(show(() => JSON.stringify(pair())), mix.length, inc64.length, pair.length, mix.name);
 console.log(show(() => mix({ valueOf() { throw new RangeError('boom'); } })));
 "#;
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
-    assert_eq!(quench.stdout, node.stdout);
+
+#[test]
+fn bigint_conversions_and_wasm_export_calls_report_like_node() {
+    // ToBigInt and the BigInt constructor name the value they reject as V8 does, and a call
+    // of a Wasm export converts its arguments in order, once each, through the same
+    // conversions (i64 arguments are BigInts).
+    matches_node(BIGINT_CONVERSIONS_AND_WASM_EXPORT_CALLS_REPORT_LIKE_NODE_SOURCE);
 }
 
-/// `TypedArray.prototype.set` between integer kinds of other types converts on the bytes:
-/// each integer keeps its low bytes, extended by its sign, and Uint8Clamped still clamps.
-#[test]
-fn integer_typed_array_set_across_kinds_matches_node() {
-    let source = r#"
+const INTEGER_TYPED_ARRAY_SET_ACROSS_KINDS_MATCHES_NODE_SOURCE: &str = r#"
 const kinds = [Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array];
 const values = [0, 1, -1, 127, -128, 255, 256, -32768, 65535, 2147483647, -2147483648];
 const lines = [];
@@ -492,9 +437,10 @@ for (const From of kinds) {
 }
 console.log(lines.join("\n"));
 "#;
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
-    assert_eq!(quench.stdout, node.stdout);
+
+/// `TypedArray.prototype.set` between integer kinds of other types converts on the bytes:
+/// each integer keeps its low bytes, extended by its sign, and Uint8Clamped still clamps.
+#[test]
+fn integer_typed_array_set_across_kinds_matches_node() {
+    matches_node(INTEGER_TYPED_ARRAY_SET_ACROSS_KINDS_MATCHES_NODE_SOURCE);
 }

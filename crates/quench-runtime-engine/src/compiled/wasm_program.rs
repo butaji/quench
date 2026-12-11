@@ -455,7 +455,7 @@ fn optimized_body(
     let Ok(WasmResidual::Compiled(built, entry)) = built else {
         return None;
     };
-    Some((index, built, entry))
+    Some((index, *built, *entry))
 }
 #[path = "wasm_program/install.rs"]
 mod install;

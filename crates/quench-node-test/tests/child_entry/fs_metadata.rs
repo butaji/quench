@@ -31,25 +31,12 @@ result.push(path.resolve('relative'),path.resolve('/root','..','leaf'),calls);
 for(const args of [[],['.'],['']]) {let reads=0;process.cwd=()=>++reads===1?'relative':'/second';result.push(path.resolve(...args),reads)}
 console.log(JSON.stringify(result));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
 }
 
 #[test]
@@ -252,10 +239,18 @@ fn file_url_module_imports_share_plain_aliases_and_preserve_query_identity() {
     std::fs::write(&dependency,"import {sibling} from './sibling.mjs';export {sibling};export const id=globalThis.moduleLoads=(globalThis.moduleLoads||0)+1;export let live=1;export function increment(){live++}export const url=import.meta.url;").unwrap();
     let url = url::Url::from_file_path(&dependency).unwrap().to_string();
     let entry = directory.path().join("entry.mjs");
-    std::fs::write(
-        &entry,
-        format!(
-            r#"
+    std::fs::write(&entry, file_url_entry_source(&url)).unwrap();
+    compare_node_command(
+        |command| {
+            command.arg(&entry);
+        },
+        Duration::from_secs(20),
+    );
+}
+
+fn file_url_entry_source(url: &str) -> String {
+    format!(
+        r#"
 import * as first from {literal};
 import assert from 'node:assert/strict';
 const base={literal};
@@ -283,29 +278,8 @@ assert.strictEqual(globalThis.siblingLoads,1);
 assert.strictEqual(globalThis.moduleLoads,7);
 console.log(JSON.stringify({{out,firstId:first.id,firstLive:first.live}}));
 "#,
-            literal = serde_json::to_string(&url).unwrap()
-        ),
+        literal = serde_json::to_string(url).unwrap()
     )
-    .unwrap();
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.arg(&entry);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(20)).unwrap()
-    });
-    for result in &observations {
-        assert!(!result.timed_out);
-        assert_eq!(
-            result.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-        assert!(result.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
 }
 
 #[test]

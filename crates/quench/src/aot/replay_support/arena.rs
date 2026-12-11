@@ -4,9 +4,9 @@
 //! object lives in the collected heap (`collector`), which frees it once nothing reaches it, so the peak is the live
 //! objects', as in C that frees each one.
 
-/// The region arena's reservation: address space only, which the kernel backs as it is touched. Where the system
-/// refuses that much (strict overcommit, a data limit, valgrind), half of it is asked for, down to `LEAST_REGION_BYTES`.
-const REGION_BYTES: usize = 1 << 36;
+// The region arena's reservation (`REGION_BYTES`). Where the system refuses that much (strict overcommit, a data
+// limit, valgrind), half of it is asked for, down to `LEAST_REGION_BYTES`.
+include!("../../../../quench-alloc/src/region_bytes.rs");
 const LEAST_REGION_BYTES: usize = 1 << 24;
 /// The alignment of every object, which is a word: its fields are words.
 const ALIGNMENT: usize = size_of::<u64>();
@@ -275,7 +275,10 @@ pub extern "C" fn quench_array_reserve(array: *mut usize, key: u64, absent: u64,
             *array.add(ARRAY_VALUES_WORD) as *mut u64
         } else {
             let values = if key >= capacity {
-                move_values(array, (key + 1).max(capacity * ARRAY_GROWTH).max(FIRST_CAPACITY))
+                move_values(
+                    array,
+                    (key + 1).max(capacity * ARRAY_GROWTH).max(FIRST_CAPACITY),
+                )
             } else {
                 *array.add(ARRAY_VALUES_WORD) as *mut u64
             };

@@ -120,39 +120,50 @@ fn follows_decorator(before: &str) -> bool {
     while let Some(character) = characters.next() {
         match character {
             DECORATOR => return true,
-            '\'' | '"' | '`' => {
-                let mut escaped = false;
-                for inner in characters.by_ref() {
-                    if escaped {
-                        escaped = false;
-                    } else if inner == '\\' {
-                        escaped = true;
-                    } else if inner == character {
-                        break;
-                    }
-                }
-            }
-            '/' if characters.peek() == Some(&'/') => {
-                for inner in characters.by_ref() {
-                    if oxc_syntax::line_terminator::is_line_terminator(inner) {
-                        break;
-                    }
-                }
-            }
+            '\'' | '"' | '`' => skip_string(&mut characters, character),
+            '/' if characters.peek() == Some(&'/') => skip_line_comment(&mut characters),
             '/' if characters.peek() == Some(&'*') => {
                 characters.next();
-                let mut star = false;
-                for inner in characters.by_ref() {
-                    if star && inner == '/' {
-                        break;
-                    }
-                    star = inner == '*';
-                }
+                skip_block_comment(&mut characters);
             }
             _ => {}
         }
     }
     false
+}
+
+/// Consumes a string literal's rest through its closing `quote`, past escapes.
+fn skip_string(characters: &mut std::iter::Peekable<std::str::Chars<'_>>, quote: char) {
+    let mut escaped = false;
+    for inner in characters.by_ref() {
+        if escaped {
+            escaped = false;
+        } else if inner == '\\' {
+            escaped = true;
+        } else if inner == quote {
+            break;
+        }
+    }
+}
+
+/// Consumes a line comment's rest through its line terminator.
+fn skip_line_comment(characters: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    for inner in characters.by_ref() {
+        if oxc_syntax::line_terminator::is_line_terminator(inner) {
+            break;
+        }
+    }
+}
+
+/// Consumes a block comment's rest through its closing `*/`.
+fn skip_block_comment(characters: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    let mut star = false;
+    for inner in characters.by_ref() {
+        if star && inner == '/' {
+            break;
+        }
+        star = inner == '*';
+    }
 }
 
 /// The decorator sigil, an ILLEGAL character to V8.

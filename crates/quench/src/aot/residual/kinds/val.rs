@@ -41,7 +41,7 @@ impl Val {
     pub(in crate::aot::residual) fn as_word(&self) -> Val {
         match self {
             Self::Concat(_) => Self::Str,
-            kind => kind.clone(),
+            kind => *kind,
         }
     }
 
@@ -326,9 +326,13 @@ impl Val {
 
     fn merged(&self, other: &Self, widen: Widen) -> Self {
         match (self, other) {
-            (Self::Unset, value) | (value, Self::Unset) => value.clone(),
-            (left, right) if left == right => left.clone(),
-            (left, right) if let Some(joined) = crate::aot::residual::dynamic::into_word(left, right) => joined,
+            (Self::Unset, value) | (value, Self::Unset) => *value,
+            (left, right) if left == right => *left,
+            (left, right)
+                if let Some(joined) = crate::aot::residual::dynamic::into_word(left, right) =>
+            {
+                joined
+            }
             // Two int32 ranges meet no arm before their ranks' (`integers`).
             (Self::Int(_), Self::Int(_)) => integers(self, other, widen),
             _ => self.merged_optional(other, widen),
@@ -399,7 +403,9 @@ impl Val {
                 _ => Self::Str,
             },
             // A string on some paths and `null` or `undefined` on others (two absent values met an arm above).
-            (left, right) if left.string_or_absent() && right.string_or_absent() => Self::NullishStr,
+            (left, right) if left.string_or_absent() && right.string_or_absent() => {
+                Self::NullishStr
+            }
             // Booleans the build knows on different paths, or one it does not: a byte, 0 or 1.
             (Self::Bool(_) | Self::Boolean, Self::Bool(_) | Self::Boolean) => Self::Boolean,
             // Two indices below one array's length stay below it: below a length, which is at most int32's largest.
@@ -420,8 +426,12 @@ impl Val {
                 integers(left, right, widen)
             }
             (left, right) if let Some(joined) = integer_hull(left, right, widen) => joined,
-            // Intervals join as their hull: a Number bounded by both (an int32 bounds as its own value).
-            (left, right) if let Some(joined) = crate::aot::residual::reals::hull(left, right) => joined,
+            // Intervals join as their hull, each bound that grew widened as an int32's is (`reals::hull`).
+            (left, right)
+                if let Some(joined) = crate::aot::residual::reals::hull(left, right, widen) =>
+            {
+                joined
+            }
             _ => joined_fallback(self, other),
         }
     }

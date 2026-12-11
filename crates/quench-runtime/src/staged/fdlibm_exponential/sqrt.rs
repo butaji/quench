@@ -80,7 +80,10 @@ pub(super) fn root(x: f64) -> f64 {
         if ((ix0 & !WORD_SIGN) | ix1) == 0 {
             return x;
         } else if (ix0 as i32) < 0 {
-            return (x - x) / (x - x);
+            // `x - x` is written as calls: clippy reads the operator form as a mistake, but fdlibm's
+            // invalid operation is the NaN of these two differences divided.
+            let invalid = core::ops::Sub::sub(x, x);
+            return core::ops::Div::div(invalid, invalid);
         }
     }
 

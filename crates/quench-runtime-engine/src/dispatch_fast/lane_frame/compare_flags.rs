@@ -77,17 +77,18 @@ pub(super) const fn nullish_flag(flag: u8) -> Option<(bool, bool, bool)> {
 pub(super) fn nullish_jump_row<const BACKWARD: bool>(
     operator: u32,
     constant: Value,
-) -> Option<Handler> {
+) -> Option<LaneRow> {
     macro_rules! row {
         ($flag:expr) => {
-            row_jump!(
-                { quench_runtime::staged::COMPARE_JUMP_ROW },
+            lane_row!(
+                row_jump;
+                quench_runtime::staged::COMPARE_JUMP_ROW,
                 BACKWARD,
-                { $flag },
-                { quench_runtime::staged::NO_LINK },
-                { quench_runtime::staged::NO_LINK },
-                { quench_runtime::staged::NO_LINK }
-            ) as Handler
+                $flag,
+                quench_runtime::staged::NO_LINK,
+                quench_runtime::staged::NO_LINK,
+                quench_runtime::staged::NO_LINK
+            )
         };
     }
     macro_rules! tests { ($($n:literal)+) => { [$(row!(FLAG_COMPARE_NULLISH + $n)),+] } }
@@ -102,7 +103,7 @@ pub(super) fn nullish_jump_row<const BACKWARD: bool>(
     let entry = NULLISH_TESTS
         .iter()
         .position(|&test| test == (strict, negated, null || !strict))?;
-    let table: [Handler; NULLISH_TESTS.len()] = tests!(0 1 2 3 4 5);
+    let table: [LaneRow; NULLISH_TESTS.len()] = tests!(0 1 2 3 4 5);
     Some(table[entry])
 }
 
@@ -130,17 +131,18 @@ pub(super) const fn boolean_flag(flag: u8) -> Option<(bool, bool)> {
 pub(super) fn boolean_jump_row<const BACKWARD: bool>(
     operator: u32,
     constant: Value,
-) -> Option<Handler> {
+) -> Option<LaneRow> {
     macro_rules! row {
         ($flag:expr) => {
-            row_jump!(
-                { quench_runtime::staged::COMPARE_JUMP_ROW },
+            lane_row!(
+                row_jump;
+                quench_runtime::staged::COMPARE_JUMP_ROW,
                 BACKWARD,
-                { $flag },
-                { quench_runtime::staged::NO_LINK },
-                { quench_runtime::staged::NO_LINK },
-                { quench_runtime::staged::NO_LINK }
-            ) as Handler
+                $flag,
+                quench_runtime::staged::NO_LINK,
+                quench_runtime::staged::NO_LINK,
+                quench_runtime::staged::NO_LINK
+            )
         };
     }
     macro_rules! tests { ($($n:literal)+) => { [$(row!(FLAG_COMPARE_BOOLEAN + $n)),+] } }
@@ -152,7 +154,7 @@ pub(super) fn boolean_jump_row<const BACKWARD: bool>(
     let entry = BOOLEAN_TESTS
         .iter()
         .position(|&test| test == (expected, negated))?;
-    let table: [Handler; BOOLEAN_TESTS.len()] = tests!(0 1 2 3);
+    let table: [LaneRow; BOOLEAN_TESTS.len()] = tests!(0 1 2 3);
     Some(table[entry])
 }
 

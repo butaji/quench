@@ -2,7 +2,7 @@
 //! collection and compilation boundaries, compiled programs, modules and bootstrap.
 
 use super::bootstrap_globals::{install_event_emitter, install_gc_global};
-use super::catalog::{global_operations, BESIDE_OPERATIONS, OPERATION_DESCRIPTORS, OPERATION_ROWS};
+use super::catalog::{BESIDE_OPERATIONS, OPERATION_DESCRIPTORS, OPERATION_ROWS, global_operations};
 use super::*;
 use crate::modules::js::node_state;
 use quench_runtime::{HostCallback, HostFunctionDescriptor, SystemHost};
@@ -189,7 +189,7 @@ impl quench_runtime::Host for NodeHost {
     }
 
     fn initializes_import_meta(&self) -> bool {
-        self.shared_state.borrow().hmr.is_some()
+        self.shared_state.borrow().loader.hmr.is_some()
     }
 
     fn initialize_import_meta(

@@ -407,6 +407,11 @@ crate::compiled::emit_machine::for_each_builder!(MachineScalar {
             Binary::Mul if bits > 0 && (bits as u64).is_power_of_two() => ins.ishl_imm_s(a, bits.trailing_zeros() as i64),
             Binary::Mul => ins.imul_imm_s(a, bits),
             Binary::ShiftLeft => ins.ishl_imm_s(a, bits),
+            Binary::ShiftRightUnsigned => ins.ushr_imm_s(a, bits),
+            Binary::ShiftRightSigned => ins.sshr_imm_s(a, bits),
+            Binary::And => ins.band_imm_s(a, bits),
+            Binary::Or => ins.bor_imm_s(a, bits),
+            Binary::Xor => ins.bxor_imm_s(a, bits),
             _ => {
                 let lane = self.raw_lane(a);
                 let b = self.raw_const(lane, bits);

@@ -16,14 +16,7 @@ pub(super) fn execute_instruction(
 ) -> Result<Result<StepResult, JsError>, JsError> {
     let is_call = meaning_compiled::is_ordinary_call(instruction);
     if !(is_call && site.vm.programs.js_jit_diagnostics_enabled()) {
-        return Ok(run_instruction(
-            site,
-            operation,
-            instruction,
-            next,
-            is_call,
-        )?
-        .0);
+        return Ok(run_instruction(site, operation, instruction, next, is_call)?.0);
     }
     let target = direct_call_target(site, instruction);
     let started = call_sample_start(site, pc, instruction);

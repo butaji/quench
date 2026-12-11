@@ -6,7 +6,7 @@
 //! each field they store holds the stored value before any read of it (`Object.extend(defaults, options)` after
 //! `enumerate` unrolls its `for-in`). The driver solves again with the proof and checks the new solve proves it again.
 use super::kinds::{Context, Val};
-use quench_runtime::bytecode::{for_each_instruction_successor, unfold, Register, WideInstruction};
+use quench_runtime::bytecode::{Register, WideInstruction, for_each_instruction_successor, unfold};
 use quench_runtime::staged::meaning_residual::{is_set_field_opcode, makes_call, reads_register};
 use std::cell::RefCell;
 

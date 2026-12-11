@@ -66,6 +66,10 @@ impl Vm {
         if self.typed_array_set(p, object, index, value)? {
             return Ok(true);
         }
+        // A String wrapper, a module namespace or a proxy answers its indices outside the element store.
+        if !self.is_element_store_owner(object) {
+            return Ok(false);
+        }
         if self.set_described_index(p, object, index, value, strict)?
             || self.settle_refused_array_store(p, object, index, value, strict)?
         {
@@ -111,10 +115,21 @@ impl Vm {
         Ok(false)
     }
 
-    /// A plain array that holds no own element at `index` and that no prototype claims: the store
-    /// is OrdinarySet's to answer.
+    /// Whether `object` keeps its indices in its indexed store (`Object::owns_indexed_store`).
+    pub(in crate::vm) fn is_element_store_owner(&self, object: Value) -> bool {
+        self.heap.object(object).is_some_and(Object::owns_indexed_store)
+    }
+
+    /// Whether `object` holds any index key (`Object::holds_index_keys`): its shape then lists
+    /// only its other keys, so a walk of the shape alone declines.
+    pub(in crate::vm) fn holds_index_keys(&self, object: Value) -> bool {
+        self.heap.object(object).is_some_and(Object::holds_index_keys)
+    }
+
+    /// An index the object does not hold but a prototype claims: the store is OrdinarySet's to
+    /// answer, through the named [[Set]].
     fn is_unclaimed_array_index(&self, object: Value, index: usize) -> bool {
-        self.heap.array(object).is_some()
+        self.heap.object(object).is_some()
             && !self.has_own_array_index(object, index)
             && !self.inherited_index_unclaimed(object, index)
     }
@@ -169,12 +184,12 @@ impl Vm {
         strict: bool,
     ) -> Result<(), JsError> {
         let key = self.coerce_js_string(p, key_value)?;
-        if self.heap.array(object).is_some() && self.prototype_chain_contains_proxy(object) {
+        if self.is_element_store_owner(object) && self.prototype_chain_contains_proxy(object) {
             let atom = self.intern_js_atom(&key);
-            return self.set_property_with_program(p, object, atom, value);
+            return self.set_property_with_program_mode(p, object, atom, value, strict);
         }
         if let Some(index) = super::super::object_static::array_index(key.host_string())
-            && self.heap.array(object).is_some()
+            && self.is_element_store_owner(object)
             && self.set_array_index_string_key(p, object, index as usize, &key, value, strict)?
         {
             return Ok(());

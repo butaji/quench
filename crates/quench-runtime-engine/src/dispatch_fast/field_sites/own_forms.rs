@@ -46,38 +46,13 @@ pub(crate) fn own_form_index(hint: Option<u32>) -> usize {
     }
 }
 
-fn own_site_handlers() -> [*const (); OWN_FORMS.len() * (SITES_PER_FORM as usize)] {
-    if cfg!(not(feature = "lane")) {
-        return [std::ptr::null(); OWN_FORMS.len() * (SITES_PER_FORM as usize)];
-    }
-    macro_rules! row {
-        ($site:expr) => {
-            generated_row!(FIELD_LEAF_READ, ACC_NONE, $site) as *const ()
-        };
-    }
-    own_sites!(row)
-}
-
-/// Whether `handler` is an own-field read row (either `this` or a register).
-pub(crate) fn is_own_bound_handler(handler: *const ()) -> bool {
-    own_site_handlers().contains(&handler)
-}
-
-/// Whether `handler` is a register-based own-field read row (`!THIS`).
-pub(crate) fn is_register_own_handler(handler: *const ()) -> bool {
-    own_site_handlers()[1..]
-        .iter()
-        .step_by(usize::from(SITES_PER_FORM))
-        .any(|&candidate| candidate == handler)
-}
-
 /// The generated own-field read (`generated_row` at an `own_site`) for the base `THIS` names and the
 /// storage form the layout id `hint`'s form bits name (`own_form_index`): an arena run, extras or packed
 /// inline values, whose layout it then reads untested; `None` for the form of no particular hint.
-pub(crate) fn own_formed_handler<const THIS: bool>(hint: Option<u32>) -> Handler {
+pub(crate) fn own_formed_handler<const THIS: bool>(hint: Option<u32>) -> LaneRow {
     macro_rules! row {
         ($site:expr) => {
-            generated_row!(FIELD_LEAF_READ, ACC_NONE, $site) as Handler
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, $site)
         };
     }
     own_sites!(row)[own_form_index(hint) * usize::from(SITES_PER_FORM) + usize::from(!THIS)]

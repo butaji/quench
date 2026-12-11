@@ -9,7 +9,13 @@ const URL_CLASS: &str = "\0node/url/Url";
 const PARSE_LENGTH: f64 = 3.0;
 
 pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    if let Some(class) = node_state(c).borrow().builtin_cache.get(URL_CLASS).copied() {
+    if let Some(class) = node_state(c)
+        .borrow()
+        .apis
+        .builtin_cache
+        .get(URL_CLASS)
+        .copied()
+    {
         return Ok(class);
     }
     let class = c.host_constructor_named(
@@ -24,6 +30,7 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let class = c.retain(class)?;
     node_state(c)
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(URL_CLASS.to_owned(), class);
     Ok(class)

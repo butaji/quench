@@ -1,5 +1,5 @@
 //! Target libuv protocol facts shared by Node utility and host I/O errors.
-use crate::modules::js::{get, node_state, Context};
+use crate::modules::js::{Context, get, node_state};
 use quench_runtime::{HostFunctionId, RootId, RootedError};
 
 include!("uv_errors.rs");
@@ -257,6 +257,7 @@ fn system_error_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let state = node_state(c);
     if let Some(prototype) = state
         .borrow()
+        .apis
         .builtin_cache
         .get(SYSTEM_ERROR_CLASS)
         .copied()
@@ -284,6 +285,7 @@ fn system_error_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let prototype = c.retain(prototype)?;
     state
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(SYSTEM_ERROR_CLASS.to_owned(), prototype);
     Ok(prototype)

@@ -18,8 +18,8 @@ pub(crate) mod import_location;
 pub(crate) use import_location::FILE_SCHEME;
 mod operation_index;
 pub(crate) use catalog::BOOTSTRAP_ABI;
-pub use catalog::{ALL_OPERATIONS, OPERATION_CALLBACKS, OPERATION_CALLBACK_PATHS};
-pub(crate) use import_location::{referrer_location, Specifier};
+pub use catalog::{ALL_OPERATIONS, OPERATION_CALLBACK_PATHS, OPERATION_CALLBACKS};
+pub(crate) use import_location::{Specifier, referrer_location};
 pub(crate) mod esm_wasm;
 pub(crate) use commonjs::source_kind;
 
@@ -55,7 +55,7 @@ impl MarkedOperation {
         let mark: *const u32 = self.0;
         // SAFETY: the empty template only receives the address.
         unsafe {
-            ::core::arch::asm!("/* {mark} */", mark = in(reg) mark, options(nomem, nostack, preserves_flags))
+            ::core::arch::asm!("/* {mark} */", mark = in(reg) mark, options(nostack, preserves_flags))
         };
         quench_runtime::HostFunctionId(*self.0)
     }
@@ -293,7 +293,7 @@ impl NodeHost {
         path: &std::path::Path,
         name: &str,
     ) {
-        if let Some(state) = self.shared_state.borrow_mut().hmr.as_mut() {
+        if let Some(state) = self.shared_state.borrow_mut().loader.hmr.as_mut() {
             match referrer_location(referrer) {
                 Ok((_, importer)) => state.record_dependency(&importer, path, Some(specifier)),
                 Err(_) => state.record_module(path),

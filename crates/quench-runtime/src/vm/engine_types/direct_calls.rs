@@ -1,6 +1,7 @@
 //! Direct calls: callees bound at a site, call entries, call code and parameter homes.
 
 use super::*;
+use crate::vm::pinned::Pinned;
 
 /// An admitted callee, by its value, in the collection epoch it was admitted in: its native
 /// entry, its closure's dense capture slots and whether they take direct writes, its function
@@ -178,11 +179,11 @@ pub struct ReferenceCallTargetCounts {
 pub struct CallCode {
     pub inlined: Vec<InlinedCall>,
     pub direct: Box<[DirectCallee]>,
-    pub records: Vec<Box<CallRecord>>,
+    pub records: Vec<Pinned<CallRecord>>,
     /// The callees its records were rebound to after their planned closure's guard missed
     /// (`dispatch_fast::rebind_region_call`): each record's descriptor word names one of these, which
     /// stay allocated for the code's life, as a frame running an earlier one keeps reading it.
-    pub rebound: std::cell::RefCell<Vec<Box<DirectCallee>>>,
+    pub rebound: std::cell::RefCell<Vec<Pinned<DirectCallee>>>,
     /// The callee identities its entry checks once (`Held::Captured`): code that names one by a constant, so its
     /// death retires the code. Any other callee a record names is guarded at each call (`names_dead`).
     pub held: Box<[u64]>,

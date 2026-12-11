@@ -303,7 +303,7 @@ fn lane_hoisted_length_survives_inlined_calls() {
 
 /// A heap reset empties every in-loop call target, including the ones the program left behind.
 fn assert_heap_reset_retires_targets(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
-    vm.initialize(&program).unwrap();
+    vm.initialize(program).unwrap();
     assert!(
         vm.call
             .targets

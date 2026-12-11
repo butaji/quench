@@ -2,15 +2,13 @@
 //! (`native_rows::holder_native`), and the residual answers a call from the argument kinds alone, at compile time.
 //! A call the kinds do not prove declines the compile: the residual has no fallback to the engine's conversion.
 
-use super::kinds::{Val, INT32, RANK_INT32};
+use super::kinds::Val;
 use quench_runtime::staged::call_native::MathCall;
-use quench_runtime::staged::math::FloatUnary;
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
-use quench_runtime::vm::native_rows::{holder_native, Holder};
+use quench_runtime::vm::native_rows::{Holder, holder_native};
 use quench_runtime::vm::number;
 use quench_runtime::vm::string_extra::parse_integer;
-use std::cmp::Ordering;
 
 /// The builtins of the global object the residual answers: `parseInt`.
 const GLOBAL_BUILTINS: [Native; 1] = [Native::ParseInt];
@@ -82,7 +80,7 @@ pub(super) fn call(native: Native, receiver: &Val, arguments: &[Val]) -> Result<
 }
 
 /// A Math row's call: its operands are Numbers (an Int's Number, widened where it is emitted), of the count the row
-/// takes; its result is a Number, or an int32 for `Math.imul`.
+/// takes; its kind is the one the row defines on them (`ops::rows::math`).
 fn math(call: MathCall, arguments: &[Val]) -> Result<Val, String> {
     let count = match call {
         MathCall::Unary(_) => 1..=1,
@@ -107,103 +105,8 @@ fn math(call: MathCall, arguments: &[Val]) -> Result<Val, String> {
             other => return Err(format!("a Math row of {other:?}")),
         }
     }
-    let rounded = match (call, arguments) {
-        (MathCall::Unary(operation), [argument]) => rounding(operation, argument),
-        // The wrapping product of two ToInt32s is an int32 whatever the operands.
-        (MathCall::Imul, _) => Some(INT32),
-        (MathCall::Extreme(maximum), arguments) => extreme(maximum, arguments),
-        _ => None,
-    };
-    Ok(rounded.unwrap_or(Val::Number))
-}
-
-/// The kind `Math.max` (`maximum`) or `Math.min` of integer `arguments` is: one of them, so an integer between the
-/// extremes of their bounds, an int32 where every argument is one and an `Integer` (its binary64 word) otherwise. Any
-/// other operand keeps the Number (`None`).
-fn extreme(maximum: bool, arguments: &[Val]) -> Option<Val> {
-    let ranges = arguments
-        .iter()
-        .map(Val::integer)
-        .collect::<Option<Vec<IntRange>>>()?;
-    let pick = |a: i64, b: i64| if maximum { a.max(b) } else { a.min(b) };
-    let first = ranges.first()?;
-    let (low, high) = ranges
-        .iter()
-        .fold((first.min, first.max), |(low, high), range| {
-            (pick(low, range.min), pick(high, range.max))
-        });
-    let range = IntRange::bounds(low, high)?;
-    Some(
-        match arguments
-            .iter()
-            .all(|argument| argument.rank() == Some(RANK_INT32))
-        {
-            true => Val::Int(range),
-            false => Val::Integer(range),
-        },
-    )
-}
-
-/// The kind `Math.floor`, `Math.ceil` or `Math.trunc` of `argument` is, where it is an integer: an integer is its own
-/// (exact), and a Number `Val::Real` in an interval maps to the range its rounded endpoints bound, an int32 or an
-/// `Integer`. A `-0` answer
-/// is no int32, so a rounding that could give one (`ceil` and `trunc` of an interval reaching into `(-1, -0]`, `floor`
-/// of an interval holding `-0`) keeps the Number (`None`).
-fn rounding(operation: FloatUnary, argument: &Val) -> Option<Val> {
-    let (low, high, negative_zero) = match (operation, argument) {
-        (
-            FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc,
-            Val::Int(_) | Val::Integer(_),
-        ) => {
-            return Some(argument.clone());
-        }
-        (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Real(..)) => {
-            finite_interval(argument)?
-        }
-        _ => return None,
-    };
-    if !rounds_without_negative_zero(operation, low, high, negative_zero) {
-        return None;
-    }
-    let round = match operation {
-        FloatUnary::Floor => f64::floor,
-        FloatUnary::Ceil => f64::ceil,
-        _ => f64::trunc,
-    };
-    let range = IntRange::bounds(round(low) as i64, round(high) as i64)?;
-    // Past int32 the rounded Number is an `Integer`, its own word (a bound past `i64` saturates, as `integral` reads).
-    Some(match range.fits_int32() {
-        true => Val::Int(range),
-        false => Val::Integer(range),
-    })
-}
-
-/// Whether rounding the interval `low..=high` by `operation` never answers `-0`, which only `ceil` and `trunc` answer for
-/// a member in `(-1, -0]`: an interval of `[+0, ..)` or `(.., -1]` has none, and `floor` answers `-0` only for a member
-/// `-0` itself (`negative_zero` says the interval holds it).
-fn rounds_without_negative_zero(
-    operation: FloatUnary,
-    low: f64,
-    high: f64,
-    negative_zero: bool,
-) -> bool {
-    let from_positive_zero = low.total_cmp(&0.0) != Ordering::Less && !negative_zero;
-    let at_most_minus_one = high.total_cmp(&-1.0) != Ordering::Greater;
-    match operation {
-        FloatUnary::Floor => !negative_zero,
-        _ => from_positive_zero || at_most_minus_one,
-    }
-}
-
-/// The bounds and `-0` flag of an interval with no NaN member and finite ends: a NaN rounds to NaN, and an infinite end
-/// has no integer to round to.
-fn finite_interval(kind: &Val) -> Option<(f64, f64, bool)> {
-    match kind {
-        Val::Real(low, high, zero, false) if low.is_finite() && high.is_finite() => {
-            Some((*low, *high, *zero))
-        }
-        _ => None,
-    }
+    super::ops::rows::math(call, arguments)
+        .ok_or_else(|| format!("a Math row {call:?} of {arguments:?}"))
 }
 
 /// `parseInt(value)`, or `parseInt(value, radix)` of a radix the build holds. An integer answers its own value in the

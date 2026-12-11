@@ -74,7 +74,7 @@ impl Vm {
         let atom = self.atom.length;
         let length = self.get_property(p, raw, atom)?;
         let length = self.regexp_to_length_value(p, length)?;
-        let mut output = JsString::from_str("");
+        let mut output = JsString::from_text("");
         for index in 0..length {
             let atom = self.index_key_atom(index);
             let segment = self.get_property(p, raw, atom)?;

@@ -367,7 +367,7 @@ fn rewrite_instructions(
     old: &[Instr],
     register: &impl Fn(usize) -> Option<Register>,
     code: &mut Vec<Instr>,
-    map: &mut Vec<usize>,
+    map: &mut [usize],
 ) {
     for (pc, &packed) in old.iter().enumerate() {
         map[pc] = code.len();

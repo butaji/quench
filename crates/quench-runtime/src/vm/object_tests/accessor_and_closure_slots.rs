@@ -55,6 +55,20 @@ const GETTER_ONLY_ACCESSORS_KEEP_THEIR_GETTERS_IN_SLOTS_AND_SHARE_SHAPES_SOURCE:
       say(symbolic[symbol]);
     "#;
 
+/// The lines `getter_only_accessors_keep_their_getters_in_slots_and_share_shapes` prints.
+const GETTER_ONLY_OUTPUT: [&str; 10] = [
+    "126 24192",
+    "true true true a,b,c",
+    r#"{"a":3,"b":6,"c":9} {"a":4,"b":8,"c":12}"#,
+    r#"undefined {"writable":true,"enumerable":true,"configurable":true} 2"#,
+    "12 5 14",
+    "7 9 false",
+    "undefined",
+    "true 24 function",
+    "data 18 b,c,a",
+    "sym",
+];
+
 #[test]
 fn getter_only_accessors_keep_their_getters_in_slots_and_share_shapes() {
     let source = GETTER_ONLY_ACCESSORS_KEEP_THEIR_GETTERS_IN_SLOTS_AND_SHARE_SHAPES_SOURCE;
@@ -66,22 +80,7 @@ fn getter_only_accessors_keep_their_getters_in_slots_and_share_shapes() {
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
         let program = compile(source, "slot-getters.js").unwrap();
         vm.execute(&program).unwrap();
-        assert_eq!(
-            output.borrow().as_slice(),
-            [
-                "126 24192",
-                "true true true a,b,c",
-                r#"{"a":3,"b":6,"c":9} {"a":4,"b":8,"c":12}"#,
-                r#"undefined {"writable":true,"enumerable":true,"configurable":true} 2"#,
-                "12 5 14",
-                "7 9 false",
-                "undefined",
-                "true 24 function",
-                "data 18 b,c,a",
-                "sym",
-            ],
-            "{mode}"
-        );
+        assert_eq!(output.borrow().as_slice(), GETTER_ONLY_OUTPUT, "{mode}");
         // 64 objects of three getters each share one chain instead of owning one each: the
         // same layout built for one object costs as many shapes.
         let layout_shapes = |count: usize| {

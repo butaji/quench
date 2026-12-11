@@ -1,7 +1,7 @@
 //! The collector's large objects (`collector`): an object past the size classes takes whole pages, a pooled page
 //! where it takes one, else a span at the heap's top.
 
-use super::{clear, Heap, PAGE_BYTES, PAGE_LARGE, PAGE_LARGE_BYTES, PAGE_SHIFT, PAGE_SPANNED};
+use super::{Heap, PAGE_BYTES, PAGE_LARGE, PAGE_LARGE_BYTES, PAGE_SHIFT, PAGE_SPANNED, clear};
 
 impl Heap {
     /// `pages` fresh pages at the heap's top.

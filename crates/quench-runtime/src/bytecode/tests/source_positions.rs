@@ -27,7 +27,8 @@ fn fused_field_source_locations_survive_binary_round_trip_and_validate_coordinat
             .iter()
             .position(|site| site.second.is_some())
             .expect("nested field site");
-        for offset in [u32::MAX - 1] {
+        {
+            let offset = u32::MAX - 1;
             let mut invalid = program.clone();
             invalid.field_sites[site].sources[0] = offset;
             invalid.write_binary(&path).unwrap();
@@ -62,6 +63,11 @@ fn source_lines_share_javascript_boundaries_and_preserve_wrapper_origins() {
     }
     assert_eq!(source.source_line(7), None);
     assert_eq!(source.source_line(0), None);
+    assert_wrapper_origins();
+}
+
+/// A wrapped source and a static body kept without its wrapper prefix keep their line origins.
+fn assert_wrapper_origins() {
     let wrapped = wrapped_source();
     assert_eq!(wrapped.source_line(1), Some("first"));
     assert_eq!(wrapped.source_line(2), Some("second"));
@@ -88,7 +94,7 @@ fn source_lines_share_javascript_boundaries_and_preserve_wrapper_origins() {
 
 /// A source of three lines, the first of them wrapped by a wrapper prefix.
 fn wrapped_source() -> super::super::ProgramSource {
-    let wrapped = super::super::ProgramSource {
+    super::super::ProgramSource {
         text: super::super::SourceText::Shared("wrapper\r\n😀first\rsecond\u{2028}third".into()),
         typescript: false,
         base: 0,
@@ -96,8 +102,7 @@ fn wrapped_source() -> super::super::ProgramSource {
         column_offset: 2,
         call_sites: Default::default(),
         layout: Default::default(),
-    };
-    wrapped
+    }
 }
 
 #[test]

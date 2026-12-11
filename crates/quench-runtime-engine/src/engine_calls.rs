@@ -76,7 +76,7 @@ fn quench_engine_vm_call_stored_setter(
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_call_stored_setter =
     quench_engine_vm_call_stored_setter;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_enter_with_scope(this: &mut Vm) -> () {
+fn quench_engine_vm_enter_with_scope(this: &mut Vm) {
     <Vm as DispatchFastWithScopesVm>::enter_with_scope(this)
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_enter_with_scope =
@@ -114,7 +114,7 @@ const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_run_chai
     quench_engine_vm_run_chained_lane_job;
 #[cfg(feature = "lane")]
 #[unsafe(no_mangle)]
-fn quench_engine_vm_report_lane_plan(this: &mut Vm) -> () {
+fn quench_engine_vm_report_lane_plan(this: &mut Vm) {
     <Vm as DispatchFastVm3>::report_lane_plan(this)
 }
 // An execution-only build derives no lane view: there is no plan to report.
@@ -124,13 +124,13 @@ fn quench_engine_vm_report_lane_plan(_this: &mut Vm) -> () {}
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_report_lane_plan =
     quench_engine_vm_report_lane_plan;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_rebind_lane_field_entries(this: &Vm) -> () {
+fn quench_engine_vm_rebind_lane_field_entries(this: &Vm) {
     <Vm as CompiledVm3>::rebind_lane_field_entries(this)
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_rebind_lane_field_entries =
     quench_engine_vm_rebind_lane_field_entries;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_finish_lane_callback(this: &mut Vm, prepared: PreparedLaneCallback) -> () {
+fn quench_engine_vm_finish_lane_callback(this: &mut Vm, prepared: PreparedLaneCallback) {
     <Vm as DispatchFastVm7>::finish_lane_callback(this, prepared)
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_finish_lane_callback =
@@ -191,25 +191,25 @@ fn quench_engine_vm_execution_mode(this: &Vm) -> ExecutionMode {
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_execution_mode =
     quench_engine_vm_execution_mode;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_load_ahead_images(this: &mut Vm, images: AheadImages) -> () {
+fn quench_engine_vm_load_ahead_images(this: &mut Vm, images: AheadImages) {
     <Vm as CompiledAheadLanesVm>::load_ahead_images(this, images)
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_load_ahead_images =
     quench_engine_vm_load_ahead_images;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_set_execution_mode(this: &mut Vm, mode: ExecutionMode) -> () {
+fn quench_engine_vm_set_execution_mode(this: &mut Vm, mode: ExecutionMode) {
     <Vm as CompiledJsTierVm>::set_execution_mode(this, mode)
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_set_execution_mode =
     quench_engine_vm_set_execution_mode;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_enable_lane_methods(this: &mut Vm) -> () {
+fn quench_engine_vm_enable_lane_methods(this: &mut Vm) {
     <Vm as CompiledJsTierVm>::enable_lane_methods(this)
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_enable_lane_methods =
     quench_engine_vm_enable_lane_methods;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_compile_wasm_eagerly(this: &mut Vm) -> () {
+fn quench_engine_vm_compile_wasm_eagerly(this: &mut Vm) {
     use crate::compiled::admission::{UnitFacts, UnitKind, UnitRequest, specialize};
     let facts = UnitFacts {
         wasm_first_entry: <Vm as WasmDriverVm>::wasm_compile_at_first_entry(this),
@@ -237,7 +237,7 @@ const _:
 fn quench_engine_vm_set_native_program_resolver_boxed(
     this: &mut Vm,
     resolver: Box<NativeProgramResolver>,
-) -> () {
+) {
     <Vm as NativeProgramVm>::set_native_program_resolver_boxed(this, resolver)
 }
 const _:
@@ -277,7 +277,7 @@ const _:
     quench_runtime::vm::engine_calls::signatures::quench_engine_vm_execute_native_module_graph =
     quench_engine_vm_execute_native_module_graph;
 #[unsafe(no_mangle)]
-fn quench_engine_fn_flush_retired_writers() -> () {
+fn quench_engine_fn_flush_retired_writers() {
     crate::compiled::code_heap::retire::flush()
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_flush_retired_writers =
@@ -302,7 +302,7 @@ const _:
     quench_runtime::vm::engine_calls::signatures::quench_engine_fn_note_int_speculation_retired =
     quench_engine_fn_note_int_speculation_retired;
 #[unsafe(no_mangle)]
-fn quench_engine_fn_retire_running_lane_context() -> () {
+fn quench_engine_fn_retire_running_lane_context() {
     crate::dispatch_fast::retire_running_lane_context()
 }
 const _:
@@ -334,7 +334,7 @@ fn quench_engine_fn_candidate_rejection_reason(
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_candidate_rejection_reason =
     quench_engine_fn_candidate_rejection_reason;
 #[unsafe(no_mangle)]
-fn quench_engine_fn_settle_name_record(view: &LaneView, pc: usize, op: Op, lands: bool) -> () {
+fn quench_engine_fn_settle_name_record(view: &LaneView, pc: usize, op: Op, lands: bool) {
     crate::dispatch_fast::name_probe::settle_name_record(view, pc, op, lands)
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_settle_name_record =
@@ -353,7 +353,7 @@ const _:
     quench_runtime::vm::engine_calls::signatures::quench_engine_fn_native_js_operation_entry_for =
     quench_engine_fn_native_js_operation_entry_for;
 #[unsafe(no_mangle)]
-fn quench_engine_fn_declare_regions(function: &mut ir::Function) -> () {
+fn quench_engine_fn_declare_regions(function: &mut ir::Function) {
     crate::compiled::regions::declare_regions(function)
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_declare_regions =

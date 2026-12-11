@@ -49,11 +49,10 @@ impl Vm {
         self.with_call_roots(rooted, |vm| {
             let padding = vm
                 .iterator_zip_padding(p, padding_object, keys.as_deref(), iterators.len())
-                .map_err(|error| {
+                .inspect_err(|_error| {
                     let _ = vm.iterator_close_all(p, &iterators, None);
-                    error
                 })?;
-            let padding_values = padding.iter().copied().collect::<Vec<_>>();
+            let padding_values = padding.clone();
             vm.with_call_roots(padding_values, |vm| {
                 vm.iterator_zip_helper(p, iterators, padding, mode, keys)
             })

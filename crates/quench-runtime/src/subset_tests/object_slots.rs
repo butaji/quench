@@ -176,7 +176,7 @@ print(out.join(" "));
 
 fn source_literal_of_forwarding_constructors_keep_their_initializers_constant_fields()
 -> &'static str {
-    let source = r#"
+    (r#"
 (function () {
 var Class = { create: function() { return function() { this.initialize.apply(this, arguments); }; } };
 function A(x) { this.x = x; }
@@ -192,22 +192,11 @@ for (var i = 0; i < 3000; i++) { var o = make([A, B, C][i % 3], i % 5); if (i > 
 var o1; for (var i = 0; i < 3000; i++) { o1 = new A(i); } for (var i = 0; i < 3000; i++) { var K = i < 1500 ? A : (i < 2000 ? B : C); var o2 = new K(i % 4); if (i % 500 == 499) out.push(JSON.stringify(o2)); }
 print(out.join('\n'));
 })();
-"#;
-    source
+"#) as _
 }
 
-#[test]
-fn forwarding_constructors_keep_their_initializers_constant_fields() {
-    // Two closures of one forwarding constructor (`this.initialize.apply(this, arguments)`)
-    // whose initializers differ: the plan a forwarded construction records keeps which of
-    // its fields are constants (`record_forwarded_fields_in_lane`), so C's `this.w = 1` stays 1
-    // beside a defaulted parameter field. In a function, whose loops run in the lane. Node
-    // prints the same.
-    let source =
-        source_literal_of_forwarding_constructors_keep_their_initializers_constant_fields();
-    assert_eq!(
-        output(source).join("\n"),
-        r##"{"x":2}
+/// The lines `forwarding_constructors_keep_their_initializers_constant_fields` prints.
+const FORWARDING_CONSTRUCTOR_OUTPUT: &str = r##"{"x":2}
 {"y":4}
 {"z":4,"w":1}
 {"x":5}
@@ -239,8 +228,18 @@ fn forwarding_constructors_keep_their_initializers_constant_fields() {
 {"x":3}
 {"y":4}
 {"z":3,"w":1}
-{"z":3,"w":1}"##
-    );
+{"z":3,"w":1}"##;
+
+#[test]
+fn forwarding_constructors_keep_their_initializers_constant_fields() {
+    // Two closures of one forwarding constructor (`this.initialize.apply(this, arguments)`)
+    // whose initializers differ: the plan a forwarded construction records keeps which of
+    // its fields are constants (`record_forwarded_fields_in_lane`), so C's `this.w = 1` stays 1
+    // beside a defaulted parameter field. In a function, whose loops run in the lane. Node
+    // prints the same.
+    let source =
+        source_literal_of_forwarding_constructors_keep_their_initializers_constant_fields();
+    assert_eq!(output(source).join("\n"), FORWARDING_CONSTRUCTOR_OUTPUT);
 }
 
 #[test]

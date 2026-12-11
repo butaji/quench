@@ -369,14 +369,16 @@ impl Vm {
     fn array_index_own_value(&self, object: Value, atom: Atom) -> Option<Value> {
         if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
             && let Some(index) = super::object_static::array_index(self.atom_name(atom))
-            && let Some(array) = self.heap.array(object)
-            && !array.is_one_based()
+            && !self.heap.array(object).is_some_and(|array| array.is_one_based())
         {
-            let value = array
-                .element_at(index as usize)
-                .filter(|value| !value.is_deleted())
-                .or_else(|| self.heap.sparse_get(object, index as usize));
-            return value.filter(|value| !value.is_deleted());
+            return self
+                .heap
+                .indexed_present_element(object, index as usize)
+                .or_else(|| {
+                    self.heap
+                        .sparse_get(object, index as usize)
+                        .filter(|value| !value.is_deleted())
+                });
         }
         None
     }

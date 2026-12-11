@@ -70,7 +70,7 @@ pub(crate) fn loop_compile_in_lane(
         if base { "b-jit" } else { "u-jit" },
         "region",
         site.function(),
-        u32::from(region.header),
+        region.header,
         || site.span() as usize,
     );
     tier.promote_at = promotion_at(machine.programs.tiers(), site, region, tier);

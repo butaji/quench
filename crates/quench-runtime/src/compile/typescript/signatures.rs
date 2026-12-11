@@ -100,7 +100,7 @@ impl<'a> Visit<'a> for Collect<'a, '_> {
         let start = arrow.span.start;
         let returns = returns_of(arrow.r#async, arrow.return_type.as_deref(), self.names);
         self.record(start, returns, &arrow.params, DECLARED_ANY);
-        let outer = std::mem::replace(&mut self.function, Some(start));
+        let outer = self.function.replace(start);
         walk::walk_arrow_function_expression(self, arrow);
         self.function = outer;
     }

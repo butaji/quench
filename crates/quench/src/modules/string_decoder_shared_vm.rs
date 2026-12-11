@@ -1,12 +1,12 @@
 //! `node:string_decoder` in Rust (lib/string_decoder.js) over the native decoder state.
-use super::string_decoder_codec::{DecoderState, Layout, StringTooLong, ENCODINGS};
-use crate::modules::js::{define, node_state, Context};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use super::string_decoder_codec::{DecoderState, ENCODINGS, Layout, StringTooLong};
+use crate::modules::js::{Context, define, node_state};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     const CACHE_KEY: &str = "\0binding:string_decoder";
     let shared = node_state(c);
-    if let Some(value) = shared.borrow().builtin_cache.get(CACHE_KEY).copied() {
+    if let Some(value) = shared.borrow().apis.builtin_cache.get(CACHE_KEY).copied() {
         return Ok(value);
     }
     let binding = c.object_rooted()?;
@@ -21,6 +21,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let retained = c.retain(binding)?;
     shared
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(CACHE_KEY.to_owned(), retained);
     Ok(binding)
@@ -148,13 +149,20 @@ const STATE_SYMBOL_KEY: &str = "\0node/string_decoder/kNativeDecoder";
 /// `kNativeDecoder`: the private-by-convention key of a decoder's native state buffer.
 fn state_symbol(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(c);
-    if let Some(symbol) = shared.borrow().builtin_cache.get(STATE_SYMBOL_KEY).copied() {
+    if let Some(symbol) = shared
+        .borrow()
+        .apis
+        .builtin_cache
+        .get(STATE_SYMBOL_KEY)
+        .copied()
+    {
         return Ok(symbol);
     }
     let symbol = c.symbol_rooted(Some("kNativeDecoder"));
     let symbol = c.retain(symbol)?;
     shared
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(STATE_SYMBOL_KEY.to_owned(), symbol);
     Ok(symbol)

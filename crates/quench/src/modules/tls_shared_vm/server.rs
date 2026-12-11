@@ -32,14 +32,61 @@ pub(crate) fn construct(
     let receiver = args[0];
     let target = args[1];
     let undefined = context.undefined();
-    let mut options = args.get(2).copied().unwrap_or(undefined);
-    let mut listener = args.get(3).copied().unwrap_or(undefined);
+    let options = args.get(2).copied().unwrap_or(undefined);
+    let listener = args.get(3).copied().unwrap_or(undefined);
     if context
         .rooted_value(target)
         .is_some_and(|value| value.is_undefined())
     {
         return create(context, undefined, &[options, listener]);
     }
+    let (options, listener) = normalize_options(context, options, listener, undefined)?;
+    apply_handshake_timeout(context, receiver, options)?;
+    let sni_callback = get(context, options, "SNICallback")?;
+    if context.truthy_rooted(sni_callback)? && !context.is_callable_rooted(sni_callback)? {
+        return Err(super::super::util_shared_vm::argument_type_error(
+            context,
+            sni_callback,
+            "options.SNICallback",
+            "function",
+        )?);
+    }
+    apply_request_fields(context, receiver, options)?;
+    let api = super::facade::install(context)?;
+    apply_alpn_fields(context, api, receiver, options, undefined)?;
+    call_method(context, receiver, "setSecureContext", &[options])?;
+    initialize_base(context, api, receiver, options, listener)?;
+    Ok(receiver)
+}
+
+/// Runs net.Server's constructor on the receiver, then attaches the optional secureConnection listener.
+fn initialize_base(
+    context: &mut NativeContext<'_>,
+    api: RootId,
+    receiver: RootId,
+    options: RootId,
+    listener: RootId,
+) -> Result<(), RootedError> {
+    let net = get(context, api, "identityNet")?;
+    let base = get(context, net, "Server")?;
+    let connection =
+        context.host_function(crate::host::shared_vm::operation!("tlsServerConnection"))?;
+    context.call_rooted(base, receiver, &[options, connection])?;
+    if context.truthy_rooted(listener)? {
+        let secure = context.string_rooted("secureConnection");
+        call_method(context, receiver, "on", &[secure, listener])?;
+    }
+    Ok(())
+}
+
+/// A callable second argument is the listener; absent options become a null-prototype object.
+fn normalize_options(
+    context: &mut NativeContext<'_>,
+    options: RootId,
+    listener: RootId,
+    undefined: RootId,
+) -> Result<(RootId, RootId), RootedError> {
+    let (mut options, mut listener) = (options, listener);
     if context.is_callable_rooted(options)? {
         listener = options;
         options = undefined;
@@ -56,6 +103,15 @@ pub(crate) fn construct(
             context, options, "options", "Object",
         )?);
     }
+    Ok((options, listener))
+}
+
+/// Stores the effective handshake timeout in the server's private slot.
+fn apply_handshake_timeout(
+    context: &mut NativeContext<'_>,
+    receiver: RootId,
+    options: RootId,
+) -> Result<(), RootedError> {
     // Node's TLS Server validates the effective handshake timeout after
     // applying its default (so falsy values keep the default semantics).
     // This facade constructs Server directly rather than using Node's
@@ -81,15 +137,15 @@ pub(crate) fn construct(
     };
     let slot = handshake_timeout_slot(context)?;
     context.define_data_property_rooted(receiver, slot, handshake_timeout, true, false, true)?;
-    let sni_callback = get(context, options, "SNICallback")?;
-    if context.truthy_rooted(sni_callback)? && !context.is_callable_rooted(sni_callback)? {
-        return Err(super::super::util_shared_vm::argument_type_error(
-            context,
-            sni_callback,
-            "options.SNICallback",
-            "function",
-        )?);
-    }
+    Ok(())
+}
+
+/// The server's SNI registry, requestCert and rejectUnauthorized policy.
+fn apply_request_fields(
+    context: &mut NativeContext<'_>,
+    receiver: RootId,
+    options: RootId,
+) -> Result<(), RootedError> {
     let contexts = context.array_rooted(&[])?;
     set(context, receiver, "_contexts", contexts)?;
     let request = get(context, options, "requestCert")?;
@@ -103,8 +159,17 @@ pub(crate) fn construct(
         .rooted_value(reject)
         .is_some_and(|value| value.as_bool() == Some(false));
     let reject = context.boolean(reject);
-    set(context, receiver, "rejectUnauthorized", reject)?;
-    let api = super::facade::install(context)?;
+    set(context, receiver, "rejectUnauthorized", reject)
+}
+
+/// The wire-format ALPN list and the ALPN callback the server exposes.
+fn apply_alpn_fields(
+    context: &mut NativeContext<'_>,
+    api: RootId,
+    receiver: RootId,
+    options: RootId,
+    undefined: RootId,
+) -> Result<(), RootedError> {
     let tls_module = get(context, api, "module")?;
     let convert_alpn = get(context, tls_module, "convertALPNProtocols")?;
     let alpn_protocols = get(context, options, "ALPNProtocols")?;
@@ -116,18 +181,7 @@ pub(crate) fn construct(
     let alpn_protocols = get(context, converted, "ALPNProtocols")?;
     set(context, receiver, "ALPNProtocols", alpn_protocols)?;
     let alpn_callback = get(context, options, "ALPNCallback")?;
-    set(context, receiver, "ALPNCallback", alpn_callback)?;
-    call_method(context, receiver, "setSecureContext", &[options])?;
-    let net = get(context, api, "identityNet")?;
-    let base = get(context, net, "Server")?;
-    let connection =
-        context.host_function(crate::host::shared_vm::operation!("tlsServerConnection"))?;
-    context.call_rooted(base, receiver, &[options, connection])?;
-    if context.truthy_rooted(listener)? {
-        let secure = context.string_rooted("secureConnection");
-        call_method(context, receiver, "on", &[secure, listener])?;
-    }
-    Ok(receiver)
+    set(context, receiver, "ALPNCallback", alpn_callback)
 }
 pub(crate) fn set_context(
     context: &mut NativeContext<'_>,

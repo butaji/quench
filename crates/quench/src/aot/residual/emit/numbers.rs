@@ -1,5 +1,5 @@
 //! Number and string operations: the plans of value, number, concatenation, remainder and string-part rows.
-use super::super::kinds::{Val, RANK_INT32, RANK_NUMBER};
+use super::super::kinds::{RANK_INT32, RANK_NUMBER, Val};
 use super::super::lower::Edge;
 use super::super::{kinds, ops};
 use super::{Emitter, Held};

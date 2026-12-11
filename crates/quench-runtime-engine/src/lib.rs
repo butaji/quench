@@ -346,7 +346,6 @@ pub(crate) mod ext_traits {
     pub use crate::dispatch_fast::operand_feedback::LaneViewOpsX2 as _;
     pub use crate::dispatch_fast::operand_feedback::OperandFeedbackVm as _;
     pub use crate::dispatch_fast::operand_feedback::OperandKindsOps1 as _;
-    pub use crate::dispatch_fast::operand_feedback::RecordsOps1 as _;
     pub use crate::dispatch_fast::proven_callees::DispatchFastProvenCalleesVm as _;
     pub use crate::dispatch_fast::proxy_traps::DispatchFastProxyTrapsVm as _;
     pub use crate::dispatch_fast::scoped_names::DispatchFastScopedNamesVm as _;
@@ -376,7 +375,7 @@ pub mod api {
     pub use crate::compiled::closed_math;
     pub use crate::compiled::fault_handler::NativeFaultHandlerOps1;
     pub use crate::jit_routes::{
-        LANE_ROW_GROUP, LaneRow, install_all_lane_rows, install_lane_fusion, install_lane_rows,
+        JitLaneRow, LANE_ROW_GROUP, install_all_lane_rows, install_lane_fusion, install_lane_rows,
         lane_rows,
     };
     pub use crate::native_object::{

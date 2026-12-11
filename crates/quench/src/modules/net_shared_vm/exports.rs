@@ -98,8 +98,12 @@ fn shared_hooks(context: &mut NativeContext<'_>) -> Result<SharedHooks, RootedEr
     let (duplex, byte_length) = stream_base(context)?;
     let emitter = emitter_constructor(context)?;
     let internal_net = crate::modules::net_internal_shared_vm::module(context)?;
-    let [init_socket_options, set_no_delay, set_keep_alive, init_server_options] =
-        crate::modules::net_socket_options::install(context, internal_net)?;
+    let [
+        init_socket_options,
+        set_no_delay,
+        set_keep_alive,
+        init_server_options,
+    ] = crate::modules::net_socket_options::install(context, internal_net)?;
     let normalized_args =
         context.get_named_property_rooted(internal_net, "normalizedArgsSymbol")?;
     Ok(SharedHooks {
@@ -180,6 +184,7 @@ fn read_hook(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
 fn emitter_constructor(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let emitter_api = node_state(context)
         .borrow()
+        .apis
         .event_targets_api
         .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
     context.get_named_property_rooted(emitter_api, "emitterCtor")

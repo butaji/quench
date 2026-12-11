@@ -319,7 +319,7 @@ const CONSTANTS: &[(&str, Constant)] = &[
 
 pub(crate) fn binding(c: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(c);
-    if let Some(root) = shared.borrow().builtin_cache.get(CACHE).copied() {
+    if let Some(root) = shared.borrow().apis.builtin_cache.get(CACHE).copied() {
         return Ok(root);
     }
     let object = c.null_object_rooted()?;
@@ -339,7 +339,11 @@ pub(crate) fn binding(c: &mut NativeContext<'_>) -> Result<RootId, RootedError> 
         .unwrap_or(super::tls_shared_vm::DEFAULT_CIPHER_LIST);
     define_cipher_lists(c, object, cipher_list)?;
     let root = c.retain(object)?;
-    shared.borrow_mut().builtin_cache.insert(CACHE.into(), root);
+    shared
+        .borrow_mut()
+        .apis
+        .builtin_cache
+        .insert(CACHE.into(), root);
     Ok(object)
 }
 

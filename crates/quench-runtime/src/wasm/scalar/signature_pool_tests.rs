@@ -144,7 +144,7 @@ fn projected_imports_share_one_declared_type(
         "pool-domains",
         &imports,
         [WasmCallableType::Declared(0)],
-        &declarations,
+        declarations,
     )
     .unwrap();
     assert_eq!(

@@ -76,6 +76,8 @@ pub(super) struct RareExtras {
     pub(super) meta_descriptor: Option<Value>,
     /// Marked true when this object is attached as another object's meta-descriptor.
     pub(super) is_meta_descriptor: bool,
+    /// The index keys its dense elements leave out (`Object::sparse`).
+    pub(super) sparse: Option<Box<crate::heap::SparseElements>>,
 }
 
 impl ObjectExtras {
@@ -120,7 +122,7 @@ impl ObjectExtras {
 fn mapping_heap_bytes(mapping: &BitSet) -> usize {
     let words = mapping.words().len();
     if words > INLINE_WORDS {
-        words * std::mem::size_of::<u64>()
+        std::mem::size_of_val(mapping.words())
     } else {
         0
     }
@@ -130,6 +132,7 @@ impl RareExtras {
     pub(super) fn allocated_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
             + self.arguments_map.as_ref().map_or(0, mapping_heap_bytes)
+            + self.sparse.as_ref().map_or(0, |sparse| sparse.allocated_bytes())
             + self.module_bindings.capacity() * std::mem::size_of::<(Atom, ProgramId, u16)>()
             + self.deferred_module.as_ref().map_or(0, |module| {
                 module.name.capacity()

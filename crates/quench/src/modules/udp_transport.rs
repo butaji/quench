@@ -9,12 +9,15 @@ use std::{
 };
 #[path = "udp_transport/addresses.rs"]
 mod addresses;
+#[path = "udp_transport/membership.rs"]
+mod membership;
 #[path = "udp_transport/multicast.rs"]
 mod multicast;
 #[path = "udp_transport/owned.rs"]
 mod owned;
 use addresses::unspecified_address;
 pub(crate) use addresses::{display_ip, numeric_address};
+pub(crate) use membership::Membership;
 pub(crate) const REUSE_ADDR: u32 = super::util_system_error_shared_vm::UV_UDP_REUSEADDR as u32;
 pub(crate) const REUSE_PORT: u32 = 64; // libuv UV_UDP_REUSEPORT, deps/uv/include/uv.h.
 pub(crate) const DATAGRAM_CAPACITY: usize = u16::MAX as usize;
@@ -277,6 +280,16 @@ impl<T> Endpoint<T> {
     }
 }
 
+fn option_value_valid(kind: SocketOption, value: i32) -> bool {
+    match kind {
+        SocketOption::Broadcast => true,
+        SocketOption::Ttl => (1..=u8::MAX as i32).contains(&value),
+        SocketOption::MulticastTtl | SocketOption::MulticastLoop => {
+            (0..=u8::MAX as i32).contains(&value)
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum SocketOption {
     Broadcast,
@@ -286,12 +299,7 @@ pub(crate) enum SocketOption {
 }
 impl<T> Endpoint<T> {
     pub(crate) fn set_option(&self, kind: SocketOption, value: i32) -> io::Result<()> {
-        if matches!(kind, SocketOption::Ttl) && !(1..=u8::MAX as i32).contains(&value)
-            || matches!(
-                kind,
-                SocketOption::MulticastTtl | SocketOption::MulticastLoop
-            ) && !(0..=u8::MAX as i32).contains(&value)
-        {
+        if !option_value_valid(kind, value) {
             return Err(io::Error::from_raw_os_error(libc::EINVAL));
         }
         let socket = self.socket()?;
@@ -371,126 +379,6 @@ impl<T> Endpoint<T> {
         {
             let _ = socket;
             Err(io::Error::from_raw_os_error(libc::ENOTSUP))
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum Membership {
-    Join,
-    Leave,
-}
-impl<T> Endpoint<T> {
-    pub(crate) fn membership(
-        &mut self,
-        group: &str,
-        interface: Option<&str>,
-        source: Option<&str>,
-        action: Membership,
-    ) -> io::Result<()> {
-        let group =
-            numeric_address(group, 0, false).or_else(|_| numeric_address(group, 0, true))?;
-        let source = source
-            .map(|text| numeric_address(text, 0, group.is_ipv6()))
-            .transpose()?;
-        self.deferred_bind(group.is_ipv6())?;
-        let interface = interface
-            .map(|text| numeric_address(text, 0, group.is_ipv6()))
-            .transpose()?;
-        let socket = self.socket()?;
-        let socket = socket2::SockRef::from(&*socket);
-        match group {
-            SocketAddr::V4(group) => {
-                let interface = match interface {
-                    Some(SocketAddr::V4(a)) => *a.ip(),
-                    _ => std::net::Ipv4Addr::UNSPECIFIED,
-                };
-                if let Some(SocketAddr::V4(source)) = source {
-                    match action {
-                        Membership::Join => socket.join_ssm_v4(source.ip(), group.ip(), &interface),
-                        Membership::Leave => {
-                            socket.leave_ssm_v4(source.ip(), group.ip(), &interface)
-                        }
-                    }
-                } else {
-                    match action {
-                        Membership::Join => socket.join_multicast_v4(group.ip(), &interface),
-                        Membership::Leave => socket.leave_multicast_v4(group.ip(), &interface),
-                    }
-                }
-            }
-            SocketAddr::V6(group) => {
-                let interface = match interface {
-                    Some(SocketAddr::V6(a)) => a.scope_id(),
-                    _ => 0,
-                };
-                if let Some(SocketAddr::V6(source)) = source {
-                    #[cfg(target_os = "linux")]
-                    {
-                        use std::os::fd::AsRawFd;
-                        #[repr(C)]
-                        struct SourceGroup {
-                            interface: u32,
-                            group: libc::sockaddr_storage,
-                            source: libc::sockaddr_storage,
-                        }
-                        let address = |value: std::net::SocketAddrV6| {
-                            let mut storage =
-                                unsafe { std::mem::zeroed::<libc::sockaddr_storage>() };
-                            let address = libc::sockaddr_in6 {
-                                sin6_family: libc::AF_INET6 as libc::sa_family_t,
-                                sin6_port: 0,
-                                sin6_flowinfo: 0,
-                                sin6_addr: libc::in6_addr {
-                                    s6_addr: value.ip().octets(),
-                                },
-                                sin6_scope_id: value.scope_id(),
-                            };
-                            unsafe {
-                                std::ptr::write(
-                                    (&mut storage as *mut libc::sockaddr_storage)
-                                        .cast::<libc::sockaddr_in6>(),
-                                    address,
-                                )
-                            };
-                            storage
-                        };
-                        let request = SourceGroup {
-                            interface,
-                            group: address(group),
-                            source: address(source),
-                        };
-                        let option = match action {
-                            Membership::Join => libc::MCAST_JOIN_SOURCE_GROUP,
-                            Membership::Leave => libc::MCAST_LEAVE_SOURCE_GROUP,
-                        };
-                        let result = unsafe {
-                            libc::setsockopt(
-                                socket.as_raw_fd(),
-                                libc::IPPROTO_IPV6,
-                                option,
-                                (&request as *const SourceGroup).cast(),
-                                std::mem::size_of_val(&request) as libc::socklen_t,
-                            )
-                        };
-                        if result == 0 {
-                            Ok(())
-                        } else {
-                            Err(io::Error::last_os_error())
-                        }
-                    }
-                    #[cfg(not(target_os = "linux"))]
-                    {
-                        let _ = source;
-                        Err(io::Error::from_raw_os_error(libc::ENOTSUP))
-                    }
-                } else {
-                    match action {
-                        Membership::Join => socket.join_multicast_v6(group.ip(), interface),
-                        Membership::Leave => socket.leave_multicast_v6(group.ip(), interface),
-                    }
-                }
-            }
         }
     }
 }

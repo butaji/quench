@@ -150,11 +150,8 @@ impl Vm {
             return None;
         }
         let stores = capture.addr() & CAPTURE_STORES;
-        let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) =
-            self.heap_reads().environment(env)
-        else {
-            return None;
-        };
+        let quench_runtime::tier_surface::EnvironmentRecord { slots, .. } =
+            self.heap_reads().environment(env)?;
         let storage = slots.dense_storage()?;
         if stores != 0 {
             self.write_barrier(env);

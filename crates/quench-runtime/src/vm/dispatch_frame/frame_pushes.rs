@@ -282,8 +282,13 @@ impl Vm {
             .map_err(|crate::stack::StackExhausted| self.guest_exhaustion_error(p.kind))?;
         let result = self.with_coroutine_host_depth(|vm| {
             let frame_index = vm.activate_user_frame(p, id, parent, this, args, context)?;
-            let view = if capture_constructor_this { std::ptr::null() } else { vm.entered_lane_view(p, id) };
-            if Self::runs_call_in_lane(view) {
+            let view = if capture_constructor_this {
+                std::ptr::null()
+            } else {
+                vm.entered_lane_view(p, id)
+            };
+            // SAFETY: `view` is the entry's lane view, live for this call (`entered_lane_view`).
+            if unsafe { Self::runs_call_in_lane(view) } {
                 let cursor = vm.entry_cursor(p, id, view);
                 vm.run_frame_from_lane(p, frame_index, &cursor, 0)
             } else {

@@ -60,31 +60,59 @@ fn outlived_calls(function: &ir::Function, plain: ir::FuncRef) -> Vec<ir::Inst> 
 fn live_out(function: &ir::Function) -> Vec<BitSet> {
     let graph = ControlFlowGraph::with_function(function);
     let values = function.dfg.num_values();
-    let blocks: Vec<ir::Block> = function.layout.blocks().collect();
-    let slots = function.dfg.num_blocks();
-    let (mut live_in, mut live_out) = (
-        vec![BitSet::new(values); slots],
-        vec![BitSet::new(values); slots],
-    );
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for &block in blocks.iter().rev() {
-            let mut out = BitSet::new(values);
-            for successor in graph.succ_iter(block) {
-                live_in[successor.as_u32() as usize]
-                    .iter()
-                    .for_each(|value| {
-                        out.insert(value);
-                    });
-            }
-            let live = block_live_in(function, block, out.clone());
-            let at = block.as_u32() as usize;
-            changed |= live.iter().ne(live_in[at].iter());
-            (live_in[at], live_out[at]) = (live, out);
+    let mut predecessors = vec![Vec::new(); function.dfg.num_blocks()];
+    for block in function.layout.blocks() {
+        for successor in graph.succ_iter(block) {
+            predecessors[successor.as_u32() as usize].push(block.as_u32() as usize);
         }
     }
-    live_out
+    let mut flow = Liveness {
+        function,
+        predecessors,
+        values,
+    };
+    quench_runtime::dataflow::solve(&mut flow)
+        .into_iter()
+        .map(|live| live.unwrap_or_else(|| BitSet::new(values)))
+        .collect()
+}
+
+/// Backward liveness of the float values: a block's state is its live-out set, and it sends its
+/// live-in set to its predecessors.
+struct Liveness<'a> {
+    function: &'a ir::Function,
+    predecessors: Vec<Vec<usize>>,
+    values: usize,
+}
+
+impl quench_runtime::dataflow::Dataflow for Liveness<'_> {
+    type State = BitSet;
+
+    fn blocks(&self) -> usize {
+        self.predecessors.len()
+    }
+
+    fn edges(&self, block: usize) -> &[usize] {
+        &self.predecessors[block]
+    }
+
+    fn entry_state(&self, _block: usize) -> Option<BitSet> {
+        Some(BitSet::new(self.values))
+    }
+
+    fn join(&self, into: &mut BitSet, incoming: &BitSet) -> bool {
+        incoming
+            .iter()
+            .fold(false, |grew, value| into.insert(value) | grew)
+    }
+
+    fn transfer(&mut self, block: usize, live_out: &BitSet) -> BitSet {
+        block_live_in(
+            self.function,
+            ir::Block::from_u32(block as u32),
+            live_out.clone(),
+        )
+    }
 }
 
 /// The float values live into `block`, whose live-out ones are `live`.

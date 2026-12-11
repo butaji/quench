@@ -49,7 +49,7 @@ script_handler! {
                     None => sibling!(script_call_full_miss, r, ip, Carried::script(cx)),
                 }
             }
-            sibling!(other_leaf_form::<ARGC>(target.entry), r, ip, Carried::script(cx))
+            sibling!(other_leaf_form::<ARGC>(target.entry).dispatch(), r, ip, Carried::script(cx))
         }
         // The proof: a leaf call runs its leaf here whether its cell holds a body or not, so the
         // proved form makes the same call; a leaf entry activates as `Activates` from a plain
@@ -130,7 +130,7 @@ pub(crate) unsafe fn lane_run_leaf<const LEAF: u8>(
 /// meeting another form's callee takes it from the leaf it was made for.
 #[cold]
 #[inline(never)]
-fn other_leaf_form<const ARGC: u16>(entry: CallEntry) -> Handler {
+fn other_leaf_form<const ARGC: u16>(entry: CallEntry) -> LaneRow {
     leaf_arm(entry.leaf_form(), ARGC)
 }
 
@@ -189,7 +189,7 @@ macro_rules! leaf_row_of_form {
 /// The protocol row of a leaf call of `leaf` form and argument count `argc` (the `Call` record's
 /// `LEAF_CALL` miss is `script_call_leaf_prove_miss` of the same form and count, `leaf_call_miss_of`), or,
 /// for no leaf or an argument count past `FIXED_ARGUMENT_COPIES`, `script_call_full_miss`.
-fn leaf_arm(leaf: LeafForm, argc: u16) -> Handler {
+fn leaf_arm(leaf: LeafForm, argc: u16) -> LaneRow {
     match leaf {
         PLAIN_LEAF => leaf_row_of_form!(PLAIN_LEAF, argc),
         CAPTURE_LEAF => leaf_row_of_form!(CAPTURE_LEAF, argc),
@@ -207,7 +207,7 @@ fn leaf_arm(leaf: LeafForm, argc: u16) -> Handler {
 /// `script_call_leaf_prove_miss` instantiation of the same form and count (`leaf_call_miss_of`), or,
 /// for a record past `FIXED_ARGUMENT_COPIES` or returning its completion, which completes its
 /// caller too, the row whose miss is `script_call_full_miss`, which activates the leaf.
-pub(crate) fn leaf_call_handler(entry: CallEntry, i: &LaneInstruction) -> Handler {
+pub(crate) fn leaf_call_handler(entry: CallEntry, i: &LaneInstruction) -> LaneRow {
     const _: () = assert!(FIXED_ARGUMENT_COPIES == 4);
     if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 {
         return call_row::<
