@@ -38,18 +38,37 @@ fn interval(kind: &Val) -> Option<(f64, f64, bool, bool)> {
 }
 
 /// The join of an interval with an interval or an int32: their hull, a Number bounded by both, `-0` or NaN a member
-/// where either holds one. `None` unless one side is an interval.
-pub(super) fn hull(left: &Val, right: &Val) -> Option<Val> {
+/// where either holds one. A bound that grew past `left`'s moves out as `widen` moves the integers around it (to a
+/// program constant or a wider power, then to an infinity), so a chain of joins ends as an int32 range's does.
+/// `None` unless one side is an interval.
+pub(super) fn hull(left: &Val, right: &Val, widen: kinds::Widen) -> Option<Val> {
     if !matches!(left, Val::Real(..)) && !matches!(right, Val::Real(..)) {
         return None;
     }
     let ((a, b, z, n), (c, d, y, m)) = (interval(left)?, interval(right)?);
-    Some(Val::Real(
-        kinds::total_min(a, c),
-        kinds::total_max(b, d),
-        z || y,
-        n || m,
-    ))
+    let (low, high) = (kinds::total_min(a, c), kinds::total_max(b, d));
+    let integers = |low: f64, high: f64| IntRange {
+        min: low.floor() as i64,
+        max: high.ceil() as i64,
+    };
+    let widened = widen(integers(a, b), integers(low, high));
+    let low = match low < a {
+        true => end(widened.min, f64::NEG_INFINITY).min(low),
+        false => low,
+    };
+    let high = match high > b {
+        true => end(widened.max, f64::INFINITY).max(high),
+        false => high,
+    };
+    Some(Val::Real(low, high, z || y, n || m))
+}
+
+/// A widened integer bound as a Number: an infinity where it reached `i64`'s end.
+fn end(bound: i64, infinity: f64) -> f64 {
+    match bound == i64::MIN || bound == i64::MAX {
+        true => infinity,
+        false => bound as f64,
+    }
 }
 
 /// `state` with each Number side of a comparison jump (`ops::bounded` decides it is one) narrowed to the interval its edge leaves it (`refine`). The
