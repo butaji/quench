@@ -10,7 +10,10 @@
 //!   catalog rows as the census, `catalog::table`) need no lowering of their own. A lowering
 //!   that dispatches on a row's denotation (`JsDenotation::X`, the `js` column) names every
 //!   family that row gives it, and a row of a lane decoder (`staged Flow|Value|Local`) or one
-//!   `staged/allocation.rs` decodes is lowered through its staged operation.
+//!   `staged/allocation.rs` decodes is lowered through its staged operation. A family whose
+//!   every row is a lane view's synthetic record (`traits LANE_RECORD`: the tier prologue and
+//!   the specialized body's entry, the edges from the interpreter into native code) has no
+//!   instruction in any bytecode the validator admits, so no native lowering can meet it.
 //! - `native_refusals`: the refusal sites the lane's call and construction helpers declare in
 //!   `vm/engine_types/lane_instructions.rs` (`miss_reasons!`); each is a case the handler
 //!   resolves and the helper declines.
@@ -119,6 +122,8 @@ struct Facts {
     staged: BTreeMap<String, BTreeSet<String>>,
     /// The staged decoder families the native lowering driver admits.
     lowered_decoders: BTreeSet<String>,
+    /// The families with a row a bytecode may hold (no `LANE_RECORD` trait).
+    in_bytecode: BTreeSet<String>,
 }
 
 impl Facts {
@@ -162,6 +167,9 @@ impl Facts {
                 continue;
             };
             self.classes.insert(row.name.clone(), class.to_owned());
+            if !row.holds(catalog::TRAITS, catalog::LANE_RECORD) {
+                self.in_bytecode.insert(class.to_owned());
+            }
             if let Some(denotation) = row.value(catalog::JS) {
                 self.denotations
                     .entry(denotation.to_owned())
@@ -183,7 +191,13 @@ impl Facts {
         }
     }
 
-    /// The families with no lowering: neither named, nor given by a denotation a lowering names.
+    /// Whether every row of `family` is a lane view's synthetic record.
+    fn lane_only(&self, family: &String) -> bool {
+        !self.in_bytecode.contains(family) && self.classes.values().any(|class| class == family)
+    }
+
+    /// The families with no lowering: neither named, nor given by a denotation a lowering names,
+    /// nor met only as a lane view's synthetic records.
     fn unlowered(&self) -> impl Iterator<Item = &String> {
         let by_denotation: BTreeSet<&String> = self
             .denotated
@@ -202,6 +216,7 @@ impl Facts {
                 !EXEMPT.contains(&family.as_str()) && !family.starts_with(EXEMPT_PREFIX)
             })
             .filter(move |family| !self.named.contains(*family) && !by_denotation.contains(family))
+            .filter(move |family| !self.lane_only(family))
     }
 }
 
@@ -328,4 +343,28 @@ fn path_names(syntax: &syn::File) -> Vec<(String, String)> {
     let mut paths = Paths(Vec::new());
     paths.visit_file(syntax);
     paths.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unlowered(catalog: &str, table: &str) -> Vec<String> {
+        let mut facts = Facts::default();
+        facts.read(CATALOG, &syn::parse_str(catalog).expect("catalog parses"));
+        facts.read(TABLE, &syn::parse_str(table).expect("table parses"));
+        facts.unlowered().cloned().collect()
+    }
+
+    #[test]
+    fn lane_records_need_no_native_form() {
+        let found = unlowered(
+            "enum Class { Entry, Mixed, Plain }",
+            "opcodes!($; Entry => E; class Entry; traits LANE_RECORD, @ R, @ fields(A, B, C),
+             MixedA => E; class Mixed; traits LANE_RECORD, @ R, @ fields(A, B, C),
+             MixedB => E; class Mixed; traits A, @ R, @ fields(A, B, C),
+             Plain => E; class Plain, @ R, @ fields(A, B, C));",
+        );
+        assert_eq!(found, ["Mixed", "Plain"]);
+    }
 }

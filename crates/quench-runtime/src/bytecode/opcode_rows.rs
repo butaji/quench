@@ -366,12 +366,12 @@ opcodes!($;
     // write each value over itself (`compile::class::emit_instance_fields`).
     ConstantFieldsHeld => Effect::READS_HEAP; layout Scalar; meaning Unused; staged Names; step LaneResult; traits ROW_HANDLER, @ Register, @ fields(ResultRegister, Register, CacheSiteIndex),
     WasmSegmentDrop => Effect::WRITES_HEAP; layout Scalar; meaning WasmInstanceSlot; class WasmSegmentDrop; traits WASM_OPCODE MAY_ALLOCATE, @ Register, @ fields(Unused, Unused, Unused),
-    // Synthetic records only: the lane view's prologue records, which no bytecode holds. A frameless activation
+    // Synthetic records only (`LANE_RECORD`): the lane view's prologue records, which no bytecode holds. A frameless activation
     // of a function the JavaScript tier may claim starts at `TierPrologue` (`imm` the function, `a` its parameter
     // count); a specialized body's prologue is `BodyEntry` (`imm` the function, `b` whether it binds `this`).
     // Their staged rows are `Operation::Prologue` and `Operation::BodyEntry` (`staged::prologue`).
-    TierPrologue => CALL_EFFECT; layout Scalar; meaning Unused; class TierPrologue; staged Lane; traits MAY_ALLOCATE, @ Register, @ fields(Unused, Unused, Unused),
-    BodyEntry => CALL_EFFECT; layout Scalar; meaning Unused; class BodyEntry; staged Lane; traits MAY_ALLOCATE, @ Register, @ fields(Unused, Unused, Unused),
+    TierPrologue => CALL_EFFECT; layout Scalar; meaning Unused; class TierPrologue; staged Lane; traits LANE_RECORD MAY_ALLOCATE, @ Register, @ fields(Unused, Unused, Unused),
+    BodyEntry => CALL_EFFECT; layout Scalar; meaning Unused; class BodyEntry; staged Lane; traits LANE_RECORD MAY_ALLOCATE, @ Register, @ fields(Unused, Unused, Unused),
 );
 
 const _: () = {

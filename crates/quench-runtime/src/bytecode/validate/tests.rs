@@ -432,3 +432,18 @@ fn reachable_control_flow_cannot_fall_off_code() {
     ));
     assert!(loop_forever.validate().is_ok());
 }
+
+#[test]
+fn lane_records_are_refused_in_bytecode() {
+    for op in [Op::TierPrologue, Op::BodyEntry] {
+        let entry = program(function(
+            vec![Instr::new(op, 0, 0, 0, 0), Instr::new(Op::Jump, 0, 0, 0, 0)],
+            1,
+            u32::MAX,
+        ));
+        let refusal = entry
+            .validate()
+            .expect_err("a lane record is no instruction");
+        assert!(refusal.contains("lane record"), "{refusal}");
+    }
+}
