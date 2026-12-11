@@ -330,6 +330,14 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
             .map(|heap| unsafe { &*heap }.heap_reads().live_array_records() as u64)
     }
 
+    /// The object records of the same heap, where a direct object's elements live.
+    #[inline(always)]
+    fn indexed_object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
+        // SAFETY: as in `array_records`.
+        self.heap
+            .map(|heap| unsafe { &*heap }.heap_reads().live_object_records() as u64)
+    }
+
     /// The lane keeps no views: a read takes the element of any backing in place.
     #[inline(always)]
     fn reads_any_backing(&self) -> bool {
@@ -354,7 +362,8 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
         let cx = self.element_span?;
         let object = self.read_value(base);
         // SAFETY: the context and its proofs are the running lane's, live for the row.
-        let (values, length) = unsafe { super::super::proof_span(cx.cast(), base, object, writable) }?;
+        let (values, length) =
+            unsafe { super::super::proof_span(cx.cast(), base, object, writable) }?;
         Some(quench_runtime::staged::elements::DenseView {
             values: values.as_ptr() as u64,
             length: length as u64,

@@ -20,9 +20,6 @@ pub(super) enum PrototypeLookupState {
 pub(super) struct ObjectExtras {
     pub(super) head: ObjectExtrasHead<DisplacedInline, super::super::ArrayElements>,
     pub(super) prototype_lookup: PrototypeLookupState,
-    /// What has been recorded about the object's properties beside its shape; bits are set
-    /// once and never cleared (`ElementFacts`).
-    pub(super) element_facts: ElementFacts,
     /// A prototype's subject in its heap's dependency table, which its layout and element
     /// changes retire (`Object::note_prototype_layout_change`).
     pub(super) watch: super::super::dependencies::Watch,
@@ -126,7 +123,10 @@ impl RareExtras {
     pub(super) fn allocated_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
             + self.arguments_map.as_ref().map_or(0, mapping_heap_bytes)
-            + self.sparse.as_ref().map_or(0, |sparse| sparse.allocated_bytes())
+            + self
+                .sparse
+                .as_ref()
+                .map_or(0, |sparse| sparse.allocated_bytes())
             + self.module_bindings.capacity() * std::mem::size_of::<(Atom, ProgramId, u16)>()
             + self.deferred_module.as_ref().map_or(0, |module| {
                 module.name.capacity()

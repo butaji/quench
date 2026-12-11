@@ -104,6 +104,10 @@ const _: () = assert!(
         == cell::NATIVE_OBJECT_EXTRAS_ARENA_START_OFFSET
 );
 const _: () = assert!(
+    L::NATIVE_OBJECT_LAYOUT.extras_element_facts_offset
+        == cell::NATIVE_OBJECT_EXTRAS_ELEMENT_FACTS_OFFSET
+);
+const _: () = assert!(
     L::NATIVE_OBJECT_LAYOUT.extras_inline_values_offset
         == cell::NATIVE_OBJECT_EXTRAS_INLINE_VALUES_OFFSET
 );

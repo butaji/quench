@@ -78,6 +78,7 @@ impl Object {
                 inline_properties: DisplacedInline(inline),
                 arena_start,
                 elements,
+                element_facts: 0,
             },
             ..ObjectExtras::default()
         }));

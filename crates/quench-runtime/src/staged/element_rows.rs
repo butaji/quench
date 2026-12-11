@@ -80,7 +80,8 @@ fn prove_and_keep<S: Stage, F: ElementFrame<S>>(
     miss: S::Miss,
 ) -> Option<DenseView<S::Word>> {
     let records = frame.array_records(stage)?;
-    let view = prove_view(stage, records, base, writable, miss)?;
+    let objects = frame.indexed_object_records(stage);
+    let view = prove_view(stage, records, objects, base, writable, miss)?;
     frame.keep_view(stage, base, writable, view);
     Some(view)
 }
@@ -113,6 +114,7 @@ fn read_any_backing<S: NumericStage, F: ElementFrame<S>>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     let records = frame.array_records(stage)?;
+    let objects = frame.indexed_object_records(stage);
     let Some(index) = frame.index_offset(stage, key, miss) else {
         return read_host(stage, frame, object, key, miss);
     };
@@ -121,7 +123,7 @@ fn read_any_backing<S: NumericStage, F: ElementFrame<S>>(
         miss,
         #[inline(always)]
         |stage, _, absent| {
-            super::elements::any_backing_element(stage, records, object, index, absent)
+            super::elements::any_backing_element(stage, records, objects, object, index, absent)
         },
         #[inline(always)]
         |stage, frame, miss| read_host(stage, frame, object, key, miss),
@@ -413,7 +415,9 @@ fn element_store_call<S: NumericStage, F: ElementFrame<S>>(
         value,
         strict,
     };
-    frame.element_store(stage, store).map_or(Step::Unresolved, Step::Value)
+    frame
+        .element_store(stage, store)
+        .map_or(Step::Unresolved, Step::Value)
 }
 
 /// The element rows of an operation no element row admits: the frame's catch-all arm.
@@ -478,7 +482,7 @@ pub(crate) fn concrete_record_replace(
     value: crate::Value,
 ) -> bool {
     let mut stage = Concrete::new(core::ptr::null());
-    prove_view(&mut stage, records as u64, base.to_bits(), true, ())
+    prove_view(&mut stage, records as u64, None, base.to_bits(), true, ())
         .and_then(|view| replace_present(&mut stage, view, index as u64, value.to_bits(), ()))
         .is_some()
 }

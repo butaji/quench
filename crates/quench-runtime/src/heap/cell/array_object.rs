@@ -190,7 +190,8 @@ impl ArrayObject {
     /// changes no backing, so no array storage proof retires; a prototype's dependents do.
     #[inline(always)]
     pub(crate) fn replace_in_place(&mut self, index: usize, value: Value) -> bool {
-        self.object.replace_element_in_place_where(true, index, value)
+        self.object
+            .replace_element_in_place_where(true, index, value)
     }
 
     /// The first value of the backing this array alone owns, which an array storage proof
@@ -342,12 +343,19 @@ impl Object {
 
     /// `sparse` for a change, made present.
     pub(crate) fn sparse_mut(&mut self) -> &mut crate::heap::SparseElements {
-        self.extras_mut().rare_mut().sparse.get_or_insert_with(Box::default)
+        self.extras_mut()
+            .rare_mut()
+            .sparse
+            .get_or_insert_with(Box::default)
     }
 
     /// Takes the sparse part away, leaving the object none.
     pub(crate) fn take_sparse(&mut self) -> Option<crate::heap::SparseElements> {
-        let sparse = self.extras_mut_existing()?.rare_mut_existing()?.sparse.take()?;
+        let sparse = self
+            .extras_mut_existing()?
+            .rare_mut_existing()?
+            .sparse
+            .take()?;
         Some(*sparse)
     }
 
@@ -360,11 +368,13 @@ impl Object {
         index: usize,
         value: Value,
     ) -> bool {
-        if !self.elements_raw_mut_where(array).replace_in_place(index, value) {
+        if !self
+            .elements_raw_mut_where(array)
+            .replace_in_place(index, value)
+        {
             return false;
         }
         self.note_prototype_elements_change();
         true
     }
 }
-

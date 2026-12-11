@@ -29,7 +29,7 @@
 
 #[cfg(test)]
 use super::ArrayElements;
-use super::{ArrayObject, Heap};
+use super::{Heap, Object};
 use crate::value::Value;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
@@ -179,14 +179,15 @@ impl ArrayStorageProofs {
         self.proves(slot, self.readable[slot], base)
     }
 
-    /// Proves `array`, the record array `base` names, in `register`'s slot.
-    fn prove(&mut self, register: u16, base: Value, array: &mut ArrayObject) {
+    /// Proves the indexed store of `object`, the record `base` names (an array's where `array`),
+    /// in `register`'s slot.
+    fn prove(&mut self, register: u16, base: Value, object: &mut Object, array: bool) {
         let slot = Self::slot(register);
-        let replaces = !array.has_indexed_descriptors()
-            && !array.is_frozen()
-            && array.arguments_map().is_none()
-            && !array.was_used_as_prototype();
-        let double = array.elements().is_double();
+        let replaces = !object.has_indexed_descriptors()
+            && !object.is_frozen()
+            && object.arguments_map().is_none()
+            && !object.was_used_as_prototype();
+        let double = object.elements_where(array).is_double();
         self.declined = self.declined & !(1 << slot) | u8::from(double) << slot;
         self.bases[slot] = MaybeUninit::new(base);
         if double {
@@ -194,7 +195,7 @@ impl ArrayStorageProofs {
             self.writable[slot] = 0;
             return;
         }
-        let (values, length, writable) = Self::wide_span(array, replaces);
+        let (values, length, writable) = Self::wide_span(object, array, replaces);
         self.readable[slot] = length;
         self.writable[slot] = writable;
         self.values[slot] = MaybeUninit::new(values);
@@ -202,19 +203,24 @@ impl ArrayStorageProofs {
 
     /// A wide backing's span as `prove` proves it: its first element, the elements a read reaches,
     /// and those a store replaces in place where `replaces` and the backing is the array's own.
-    fn wide_span(array: &mut ArrayObject, replaces: bool) -> (NonNull<Value>, usize, usize) {
+    fn wide_span(
+        object: &mut Object,
+        array: bool,
+        replaces: bool,
+    ) -> (NonNull<Value>, usize, usize) {
         // A bound below 2^31 lets an int32 key reach `element` and `replace` as its u32 bits
         // (`ElementFrame::index_offset`): a negative key lands at or above 2^31, past
         // every bound, so the bounds test is also the sign test. No dense backing is that long.
         // A narrow backing proves no index (`ArrayElements::is_narrow`): reads take the long way.
-        let length = if array.elements().is_encoded() {
+        let length = if object.elements_where(array).is_encoded() {
             0
         } else {
-            array.elements().len().min(i32::MAX as usize)
+            object.elements_where(array).len().min(i32::MAX as usize)
         };
-        let (values, writable) = match array.unique_values().filter(|_| replaces) {
+        let unique = object.elements_raw_mut_where(array).unique_values();
+        let (values, writable) = match unique.filter(|_| replaces) {
             Some(values) => (values, length),
-            None => match array.elements().wide_values() {
+            None => match object.elements_where(array).wide_values() {
                 // SAFETY: a slice's pointer is never null.
                 Some(wide) => (
                     unsafe { NonNull::new_unchecked(wide.as_ptr().cast_mut()) },
@@ -235,29 +241,43 @@ impl ArrayStorageProofs {
 }
 
 impl Heap {
-    /// Whether a store of `stored` into the record array `base` names logs nothing in the write
-    /// barrier, as `record_array_store_mut_unlogged` admits it: the gate of a proved heap-value
-    /// replacement (`ElementFrame::array_store_gate`).
+    /// Whether a store of `stored` into the indexed store of the record array or record object
+    /// `base` logs nothing in the write barrier, as `record_array_store_mut_unlogged` admits it:
+    /// the gate of a proved heap-value replacement (`ElementFrame::array_store_gate`).
     #[inline(always)]
     pub fn array_store_unlogged(&self, base: Value, stored: Value) -> bool {
-        base.direct_array_index()
-            .is_some_and(|record_id| !self.array_records.store_logs(record_id, stored))
+        if let Some(record_id) = base.direct_array_index() {
+            return !self.array_records.store_logs(record_id, stored);
+        }
+        base.direct_object_index()
+            .is_some_and(|record_id| !self.object_records.store_logs(record_id, stored))
     }
 
     /// Proves the storage of `base` in `register`'s slot of `proofs` when `base` names a
     /// record array; `false` for any other value.
-    /// Widens the narrow backing of the record array `base` (`ArrayObject::widen_elements`),
-    /// as a loop entry that reads it in place needs; any other value is left as it is.
+    /// Widens the encoded backing of the indexed store of the record array or record object
+    /// `base` (`ArrayElements::widen`), as a loop entry that reads it in place needs; any other
+    /// value is left as it is.
     pub fn widen_array_elements(&mut self, base: Value) {
-        let Some(record_id) = base.direct_array_index() else {
-            return;
-        };
-        // SAFETY: direct-array Values name live records; `&mut self` is exclusive; widening
-        // writes no reference into the record, so no barrier applies.
-        let array = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
-        if array.elements().is_encoded() {
+        // SAFETY: direct-array and direct-object Values name live records; `&mut self` is
+        // exclusive; widening writes no reference into the record, so no barrier applies.
+        let (object, array): (&mut Object, bool) =
+            if let Some(record_id) = base.direct_array_index() {
+                (
+                    unsafe { self.array_records.get_live_mut_unbarriered(record_id) },
+                    true,
+                )
+            } else if let Some(record_id) = base.direct_object_index() {
+                (
+                    unsafe { self.object_records.get_live_mut_unbarriered(record_id) },
+                    false,
+                )
+            } else {
+                return;
+            };
+        if object.elements_where(array).is_encoded() {
             retire_array_storage_proofs();
-            array.widen_elements();
+            object.elements_raw_mut_where(array).widen();
         }
     }
 
@@ -267,25 +287,37 @@ impl Heap {
         register: u16,
         base: Value,
     ) -> bool {
-        let Some(record_id) = base.direct_array_index() else {
-            return false;
-        };
-        // SAFETY: direct-array Values name live records; `&mut self` is exclusive; proving
-        // writes nothing into the record, so no barrier applies.
-        let array = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
-        // A proof's reads read `Value` words, which a double backing's are not: such an array keeps
+        // SAFETY: direct-array and direct-object Values name live records; `&mut self` is
+        // exclusive; proving writes nothing into the record, so no barrier applies.
+        let (object, array): (&mut Object, bool) =
+            if let Some(record_id) = base.direct_array_index() {
+                (
+                    unsafe { self.array_records.get_live_mut_unbarriered(record_id) },
+                    true,
+                )
+            } else if let Some(record_id) = base.direct_object_index() {
+                let object = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
+                // An object without elements has no store to prove (its extras hold its backing).
+                if object.elements_where(false).is_empty() {
+                    return false;
+                }
+                (object, false)
+            } else {
+                return false;
+            };
+        // A proof's reads read `Value` words, which a double backing's are not: such a store keeps
         // its kind, settled as declined (`ArrayStorageProofs::declines`), and takes the element rows'
         // own check, which decodes it. Widening it would lose the kind for good (`KEEP_WIDE`). Any
-        // other array a lane proves is hot: its reads take the proof's wide values.
-        if !array.elements().is_double() {
-            array.widen_elements();
+        // other store a lane proves is hot: its reads take the proof's wide values.
+        if object.elements_where(array).is_encoded() && !object.elements_where(array).is_double() {
+            object.elements_raw_mut_where(array).widen();
         }
         let armed: *mut ArrayStorageProofs = proofs;
         if ARMED_PROOFS.get() != armed {
             retire_array_storage_proofs();
             ARMED_PROOFS.set(armed);
         }
-        proofs.prove(register, base, array);
+        proofs.prove(register, base, object, array);
         true
     }
 }

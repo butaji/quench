@@ -134,6 +134,7 @@ pub(super) use object_record::NATIVE_FUNCTION_RECORD_SIZE;
 pub(super) use object_record::NATIVE_OBJECT_ARRAY_MASK;
 pub(super) use object_record::NATIVE_OBJECT_AUXILIARY_OFFSET;
 pub(super) use object_record::NATIVE_OBJECT_EXTRAS_ARENA_START_OFFSET;
+pub(super) use object_record::NATIVE_OBJECT_EXTRAS_ELEMENT_FACTS_OFFSET;
 pub(super) use object_record::NATIVE_OBJECT_EXTRAS_FORM;
 pub(super) use object_record::NATIVE_OBJECT_EXTRAS_INLINE_VALUES_OFFSET;
 pub(super) use object_record::NATIVE_OBJECT_EXTRAS_TAG;

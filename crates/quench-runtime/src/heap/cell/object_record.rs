@@ -171,6 +171,13 @@ pub(in crate::heap) const NATIVE_OBJECT_EXTRAS_ARENA_START_OFFSET: usize = std::
     head
 ) + std::mem::offset_of!(ObjectExtrasHead<DisplacedInline, super::super::ArrayElements>, arena_start);
 
+pub(in crate::heap) const NATIVE_OBJECT_EXTRAS_ELEMENT_FACTS_OFFSET: usize =
+    std::mem::offset_of!(ObjectExtras, head)
+        + std::mem::offset_of!(
+            ObjectExtrasHead<DisplacedInline, super::super::ArrayElements>,
+            element_facts
+        );
+
 pub(in crate::heap) const NATIVE_OBJECT_EXTRAS_INLINE_VALUES_OFFSET: usize = std::mem::offset_of!(
     ObjectExtras,
     head
