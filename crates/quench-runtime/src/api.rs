@@ -120,9 +120,16 @@ impl<H: Host> Runtime<H> {
         }
     }
 
-    /// A runtime whose host owns all language builtins and globals (`BuiltinTable::NONE`).
+    /// A runtime whose host owns all language builtins and globals (`BuiltinTable::NONE`): a
+    /// language front-end's. Its engine is `new`'s, every tier and lane row installed by the
+    /// runtime, so a front-end chooses none of them.
     pub fn new_bare(host: H) -> Self {
-        Self::new_static_with_builtins(host, &crate::BuiltinTable::NONE)
+        let mut vm = Vm::new(host);
+        vm.builtins = &crate::BuiltinTable::NONE;
+        Self {
+            vm,
+            host: std::marker::PhantomData,
+        }
     }
     /// A runtime only ever restored from one saved at rest (`restore_native_at_rest` of a
     /// `snapshot_at_rest`): it never installs its host.
