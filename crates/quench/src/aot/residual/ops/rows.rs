@@ -6,10 +6,10 @@
 use super::super::kind_slots::{kind_of, operand_slot};
 use super::super::kinds::Val;
 use quench_runtime::bytecode::{Operand, Register};
+use quench_runtime::staged::NumberOperation;
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_stage::Abstract;
-use quench_runtime::staged::numeric::{BitwiseOperation, Domain, UnaryOperation};
-use quench_runtime::staged::{NumberOperation, Operation, step};
+use quench_runtime::staged::numeric::{BitwiseOperation, Domain, UnaryOperation, kind, step_of};
 use quench_runtime::vm::operations::{NumberBitwise, NumberUnary};
 
 /// Where the row reads its operands and writes its result.
@@ -25,7 +25,7 @@ fn row_kind(operation: NumberOperation, operands: [Slot; 2]) -> Option<Val> {
     frame.slots[usize::from(LEFT)] = operands[0];
     frame.slots[usize::from(RIGHT)] = operands[1];
     let mut stage = Abstract::default();
-    step(&mut stage, &mut frame, Operation::Number(operation));
+    step_of::<{ kind::ANY }, _, _>(&mut stage, &mut frame, operation);
     match stage.missed() {
         true => None,
         false => kind_of(frame.slots[usize::from(RESULT)]),
