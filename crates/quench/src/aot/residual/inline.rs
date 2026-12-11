@@ -7,7 +7,7 @@
 use super::kinds::{Analysis, Val};
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{
-    FieldBase, FieldLookup, ImmediateLayout, ResidualProgram, Traits, WideInstruction,
+    ControlFlowLayout, FieldBase, FieldLookup, ImmediateLayout, ResidualProgram, Traits, WideInstruction,
 };
 use quench_runtime::staged::Operation;
 use quench_runtime::staged::meaning;
@@ -28,8 +28,10 @@ pub(super) struct CalleeFacts {
     unfolds: BitSet,
     /// Whether the body reads `this`, which the call's receiver must then be an object for.
     reads_this: BitSet,
-    /// Whether the body loops: its work outweighs its call, so unfolding it only grows the caller.
-    loops: BitSet,
+    /// The body's loops as `(head, latch)` (`loop_access::loops`).
+    loops: Vec<Vec<(usize, usize)>>,
+    /// Whether some loop of the body calls: across a call only the callee-saved registers keep values.
+    calls_in_loop: BitSet,
 }
 
 /// A call as the decision reads it: the closure it names (the one callee it can run) and whether its receiver is an
@@ -37,6 +39,8 @@ pub(super) struct CalleeFacts {
 pub(super) struct SiteFact {
     pub(super) callee: u32,
     pub(super) receiver_is_pointer: bool,
+    /// The caller and the call's pc in it.
+    pub(super) at: (u32, usize),
 }
 
 impl CalleeFacts {
@@ -56,34 +60,54 @@ impl CalleeFacts {
                 function != analysis.entry as usize && unfolds(code(function))
             }),
             reads_this: BitSet::from_fn(count, |function| reads_this(code(function))),
-            loops: BitSet::from_fn(count, |function| {
-                !super::loop_access::loops(code(function)).is_empty()
-            }),
+            loops: (0..count).map(|function| super::loop_access::loops(code(function))).collect(),
+            calls_in_loop: BitSet::from_fn(count, |function| calls_in_loop(code(function))),
         }
     }
 }
 
 /// Whether a call at a site unfolds into its caller: a callee it proves is one closure, which unfolds, catches nothing,
-/// is on no cycle, loops nowhere, is short enough, and reads `this` only of an object receiver.
+/// is on no cycle, is short enough, and reads `this` only of an object receiver. Unfolding saves one call per run of
+/// the site and adds the caller's live values to the callee's loops. A looping callee unfolds where that pays: the
+/// site runs per iteration of a loop of the caller, so the saved call is per iteration too, and the callee's loops call
+/// nothing, so the caller's values need no callee-saved register there (with a call in the loop, each value past the
+/// few callee-saved registers spills and reloads per iteration: richards' scheduler loop +652k Ir unfolded).
 pub(super) fn inlines(facts: &CalleeFacts, site: &SiteFact) -> bool {
     let callee = site.callee as usize;
     facts.unfolds.contains(callee)
         && facts.handlers_empty.contains(callee)
         && !facts.recursive.contains(callee)
-        && !facts.loops.contains(callee)
+        && (facts.loops[callee].is_empty()
+            || !facts.calls_in_loop.contains(callee) && in_loop(&facts.loops[site.at.0 as usize], site.at.1))
         && facts.code_len[callee] <= INLINE_MAX_BYTECODES
         && (!facts.reads_this.contains(callee) || site.receiver_is_pointer)
 }
 
+/// Whether a loop of `code` calls.
+fn calls_in_loop(code: &[WideInstruction]) -> bool {
+    super::loop_access::loops(code).iter().any(|&(head, latch)| {
+        code[head..=latch]
+            .iter()
+            .any(|instruction| instruction.op().control_flow_layout() == ControlFlowLayout::Call)
+    })
+}
+
+/// Whether `pc` lies within one of `loops`.
+fn in_loop(loops: &[(usize, usize)], pc: usize) -> bool {
+    loops.iter().any(|&(head, latch)| (head..=latch).contains(&pc))
+}
+
 /// The closure `instruction` calls where its state names one closure (`Val::Closure`), a call the decision can see.
 pub(super) fn closure_callee(instruction: WideInstruction, state: &[Val]) -> Option<u32> {
-    if !meaning::is_call(instruction) {
-        return None;
-    }
-    match state.get(usize::from(instruction.register_b()))? {
+    match state.get(usize::from(callee_register(instruction)?))? {
         Val::Closure(callee) => Some(*callee),
         _ => None,
     }
+}
+
+/// The register a call names its callee by; `None` for any other instruction.
+pub(super) fn callee_register(instruction: WideInstruction) -> Option<quench_runtime::bytecode::Register> {
+    meaning::is_call(instruction).then(|| instruction.register_b())
 }
 
 /// The static call graph of `analysis`: each function's callees among the reached calls that name one closure.
