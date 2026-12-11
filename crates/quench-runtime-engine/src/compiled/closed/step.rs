@@ -3,6 +3,9 @@
 use super::frame::ClosedFrame;
 use super::*;
 use quench_runtime::bytecode::Decoder;
+use quench_runtime::staged::abstract_stage::Abstract;
+use quench_runtime::staged::guided::{Guided, GuidedFrame, GuidedWord};
+use std::cell::RefCell;
 
 /// What a register or flow step did: defined its registers, ended in control the caller realizes, or
 /// decoded a call site the caller realizes (its callee is a closed function or host edge of its facts).
@@ -48,7 +51,7 @@ fn run_row(
     plans: ClosedPlans,
     miss: (ir::Block, usize),
     context: DecodeContext<'_>,
-    operation: staged::Operation<ir::Value, EmitProof>,
+    operation: staged::Operation<GuidedWord<Emit<'_, '_>>, EmitProof>,
 ) -> Result<(staged::Step<ir::Value, Flow>, Option<staged::Invocation>), Residue> {
     let mut stage = Emit {
         builder: &mut *builder,
@@ -56,6 +59,10 @@ fn run_row(
         gate: None,
         payload: None,
     };
+    let slots = (0..homes.register_count())
+        .filter_map(|index| Register::try_from(index).ok())
+        .map(|register| homes.slot(register))
+        .collect();
     let mut frame = ClosedFrame {
         homes,
         miss: miss.0,
@@ -64,7 +71,19 @@ fn run_row(
         called: None,
         context,
     };
-    let step = staged::step(&mut stage, &mut frame, operation);
+    let facts = RefCell::new(Abstract::default());
+    let mut guided = GuidedFrame {
+        inner: &mut frame,
+        slots,
+    };
+    let step = Guided::run(&mut stage, &facts, |stage| {
+        staged::step(stage, &mut guided, operation)
+    });
+    let step = match step {
+        staged::Step::Value((word, _)) => staged::Step::Value(word),
+        staged::Step::Control(flow) => staged::Step::Control(flow),
+        staged::Step::Unresolved => staged::Step::Unresolved,
+    };
     let called = frame.called;
     if frame.residue || has_predecessor(builder, miss) {
         return Err(Residue);
@@ -113,23 +132,23 @@ fn access_admitted(plans: ClosedPlans, decoder: Decoder) -> bool {
 
 /// The operation an admitted instruction decodes to under the plans' facts: a literal and a name read decode under
 /// their proofs (`EmitProof`), any other under the decode context.
-fn decoded_operation(
+fn decoded_operation<W>(
     plans: ClosedPlans,
     instruction: WideInstruction,
     context: DecodeContext<'_>,
-) -> Option<staged::Operation<ir::Value, EmitProof>> {
+) -> Option<staged::Operation<W, EmitProof>> {
     let decoded = match instruction.op().staged() {
         // A literal decodes under its allocation's proof, whose miss is the frame's.
-        Some(Decoder::Literal) => staged::Operation::<ir::Value, EmitProof>::decode_literal(
+        Some(Decoder::Literal) => staged::Operation::<W, EmitProof>::decode_literal(
             instruction,
             EmitProof::Allocation,
         ),
         // A name read decodes under its binding's proof: a name the caller proved unbound (`ClosedPlans::unbound`).
-        Some(Decoder::Proved) => staged::Operation::<ir::Value, EmitProof>::decode_load_name(
+        Some(Decoder::Proved) => staged::Operation::<W, EmitProof>::decode_load_name(
             instruction,
             EmitProof::GlobalRead,
         ),
-        _ => staged::Operation::<ir::Value, EmitProof>::decode(instruction, context),
+        _ => staged::Operation::<W, EmitProof>::decode(instruction, context),
     };
     decoded.map(|operation| {
         operation

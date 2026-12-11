@@ -14,6 +14,8 @@ use std::rc::Rc;
 
 #[path = "abstract_frame/edges.rs"]
 mod edges;
+#[path = "abstract_frame/slots.rs"]
+mod slots;
 pub use edges::{Compared, NOTHING_COMPARED, TableEntries};
 
 /// A register: its word and the type the rows proved of its value.

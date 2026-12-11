@@ -13,6 +13,8 @@ use crate::compiled::object_slots::Emit;
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
 use quench_runtime::staged::DecodeContext;
+use quench_runtime::staged::abstract_frame::Slot;
+use quench_runtime::typed_ir::{IntRange, Reals, Type};
 use quench_runtime::staged::NumericStage as _;
 use quench_runtime::staged::{
     self as staged, Float64, Int32, IntFact, NumberFact, NumberOperation,
@@ -86,6 +88,13 @@ pub trait Homes {
         destination: Register,
         source: Register,
     ) -> Option<ir::Value>;
+    /// How many registers the function has.
+    fn register_count(&self) -> usize;
+    /// What the facts know of `register` before the step, as the product stage's facts half reads it
+    /// (`staged::guided::GuidedFrame`): by default what its representation and proven type name.
+    fn slot(&self, register: Register) -> Slot {
+        rep_slot(self.fact(register), self.proven_type(register))
+    }
     /// The function's `this`, an object's address, where it has one (a Static fact: no bound test).
     fn this(&mut self, _builder: &mut FunctionBuilder<'_>) -> Option<ir::Value> {
         None
@@ -125,6 +134,16 @@ pub trait Homes {
     fn grow(&mut self, builder: &mut FunctionBuilder<'_>, grow: ElementGrow, word: ir::Value);
     /// The values word of the growing array in `register`, read where the store writes (after any `grow`).
     fn grown_values(&mut self, builder: &mut FunctionBuilder<'_>, register: Register) -> ir::Value;
+}
+
+/// The slot a register of representation `rep` and proven type `proven` has: any int32, any Number,
+/// or a word of that type.
+pub fn rep_slot(rep: Rep, proven: Option<Type>) -> Slot {
+    match rep {
+        Rep::Int32 => Slot::of_ints(IntRange::FULL),
+        Rep::Float64 => Slot::of_reals(Reals::ANY),
+        _ => Slot::of_type(proven.unwrap_or(Type::ANY)),
+    }
 }
 
 /// A guard a row emitted on a Static fact: the projection leaves residue.

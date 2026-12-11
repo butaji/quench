@@ -7,6 +7,8 @@ use super::heap::{GROWN_LENGTH, GROWN_VALUES};
 use super::kinds::{self, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
 use super::lower::{Key, Variables};
 use super::ops;
+use super::slots;
+use quench_runtime::staged::abstract_frame::Slot;
 use quench_layers::engine::closed::{self, Flow, Homes, Rep, Stepped};
 use quench_layers::engine::closed_code::{
     self as code,
@@ -315,6 +317,19 @@ impl Homes for Registers<'_> {
         self.before
             .get(usize::from(register))
             .map_or(Rep::Static, |kind| self.fact_of(kind))
+    }
+    fn register_count(&self) -> usize {
+        self.before.len()
+    }
+    /// A register read as its own kind (not converted, not a record) has the slot its kind proves.
+    fn slot(&self, register: Register) -> Slot {
+        let index = usize::from(register);
+        let substituted = self.record.is_some_and(|(at, _)| at == index)
+            || self.converted.is_some_and(|(at, ..)| at == index);
+        let rep = self.fact(register);
+        let kind = self.before.get(index).filter(|_| !substituted);
+        kind.and_then(|kind| slots::slot_of(kind, rep))
+            .unwrap_or_else(|| closed::rep_slot(rep, self.proven_type(register)))
     }
     /// A non-null object's address (an instance, an error record) is a direct object's; a text or concatenation
     /// the build holds whole is a string. A union of classes is direct objects, which a nullable one reads as
