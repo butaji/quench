@@ -275,7 +275,6 @@ fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &Bo
         records: placed.records,
         frames: rows.frames,
         stable: distinct(stable.chain(sites.callees.held_facts())),
-        atoms: held_atoms(&rows.decoded),
         holders: body_holders(layout, &rows.decoded),
         chains: held_chains(&rows.decoded),
         instanceofs: held_instanceofs(&rows.decoded),

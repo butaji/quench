@@ -230,13 +230,7 @@ unsafe fn set_field(
             None => unsafe { super::fixed_this_in_lane(cx, r) },
         };
         if object.is_some_and(|object| {
-            vm.cached_field_store_hit(
-                p,
-                object,
-                instruction.atom_index(),
-                r.get(value),
-                instruction.cache_site_index(),
-            )
+            vm.cached_field_store_hit(p, object, r.get(value), instruction.cache_site_index())
         }) {
             LANE_CALL_COMPLETED
         } else {

@@ -80,12 +80,4 @@ impl Vm {
             }
         }
     }
-    pub(in crate::vm) fn invalidate_method_caches_for_key(&mut self, key: PropertyKey) {
-        match key {
-            PropertyKey::String(atom) | PropertyKey::Private(_, atom) => {
-                self.invalidate_method_caches_for_atom(atom);
-            }
-            PropertyKey::Symbol(_) => {}
-        }
-    }
 }

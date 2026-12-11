@@ -3,8 +3,8 @@
 use super::*;
 
 impl Vm {
-    /// `set_field_cached` past the inline own-data store hits. `store_owed` is false when those
-    /// own-store probes already missed, so only the add half of the cache can still hit.
+    /// `set_field_cached` past the inline own-data store hits, so only the add half of the cache
+    /// can still hit.
     #[inline(never)]
     pub(super) fn set_field_polymorphic(
         &mut self,
@@ -14,10 +14,9 @@ impl Vm {
         value: Value,
         site: u16,
         strict: bool,
-        store_owed: bool,
     ) -> Result<(), JsError> {
         // Only an ordinary object reaches the shape cache: a nullish base falls through to the uncached path's TypeError.
-        if self.set_field_cache_hit(p, object, atom, value, site, store_owed) {
+        if self.set_field_cache_hit(p, object, atom, value, site) {
             return Ok(());
         }
         if self.is_typed_array_element(object, atom) {
@@ -129,7 +128,7 @@ impl Vm {
             } else {
                 None
             };
-        if shape != u32::MAX && self.try_cached_field_store(object, atom, shape, value, site) {
+        if shape != u32::MAX && self.try_cached_field_store(object, shape, value, site) {
             return Ok(());
         }
         self.set_property(object, atom, value)?;
@@ -238,14 +237,11 @@ impl Vm {
             .direct_object_index()
             .filter(|&id| self.heap.object_record_by_id(id).exact_shape() == shape)
         else {
-            self.apply_cached_field_add(object, atom, shape, target_shape, slot, value);
+            self.apply_cached_field_add(object, shape, target_shape, slot, value);
             return true;
         };
         debug_assert_eq!(slot as usize, self.shapes[shape as usize].storage_len());
         self.add_by_transition(object, record_id, transition, value);
-        if self.method_caches_may_name(atom) {
-            self.invalidate_method_caches_for_prototype_add(object, atom);
-        }
         true
     }
 
@@ -297,7 +293,6 @@ impl Vm {
     pub(super) fn apply_cached_field_add(
         &mut self,
         object: Value,
-        atom: Atom,
         shape: u32,
         target_shape: u32,
         slot: u16,
@@ -306,8 +301,5 @@ impl Vm {
         debug_assert_eq!(slot as usize, self.shapes[shape as usize].storage_len());
         self.heap
             .record_property_add_at(object, usize::from(slot), value, target_shape);
-        if self.method_caches_may_name(atom) {
-            self.invalidate_method_caches_for_prototype_add(object, atom);
-        }
     }
 }

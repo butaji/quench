@@ -150,7 +150,6 @@ impl GlobalFrame<Concrete> for Places {
         &mut self,
         stage: &mut Concrete,
         _source: Register,
-        _atom: u32,
         _site: u16,
         value: u64,
         _initialize: bool,

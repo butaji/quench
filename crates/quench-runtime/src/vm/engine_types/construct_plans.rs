@@ -245,8 +245,6 @@ pub struct InheritedConstant {
 /// The whole-program assumptions an eager image folded, replayed when it loads.
 pub struct FrozenAssumptions {
     pub invalidation: crate::code_dependencies::Invalidation,
-    /// Method atoms the code holds unnamed (`StableFacts::atoms`).
-    pub atoms: Box<[crate::bytecode::Atom]>,
     /// Whole-program globals the code folds (its read-site guards verify them).
     pub globals: Box<[crate::bytecode::Atom]>,
     /// Whole-program prototype values the code folds.
@@ -357,7 +355,6 @@ impl Clone for FrozenAssumptions {
     fn clone(&self) -> Self {
         Self {
             invalidation: self.invalidation.clone(),
-            atoms: self.atoms.clone(),
             globals: self.globals.clone(),
             fields: self.fields.clone(),
             watch: self.watch.clone(),

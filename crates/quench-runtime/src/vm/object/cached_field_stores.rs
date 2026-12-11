@@ -13,32 +13,27 @@ impl Vm {
         site: u16,
         strict: bool,
     ) -> Result<(), JsError> {
-        // A method cache naming `atom` declines the own-store probes before running them, so
-        // only then is the store half still owed to the polymorphic path.
-        let store_owed = self.method_caches_may_name(atom);
-        if !store_owed && self.cached_own_store_hit(p, object, value, site) {
+        if self.cached_own_store_hit(p, object, value, site) {
             return Ok(());
         }
-        self.set_field_polymorphic(p, object, atom, value, site, strict, store_owed)
+        self.set_field_polymorphic(p, object, atom, value, site, strict)
     }
 
-    /// Stores `value` when it is an own-data store hit that no method cache can observe,
-    /// which writes the cached slot in place and neither allocates nor throws. Adds,
-    /// method-observable stores and misses return false for `set_field_polymorphic`.
+    /// Stores `value` when it is an own-data store hit, which writes the cached slot in place
+    /// and neither allocates nor throws. Adds and misses return false for `set_field_polymorphic`.
     #[inline(always)]
     pub fn cached_field_store_hit(
         &mut self,
         p: &ResidualProgram,
         object: Value,
-        atom: Atom,
         value: Value,
         site: u16,
     ) -> bool {
-        !self.method_caches_may_name(atom) && self.cached_own_store_hit(p, object, value, site)
+        self.cached_own_store_hit(p, object, value, site)
     }
 
-    /// The own-store probes of `cached_field_store_hit` past its method-cache guard: the
-    /// site's primary entry, then its megamorphic own slot, inline or hashed.
+    /// The own-store probes of `cached_field_store_hit`: the site's primary entry, then its
+    /// megamorphic own slot, inline or hashed.
     #[inline(always)]
     pub(super) fn cached_own_store_hit(
         &mut self,
@@ -143,10 +138,7 @@ impl Vm {
         atom: Atom,
         site: u16,
     ) -> Option<usize> {
-        if !(self.specialized && p.specialized)
-            || !self.field_cache_atom_eligible(atom)
-            || self.method_caches_may_name(atom)
-        {
+        if !(self.specialized && p.specialized) || !self.field_cache_atom_eligible(atom) {
             return None;
         }
         let data = self.heap.object(object)?;
@@ -188,7 +180,7 @@ impl Vm {
         value: Value,
         site: u16,
     ) -> bool {
-        self.cached_field_store_hit(p, object, atom, value, site)
+        self.cached_field_store_hit(p, object, value, site)
             || self.cached_field_add_hit(p, object, atom, value, site)
     }
 

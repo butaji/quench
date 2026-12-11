@@ -142,7 +142,7 @@ pub(crate) struct LoopCompile<'a> {
         GlobalTable,
     ) -> quench_runtime::vm::global_facts::GlobalReads,
     widened: &'a [usize],
-    stores: Option<&'a quench_runtime::vm::method_cache::AtomBits>,
+    stores: bool,
     calls: RegionCalls,
     base: bool,
     online: Option<OsrOnline>,
@@ -165,7 +165,7 @@ pub(crate) fn start_osr_region(
     ) -> quench_runtime::vm::global_facts::GlobalReads,
     widened_stores: (
         &[usize],
-        Option<&quench_runtime::vm::method_cache::AtomBits>,
+        bool,
     ),
     calls: RegionCalls,
     base: bool,
@@ -201,7 +201,7 @@ pub(crate) type RegionStart = fn(
     &mut dyn FnMut(&lane_unit::Unit, GlobalTable) -> quench_runtime::vm::global_facts::GlobalReads,
     (
         &[usize],
-        Option<&quench_runtime::vm::method_cache::AtomBits>,
+        bool,
     ),
     RegionCalls,
     bool,
@@ -223,7 +223,7 @@ pub(crate) fn compile_osr_region(
     ) -> quench_runtime::vm::global_facts::GlobalReads,
     (widened, stores): (
         &[usize],
-        Option<&quench_runtime::vm::method_cache::AtomBits>,
+        bool,
     ),
     calls: RegionCalls,
     base: bool,
@@ -263,7 +263,7 @@ pub(crate) fn start_osr_region_compiled(
     ) -> quench_runtime::vm::global_facts::GlobalReads,
     (widened, stores): (
         &[usize],
-        Option<&quench_runtime::vm::method_cache::AtomBits>,
+        bool,
     ),
     calls: RegionCalls,
     base: bool,

@@ -150,7 +150,7 @@ impl Site {
     fn position(&self, register: Register) -> Option<usize> {
         let argument = (register >= self.first && register - self.first < self.count)
             .then(|| usize::from(register - self.first) + 1);
-        argument.or((self.receiver == Some(register)).then_some(THIS))
+        argument.or_else(|| (self.receiver == Some(register)).then_some(THIS))
     }
 }
 

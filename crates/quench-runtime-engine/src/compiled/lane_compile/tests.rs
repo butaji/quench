@@ -58,11 +58,10 @@ fn lane_dependencies_retire_at_holder_departures_only() {
             callees: Vec::new(),
         };
         let code: Rc<dyn DependentCode> = Rc::new(PublishedCode::new(()));
-        let mut readers = quench_runtime::code_dependencies::CodeReaders::default();
         assert!(dependencies.subscribe(
             &Default::default(),
             &code,
-            &mut quench_runtime::vm::tier_queries::FactWatch::of(&mut heap, &mut readers)
+            &mut quench_runtime::vm::tier_queries::FactWatch::of(&mut heap)
         ));
         heap.set_object_shape(object, 2);
         assert_eq!(code.is_published(), !retires, "holder={holder}");
@@ -84,11 +83,10 @@ fn subscribed(
         chains: Box::new([chain]),
         ..Default::default()
     };
-    let mut readers = quench_runtime::code_dependencies::CodeReaders::default();
     assert!(LaneDependencies::default().subscribe(
         &stable,
         &reader,
-        &mut quench_runtime::vm::tier_queries::FactWatch::of(heap, &mut readers)
+        &mut quench_runtime::vm::tier_queries::FactWatch::of(heap)
     ));
     code
 }

@@ -400,11 +400,10 @@ impl Vm {
 }
 
 /// The fact subscriptions a compiled unit takes when it publishes (`Vm::fact_watch`): the heap's reader
-/// tables and the method atoms' readers, and nothing else of the heap. A tier subscribes its code through
+/// tables, and nothing else of the heap. A tier subscribes its code through
 /// these methods; each fact it names retires the code when a tracked mutation changes it.
 pub struct FactWatch<'a> {
     heap: &'a mut Heap,
-    readers: &'a mut crate::code_dependencies::CodeReaders,
 }
 
 impl Vm {
@@ -414,7 +413,6 @@ impl Vm {
         (
             FactWatch {
                 heap: &mut self.heap,
-                readers: self.method.cache_atoms.readers(),
             },
             &self.programs,
         )
@@ -445,11 +443,6 @@ impl<'a> FactWatch<'a> {
     ) -> bool {
         self.heap.subscribe_prototype_chain(chain, code)
     }
-    /// Retires `code` when a method cache names `atom` (`CodeReaders::subscribe`).
-    #[inline(always)]
-    pub fn subscribe_atom(&mut self, atom: u32, code: &Rc<dyn DependentCode>) -> bool {
-        self.readers.subscribe(atom, code)
-    }
     /// Keeps the heap identities `code` embeds alive until it retires (`PublishedCode::hold_roots`).
     #[inline(always)]
     pub fn hold_roots<T: 'static>(
@@ -459,15 +452,12 @@ impl<'a> FactWatch<'a> {
     ) {
         code.hold_roots(roots, self.heap)
     }
-    /// A watch over `heap` and `readers`, for the runtime's own publications.
+    /// A watch over `heap`, for the runtime's own publications.
     #[inline(always)]
     #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn of(
-        heap: &'a mut Heap,
-        readers: &'a mut crate::code_dependencies::CodeReaders,
-    ) -> Self {
-        Self { heap, readers }
+    pub(crate) fn of(heap: &'a mut Heap) -> Self {
+        Self { heap }
     }
 }
 

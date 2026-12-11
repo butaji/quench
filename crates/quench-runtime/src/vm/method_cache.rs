@@ -1,10 +1,7 @@
 use super::*;
-mod atoms;
 mod retain;
 mod table;
-#[allow(unused_imports)]
-pub use atoms::{AtomBits, MethodCacheAtoms};
-use retain::{retain_entries, retain_other_atom, retain_unshadowed_entries};
+use retain::retain_entries;
 #[quench_macros::test_visible]
 pub(super) use table::MethodCacheTable;
 
@@ -31,31 +28,6 @@ impl Vm {
     pub(super) fn clear_method_caches(&mut self, _reason: usize) {
         self.method.caches.clear_all();
         self.method.megamorphic.clear();
-        self.method.cache_atoms.clear();
-        self.method.cache_sites.clear();
-    }
-
-    /// Whether any method cache may name `atom`; `false` proves that none does.
-    #[inline(always)]
-    pub fn method_caches_may_name(&self, atom: Atom) -> bool {
-        self.method.cache_atoms.contains(atom)
-    }
-
-    #[quench_macros::test_visible]
-    pub(super) fn invalidate_method_caches_for_atom(&mut self, atom: Atom) {
-        // Only the sites that recorded the atom can hold it: no scan of every site.
-        if let Some(sites) = self.method.cache_sites.remove(&atom) {
-            for site in sites {
-                if let Some(entries) = self.method.caches.recorded_ways_mut(site as usize) {
-                    let len = entries.len();
-                    retain_other_atom(entries, len, atom);
-                }
-            }
-        }
-        for set in &mut self.method.megamorphic {
-            set.len = retain_other_atom(&mut set.entries, usize::from(set.len), atom) as u8;
-        }
-        self.retain_megamorphic_sets();
     }
 
     /// Drops the megamorphic sets that are empty or that no site reaches, and renumbers the kept
@@ -80,24 +52,6 @@ impl Vm {
         }
     }
 
-    pub(super) fn invalidate_method_caches_for_prototype_add(&mut self, object: Value, atom: Atom) {
-        let heap = &self.heap;
-        for entries in self.method.caches.recorded_mut() {
-            let len = entries.len();
-            retain_unshadowed_entries(heap, entries, len, object, atom);
-        }
-        for set in &mut self.method.megamorphic {
-            set.len = retain_unshadowed_entries(
-                heap,
-                &mut set.entries,
-                usize::from(set.len),
-                object,
-                atom,
-            ) as u8;
-        }
-        self.retain_megamorphic_sets();
-    }
-
     pub fn is_function(&self, value: Value) -> bool {
         self.heap.is_function_value(value)
             || matches!(
@@ -114,24 +68,9 @@ impl Vm {
     #[quench_macros::test_visible]
     pub(super) fn retain_live_method_caches(&mut self) {
         let heap = &self.heap;
-        // Rebuilt with the entries, so dropped entries leave no stale sites behind.
-        self.method.cache_sites.clear();
-        for (site, entries) in self.method.caches.recorded_sites_mut() {
+        for entries in self.method.caches.recorded_mut() {
             let len = entries.len();
             retain_entries(heap, entries, len);
-            for (index, entry) in entries.iter().enumerate() {
-                if entry.atom != EMPTY_METHOD_CACHE.atom
-                    && !entries[..index]
-                        .iter()
-                        .any(|other| other.atom == entry.atom)
-                {
-                    self.method
-                        .cache_sites
-                        .entry(entry.atom)
-                        .or_default()
-                        .push(site as u32);
-                }
-            }
         }
         for set in &mut self.method.megamorphic {
             set.len = retain_entries(heap, &mut set.entries, usize::from(set.len)) as u8;
@@ -143,18 +82,10 @@ impl Vm {
     #[cold]
     #[quench_macros::test_visible]
     pub(super) fn record_method_cache(&mut self, site: usize, cache: MethodCache) {
-        self.method.cache_atoms.name(cache.atom);
         if let Some(index) = self.method.caches.megamorphic_index(site) {
             return self.method.megamorphic[index].record(cache);
         }
         let entries = self.method.caches.ways_mut(site);
-        if !entries.iter().any(|entry| entry.atom == cache.atom) {
-            self.method
-                .cache_sites
-                .entry(cache.atom)
-                .or_default()
-                .push(site as u32);
-        }
         // A way whose fact retired is free again: its owner changed, so the site has not
         // met more receivers than its ways hold.
         if let Some(retired) = entries.iter().position(|entry| entry.fact.retired()) {
@@ -280,7 +211,8 @@ impl Vm {
 
     /// Records the method a refill read found on `holder`, when it is a callable target whose
     /// owner can hold a fact: the owner is marked (a prototype, or the receiver as an own
-    /// constant) so a write to its values or a change of its layout retires the entry's watch.
+    /// constant) so a write to its values or a change of its layout retires the entry's watch,
+    /// and the prototypes between keep a chain cell that their layout changes retire.
     fn record_method_refill(
         &mut self,
         cache_site: usize,
@@ -298,7 +230,7 @@ impl Vm {
         let Ok(target) = self.call_target(callee) else {
             return;
         };
-        let Some(watch) = self.method_owner_watch(owner, depth) else {
+        let Some(fact) = self.method_fact(owner, depth, proto) else {
             return;
         };
         let cache_proto = if depth == 0 { this } else { proto };
@@ -309,14 +241,36 @@ impl Vm {
                 atom,
                 proto: cache_proto,
                 callee,
-                fact: MethodFact {
-                    owner,
-                    depth,
-                    watch: Some(watch),
-                },
+                fact,
                 target: Some(target),
             },
         );
+    }
+
+    /// The edge fact of a method `owner` holds at `depth` above a receiver whose prototype is
+    /// `proto`: the watch on the owner and the cell of the prototypes between. `None` where
+    /// either cannot be held.
+    fn method_fact(&mut self, owner: Value, depth: u16, proto: Value) -> Option<MethodFact> {
+        let watch = self.method_owner_watch(owner, depth)?;
+        let chain = self.method_chain(proto, depth)?;
+        Some(MethodFact {
+            owner,
+            depth,
+            watch: Some(watch),
+            chain,
+        })
+    }
+
+    /// The cell of the prototypes between the receiver's prototype `proto` and the owner at
+    /// `depth`, which a shadowing add or a relink on any of them retires: `Some(None)` where
+    /// none lies between, `None` where the chain has no cell.
+    fn method_chain(&mut self, proto: Value, depth: u16) -> Option<Option<crate::heap::ChainCell>> {
+        match depth.checked_sub(1) {
+            None | Some(0) => Some(None),
+            Some(between) => self
+                .chain_cell(proto, u8::try_from(between).ok()?)
+                .map(Some),
+        }
     }
 
     /// The watch on `owner`'s values and own layout, the holder at `depth` of a method read,

@@ -277,12 +277,8 @@ pub(crate) const RECOVERY_ACTIVATIONS_AT: usize = 8;
 /// size (three words), where it keeps its form's tag, each form's tag, and where a short and a
 /// shared form keep their unit count. Checked against the runtime by `stencil_layout_matches`.
 pub(crate) use super::string_form;
-/// What an inline-cache row reads of the dispatch payload (`stencils/ic_rows.rs`): the method-cache atom bits and their
-/// word count, which a store row consults, and whether stores are specialized.
-pub(crate) const JS_STEP_METHOD_CACHE_ATOMS: usize =
-    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, method_cache_atoms);
-pub(crate) const JS_STEP_METHOD_CACHE_ATOM_WORDS: usize =
-    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, method_cache_atom_words);
+/// What an inline-cache row reads of the dispatch payload (`stencils/ic_rows.rs`): whether stores
+/// are specialized.
 pub(crate) const JS_STEP_STORES_SPECIALIZED: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, stores_specialized);
 /// The object layout table's fixed address (`heap::layouts::table_base`): a row reads an entry

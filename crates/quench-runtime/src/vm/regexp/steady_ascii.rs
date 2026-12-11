@@ -160,8 +160,7 @@ impl Vm {
     /// The `lastIndex` of a steady search of the RegExp `object` of `shape` and `flags`: its own
     /// writable data slot (`regexp_last_index_layouts`) read in place, holding an integer;
     /// where it is stored (`IndexStore`), whether the search is sticky, and where it starts.
-    /// A global or sticky regexp, which stores it, needs no method cache to name `lastIndex`
-    /// (`method_caches_may_name`); any other only reads it. `None` leaves the call to
+    /// A global or sticky regexp stores it; any other only reads it. `None` leaves the call to
     /// `regexp_steady_state`, which fills the layout cache.
     #[inline(always)]
     fn steady_index_store(
@@ -183,9 +182,6 @@ impl Vm {
         }?;
         let index = last_index.as_int()?;
         let exec = exec_start_int(flags, index);
-        if exec.stateful && self.method_caches_may_name(self.atom.runtime.last_index) {
-            return None;
-        }
         let store = IndexStore {
             slot,
             stateful: exec.stateful,

@@ -7,7 +7,7 @@ use super::Stage;
 use super::property::{
     Owner, PlanSource, PropertyFrame, StoreArm, StoreJoin, StorePlan, base_word,
 };
-use super::store::{own_store, slot_holds, uncallable};
+use super::store::{own_store, slot_holds};
 use crate::bytecode::{FieldBase, Register};
 use crate::typed_ir::Type;
 
@@ -199,7 +199,7 @@ fn hinted_store_answer<S: Stage, F: PropertyFrame<S>>(
     let at = receiver_at(stage, frame, base, miss)?;
     let tagged = source;
     if frame
-        .field_store_hinted(stage, at.1, atom, site, tagged, (id, slot), narrow)
+        .field_store_hinted(stage, at.1, site, tagged, (id, slot), narrow)
         .is_none()
     {
         vm_store(stage, frame, join, at, (atom, site), (tagged, fact), miss)?;
@@ -291,21 +291,12 @@ fn tagged_through_layout<S: Stage>(
     (base, object): (S::Word, S::Word),
     arm: StoreArm,
     (value, fact): Stored<S::Word>,
-    named: Option<S::Cond>,
     miss: S::Miss,
 ) -> Option<()> {
     let fact = arm_fact(stage, arm, value, fact, miss)?;
     let offset = stage
         .site(u64::from(arm.slot) * crate::heap::NATIVE_OBJECT_LAYOUT.property_value_size as u64);
     let address = stage.add_imm(base, offset);
-    if let Some(named) = named {
-        // The kept run holds the slot: a quiet store writes and overwrites no callable.
-        let old = stage.load_u64(super::region::Region::ObjectSlots.mutable(), address, 0);
-        let (fresh, kept) = (uncallable(stage, value), uncallable(stage, old));
-        let quiet = stage.all(fresh, kept);
-        let admitted = stage.any(named, quiet);
-        stage.guard(admitted, miss)?;
-    }
     let id = stage.and_imm(object, u64::from(u32::MAX));
     super::slot_store::held_gate_open(stage, id, (value, fact), miss)?;
     super::slot_store::store_word(
@@ -318,7 +309,7 @@ fn tagged_through_layout<S: Stage>(
 }
 
 /// The in-place store of `value` to `owner`'s `object` of layout `id` (`StorePlan::Layout`):
-/// the method-cache admission, the receiver's record, then the hinted own store, whose layout
+/// the run's admission, the receiver's record, then the hinted own store, whose layout
 /// compare is the whole shape and form proof.
 #[inline(always)]
 fn layout_store<S: Stage, F: PropertyFrame<S>>(

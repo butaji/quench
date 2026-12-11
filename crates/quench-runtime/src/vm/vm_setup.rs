@@ -160,8 +160,6 @@ impl Vm {
         self.method.caches =
             method_cache::MethodCacheTable::with_empty(program.method_sites.capacity());
         self.method.megamorphic.clear();
-        self.method.cache_atoms.clear();
-        self.method.cache_sites.clear();
         self.shape.object = site_table::CacheSiteTable::with_empty(program.object_sites.capacity());
         self.descriptors.clear();
         self.call.function_values.clear();

@@ -28,9 +28,6 @@ impl Vm {
             && self.property_shape_slot(object_data.shape(), key).is_none()
         {
             self.create_shape_data_property(object, key, value, data)?;
-            if data != DEFAULT_DATA_ATTRIBUTES {
-                self.invalidate_method_caches_for_key(key);
-            }
             return Ok(());
         }
         self.set_property(object, atom, value)?;

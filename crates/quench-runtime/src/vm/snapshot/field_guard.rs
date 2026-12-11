@@ -256,8 +256,6 @@ macro_rules! vm_field_guard {
             method: MethodSites {
                 caches: _,
                 megamorphic: _,
-                cache_atoms: _,
-                cache_sites: _,
             },
             descriptors: _,
             module: ModuleState {

@@ -364,7 +364,7 @@ impl Vm {
                 self.field.keyed_adds[index].proved_prototype = link;
             }
         }
-        self.apply_cached_field_add(object, atom, shape, cache.target_shape, cache.slot, value);
+        self.apply_cached_field_add(object, shape, cache.target_shape, cache.slot, value);
         true
     }
 
