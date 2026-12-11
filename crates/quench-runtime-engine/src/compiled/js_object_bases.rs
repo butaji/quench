@@ -8,16 +8,15 @@ impl JsStepDispatch {
     /// Object loads, stores and barriers share these bases in lane and general code.
     /// Allocation or collection between native entries may move any of them.
     /// The bases native code reads, as `vm` holds them now. They stand while this VM's record
-    /// layout (`Heap::native_layout_epoch`: collections, record blocks, mark blocks), method
-    /// cache atom words, typed view directory and slot tracking are as last read, and the
+    /// layout (`Heap::native_layout_epoch`: collections, record blocks, mark blocks), typed
+    /// view directory and slot tracking are as last read, and the
     /// lazily made empty string and unit strings exist: then one pass of compares replaces the
     /// rereads every allocating, call or step helper ends with.
     #[inline]
     pub(super) fn refresh_object_bases(&mut self, vm: &Vm) {
         let layout = vm.heap_reads().native_layout_epoch();
-        let atoms = vm.method.cache_atoms.words();
         let (directory, pages) = vm.heap_reads().typed_view_directory();
-        if self.records_stand(vm, layout, atoms, (directory, pages)) && self.templates_stand(vm) {
+        if self.records_stand(vm, layout, (directory, pages)) && self.templates_stand(vm) {
             return;
         }
         self.reread_object_bases(vm);
@@ -25,18 +24,15 @@ impl JsStepDispatch {
     }
 
     /// Whether the record bases `refresh_object_bases` reads still stand as last read: the VM,
-    /// the layout, the method cache atom words, the typed view directory and the store watch.
+    /// the layout, the typed view directory and the store watch.
     fn records_stand(
         &self,
         vm: &Vm,
         layout: u64,
-        atoms: &[u64],
         (directory, pages): (*const usize, usize),
     ) -> bool {
         self.bases_vm == (vm as *const Vm).addr()
             && self.layout_seen == layout
-            && self.method_cache_atoms == atoms.as_ptr() as usize
-            && self.method_cache_atom_words == atoms.len()
             && self.typed_view_directory == directory.addr()
             && self.typed_view_pages == pages
             && self.store_watch == vm.heap_reads().store_watch_word()
@@ -64,9 +60,6 @@ impl JsStepDispatch {
         self.reread_collection_state(vm);
         self.empty_string = vm.empty_string_word().to_bits();
         self.store_watch = vm.heap_reads().store_watch_word();
-        let atoms = vm.method.cache_atoms.words();
-        (self.method_cache_atoms, self.method_cache_atom_words) =
-            (atoms.as_ptr() as usize, atoms.len());
     }
 
     /// The empty object's and array's templates, which are dropped with the bases, and their cursors.

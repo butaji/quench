@@ -98,12 +98,6 @@ impl NativeJsProgram {
         self.frozen.as_ref().map_or(&[], |frozen| &frozen.fields)
     }
 
-    /// The method atoms the image holds unnamed, replayed at load.
-    #[cfg(test)]
-    pub(crate) fn frozen_atoms(&self) -> &[quench_runtime::bytecode::Atom] {
-        self.frozen.as_ref().map_or(&[], |frozen| &frozen.atoms)
-    }
-
     /// Whether a replayed assumption retired the image's stable facts.
     #[cfg(test)]
     pub(crate) fn frozen_invalidated(&self) -> bool {
@@ -315,22 +309,6 @@ impl Vm {
         self.execute_native_with_scripts(scripts, modules, native, true)
     }
 
-    /// Replays an eager image's whole-program assumptions against this realm. A named
-    /// method atom sets the image's invalidation word; the code then leaves at its
-    /// invalidation point, and the shared body runs instead. The subscription retires it
-    /// if a later call names one.
-    fn replay_frozen_assumptions(&mut self, native: &NativeJsProgram) {
-        let Some(frozen) = &native.frozen else { return };
-        let watcher: Rc<dyn quench_runtime::code_dependencies::DependentCode> =
-            frozen.watch.clone();
-        for &atom in frozen.atoms.iter() {
-            if self.method.cache_atoms.contains(atom) {
-                frozen.watch.retire();
-            }
-            self.method.cache_atoms.readers().subscribe(atom, &watcher);
-        }
-    }
-
     /// Materializes the image's constant block in the fresh realm: strings are allocated once
     /// here, so the compiled literal reads the block instead of materializing per use.
     fn materialize_frozen_constants(&mut self, native: &NativeJsProgram) {
@@ -354,7 +332,6 @@ impl Vm {
         drain_jobs: bool,
     ) -> Result<Value, JsError> {
         self.check_execution_interrupt()?;
-        self.replay_frozen_assumptions(native);
         self.initialize_shared(
             &native.program,
             quench_runtime::vm::builtins::RealmScope::Complete,

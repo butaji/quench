@@ -21,7 +21,7 @@ fn a_global_store_passes_its_value_to_the_host_and_declines_with_it() {
     ));
     assert_eq!(
         frame.global_writes,
-        [(8, 3, Value::number(2.0).to_bits(), true)]
+        [(3, Value::number(2.0).to_bits(), true)]
     );
     frame.declines = true;
     assert!(matches!(

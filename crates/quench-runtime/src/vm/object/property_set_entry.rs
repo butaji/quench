@@ -110,32 +110,6 @@ impl Vm {
         }
         false
     }
-    /// `callable_write` for a slot a matching cached shape proved present: an ordinary
-    /// object's old value is read in place rather than through `object_data`.
-    #[inline(always)]
-    pub(super) fn cached_store_is_callable(
-        &self,
-        object: Value,
-        slot: usize,
-        value: Value,
-    ) -> bool {
-        if self.is_function(value) {
-            return true;
-        }
-        let Some(data) = self.heap.object_record(object) else {
-            return self.callable_write(object, slot, value);
-        };
-        // SAFETY: the matching cached shape proves the slot lies within the object's storage.
-        let old = unsafe { self.heap.property_get_unchecked(data, slot) };
-        self.is_function(old)
-    }
-    fn callable_write(&self, object: Value, slot: usize, value: Value) -> bool {
-        self.is_function(value)
-            || self
-                .object_data(object)
-                .and_then(|object| self.heap.property_get(object, slot))
-                .is_some_and(|old| self.is_function(old))
-    }
     /// How many runs of a lane body left at the site since its record was last reset,
     /// saturating at 255: the site's instability (byte 3 of its slot word, `FIELD_LEAVES_SHIFT`).  // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Route field_site_leaves and the holder arm's absent sentinel through staged/field_cache_layout; saturation at 255 is derived there.
     #[inline]

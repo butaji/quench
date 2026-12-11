@@ -93,7 +93,7 @@ pub(super) fn global_write<S: NumericStage, F: NumericFrame<S>>(
     if frame.scoped_store(stage, atom, value).is_some() {
         return Step::Value(value);
     }
-    match frame.global_write(stage, source, atom, site, value, initialize) {
+    match frame.global_write(stage, source, site, value, initialize) {
         Some(()) => Step::Value(value),
         None => host_name(
             stage,

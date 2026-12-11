@@ -70,8 +70,8 @@ impl Vm {
             return false;
         };
         // The memo's word proof makes the source's contiguous words the target's: one run copy.
-        // `target` is fresh (`is_fresh_empty`): no prototype, so the adds name no method cache's
-        // chain and need no `note_plain_copy_atoms`.
+        // `target` is fresh (`is_fresh_empty`): no prototype, so no method cache's chain reaches
+        // the adds.
         if entry.words == Some(self.heap.slot_encoding_epoch())
             && self.heap.copy_slot_words(target, source, entry.shape)
         {

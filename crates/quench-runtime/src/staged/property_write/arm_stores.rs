@@ -3,13 +3,12 @@
 
 use super::super::ic::{self, Reached};
 use super::super::property::{guard_receiver_layout, guard_receiver_shape};
-use super::super::store::{admit_named, own_store_proved};
+use super::super::store::own_store_proved;
 use super::*;
 
 /// The in-place store of `value`, of type `fact`, to `owner`'s `object`: the run's admission, the
 /// receiver's record, then the arm that holds its shape. A single arm's shape guard is the
-/// owner's proof; several are a switch on the shape word. Where a method cache may name the atom,
-/// the arm admits the store once its shape is proved, if the store is quiet (`admit_named`).
+/// owner's proof; several are a switch on the shape word.
 #[inline(always)]
 pub(super) fn in_place<S: Stage, F: PropertyFrame<S>>(
     stage: &mut S,
@@ -19,28 +18,14 @@ pub(super) fn in_place<S: Stage, F: PropertyFrame<S>>(
     value: Stored<S::Word>,
     miss: S::Miss,
 ) -> Option<()> {
-    let named = frame.store_admission(stage, miss)?;
+    frame.store_admitted(stage, miss)?;
     let at = frame.receiver_record(stage, owner, object, false, miss)?;
     match arms {
-        [arm] if arm.layout => layout_arm_store(
-            stage,
-            frame,
-            (owner, object),
-            &at,
-            *arm,
-            (value, named),
-            miss,
-        ),
-        [arm] => shaped_arm_store(
-            stage,
-            frame,
-            (owner, object),
-            at,
-            *arm,
-            (value, named),
-            miss,
-        ),
-        arms => arm_switch(stage, (&at, object), arms, value, named, miss),
+        [arm] if arm.layout => {
+            layout_arm_store(stage, frame, (owner, object), &at, *arm, value, miss)
+        }
+        [arm] => shaped_arm_store(stage, frame, (owner, object), at, *arm, value, miss),
+        arms => arm_switch(stage, (&at, object), arms, value, miss),
     }
 }
 
@@ -53,14 +38,14 @@ fn layout_arm_store<S: Stage, F: PropertyFrame<S>>(
     (owner, object): (Owner, S::Word),
     at: &Reached<S::Word, S::Cond>,
     arm: StoreArm,
-    (value, named): (Stored<S::Word>, Option<S::Cond>),
+    value: Stored<S::Word>,
     miss: S::Miss,
 ) -> Option<()> {
     guard_receiver_layout(stage, frame, (owner, true), at, arm.shape, miss)?;
     if let Some(base) = kept_flat(frame, owner, arm) {
-        return tagged_through_layout(stage, (base, object), arm, value, named, miss);
+        return tagged_through_layout(stage, (base, object), arm, value, miss);
     }
-    arm_store_flat(stage, (at.record, object), arm, value, named, miss)
+    arm_store_flat(stage, (at.record, object), arm, value, miss)
 }
 
 /// The store through a single exact-shape arm: its shape guard proves the owner's shape, then the
@@ -72,14 +57,14 @@ fn shaped_arm_store<S: Stage, F: PropertyFrame<S>>(
     (owner, object): (Owner, S::Word),
     at: Reached<S::Word, S::Cond>,
     arm: StoreArm,
-    (value, named): (Stored<S::Word>, Option<S::Cond>),
+    value: Stored<S::Word>,
     miss: S::Miss,
 ) -> Option<()> {
     guard_receiver_shape(stage, frame, (owner, true), &at, arm.shape, miss)?;
     if let Some(base) = kept_flat(frame, owner, arm) {
-        return tagged_through_layout(stage, (base, object), arm, value, named, miss);
+        return tagged_through_layout(stage, (base, object), arm, value, miss);
     }
-    arm_store(stage, (at.record, object), arm, value, named, miss)
+    arm_store(stage, (at.record, object), arm, value, miss)
 }
 
 /// The flat run a read of `owner`'s object of `arm`'s shape proved and the frame kept, where it
@@ -108,7 +93,6 @@ fn arm_switch<S: Stage>(
     (at, object): (&Reached<S::Word, S::Cond>, S::Word),
     arms: &[StoreArm],
     value: Stored<S::Word>,
-    named: Option<S::Cond>,
     miss: S::Miss,
 ) -> Option<()> {
     let (arm, rest) = arms.split_first()?;
@@ -119,38 +103,32 @@ fn arm_switch<S: Stage>(
     };
     if rest.is_empty() {
         stage.guard(same, miss)?;
-        return arm_store(stage, (at.record, object), *arm, value, named, miss);
+        return arm_store(stage, (at.record, object), *arm, value, miss);
     }
     stage
         .choose_leaving(
             same,
             #[inline(always)]
             |stage| {
-                arm_store(stage, (at.record, object), *arm, value, named, miss)
-                    .map(|()| stage.constant(0))
+                arm_store(stage, (at.record, object), *arm, value, miss).map(|()| stage.constant(0))
             },
             #[inline(always)]
-            |stage| {
-                arm_switch(stage, (at, object), rest, value, named, miss)
-                    .map(|()| stage.constant(0))
-            },
+            |stage| arm_switch(stage, (at, object), rest, value, miss).map(|()| stage.constant(0)),
         )
         .map(drop)
 }
 
 /// `arm_store` of a tagged arm whose layout the caller proved a plain arena run (`StoreArm::layout`):
-/// the arm's type test, the method-cache admission and the gate, then the word into the run.
+/// the arm's type test, the gate, then the word into the run.
 #[inline(always)]
 fn arm_store_flat<S: Stage>(
     stage: &mut S,
     (record, object): (S::Word, S::Word),
     arm: StoreArm,
     (value, fact): Stored<S::Word>,
-    named: Option<S::Cond>,
     miss: S::Miss,
 ) -> Option<()> {
     let fact = arm_fact(stage, arm, value, fact, miss)?;
-    admit_named(stage, named, (record, arm.slot), value, miss)?;
     let id = stage.and_imm(object, u64::from(u32::MAX));
     super::super::store::own_store_flat_proved(stage, record, id, arm.slot, (value, fact), miss)
 }
@@ -165,11 +143,9 @@ fn arm_store<S: Stage>(
     (record, object): (S::Word, S::Word),
     arm: StoreArm,
     (value, fact): Stored<S::Word>,
-    named: Option<S::Cond>,
     miss: S::Miss,
 ) -> Option<()> {
     let fact = arm_fact(stage, arm, value, fact, miss)?;
-    admit_named(stage, named, (record, arm.slot), value, miss)?;
     let id = stage.and_imm(object, u64::from(u32::MAX));
     own_store_proved(stage, record, id, arm.slot, (value, fact), miss)
 }

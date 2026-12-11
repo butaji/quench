@@ -310,7 +310,7 @@ impl Vm {
         note_slot_store(table, cell, store);
         let inherited = self.heap.object(globals)?.was_used_as_prototype();
         let held = crate::heap::global_value_fact(table, cell).is_some();
-        if store && (held || inherited || self.method_caches_may_name(atom)) {
+        if store && (held || inherited) {
             return None;
         }
         let (ty, dependency) = self.observed_slot_type(hint.receiver, hint.slot);

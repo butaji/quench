@@ -73,39 +73,19 @@ impl Vm {
             .iter()
             .map(|(_, value, _)| *value)
             .collect::<smallvec::SmallVec<[Value; PLAIN_COPY_INLINE_PROPERTIES]>>();
-        self.initialize_plain_copy(
-            target,
-            shape,
-            &values,
-            copies.iter().map(|(atom, _, _)| *atom),
-        );
+        self.initialize_plain_copy(target, shape, &values);
     }
 
-    /// Gives an empty `target` the properties `values` of `atoms` under `shape`, the shape their
-    /// adds in order reach (`plain_copy_shapes`).
+    /// Gives an empty `target` the property `values` under `shape`, the shape their adds in
+    /// order reach (`plain_copy_shapes`).
     pub(in crate::vm) fn initialize_plain_copy(
         &mut self,
         target: Value,
         shape: u32,
         values: &[Value],
-        atoms: impl Iterator<Item = Atom>,
     ) {
         self.heap
             .initialize_object_properties(target, shape, values);
-        self.note_plain_copy_atoms(target, atoms);
-    }
-
-    /// Invalidates the method caches that a plain copy's adds of `atoms` to `target` may name.
-    pub(in crate::vm) fn note_plain_copy_atoms(
-        &mut self,
-        target: Value,
-        atoms: impl Iterator<Item = Atom>,
-    ) {
-        for atom in atoms {
-            if self.method_caches_may_name(atom) {
-                self.invalidate_method_caches_for_prototype_add(target, atom);
-            }
-        }
     }
 
     /// The owner epoch under which the source's `slots`, a shape's whole storage in order, encode as

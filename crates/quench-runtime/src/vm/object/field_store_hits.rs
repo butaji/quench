@@ -50,15 +50,11 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         object: Value,
-        atom: Atom,
         value: Value,
         site: u16,
         layout: crate::heap::PropertyStoreLayout,
     ) -> bool {
         debug_assert!(self.specialized_operations_enabled(p));
-        if self.method_caches_may_name(atom) {
-            return false;
-        }
         let Some(record_id) = object.direct_object_index() else {
             // An object without a record, as a RegExp's `lastIndex` store reaches, out of line.
             return LOGS && self.primary_cell_field_store_hit(object, value, site, layout);
@@ -74,7 +70,7 @@ impl Vm {
     }
 
     /// Store through an own-data entry's exact shape/slot proof. Both table entries and
-    /// instruction hints use this operation; the caller has excluded method-observable writes.
+    /// instruction hints use this operation.
     #[inline(always)]
     fn store_record_field_entry<const LOGS: bool>(
         &mut self,
@@ -171,12 +167,8 @@ impl Vm {
         &mut self,
         hint: FieldCache,
         object: Value,
-        atom: Atom,
         value: Value,
     ) -> bool {
-        if self.method_caches_may_name(atom) {
-            return false;
-        }
         let Some(record_id) = object.direct_object_index() else {
             return false;
         };
@@ -223,10 +215,9 @@ impl Vm {
         &mut self,
         hint: FieldCache,
         object: Value,
-        atom: Atom,
         value: Value,
     ) -> bool {
-        if self.method_caches_may_name(atom) || hint.holder != NO_FIELD_HOLDER {
+        if hint.holder != NO_FIELD_HOLDER {
             return false;
         }
         let Some(record_id) = object.direct_object_index() else {
@@ -276,15 +267,11 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         object: Value,
-        atom: Atom,
         value: Value,
         site: u16,
         layout: crate::heap::PropertyStoreLayout,
     ) -> Option<FieldCache> {
         debug_assert!(self.specialized_operations_enabled(p));
-        if self.method_caches_may_name(atom) {
-            return None;
-        }
         let record_id = object.direct_object_index()?;
         let receiver = self.heap.object_record_by_id(record_id);
         let (index, shape) = (self.field_cache_index(site), receiver.exact_shape());
@@ -310,12 +297,8 @@ impl Vm {
         &mut self,
         hint: FieldCache,
         object: Value,
-        atom: Atom,
         value: Value,
     ) -> bool {
-        if self.method_caches_may_name(atom) {
-            return false;
-        }
         let Some(record_id) = object.direct_object_index() else {
             return false;
         };

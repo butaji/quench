@@ -382,7 +382,6 @@ impl Vm {
                     self.type_error(p, "module export property is unavailable".into())
                 })?;
             self.heap.property_set(namespace, property, value);
-            self.invalidate_method_caches_for_atom(atom);
         }
         Ok(())
     }

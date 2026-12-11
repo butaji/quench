@@ -6,8 +6,8 @@ use super::super::{Atom, Object, PropertyKey, Value, Vm};
 
 /// Where a plain `[[Set]]` lands, as the chain walk proved it.
 enum PlainWriteTarget {
-    /// The receiver's own writable data property at `slot`, holding `old`.
-    Own { slot: usize, old: Value },
+    /// The receiver's own writable data property at `slot`.
+    Own { slot: usize },
     /// An add to the receiver: no data property on the chain, or a writable inherited one.
     Add,
 }
@@ -38,7 +38,7 @@ impl Vm {
                         .property_get(data, slot)
                         .filter(|_| current == object)
                     {
-                        Some(old) => PlainWriteTarget::Own { slot, old },
+                        Some(_) => PlainWriteTarget::Own { slot },
                         None => PlainWriteTarget::Add,
                     },
                 );
@@ -60,21 +60,15 @@ impl Vm {
             || (data.has_side_descriptors() && self.descriptors.contains_key(&(object, key)))
     }
 
-    /// Overwrites `object`'s data property `key` at `slot`, proved writable, read as `old`.
+    /// Overwrites `object`'s data property at `slot`, proved writable.
     pub(in crate::vm) fn write_shape_slot(
         &mut self,
         object: Value,
         key: PropertyKey,
         slot: usize,
-        old: Option<Value>,
         value: Value,
     ) {
-        let invalidates_method =
-            self.is_function(value) || old.is_some_and(|old| self.is_function(old));
         self.heap.property_set(object, slot, value);
-        if invalidates_method {
-            self.invalidate_method_caches_for_key(key);
-        }
         self.note_meta_descriptor_write(object, key);
     }
 
@@ -88,8 +82,8 @@ impl Vm {
         record_add: bool,
     ) -> Option<()> {
         let key = PropertyKey::string(atom);
-        if let PlainWriteTarget::Own { slot, old } = self.plain_write_target(object, key)? {
-            self.write_shape_slot(object, key, slot, Some(old), value);
+        if let PlainWriteTarget::Own { slot } = self.plain_write_target(object, key)? {
+            self.write_shape_slot(object, key, slot, value);
             return Some(());
         }
         let guard = record_add

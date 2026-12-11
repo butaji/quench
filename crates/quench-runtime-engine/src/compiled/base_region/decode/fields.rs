@@ -237,10 +237,10 @@ pub(crate) fn site_store_row(object: Register, site: u16, atom: u32, value: Regi
 }
 
 /// The row of a named field store to a register's object, or to `this`, through the site's cache
-/// entry (`entry::site_store`), where the store may run in place (`Known::stores_in_place`).
+/// entry (`entry::site_store`), where the store may run in place (`Known::stores`).
 pub(crate) fn field_store_row(known: Known, instruction: WideInstruction) -> Option<Decoded> {
     let atom = instruction.atom_index();
-    if !known.stores_in_place(atom)
+    if !known.stores
         || instruction.returns_from_frame()
         || instruction.writes_current_this()
         || adds::of(known, instruction).is_some()

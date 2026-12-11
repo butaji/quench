@@ -25,12 +25,10 @@ impl Vm {
             );
             self.heap.set_object_shape(object, next_id);
             self.store_accessor_slot(object, slot, current, attributes, recorded);
-            self.invalidate_method_caches_for_key(key);
             return;
         }
         self.insert_descriptor(object, key, attributes);
         self.invalidate_field_caches();
-        self.invalidate_method_caches_for_key(key);
     }
 
     /// The own attributes each key of `update_property_attributes` holds on `object` (of the shape
@@ -54,12 +52,11 @@ impl Vm {
     }
 
     /// The shape `update_property_attributes` moves `object` to, from `shape`, when the own slot
-    /// `slot` of `key` changes its attributes from `current` to `attributes`.
+    /// `slot` changes its attributes from `current` to `attributes`.
     pub(super) fn redescribe_slot(
         &mut self,
         object: Value,
         shape: u32,
-        key: PropertyKey,
         slot: usize,
         current: PropertyAttributes,
         attributes: PropertyAttributes,
@@ -73,7 +70,6 @@ impl Vm {
             },
         );
         self.store_accessor_slot(object, slot, Some(current), attributes, recorded);
-        self.invalidate_method_caches_for_key(key);
         next
     }
 
@@ -100,12 +96,11 @@ impl Vm {
             match slot {
                 Some(_) if attributes == current => {}
                 Some(slot) => {
-                    shape = self.redescribe_slot(object, shape, key, slot, current, attributes);
+                    shape = self.redescribe_slot(object, shape, slot, current, attributes);
                 }
                 None => {
                     self.insert_descriptor(object, key, attributes);
                     recorded_descriptors = true;
-                    self.invalidate_method_caches_for_key(key);
                 }
             }
         }
@@ -136,12 +131,10 @@ impl Vm {
                 },
             );
             self.heap.set_object_shape(object, next_id);
-            self.invalidate_method_caches_for_key(key);
             return;
         }
         if self.descriptors.remove(&(object, key)).is_some() {
             self.invalidate_field_caches();
-            self.invalidate_method_caches_for_key(key);
         }
     }
 

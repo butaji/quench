@@ -339,7 +339,7 @@ impl Vm {
         for record in saved_frames {
             let with_base = self.with_stack.len();
             let mut frame = record.into_frame(with_base);
-            self.with_stack.extend(frame.with_objects.drain(..));
+            self.with_stack.append(&mut frame.with_objects);
             self.frames.push(frame);
         }
         let restored_pending = self.rebuild_pending_calls(p, base_frame, saved_pending)?;
