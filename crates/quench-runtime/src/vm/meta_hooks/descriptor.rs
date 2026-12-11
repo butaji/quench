@@ -208,7 +208,7 @@ impl Vm {
                 if !self.typed_undefined_store_needs_general(receiver, atom)
                     && !self.prototype_chain_defines_atom(receiver, atom)
                 {
-                    self.write_shape_slot(receiver, key, slot, None, Value::UNDEFINED);
+                    self.write_shape_slot(receiver, key, slot, Value::UNDEFINED);
                     self.note_nil_retained_on_object(receiver);
                 } else {
                     self.atom.meta_hooks.last_deleted_named = Some((receiver, atom));

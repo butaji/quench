@@ -82,20 +82,16 @@ fn subscribe_prototype_facts(
         })
 }
 
-/// Method atoms, shapes held past a call, globals, layouts, slot observations and held typed views.
+/// Shapes held past a call, globals, layouts, slot observations and held typed views.
 fn subscribe_heap_facts(
     stable: &region_facts::StableFacts,
     code: &Rc<dyn quench_runtime::code_dependencies::DependentCode>,
     facts: &mut quench_runtime::vm::tier_queries::FactWatch<'_>,
 ) -> bool {
     stable
-        .atoms
+        .shapes
         .iter()
-        .all(|atom| facts.subscribe_atom(*atom, code))
-        && stable
-            .shapes
-            .iter()
-            .all(|shape| facts.subscribe_shape(*shape, code))
+        .all(|shape| facts.subscribe_shape(*shape, code))
         && stable
             .globals
             .iter()

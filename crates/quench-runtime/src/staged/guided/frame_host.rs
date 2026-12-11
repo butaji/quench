@@ -145,19 +145,12 @@ impl<S: Stage, F: GlobalFrame<S>> GlobalFrame<Guided<S>> for GuidedFrame<'_, F> 
         &mut self,
         stage: &mut Guided<S>,
         source: Register,
-        atom: u32,
         site: u16,
         value: GuidedWord<S>,
         initialize: bool,
     ) -> Option<()> {
-        self.inner.global_write(
-            stage.inner(),
-            source,
-            atom,
-            site,
-            inner::<S>(value),
-            initialize,
-        )
+        self.inner
+            .global_write(stage.inner(), source, site, inner::<S>(value), initialize)
     }
     fn global_typeof(
         &mut self,

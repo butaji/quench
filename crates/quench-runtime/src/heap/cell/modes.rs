@@ -37,7 +37,8 @@ pub(crate) struct ElementFacts(pub(crate) u8);
 
 impl ElementFacts {
     /// An index-keyed property descriptor has been recorded.
-    pub(crate) const INDEXED_DESCRIPTORS: u8 = 1 << 0;
+    pub(crate) const INDEXED_DESCRIPTORS: u8 =
+        crate::staged::object_encoding::INDEXED_DESCRIPTORS_FACT;
     /// A `length` descriptor has been recorded, as a non-writable array length is.
     pub(crate) const LENGTH_DESCRIPTOR: u8 = 1 << 1;
     /// Any property descriptor beside the shape has been recorded (`Vm::insert_descriptor`).
@@ -45,11 +46,14 @@ impl ElementFacts {
     /// The array has held sparse elements (`Heap::sparse_set`), so its length may exceed its
     /// dense elements'. An array without extras has its dense length.
     pub(crate) const SPARSE_ELEMENTS: u8 = 1 << 3;
+    /// The object has been used as a prototype (`Object::mark_as_prototype`): a change to its
+    /// elements retires its dependents' proofs, which a native store does not.
+    pub(crate) const PROTOTYPE: u8 = crate::staged::object_encoding::PROTOTYPE_FACT;
     /// The facts that keep elements from being ordinary and dense.
     pub(crate) const NOT_ORDINARY: u8 =
         Self::INDEXED_DESCRIPTORS | Self::LENGTH_DESCRIPTOR | Self::SPARSE_ELEMENTS;
     /// Every defined bit.
-    pub(crate) const ALL: u8 = Self::NOT_ORDINARY | Self::SIDE_DESCRIPTORS;
+    pub(crate) const ALL: u8 = Self::NOT_ORDINARY | Self::SIDE_DESCRIPTORS | Self::PROTOTYPE;
 
     #[inline(always)]
     pub(crate) fn has(self, bit: u8) -> bool {

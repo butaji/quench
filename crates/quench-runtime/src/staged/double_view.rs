@@ -16,7 +16,7 @@ pub fn double_view<S: Stage>(
     writable: bool,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
-    let view = prove_view(stage, records, base, writable, miss)?;
+    let view = prove_view(stage, records, None, base, writable, miss)?;
     let flag = view.double?;
     let double = stage.ne_imm(flag, 0u32);
     stage.guard(double, miss)?;

@@ -127,7 +127,7 @@ script_handler! {
         }
         let Some(hint) = vm
             .own_data_field_hint::<true>(globals, atom)
-            .filter(|hint| vm.hinted_own_field_store_hit(*hint, globals, atom, r.get(i.a)))
+            .filter(|hint| vm.hinted_own_field_store_hit(*hint, globals, r.get(i.a)))
         else {
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         };

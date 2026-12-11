@@ -16,9 +16,6 @@ pub(crate) mod image;
 pub(crate) struct LaneBodyStart<'a> {
     pub(crate) generic: &'a [LaneExit],
     pub(crate) caller: &'a crate::dispatch_fast::LaneView,
-    /// A loop's body: the loop's span and the iterations it has taken, which weigh its
-    /// compile (`loop_model::body_taken`) as entries weigh a function's.
-    pub(crate) looped: Option<(u64, u64)>,
 }
 
 /// What the VM did for it.

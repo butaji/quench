@@ -54,7 +54,7 @@ impl Vm {
         let Some(values) = self.source_slot_values(source, atoms.len()) else {
             return false;
         };
-        self.initialize_plain_copy(target, source_shape, &values, atoms.iter().copied());
+        self.initialize_plain_copy(target, source_shape, &values);
         self.shape
             .plain_copy
             .record(target_shape, source_shape, source_shape);
@@ -146,12 +146,7 @@ impl Vm {
         if !self.read_shaped_values(source_data, &slots, &mut values) {
             return false;
         }
-        self.initialize_plain_copy(
-            target,
-            source_shape,
-            &values,
-            slots.iter().map(|(atom, _)| *atom),
-        );
+        self.initialize_plain_copy(target, source_shape, &values);
         true
     }
 

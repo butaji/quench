@@ -13,7 +13,6 @@ pub(crate) type LaneJit = fn(
     &quench_runtime::vm::engine_types::LaneView,
     u32,
     &[quench_runtime::Value],
-    Option<(u64, u64)>,
     crate::compiled::LaneBodyStart<'_>,
 ) -> crate::compiled::LaneBodyOutcome;
 

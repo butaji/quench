@@ -133,12 +133,6 @@ pub(crate) fn held_chains(
     )
 }
 
-/// The atoms the rows hold unnamed by method caches (`Decoded::atom`): the Stable facts the code
-/// takes, which a cache naming one retires it.
-pub(crate) fn held_atoms(decoded: &[Decoded]) -> Box<[Atom]> {
-    distinct(decoded.iter().filter_map(|row| row.atom))
-}
-
 /// The exact shapes of the holders the rows' `instanceof`s inherit the native `@@hasInstance` from, with the slots and
 /// shapes of their constructors' `prototype`s (`Decoded::instanceof`): the Stable facts the code takes, which a write
 /// of a `prototype`, a departure of a constructor's shape or a change of a holder's values retires it.

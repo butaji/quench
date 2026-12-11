@@ -29,7 +29,7 @@ impl Vm {
     }
 
     /// `primary_field_add_hit` while the site's entry for the receiver's shape holds its
-    /// chain proof (`prove_field_add_chain`) and no method cache names the key, for a receiver
+    /// chain proof (`prove_field_add_chain`), for a receiver
     /// that is an object record: no walk, and a plain append (`Object::admits_plain_append`)
     /// the write barrier does not log makes no call, so a lane handler inlining it keeps its
     /// common path short; an add whose storage moves is made out of line
@@ -64,7 +64,7 @@ impl Vm {
     /// the prototype link and the integrity and exotic bits the entry was recorded with, so its
     /// one compare is the shape lookup and the receiver's admission (`Object::admits_cached_add`);
     /// the chain proof still names its prototype (`FieldAddCache::proof_holds`), since an entry
-    /// proved again for another prototype keeps its layouts, and no method cache may name `atom`.
+    /// proved again for another prototype keeps its layouts.
     #[inline(always)]
     fn steady_add_transition(
         &self,
@@ -82,7 +82,6 @@ impl Vm {
         (first.layouts[0] == receiver.layout_id()
             && first.atom == atom
             && first.proof_holds(receiver.proto_link())
-            && !self.method_caches_may_name(atom)
             && !(self.atom.meta_hooks.newindex_installed && receiver.has_meta_descriptor()))
         .then(|| first.transition())
     }
@@ -90,8 +89,8 @@ impl Vm {
     /// The transition of the add entry of cache site index `site` that `proved_field_add_hit`
     /// takes for receiver record `record_id` past the steady one: the entry for its exact shape
     /// and `atom`, whose chain proof holds for its prototype link, for a receiver that admits a
-    /// cached add while no method cache names `atom`, after the entry adopts the receiver's wide
-    /// run layout (`adopts_wide_run_layout`).
+    /// cached add, after the entry adopts the receiver's wide run layout
+    /// (`adopts_wide_run_layout`).
     #[cold]
     #[inline(never)]
     fn proved_add_transition(
@@ -107,8 +106,7 @@ impl Vm {
             receiver.layout_id(),
         );
         let (_, cache, proved) = self.field_add_entry_for(site, shape, atom, link)?;
-        if !proved || !self.object_admits_cached_add(receiver) || self.method_caches_may_name(atom)
-        {
+        if !proved || !self.object_admits_cached_add(receiver) {
             return None;
         }
         let transition = cache.transition();
@@ -272,8 +270,7 @@ impl Vm {
         let Some(slot) = self.shape_slot(shape, atom) else {
             return false;
         };
-        let writes = self.shape_slot_attributes(shape, slot) == Some(DEFAULT_SHAPE_ATTRIBUTES)
-            && !self.method_caches_may_name(atom);
+        let writes = self.shape_slot_attributes(shape, slot) == Some(DEFAULT_SHAPE_ATTRIBUTES);
         if writes {
             self.heap.property_set(object, slot, value);
         }
@@ -299,10 +296,7 @@ impl Vm {
         // (`record_field_define_overwrite`) is CreateDataProperty's plain value write: an object
         // update's `{...state, n}` overwrites the copied `n`.
         let overwrite = self.field_cache_entry(site);
-        if overwrite.holder == NO_FIELD_HOLDER
-            && overwrite.receiver == shape
-            && !self.method_caches_may_name(atom)
-        {
+        if overwrite.holder == NO_FIELD_HOLDER && overwrite.receiver == shape {
             self.heap
                 .property_set(object, usize::from(overwrite.slot), value);
             return true;
@@ -336,9 +330,6 @@ impl Vm {
             return false;
         };
         let transition = cache.transition();
-        if self.method_caches_may_name(atom) {
-            return false;
-        }
         if layout != transition.layouts[0] && Self::adopts_wide_run_layout(layout, transition) {
             self.adopt_wide_run_add_layouts(
                 self.field_cache_index(site),

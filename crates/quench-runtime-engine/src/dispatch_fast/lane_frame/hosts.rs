@@ -161,12 +161,11 @@ impl FieldStores {
     }
 }
 
-/// The VM's own-field store of `value` to `atom` through `site` (`FieldStores`).
+/// The VM's own-field store of `value` through `site` (`FieldStores`).
 #[inline]
 pub(super) fn field_own_store(
     cx: *mut LaneContext,
     object: Value,
-    atom: u32,
     site: u16,
     value: Value,
 ) -> Option<quench_runtime::vm::FieldCache> {
@@ -176,7 +175,6 @@ pub(super) fn field_own_store(
     if !vm.primary_own_field_store_hit::<true>(
         code,
         object,
-        atom,
         value,
         site,
         quench_runtime::tier_surface::PropertyStoreLayout::MayWiden,
@@ -236,16 +234,15 @@ pub(super) fn field_primary_store(
 pub(super) fn field_hinted_store(
     cx: *mut LaneContext,
     object: Value,
-    atom: u32,
     value: Value,
     hint: quench_runtime::vm::FieldCache,
     narrow: bool,
 ) -> bool {
     let vm = unsafe { vm(cx) };
     if narrow {
-        vm.hinted_narrow_field_store_hit(hint, object, atom, value)
+        vm.hinted_narrow_field_store_hit(hint, object, value)
     } else {
-        vm.hinted_primary_field_store_hit::<true>(hint, object, atom, value)
+        vm.hinted_primary_field_store_hit::<true>(hint, object, value)
     }
 }
 
@@ -254,12 +251,11 @@ pub(super) fn field_hinted_store(
 pub(super) fn field_hinted_own_store(
     cx: *mut LaneContext,
     object: Value,
-    atom: u32,
     value: Value,
     hint: quench_runtime::vm::FieldCache,
 ) -> bool {
     let vm = unsafe { vm(cx) };
-    vm.hinted_own_field_store_hit(hint, object, atom, value)
+    vm.hinted_own_field_store_hit(hint, object, value)
 }
 
 /// The VM's store through the site's polymorphic entries (`FieldStores`).
@@ -267,7 +263,6 @@ pub(super) fn field_hinted_own_store(
 pub(super) fn field_polymorphic_store(
     cx: *mut LaneContext,
     object: Value,
-    atom: u32,
     site: u16,
     value: Value,
 ) -> Option<quench_runtime::vm::FieldCache> {
@@ -277,7 +272,6 @@ pub(super) fn field_polymorphic_store(
     vm.polymorphic_own_field_store_hit(
         code,
         object,
-        atom,
         value,
         site,
         quench_runtime::tier_surface::PropertyStoreLayout::MayWiden,
@@ -335,7 +329,6 @@ fn private_store_in_lane(
 pub(super) fn field_sink_store(
     cx: *mut LaneContext,
     object: Value,
-    atom: u32,
     site: u16,
     value: Value,
 ) -> bool {
@@ -345,7 +338,6 @@ pub(super) fn field_sink_store(
     vm.primary_own_field_store_hit::<false>(
         code,
         object,
-        atom,
         value,
         site,
         quench_runtime::tier_surface::PropertyStoreLayout::Preserve,

@@ -237,6 +237,43 @@ impl Vm {
         self.heap.admit_slot_writes(shape, slot, writes)
     }
 
+    /// The indexed store of the record object `value` (no array) as a loop region's view holds
+    /// it, its first value and length: read in place where `!written` (an encoded backing that is
+    /// not double widens first); where `written`, only a store whose replacements below its length
+    /// replace an own data element and nothing else: its elements ordinary
+    /// (`Object::holds_ordinary_elements`), no prototype's dependents, its backing owned alone and
+    /// no prototype claiming an index. `None` for any other value or an empty store.
+    pub fn object_elements_view(
+        &mut self,
+        value: Value,
+        written: bool,
+    ) -> Option<(*mut Value, usize)> {
+        value.direct_object_index()?;
+        if written && !self.prototypes_hold_no_index(value) {
+            return None;
+        }
+        let elements = self.heap.object(value)?.elements();
+        if elements.is_empty() || elements.is_double() {
+            return None;
+        }
+        self.heap.widen_array_elements(value);
+        // A Number store logs nothing.
+        let object = self.heap.object_store_mut(value, Value::integer(0))?;
+        if !written {
+            let wide = object.elements().wide_values()?;
+            return Some((wide.as_ptr().cast_mut(), wide.len()));
+        }
+        if !object.holds_ordinary_elements() || object.was_used_as_prototype() {
+            return None;
+        }
+        let elements = object.elements_mut();
+        if elements.owner_count() != 1 {
+            return None;
+        }
+        let elements = crate::vm::index::mutable_array_elements(elements);
+        Some((elements.as_mut_ptr(), elements.len()))
+    }
+
     /// The elements of the record array `value` for an in-place store of `stored`, unlogged
     /// (`Heap::record_array_store_mut_unlogged`).
     #[inline(always)]
@@ -400,11 +437,10 @@ impl Vm {
 }
 
 /// The fact subscriptions a compiled unit takes when it publishes (`Vm::fact_watch`): the heap's reader
-/// tables and the method atoms' readers, and nothing else of the heap. A tier subscribes its code through
+/// tables, and nothing else of the heap. A tier subscribes its code through
 /// these methods; each fact it names retires the code when a tracked mutation changes it.
 pub struct FactWatch<'a> {
     heap: &'a mut Heap,
-    readers: &'a mut crate::code_dependencies::CodeReaders,
 }
 
 impl Vm {
@@ -414,7 +450,6 @@ impl Vm {
         (
             FactWatch {
                 heap: &mut self.heap,
-                readers: self.method.cache_atoms.readers(),
             },
             &self.programs,
         )
@@ -445,11 +480,6 @@ impl<'a> FactWatch<'a> {
     ) -> bool {
         self.heap.subscribe_prototype_chain(chain, code)
     }
-    /// Retires `code` when a method cache names `atom` (`CodeReaders::subscribe`).
-    #[inline(always)]
-    pub fn subscribe_atom(&mut self, atom: u32, code: &Rc<dyn DependentCode>) -> bool {
-        self.readers.subscribe(atom, code)
-    }
     /// Keeps the heap identities `code` embeds alive until it retires (`PublishedCode::hold_roots`).
     #[inline(always)]
     pub fn hold_roots<T: 'static>(
@@ -459,15 +489,12 @@ impl<'a> FactWatch<'a> {
     ) {
         code.hold_roots(roots, self.heap)
     }
-    /// A watch over `heap` and `readers`, for the runtime's own publications.
+    /// A watch over `heap`, for the runtime's own publications.
     #[inline(always)]
     #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn of(
-        heap: &'a mut Heap,
-        readers: &'a mut crate::code_dependencies::CodeReaders,
-    ) -> Self {
-        Self { heap, readers }
+    pub(crate) fn of(heap: &'a mut Heap) -> Self {
+        Self { heap }
     }
 }
 

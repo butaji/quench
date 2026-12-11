@@ -430,7 +430,7 @@ fn image_spec<'a>(
     let known = Known {
         program,
         stitch: &super::tier_policy::STATIC_ROWS.stitch,
-        stores: None,
+        stores: false,
         reads: None,
         adds: None,
         names: None,

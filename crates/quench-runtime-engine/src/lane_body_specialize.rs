@@ -206,7 +206,6 @@ impl LaneView {
         let generic: Vec<_> = stuck.exits().collect();
         let outcome = work(crate::compiled::LaneBodyStart {
             generic: &generic,
-            looped: None,
             caller: self,
         });
         Ok((outcome, entries, recompiles, stuck))

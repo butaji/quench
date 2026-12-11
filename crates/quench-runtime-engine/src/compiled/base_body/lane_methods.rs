@@ -129,7 +129,6 @@ fn base_stable(body: &mut Body) -> StableFacts {
         globals: std::mem::take(&mut body.stable),
         holders: std::mem::take(&mut body.holders),
         chains: std::mem::take(&mut body.chains),
-        atoms: std::mem::take(&mut body.atoms),
         instanceofs: std::mem::take(&mut body.instanceofs),
         layouts: std::mem::take(&mut body.layouts),
         slots: std::mem::take(&mut body.slot_types),

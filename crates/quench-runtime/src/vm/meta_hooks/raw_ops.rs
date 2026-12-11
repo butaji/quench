@@ -123,7 +123,7 @@ impl Vm {
             .object_data(target)
             .and_then(|data| self.property_shape_slot(data.shape(), prop_key));
         if let Some(slot) = existing {
-            self.write_shape_slot(target, prop_key, slot, None, value);
+            self.write_shape_slot(target, prop_key, slot, value);
         } else {
             let _ = self.create_shape_data_property(
                 target,

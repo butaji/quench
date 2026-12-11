@@ -350,7 +350,7 @@ impl Vm {
         if !self.read_shaped_values(data, slots, &mut values) {
             return false;
         }
-        self.initialize_plain_copy(target, shape, &values, slots.iter().map(|(atom, _)| *atom));
+        self.initialize_plain_copy(target, shape, &values);
         true
     }
 
@@ -422,7 +422,7 @@ impl Vm {
                 let writable = !attributes.accessor && attributes.writable;
                 let keeps = kind == PropertyCopyKind::Set
                     || (attributes.enumerable && attributes.configurable);
-                if !writable || !keeps || self.method_caches_may_name(atom) {
+                if !writable || !keeps {
                     return None;
                 }
                 Some(PlainCopyWrite::Slot(slot))

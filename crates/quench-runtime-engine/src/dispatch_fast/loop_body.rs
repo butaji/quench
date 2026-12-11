@@ -234,7 +234,6 @@ fn planned_body_outcome(
     };
     let work = LaneBodyStart {
         generic: &stuck.listed(),
-        looped: Some((site.span(), site.body_iterations())),
         caller: own,
     };
     vm.body_work_in_lane(

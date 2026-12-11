@@ -284,7 +284,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         None
     }
 
-    /// The store of `value` to `atom` of `object` through the record's own hint `(id, slot)`, in a
+    /// The store of `value` into `object` through the record's own hint `(id, slot)`, in a
     /// tracked store (`narrow` false) or a narrow one (`narrow`) (`StorePlan::Hinted`); `None`
     /// where the VM declines, which leaves to the plan's join.
     #[inline(always)]
@@ -292,7 +292,6 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
         _site: u16,
         _value: S::Word,
         _hint: (u32, u16),
@@ -331,17 +330,11 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         None
     }
 
-    /// The VM's own-field store of `value` to `atom` on `this` through `site`, the store a read
+    /// The VM's own-field store of `value` on `this` through `site`, the store a read
     /// that stores its value to `this` makes after the read (`primary_own_field_store_hit`
     /// without widening); `None` leaves the store to the general path.
     #[inline(always)]
-    fn sink_store(
-        &mut self,
-        _stage: &mut S,
-        _atom: u32,
-        _site: u16,
-        _value: S::Word,
-    ) -> Option<()> {
+    fn sink_store(&mut self, _stage: &mut S, _site: u16, _value: S::Word) -> Option<()> {
         None
     }
 
@@ -374,20 +367,11 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         None
     }
 
-    /// Continues where the run admits a direct store of the atom the access names (no method
-    /// cache names it); a frame whose run changes that between accesses tests it here.
+    /// Continues where the run admits a direct store of the atom the access names; a frame whose
+    /// run changes that between accesses tests it here.
     #[inline(always)]
     fn store_admitted(&mut self, _stage: &mut S, _miss: S::Miss) -> Option<()> {
         Some(())
-    }
-
-    /// `store_admitted` for an in-place store, split: what every store needs is tested here; the
-    /// test that no method cache names the atom is answered instead, for the arm to take unless
-    /// the store is quiet (`store::admit_named`). `None` inside where nothing is left to test.
-    #[inline(always)]
-    fn store_admission(&mut self, stage: &mut S, miss: S::Miss) -> Option<Option<S::Cond>> {
-        self.store_admitted(stage, miss)?;
-        Some(None)
     }
 
     /// What `fast` stores, which leaves at the edge it is given; where it misses, `slow` (the

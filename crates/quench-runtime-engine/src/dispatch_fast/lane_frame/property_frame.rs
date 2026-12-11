@@ -159,7 +159,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         match self.plan.and_then(|plan| plan.store)? {
             quench_runtime::staged::property::StorePlan::Layout { .. }
             | quench_runtime::staged::property::StorePlan::Hinted { .. } => {
-                self.stored = Some(field_own_store(stores.context, object, atom, site, value)?);
+                self.stored = Some(field_own_store(stores.context, object, site, value)?);
                 Some(())
             }
             quench_runtime::staged::property::StorePlan::Host => {
@@ -175,7 +175,6 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         &mut self,
         _stage: &mut Concrete,
         object: u64,
-        atom: u32,
         _site: u16,
         value: u64,
         hint: (u32, u16),
@@ -190,7 +189,6 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         field_hinted_store(
             stores.context,
             object,
-            atom,
             Value::from_bits(value),
             hint,
             narrow,
@@ -217,11 +215,11 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         }
         let value = Value::from_bits(value);
         let hint = quench_runtime::vm::FieldCache::own(hint.0, hint.1);
-        if super::hosts::field_hinted_own_store(stores.context, object, atom, value, hint) {
+        if super::hosts::field_hinted_own_store(stores.context, object, value, hint) {
             return Some(());
         }
         if let Some(own) =
-            super::hosts::field_polymorphic_store(stores.context, object, atom, site, value)
+            super::hosts::field_polymorphic_store(stores.context, object, site, value)
         {
             self.stored = Some(own);
             return Some(());
@@ -272,29 +270,17 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
             .map(Value::to_bits)
     }
 
-    /// The VM's own-field store of `value` to `atom` on `this` through `site` (`FieldStores`'s
+    /// The VM's own-field store of `value` on `this` through `site` (`FieldStores`'s
     /// `sink`), the store a sinking read makes after its read; an unbound `this` leaves it to the
     /// general path.
     #[inline(always)]
-    fn sink_store(
-        &mut self,
-        _stage: &mut Concrete,
-        atom: u32,
-        site: u16,
-        value: u64,
-    ) -> Option<()> {
+    fn sink_store(&mut self, _stage: &mut Concrete, site: u16, value: u64) -> Option<()> {
         let stores = self.stores?;
         if self.this.is_deleted() {
             return None;
         }
-        super::hosts::field_sink_store(
-            stores.context,
-            self.this,
-            atom,
-            site,
-            Value::from_bits(value),
-        )
-        .then_some(())
+        super::hosts::field_sink_store(stores.context, self.this, site, Value::from_bits(value))
+            .then_some(())
     }
 
     #[inline(always)]
@@ -328,6 +314,14 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
         // leaves at the access's family test before it is addressed.
         self.heap
             .map(|heap| unsafe { &*heap }.heap_reads().live_array_records() as u64)
+    }
+
+    /// The object records of the same heap, where a direct object's elements live.
+    #[inline(always)]
+    fn indexed_object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
+        // SAFETY: as in `array_records`.
+        self.heap
+            .map(|heap| unsafe { &*heap }.heap_reads().live_object_records() as u64)
     }
 
     /// The lane keeps no views: a read takes the element of any backing in place.

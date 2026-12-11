@@ -346,7 +346,6 @@ magic crates/quench-runtime/src/compile/regexp.rs::validate_unicode_quantifier_b
 magic crates/quench-runtime/src/compile/string.rs::hex 2
 magic crates/quench-runtime/src/compile/string.rs::push_char 1
 magic crates/quench-runtime/src/compile/string.rs::read_octal_escape 1
-magic crates/quench-runtime/src/heap.rs::Heap::new 5
 magic crates/quench-runtime/src/heap/cell/snapshot.rs::read_call_site 1
 magic crates/quench-runtime/src/heap/cell/snapshot.rs::read_stack_data 1
 magic crates/quench-runtime/src/heap/pacing/aging.rs::Aging::after_minor 1

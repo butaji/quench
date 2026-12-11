@@ -23,8 +23,6 @@ const NO_SET: u32 = u32::MAX;
 pub(in crate::vm) struct MethodCacheTable {
     slots: CacheSiteTable<u32>,
     entries: Vec<MethodWays>,
-    /// The site of each entry of `entries`; `NO_SLOT` for one in `free`.
-    entry_sites: Vec<u32>,
     /// The index of the megamorphic set that took over each entry's site (`NO_SET` while the
     /// site is inline), so a call finds its set without scanning the sets of every site.
     entry_sets: Vec<u32>,
@@ -69,13 +67,11 @@ impl MethodCacheTable {
                 Some(slot) => slot,
                 None => {
                     self.entries.push(EMPTY_WAYS);
-                    self.entry_sites.push(NO_SLOT);
                     self.entry_sets.push(NO_SET);
                     (self.entries.len() - 1) as u32
                 }
             };
             self.slots.set(site, slot);
-            self.entry_sites[slot as usize] = site as u32;
         }
         &mut self.entries[slot as usize]
     }
@@ -108,27 +104,6 @@ impl MethodCacheTable {
         }
     }
 
-    /// The ways of `site`, when it recorded a cache, mutably.
-    pub(in crate::vm) fn recorded_ways_mut(&mut self, site: usize) -> Option<&mut MethodWays> {
-        let slot = if site < self.len() {
-            self.slots.get(site)
-        } else {
-            NO_SLOT
-        };
-        (slot != NO_SLOT).then(|| &mut self.entries[slot as usize])
-    }
-
-    /// Every recorded site with its ways, mutably, in no particular order.
-    pub(in crate::vm) fn recorded_sites_mut(
-        &mut self,
-    ) -> impl Iterator<Item = (usize, &mut MethodWays)> {
-        self.entry_sites
-            .iter()
-            .zip(self.entries.iter_mut())
-            .filter(|(site, _)| **site != NO_SLOT)
-            .map(|(site, ways)| (*site as usize, ways))
-    }
-
     /// Every recorded site's ways, in no particular order (sites emptied by a reclaimed program
     /// read as empty ways).
     #[cfg(any(test, feature = "test-support"))]
@@ -145,7 +120,6 @@ impl MethodCacheTable {
     pub(in crate::vm) fn clear_all(&mut self) {
         self.slots.reset();
         self.entries.clear();
-        self.entry_sites.clear();
         self.entry_sets.clear();
         self.free.clear();
     }
@@ -158,7 +132,6 @@ impl MethodCacheTable {
             let slot = self.slots.get(site);
             if slot != NO_SLOT {
                 self.entries[slot as usize] = EMPTY_WAYS;
-                self.entry_sites[slot as usize] = NO_SLOT;
                 self.entry_sets[slot as usize] = NO_SET;
                 self.free.push(slot);
             }
@@ -170,7 +143,6 @@ impl MethodCacheTable {
     pub(in crate::vm) fn clear(&mut self) {
         self.slots.clear();
         self.entries.clear();
-        self.entry_sites.clear();
         self.entry_sets.clear();
         self.free.clear();
     }

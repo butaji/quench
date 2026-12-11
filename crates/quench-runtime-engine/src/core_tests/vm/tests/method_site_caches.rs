@@ -236,52 +236,29 @@ fn method_site_serves_colliding_receiver_shapes_and_reads_a_redefined_method_liv
     assert_eq!(output.borrow().as_slice(), ["10000 19000 37000"]);
 }
 
-fn names_atom(vm: &Vm, atom: quench_runtime::bytecode::Atom) -> bool {
-    vm.method
-        .caches
-        .iter()
-        .flatten()
-        .chain(
-            vm.method
-                .megamorphic
-                .iter()
-                .flat_map(|set| set.entries[..usize::from(set.len)].iter()),
-        )
-        .any(|entry| entry.atom == atom)
-}
-
+/// A method found two prototypes up stands on the owner's values and on the layouts of the
+/// prototypes between: a shadowing add on the middle prototype, a write to the owner and a
+/// relink of the middle prototype each make the site read the method anew.
 #[test]
-fn atom_invalidation_drops_only_the_entries_naming_the_atom() {
-    let mut vm = Vm::new(TestHost::default());
-    vm.method.caches = super::super::method_cache::MethodCacheTable::with_empty(6);
-    // Sites 0 and 1 name atom 7; site 2 names atoms 7 and 8; site 3 names only 8; site 4
-    // grows a megamorphic set naming both.
-    vm.record_method_cache(0, method_entry_for_test(1, 7));
-    vm.record_method_cache(1, method_entry_for_test(1, 7));
-    vm.record_method_cache(2, method_entry_for_test(1, 7));
-    vm.record_method_cache(2, method_entry_for_test(2, 8));
-    vm.record_method_cache(3, method_entry_for_test(1, 8));
-    for shape in 1..=3 {
-        vm.record_method_cache(4, method_entry_for_test(shape, 7));
-    }
-    vm.record_method_cache(4, method_entry_for_test(9, 8));
-    vm.invalidate_method_caches_for_atom(7);
-    assert!(
-        !names_atom(&vm, 7),
-        "every entry for the invalidated atom is gone"
-    );
-    assert!(names_atom(&vm, 8), "entries for other atoms stay");
-    assert_eq!(vm.method.caches[3][0].atom, 8);
-    assert_eq!(
-        vm.method.megamorphic[0].len, 1,
-        "the set keeps its entry for atom 8"
-    );
-    // The atom caches again afterwards, and a second invalidation finds it.
-    vm.record_method_cache(0, method_entry_for_test(5, 7));
-    assert!(names_atom(&vm, 7));
-    vm.invalidate_method_caches_for_atom(7);
-    assert!(!names_atom(&vm, 7));
-    // An atom no entry names visits nothing.
-    vm.invalidate_method_caches_for_atom(99);
-    assert!(names_atom(&vm, 8));
+fn method_sites_follow_the_chain_between_receiver_and_owner() {
+    let source = r#"
+      const top = { m() { return 1; } };
+      const middle = Object.create(top);
+      const bottom = Object.create(middle);
+      const o = Object.create(bottom);
+      function round() { let s = 0; for (let i = 0; i < 100; i++) s += o.m(); return s; }
+      const before = round();
+      middle.m = function () { return 2; };
+      const shadowed = round();
+      delete middle.m;
+      top.m = function () { return 3; };
+      const written = round();
+      Object.setPrototypeOf(middle, { m() { return 4; } });
+      print([before, shadowed, written, round()].join(" "));
+    "#;
+    let program = Engine::specialize(source, "method-site-chain.js").unwrap();
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+    vm.execute(&program).unwrap();
+    assert_eq!(output.borrow().as_slice(), ["100 200 300 400"]);
 }

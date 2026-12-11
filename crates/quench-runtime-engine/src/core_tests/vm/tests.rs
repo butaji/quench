@@ -147,22 +147,6 @@ fn global_text_under(policy: quench_runtime::MemoryPolicy, source: &str, name: &
     vm.to_string(&program, value).unwrap()
 }
 
-/// A method cache entry of `atom` at shape `shape`.
-fn method_entry_for_test(shape: u32, atom: quench_runtime::bytecode::Atom) -> MethodCache {
-    MethodCache {
-        shape,
-        atom,
-        proto: quench_runtime::Value::NULL,
-        callee: quench_runtime::Value::NULL,
-        fact: super::EMPTY_METHOD_FACT,
-        target: Some(CallTarget::User(
-            quench_runtime::vm::program_store::ProgramId::MAIN,
-            shape,
-            quench_runtime::Value::NULL,
-        )),
-    }
-}
-
 fn pending_await_continuations(vm: &mut Vm) -> usize {
     let mut pending = 0;
     vm.heap

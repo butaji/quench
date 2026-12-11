@@ -102,7 +102,11 @@ impl Object {
             Some(StackData::Formatted(value)) => visit(*value),
             None => {}
         }
-        for &value in extras.sparse.iter().flat_map(|sparse| sparse.values.values()) {
+        for &value in extras
+            .sparse
+            .iter()
+            .flat_map(|sparse| sparse.values.values())
+        {
             visit(value);
         }
     }
@@ -144,11 +148,7 @@ impl Object {
 
     #[inline]
     pub(crate) fn value_key_get(&self, norm: NormalizedKey) -> Option<Value> {
-        self.extras()?
-            .rare()?
-            .value_keys
-            .as_deref()?
-            .get(norm)
+        self.extras()?.rare()?.value_keys.as_deref()?.get(norm)
     }
 
     pub(crate) fn value_key_set(&mut self, norm: NormalizedKey, key: Value, value: Value) {
@@ -169,11 +169,7 @@ impl Object {
     }
 
     pub(crate) fn value_key_first(&self) -> Option<(Value, Value)> {
-        self.extras()?
-            .rare()?
-            .value_keys
-            .as_deref()?
-            .first_live()
+        self.extras()?.rare()?.value_keys.as_deref()?.first_live()
     }
 
     pub(crate) fn value_key_next(&self, norm: NormalizedKey) -> Result<Option<(Value, Value)>, ()> {
@@ -201,6 +197,7 @@ impl Object {
             super::array_proofs::retire_array_storage_proofs();
             self.note_global_layout_change();
             self.extras_mut().prototype_lookup = PrototypeLookupState::Setup;
+            self.mark_element_fact(ElementFacts::PROTOTYPE);
         }
     }
 
@@ -306,10 +303,10 @@ impl Object {
     #[inline(always)]
     pub(super) fn element_facts(&self) -> ElementFacts {
         self.extras()
-            .map_or(ElementFacts(0), |extras| extras.element_facts)
+            .map_or(ElementFacts(0), |extras| ElementFacts(extras.element_facts))
     }
     pub(super) fn mark_element_fact(&mut self, bit: u8) {
-        self.extras_mut().element_facts.0 |= bit;
+        self.extras_mut().element_facts |= bit;
     }
     #[quench_macros::test_visible]
     pub(crate) fn set_extensible(&mut self, value: bool) {
