@@ -167,7 +167,7 @@ impl NumberRelationStage<Reals> for Intervals {
 impl NumberArithmeticStage<Reals> for Intervals {
     type Output = Reals;
     fn add(&mut self, a: Reals, b: Reals) -> Reals {
-        a.add(b)
+        a + b
     }
     fn subtract(&mut self, a: Reals, b: Reals) -> Reals {
         a.subtract(b)
@@ -289,8 +289,8 @@ impl NumericStage for super::Abstract {
         .map_or(AbstractValue::TOP, AbstractValue::constant)
     }
     fn int_multiply(&mut self, left: AbstractValue, right: AbstractValue) -> AbstractValue {
-        both_constant(left, right, |stage, a, b| stage.int_multiply(a, b)).map_or(
-            AbstractValue::plain(AbstractWord::width(u32::BITS)),
+        both_constant(left, right, |stage, a, b| stage.int_multiply(a, b)).map_or_else(
+            || AbstractValue::plain(AbstractWord::width(u32::BITS)),
             AbstractValue::constant,
         )
     }
@@ -332,8 +332,8 @@ impl NumericStage for super::Abstract {
     fn to_int32(&mut self, number: AbstractValue, _miss: ()) -> Option<AbstractValue> {
         Some(match number.word.as_constant() {
             Some(bits) => AbstractValue::constant(concrete().to_int32(bits, ())?),
-            None => number.reals().truncated().map_or(
-                AbstractValue::plain(AbstractWord::width(u32::BITS)),
+            None => number.reals().truncated().map_or_else(
+                || AbstractValue::plain(AbstractWord::width(u32::BITS)),
                 int_value,
             ),
         })
@@ -395,8 +395,8 @@ fn shifted(shift: NumberBitwise, a: AbstractWord, count: AbstractWord) -> Abstra
     let count = (count as u32) & (u32::BITS - 1);
     match shift {
         NumberBitwise::ShiftRight => a.sar32(count),
-        NumberBitwise::ShiftRightUnsigned => a.shr(AbstractWord::constant(u64::from(count))),
-        _ => a.shl(count).low32(),
+        NumberBitwise::ShiftRightUnsigned => a >> AbstractWord::constant(u64::from(count)),
+        _ => a.shift_left(count).low32(),
     }
 }
 

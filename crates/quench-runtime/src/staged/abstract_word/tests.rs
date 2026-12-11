@@ -44,14 +44,14 @@ fn transfers_hold_every_concrete_result() {
         fn(u64, u64) -> u64,
     );
     let operations: [Pair; 7] = [
-        (AbstractWord::add, u64::wrapping_add),
-        (AbstractWord::sub, u64::wrapping_sub),
-        (AbstractWord::mul, u64::wrapping_mul),
+        (|a, b| a + b, u64::wrapping_add),
+        (|a, b| a - b, u64::wrapping_sub),
+        (|a, b| a * b, u64::wrapping_mul),
         (AbstractWord::and, |a, b| a & b),
         (AbstractWord::or, |a, b| a | b),
         (AbstractWord::xor, |a, b| a ^ b),
         (
-            |a, b| a.shr(b.and(AbstractWord::constant(63))),
+            |a, b| a >> b.and(AbstractWord::constant(63)),
             |a, b| a >> (b & 63),
         ),
     ];
@@ -101,7 +101,7 @@ fn conditions_and_joins_hold_their_members() {
                     a.sar32(3)
                         .contains(u64::from(((x as u32 as i32) >> 3) as u32))
                 );
-                assert!(a.shl(4).contains(x << 4));
+                assert!(a.shift_left(4).contains(x << 4));
             }
         }
     }
@@ -112,7 +112,7 @@ fn conditions_and_joins_hold_their_members() {
 #[test]
 fn known_tag_bits_decide_tag_tests() {
     let int32 = AbstractWord::bits(0xfff9_0000_0000_0000, u64::from(u32::MAX));
-    let tag = int32.shr(AbstractWord::constant(48));
+    let tag = int32 >> AbstractWord::constant(48);
     assert_eq!(tag.eq(AbstractWord::constant(0xfff9)), AbstractCond::True);
     assert_eq!(tag.eq(AbstractWord::constant(0xfffa)), AbstractCond::False);
     assert_eq!(
@@ -121,5 +121,5 @@ fn known_tag_bits_decide_tag_tests() {
     );
     let byte = AbstractWord::width(8);
     assert_eq!(byte.ult(AbstractWord::constant(256)), AbstractCond::True);
-    assert_eq!(byte.add(AbstractWord::constant(1)).high(), 256);
+    assert_eq!((byte + AbstractWord::constant(1)).high(), 256);
 }

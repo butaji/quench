@@ -6,14 +6,7 @@ use super::*;
 
 pub(crate) fn identity(c: &mut Context<'_>, receiver: RootId) -> Result<Option<u64>, RootedError> {
     let entries = node_state(c).borrow().modules.udp.identities.clone();
-    for (weak, id) in entries {
-        if let Some(object) = c.resolve_host_weak_root(weak) {
-            if c.strict_equal_rooted(object, receiver)? {
-                return Ok(Some(id));
-            }
-        }
-    }
-    Ok(None)
+    crate::modules::js::weak_id(c, entries, receiver)
 }
 pub(super) fn id(c: &mut Context<'_>, r: RootId) -> Result<u64, RootedError> {
     if let Some(id) = identity(c, r)? {

@@ -13,6 +13,7 @@
 //! operand unchanged is the harness (prologue, store, return), whose path is subtracted. A call on the
 //! path counts as one instruction: the callee is not followed.
 
+use cranelift_codegen::ir::InstBuilder;
 use super::tier_homomorphism_tests::EmitNumberFrame;
 use super::*;
 #[allow(unused_imports)]

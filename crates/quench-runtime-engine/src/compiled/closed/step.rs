@@ -53,42 +53,61 @@ fn run_row(
     context: DecodeContext<'_>,
     operation: staged::Operation<GuidedWord<Emit<'_, '_>>, EmitProof>,
 ) -> Result<(staged::Step<ir::Value, Flow>, Option<staged::Invocation>), Residue> {
+    let (step, called, residue) = execute(builder, homes, plans, miss.0, context, operation);
+    if residue || has_predecessor(builder, miss) {
+        return Err(Residue);
+    }
+    Ok((step, called))
+}
+
+/// The row's step over `homes`, with the call site it decoded and whether it read a register no word holds
+/// or reached the `miss` block (the residue, which `run_row` turns into `Err`).
+fn execute(
+    builder: &mut FunctionBuilder<'_>,
+    homes: &mut impl Homes,
+    plans: ClosedPlans,
+    miss: ir::Block,
+    context: DecodeContext<'_>,
+    operation: staged::Operation<GuidedWord<Emit<'_, '_>>, EmitProof>,
+) -> (
+    staged::Step<ir::Value, Flow>,
+    Option<staged::Invocation>,
+    bool,
+) {
     let mut stage = Emit {
         builder: &mut *builder,
         property_values: None,
         gate: None,
         payload: None,
     };
-    let slots = (0..homes.register_count())
-        .filter_map(|index| Register::try_from(index).ok())
-        .map(|register| homes.slot(register))
-        .collect();
     let mut frame = ClosedFrame {
         homes,
-        miss: miss.0,
+        miss,
         residue: false,
         plans,
         called: None,
         context,
     };
-    let facts = RefCell::new(Abstract::default());
     let mut guided = GuidedFrame {
+        slots: (0..frame.homes.register_count())
+            .filter_map(|index| Register::try_from(index).ok())
+            .map(|register| frame.homes.slot(register))
+            .collect(),
         inner: &mut frame,
-        slots,
     };
-    let step = Guided::run(&mut stage, &facts, |stage| {
+    let step = Guided::run(&mut stage, &RefCell::new(Abstract::default()), |stage| {
         staged::step(stage, &mut guided, operation)
     });
-    let step = match step {
+    (word_step(step), frame.called, frame.residue)
+}
+
+/// The step of a row whose value is its word: the word without the tag it carries beside it.
+fn word_step<W, T, C>(step: staged::Step<(W, T), C>) -> staged::Step<W, C> {
+    match step {
         staged::Step::Value((word, _)) => staged::Step::Value(word),
         staged::Step::Control(flow) => staged::Step::Control(flow),
         staged::Step::Unresolved => staged::Step::Unresolved,
-    };
-    let called = frame.called;
-    if frame.residue || has_predecessor(builder, miss) {
-        return Err(Residue);
     }
-    Ok((step, called))
 }
 
 /// Whether the plans admit an instruction of row family `decoder` (`None`: no staged row, so none).

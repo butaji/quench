@@ -264,10 +264,10 @@ impl Stage for Abstract {
         self.store(at, base, offset, value);
     }
     fn add(&mut self, a: AbstractValue, b: AbstractValue) -> AbstractValue {
-        self.word_op(a, b, AbstractWord::add, Points::add)
+        self.word_op(a, b, |x, y| x + y, Points::add)
     }
     fn sub(&mut self, a: AbstractValue, b: AbstractValue) -> AbstractValue {
-        self.word_op(a, b, AbstractWord::sub, |a, _, _, b| a.offset_by(b, -1))
+        self.word_op(a, b, |x, y| x - y, |a, _, _, b| a.offset_by(b, -1))
     }
     fn or(&mut self, a: AbstractValue, b: AbstractValue) -> AbstractValue {
         self.word_op(a, b, AbstractWord::or, Points::retag)
@@ -276,12 +276,12 @@ impl Stage for Abstract {
         self.word_op(a, b, AbstractWord::and, Points::untag)
     }
     fn shr(&mut self, a: AbstractValue, b: AbstractValue) -> AbstractValue {
-        self.word_op(a, b, AbstractWord::shr, |_, _, _, _| Points::NONE)
+        self.word_op(a, b, |x, y| x >> y, |_, _, _, _| Points::NONE)
     }
     fn mul_imm(&mut self, a: AbstractValue, imm: impl Into<u64>) -> AbstractValue {
         let imm = imm.into();
         AbstractValue {
-            word: a.word.mul(AbstractWord::constant(imm)),
+            word: a.word * AbstractWord::constant(imm),
             points: a.points.scaled(),
             reals: Reals::ANY,
             ints: IntRange::FULL,
