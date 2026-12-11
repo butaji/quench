@@ -172,6 +172,11 @@ impl<'v> JsonHeapBuilder<'v> {
         if layout == JSON_UNPLANNED {
             return;
         }
+        // An index key is no shape's: the object is built key by key into its indexed store.
+        if self.vm.atom_class(atom).contains(AtomClass::ARRAY_INDEX) {
+            object.layout = JSON_UNPLANNED;
+            return;
+        }
         if let Some(&edge) = self.cache.edge_index.get(&(layout, atom)) {
             return self.take(object, edge);
         }

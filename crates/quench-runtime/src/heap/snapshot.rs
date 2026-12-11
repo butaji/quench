@@ -1,10 +1,10 @@
 //! The heap's part of a snapshot (`crate::snapshot`): every cell slot and record at its index,
-//! the property arena, the root table and sparse array elements. A restored heap is in the
+//! the property arena and the root table. A restored heap is in the
 //! state a full collection leaves: every cell and record marked (old), nothing young or
 //! remembered, and pacing planned from the live count.
 
 use super::*;
-use crate::snapshot::{Reader, SnapshotError, SnapshotResult, Writer, read_list};
+use crate::snapshot::{Reader, SnapshotError, SnapshotResult, Writer};
 
 impl Heap {
     pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
@@ -26,7 +26,6 @@ impl Heap {
         self.write_remaining_records(writer)?;
         self.properties.write_snapshot(writer);
         self.roots.write_snapshot(writer);
-        self.write_sparse_arrays(writer);
         Ok(())
     }
 
@@ -84,21 +83,6 @@ impl Heap {
         Ok(())
     }
 
-    /// The sparse arrays' lengths and present elements.
-    fn write_sparse_arrays(&self, writer: &mut Writer) {
-        let sparse = self.sparse_arrays.as_deref();
-        writer.len(sparse.map_or(0, |arrays| arrays.len()));
-        for (array, elements) in sparse.into_iter().flatten() {
-            writer.value(*array);
-            writer.len(elements.length);
-            writer.len(elements.values.len());
-            for (index, value) in &elements.values {
-                writer.len(*index);
-                writer.value(*value);
-            }
-        }
-    }
-
     /// A snapshot keeps no policy: the restored heap paces under the restoring runtime's.
     pub(crate) fn read_snapshot(
         reader: &mut Reader<'_>,
@@ -114,19 +98,6 @@ impl Heap {
         heap.properties = crate::value_vec::ValueArena::read_snapshot(reader)?;
         heap.refresh_store_watch();
         heap.roots = root::RootTable::read_snapshot(reader)?;
-        let sparse = read_list(reader, |reader| {
-            let array = reader.value()?;
-            let length = reader.len()?;
-            let values = read_list(reader, |reader| Ok((reader.len()?, reader.value()?)))?;
-            Ok((
-                array,
-                SparseElements {
-                    values: values.into_iter().collect(),
-                    length,
-                },
-            ))
-        })?;
-        heap.sparse_arrays = (!sparse.is_empty()).then(|| Box::new(sparse.into_iter().collect()));
         heap.settle_restored_pacing();
         heap.register_restored_prototypes();
         Ok(heap)

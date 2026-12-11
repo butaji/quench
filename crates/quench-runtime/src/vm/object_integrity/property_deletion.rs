@@ -138,7 +138,8 @@ impl Vm {
 
     /// The property `key` of `target` that a deletion addresses. A symbol is its own key. A string
     /// is interned, and the cases an ordinary deletion does not address answer at once with
-    /// `Break`: `length` of an array, a typed array's index, and an array's element.
+    /// `Break`: `length` of an array, a typed array's index, and an element of an object's
+    /// indexed store.
     fn delete_key_target(
         &mut self,
         p: &ResidualProgram,
@@ -170,7 +171,7 @@ impl Vm {
         }
         if let Some(index) =
             super::super::object_static::array_index(key.host_string()).map(|index| index as usize)
-            && self.heap.array(target).is_some()
+            && self.is_element_store_owner(target)
         {
             return Ok(ControlFlow::Break(self.delete_array_index(target, index)));
         }

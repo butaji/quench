@@ -55,42 +55,11 @@ impl Vm {
         self.set_plain_key_property(object, atom, value, false)
     }
 
-    /// `[[Get]]` of array index `index` along a chain of ordinary objects, which hold an index
-    /// key as any other string key: its atom, found without spelling it
-    /// (`lookup_array_index_atom`), read as `plain_property_lookup` reads a name. `None` for a
-    /// chain through an exotic or arguments object, whose indices live outside the shape, an
-    /// index no atom spells yet, or what that walk declines.
-    pub(in crate::vm) fn plain_index_get(&mut self, object: Value, index: usize) -> Option<Value> {
-        if !self.ordinary_index_chain(object) {
-            return None;
-        }
-        self.plain_proved_get(
-            object,
-            PropertyKey::string(self.lookup_array_index_atom(index)?),
-        )
-    }
-
-    /// `set_plain_named_property` of array index `index` on a chain `plain_index_get` reads.
-    pub fn set_plain_index_property(
-        &mut self,
-        object: Value,
-        index: usize,
-        value: Value,
-    ) -> Option<()> {
-        if !self.ordinary_index_chain(object) {
-            return None;
-        }
-        let atom = self.lookup_array_index_atom(index)?;
-        self.set_plain_key_property(object, atom, value, false)
-    }
-
     /// A keyed read of a symbol, or of a string naming an existing non-index atom, that the
     /// plain chain walk answers: what `get_index` returns for it before any lookup that can
-    /// run guest code. `None` leaves the read to `get_index`.
+    /// run guest code. Index keys are read from the indexed store, never a shape. `None`
+    /// leaves the read to `get_index`.
     pub fn plain_keyed_get(&mut self, object: Value, key: Value) -> Option<Value> {
-        if let Some(index) = key.as_int() {
-            return self.plain_index_get(object, usize::try_from(index).ok()?);
-        }
         if let Some(value) = self.plain_string_keyed_get(object, key) {
             return Some(value);
         }
@@ -110,9 +79,9 @@ impl Vm {
         }
     }
 
-    /// A symbol- or index-keyed read at lane site `site` (a record's address) of the own data
-    /// slot its site entry names for `object`'s shape (`SymbolLoadProofs::site_own_slot`). An
-    /// arguments object's indices are exotic whatever its shape says.
+    /// A symbol-keyed read at lane site `site` (a record's address) of the own data slot its
+    /// site entry names for `object`'s shape (`SymbolLoadProofs::site_own_slot`). An arguments
+    /// object's own symbols are read the same way.
     #[inline(always)]
     pub fn site_keyed_own_read(&self, site: usize, object: Value, key: Value) -> Option<Value> {
         let data = self.heap.ordinary_object(object)?;
@@ -127,25 +96,19 @@ impl Vm {
         Some(unsafe { self.heap.property_get_unchecked(data, slot as usize) })
     }
 
-    /// Records at lane site `site` the own slot a proof gives `key`, a symbol or an array
-    /// index, on `object`'s shape, for `site_keyed_own_read`; nothing for any other key or
-    /// answer.
+    /// Records at lane site `site` the own slot a proof gives the symbol `key` on `object`'s
+    /// shape, for `site_keyed_own_read`; nothing for any other key.
     pub fn record_site_keyed_read(&self, site: usize, object: Value, key: Value) {
-        let property = match key.as_int() {
-            Some(index) => match usize::try_from(index)
-                .ok()
-                .and_then(|index| self.lookup_array_index_atom(index))
-            {
-                Some(atom) => PropertyKey::string(atom),
-                None => return,
-            },
-            None if self.heap.is_symbol(key) => PropertyKey::symbol(key),
-            None => return,
-        };
+        if !self.heap.is_symbol(key) {
+            return;
+        }
         if let Some(data) = self.heap.ordinary_object(object) {
-            self.proof
-                .symbol_load
-                .record_site_own_slot(site, data.layout_id(), key, property);
+            self.proof.symbol_load.record_site_own_slot(
+                site,
+                data.layout_id(),
+                key,
+                PropertyKey::symbol(key),
+            );
         }
     }
 

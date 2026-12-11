@@ -110,19 +110,9 @@ impl Vm {
         self.get_property(p, object, atom)
     }
 
-    /// `absent_array_element` of an array base only: `None` at once for any other base, so a
-    /// read that asks it before the typed and string probes costs those bases one heap read.
-    #[inline]
-    pub fn array_hole_element(&self, base: Value, key: Value) -> Option<Value> {
-        self.heap.array(base)?;
-        self.absent_array_element(base, key)
-    }
-
-    /// `base[key]` for a non-negative integer key that neither an ordinary object or array
-    /// `base` nor anything on its prototype chain holds: `undefined`, as [[Get]] finds it. An
-    /// object on the chain holds the index as an element of an array, as a property keyed by
-    /// the index's canonical atom (`shape_names_index`), or through exotic behaviour, where
-    /// this declines.
+    /// `base[key]` for a non-negative integer key that neither an object `base` nor anything on
+    /// its prototype chain holds: `undefined`, as [[Get]] finds it. An object on the chain holds
+    /// the index in its indexed store, or through exotic behaviour, where this declines.
     pub fn absent_array_element(&self, base: Value, key: Value) -> Option<Value> {
         let index = usize::try_from(key.as_int()?).ok()?;
         let mut current = base;
@@ -138,52 +128,30 @@ impl Vm {
         }
     }
 
-    /// Whether the own state of `current` that is not an element settles a read of `index` by
-    /// itself: indexed descriptors, exotic behaviour, or a property keyed by the index's atom.
-    fn own_state_decides_index(&self, current: Value, data: &Object, index: usize) -> bool {
-        data.has_indexed_descriptors()
-            || data.is_arguments_object()
+    /// Whether the own state of `holder` (its object `data`) that is not an element settles a
+    /// read of an index by itself: indexed descriptors, exotic behaviour (arguments, module
+    /// namespace, proxy), a boxed primitive, or no array or ordinary object (a typed array).
+    pub(in crate::vm) fn own_state_decides_index(&self, holder: Value, data: &Object) -> bool {
+        data.has_exotic_access()
+            || data.has_indexed_descriptors()
             || data.boxed_primitive().is_some()
-            || data.is_module_namespace()
             || data.deferred_module().is_some()
-            || self
-                .heap
-                .sparse_get(current, index)
-                .is_some_and(|value| !value.is_deleted())
-            || self.shape_names_index(data.shape(), index)
+            || (self.heap.array(holder).is_none() && self.heap.ordinary_object(holder).is_none())
     }
 
     /// `Some(())` when `current` holds no present element or decisive own state at `index`;
     /// `None` declines the read.
     fn own_element_absent(&self, current: Value, data: &Object, index: usize) -> Option<()> {
-        if self.own_state_decides_index(current, data, index) {
+        if self.own_state_decides_index(current, data) || self.own_element_present(current, index) {
             return None;
         }
-        match self.heap.array(current) {
-            Some(array)
-                if array
-                    .elements()
-                    .get(index)
-                    .is_some_and(|value| !value.is_deleted()) =>
-            {
-                None
-            }
-            Some(_) => Some(()),
-            None => {
-                self.heap.ordinary_object(current)?;
-                Some(())
-            }
-        }
+        Some(())
     }
 
     /// The present dense element `base[key]` for a non-negative integer key: a data property.
     #[inline(always)]
     pub fn dense_array_element(&self, base: Value, key: Value) -> Option<Value> {
         let index = usize::try_from(key.as_int()?).ok()?;
-        let object = self.heap.array(base)?;
-        object
-            .elements()
-            .get(index)
-            .filter(|value| !value.is_deleted())
+        self.dense_element(base, index)
     }
 }
