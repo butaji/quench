@@ -59,7 +59,7 @@ impl LaneView {
             // SAFETY: as `claim_for_tier`; no lane body or handler runs during a collection,
             // and no method borrower is held.
             unsafe {
-                (*self.prologue.get()).handler = *tier_prologue;
+                (*self.prologue.get()).set_detached_handler(*tier_prologue);
                 method.retire();
             }
             self.drop_body(body);

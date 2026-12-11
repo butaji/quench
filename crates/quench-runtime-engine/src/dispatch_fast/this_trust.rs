@@ -80,39 +80,53 @@ pub(super) fn entry_fill_known(function: &Function) -> u16 {
     }
 }
 
-/// Switches the record at `ip` to `handler` for the rest of its view's life: a one-way step of
-/// the record's state machine, taken when an execution of the record shows the handler it has
-/// does not fit the site. Every handler a record may switch between computes the same result.
-/// Out of line and cold: a record takes it once, and inlined into a row its tests and calls had
-/// given the row's hot path a stack frame.
+/// Switches the record at `ip` to `row` for the rest of its view's life, in the running lane's view
+/// (`requicken_at` with the context's base). `cx` is the running lane's context and `ip` a record of its view.
 #[inline(never)]
 #[cold]
-pub(super) fn requicken(ip: Ip, handler: Handler) {
+pub(super) fn requicken(cx: *mut LaneContext, ip: Ip, row: LaneRow) {
+    // SAFETY: the running lane's context, whose base is the view's first record.
+    unsafe { requicken_at((*cx).base, ip, row) };
+}
+
+/// Switches the record at `ip` to `row` for the rest of its view's life: a one-way step of
+/// the record's state machine, taken when an execution of the record shows the row it has
+/// does not fit the site. Every row a record may switch between computes the same result.
+/// `base` is the first record of the view `ip` belongs to, which holds the record's kind.
+/// Out of line and cold: a record takes it once, and inlined into a row its tests and calls had
+/// given the row's hot path a stack frame.
+///
+/// # Safety
+/// `base` is the first record of the view holding `ip`, and `ip` is a record of it.
+#[inline(never)]
+#[cold]
+pub(super) unsafe fn requicken_at(base: Ip, ip: Ip, row: LaneRow) {
     // SAFETY: `ip` comes from `LaneView::records`, whose records live in `UnsafeCell`s; the
-    // lane runs on the view's thread, and no reference to the handler field is live. A
-    // header record a loop site holds keeps `loop_header_miss`, and the site the handler.
+    // lane runs on the view's thread, and no reference to the record's handler is live. A
+    // header record a loop site holds keeps `loop_header_miss`, and the site the row.
     unsafe {
-        if (*ip).handler == loop_header_miss as Handler as *const () {
+        let current = record_row(base, ip);
+        if current.kind() == lane_row!(loop_header_miss).kind() {
             let site = header_site_in_lane(ip);
-            (*site).header_handler.set(handler as *const ());
+            (*site).header_row.set(row);
             return;
         }
-        if loop_kernel::requicken_kernel(ip, handler) {
+        if loop_kernel::requicken_kernel(base, ip, row) {
             return;
         }
         // A record whose result carries flags keeps its edge's general step (`derive_lane_view`).
-        if (*ip).handler == general_step_in_lane as Handler as *const ()
+        if current.kind() == lane_row!(general_step_in_lane).kind()
             && (*ip).a & !quench_runtime::bytecode::REGISTER_MASK != 0
         {
             return;
         }
         // A numeric local target's row (`FLAG_LOCAL_RESULT`) is the only row that reads such an `a`: any other
-        // handler the record would take is the general step.
-        if is_local_result_row((*ip).handler) && !is_local_result_row(handler as *const ()) {
-            (*ip.cast_mut()).handler = general_step_in_lane as Handler as *const ();
+        // row the record would take is the general step.
+        if is_local_result_row(current.kind()) && !is_local_result_row(row.kind()) {
+            set_record_row(base, ip, lane_row!(general_step_in_lane));
             return;
         }
-        (*ip.cast_mut()).handler = trusted_this_handler(handler) as *const ();
+        set_record_row(base, ip, trusted_this_handler(row));
     }
 }
 
@@ -145,26 +159,26 @@ pub(crate) unsafe fn pc_in_view(base: Ip, ip: Ip) -> usize {
     unsafe { ip.offset_from(base) as usize }
 }
 
-/// The handler a record takes for `handler`: its trusted form while the lane trusts `this`: every
+/// The row a record takes for `row`: its trusted form while the lane trusts `this`: every
 /// activation's `this` is one a tier bound and checked once (`note_lane_this`, `CallFrame::call_this_bound`).
 #[inline]
-pub(super) fn trusted_this_handler(handler: Handler) -> Handler {
+pub(super) fn trusted_this_handler(row: LaneRow) -> LaneRow {
     let Some(&(_, trusted)) = TRUSTED_THIS_ROWS
         .iter()
-        .find(|(plain, _)| *plain as *const () == handler as *const ())
+        .find(|(plain, _)| plain.kind() == row.kind())
     else {
-        return handler;
+        return row;
     };
     let cx = context_in_lane();
     if cx.is_null() {
-        return handler;
+        return row;
     }
     // SAFETY: the running lane's context.
     let vm = unsafe { vm(cx) };
     if vm.lane.this_trust.get() == THIS_TRUSTED {
         trusted
     } else {
-        handler
+        row
     }
 }
 
@@ -203,11 +217,11 @@ pub(super) fn note_frame_this(cx: *mut LaneContext, vm: &Vm, frame: usize, this:
 pub(crate) fn retire_this_trust(vm: &Vm) {
     vm.lane.this_trust.set(THIS_RETIRED);
     quench_runtime::tier_surface::retire_this_holders();
-    vm.programs.rewrite_lane_handlers(&|handler| {
+    vm.programs.rewrite_lane_rows(&|kind| {
         TRUSTED_THIS_ROWS
             .iter()
-            .find(|(_, trusted)| *trusted as *const () == handler)
-            .map(|(plain, _)| *plain as *const ())
+            .find(|(_, trusted)| trusted.kind() == kind)
+            .map(|(plain, _)| *plain)
     });
 }
 

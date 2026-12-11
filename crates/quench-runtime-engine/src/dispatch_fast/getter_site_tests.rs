@@ -5,7 +5,7 @@ use super::*;
 use quench_runtime::test_host::TestHost;
 
 /// The handler the `GetField` record of `name`'s first read holds once `source` has run in the interpreter.
-fn read_handler(source: &str, name: &str) -> *const () {
+fn read_kind(source: &str, name: &str) -> RowKind {
     let program = quench_runtime::Engine::specialize(source, "getter-site.js").unwrap();
     let mut vm = quench_runtime::test_support::vm(TestHost::default());
     quench_runtime::test_support::execute(&mut vm, &program).unwrap();
@@ -35,14 +35,14 @@ fn read_handler(source: &str, name: &str) -> *const () {
         .unwrap();
     let view = super::program_store::derived_lane_view(&views[function]).unwrap();
     // SAFETY: `pc` is a record of the function's view, which the VM keeps.
-    unsafe { (*view.records().add(pc)).handler }
+    unsafe { record_kind(view.records(), view.records().add(pc)) }
 }
 
 #[test]
 fn a_getter_read_in_a_loop_keeps_its_lane_handler() {
-    let handler = read_handler(
+    let kind = read_kind(
         "var o={_v:1,get v(){return this._v}}; function run(n){var s=0;for(var i=0;i<n;i++){s=(s+o.v)|0;}return s;} for(var j=0;j<20;j++)run(100);",
         "run",
     );
-    assert_ne!(handler, general_step_in_lane as Handler as *const ());
+    assert_ne!(kind, lane_row!(general_step_in_lane).kind());
 }

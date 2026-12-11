@@ -72,15 +72,12 @@ pub(super) fn loop_backedge_index(loops: &[LoopSite]) -> Box<[(u32, u32)]> {
 
 /// The lane's prologue record: an empty instruction that the lane runs before the first one.
 pub(super) fn fresh_prologue() -> std::cell::UnsafeCell<LaneInstruction> {
-    std::cell::UnsafeCell::new(LaneInstruction {
-        handler: std::ptr::null(),
-        operand: LaneOperand { imm: 0 },
-        a: 0,
-        b: 0,
-        c: 0,
-        call_link: std::cell::Cell::new(NO_CALL_LINK),
-        mode: 0,
-    })
+    std::cell::UnsafeCell::new(LaneInstruction::detached(
+        std::ptr::null(),
+        0,
+        LaneOperand { imm: 0 },
+        NO_CALL_LINK,
+    ))
 }
 
 /// The number of plain backward jumps in the body.

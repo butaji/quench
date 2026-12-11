@@ -13,17 +13,17 @@ view_handler! {
         // instance, which every table and handler set still names. It continues as the row that
         // reads none, so its code is this one jump rather than another copy of the row.
         if const { ACC != ACC_NONE && !accumulator_readable(LaneFields::<OP, FLAG>::OPCODE, ACC) } {
-            sibling!(generated_row!(OP, ACC_NONE, FLAG), r, ip, view)
+            sibling!(lane_row!(generated_row; OP, ACC_NONE, FLAG).dispatch(), r, ip, view)
         }
         if LaneFields::<OP, FLAG>::FLAG_ROLE && FLAG == FLAG_UNREAD {
-            let flagged: Handler = if i.imm() != 0 { generated_row!(OP, ACC, FLAG_SET) } else { generated_row!(OP, ACC, FLAG_CLEAR) };
-            requicken(ip, flagged);
-            sibling!(flagged, r, ip, view)
+            let flagged: LaneRow = if i.imm() != 0 { lane_row!(generated_row; OP, ACC, FLAG_SET) } else { lane_row!(generated_row; OP, ACC, FLAG_CLEAR) };
+            requicken(cx, ip, flagged);
+            sibling!(flagged.dispatch(), r, ip, view)
         }
         // Where a planned named read misses (`property_miss_of`): the own read past its record's hint,
         // which reads through the site's cache and rebinds the hint; a held read, the site's holder entry.
         macro_rules! property_miss { () => {
-            sibling!(property_miss_of::<OP, ACC, FLAG>(reads_this::<FLAG>(i)), r, ip, Carried::script_in(view.memory.bytes.cast(), view))
+            sibling!(property_miss_of::<OP, ACC, FLAG>(reads_this::<FLAG>(i)).dispatch(), r, ip, Carried::script_in(view.memory.bytes.cast(), view))
         } }
         // A deletion shares the property decoder but reads no named property: its misses and results are
         // the generic ones (the call-out's, below), not a named read's plan.
@@ -391,16 +391,16 @@ view_handler! {
                     // plain row (its layout store observes no representation): the record takes the tracked
                     // site's hinted store, as a refused one does (`store_miss!`), and stops asking the site.
                     if const { FLAG == FLAG_UNREAD } && unsafe { vm(script) }.heap_reads().tracks_slot_representations() {
-                        requicken(ip, generated_row!(OP, ACC_NONE, crate::dispatch_fast::TRACKED_SITE));
+                        requicken(cx, ip, lane_row!(generated_row; OP, ACC_NONE, crate::dispatch_fast::TRACKED_SITE));
                     }
                     // A store the VM made into a narrow run moves the site to the narrow row (`NARROW_SITE`);
                     // a narrow site whose object is no longer narrow goes back to the own store.
                     if const { FLAG == FLAG_UNREAD || FLAG == crate::dispatch_fast::NARROW_SITE } && !unsafe { vm(script) }.heap_reads().tracks_slot_representations() {
                         let narrow = quench_runtime::tier_surface::layouts::auxiliary(hint.receiver) & quench_runtime::value_vec::STORAGE_FORM == quench_runtime::value_vec::NARROW_FORM;
                         if const { FLAG == FLAG_UNREAD } {
-                            if narrow { requicken(ip, generated_row!(OP, ACC_NONE, crate::dispatch_fast::NARROW_SITE)); }
+                            if narrow { requicken(cx, ip, lane_row!(generated_row; OP, ACC_NONE, crate::dispatch_fast::NARROW_SITE)); }
                         } else if !narrow {
-                            requicken(ip, generated_row!(OP, ACC_NONE, FLAG_UNREAD));
+                            requicken(cx, ip, lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD));
                         }
                     }
                 }
@@ -411,7 +411,7 @@ view_handler! {
                     crate::dispatch_fast::requicken_store_form::<OP>(script, ip, layout);
                 }
                 if const { crate::dispatch_fast::store_formed_site(FLAG) } && frame.stored.is_some() {
-                    requicken(ip, generated_row!(OP, ACC_NONE, FLAG_UNREAD));
+                    requicken(cx, ip, lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD));
                 }
                 next!(script, r, following(ip), Carried::script_in(script, view))
             }
@@ -487,7 +487,7 @@ view_handler! {
             Step::Control(LaneControl::Resumed(resumed)) => resume!(cx, resumed),
             Step::Control(_) | Step::Unresolved => {
                 if let Some((register, _, kept)) = local { r.set(register, kept); }
-                sibling!(const { row_miss::<FLAG>(LaneFields::<OP, FLAG>::OPCODE) }, r, ip, view)
+                sibling!(const { row_miss::<FLAG>(LaneFields::<OP, FLAG>::OPCODE) }.dispatch(), r, ip, view)
             }
         }
     }

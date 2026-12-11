@@ -1,5 +1,4 @@
 //! dispatch_fast: window and frame specialization.
-#![allow(unused_imports)]
 use super::*;
 use quench_runtime::bitset::BitSet;
 
@@ -22,7 +21,7 @@ pub(super) fn environment_window_fields(i: &LaneInstruction) -> (usize, u16) {
 pub(super) fn specialize_environment_window(
     function: &Function,
     decoded: &[WideInstruction],
-    records: &mut [LaneInstruction],
+    records: &mut [RecordDraft],
 ) -> Option<EnvironmentWindow> {
     let reads_passed = function.reads_passed_arguments_only();
     if u32::from(function.locals) > u64::BITS
@@ -34,9 +33,9 @@ pub(super) fn specialize_environment_window(
     // its activation carries (`scoped_names`).
     let scoped = function.has_dynamic_scope_access();
     let counts = function.arguments_slot.filter(|_| reads_passed);
-    for (pc, handler, imm) in window_replacements(function, (decoded, records), scoped, counts)? {
-        if let Some(handler) = handler {
-            records[pc].handler = handler as *const ();
+    for (pc, row, imm) in window_replacements(function, (decoded, records), scoped, counts)? {
+        if let Some(row) = row {
+            records[pc].set_row(row);
         }
         records[pc].operand = LaneOperand { imm };
     }
@@ -67,16 +66,16 @@ fn window_shape(function: &Function) -> EnvironmentWindow {
 /// window row (`FLAG_WINDOW`), which answers the activation's count (`window_arguments_count`).
 fn window_replacements(
     function: &Function,
-    (decoded, records): (&[WideInstruction], &[LaneInstruction]),
+    (decoded, records): (&[WideInstruction], &[RecordDraft]),
     scoped: bool,
     counts: Option<u16>,
-) -> Option<Vec<(usize, Option<Handler>, u32)>> {
+) -> Option<Vec<(usize, Option<LaneRow>, u32)>> {
     let registers = function.registers;
     let mut replacements = Vec::new();
     for (pc, &instruction) in decoded.iter().enumerate() {
         match window_record(function, instruction) {
             WindowRecord::Keeps => replacements.extend(
-                window_count_row(counts, instruction, records[pc].handler)
+                window_count_row(counts, instruction, records[pc].kind())
                     .map(|row| (pc, Some(row), instruction.imm())),
             ),
             WindowRecord::Eval => replacements.push((
@@ -106,11 +105,11 @@ fn window_replacements(
 fn window_count_row(
     counts: Option<u16>,
     instruction: WideInstruction,
-    handler: *const (),
-) -> Option<Handler> {
+    kind: RowKind,
+) -> Option<LaneRow> {
     counts
         .is_some_and(|slot| u16::try_from(instruction.local_slot()) == Ok(slot))
-        .then(|| lane_frame::row_at_flag::<ARGUMENTS_COUNT, FLAG_WINDOW>(handler))
+        .then(|| lane_frame::row_at_flag::<ARGUMENTS_COUNT, FLAG_WINDOW>(kind))
         .flatten()
 }
 
@@ -119,54 +118,50 @@ fn window_count_row(
 /// lane's remembered walks (`Reads::of_captures`), an outer `StoreCapture` takes the general step.
 /// A depth-0 record is its row read as
 /// the zero depth it is (`row_near`).
-pub(super) fn specialize_captures(records: &mut [LaneInstruction]) {
+pub(super) fn specialize_captures(records: &mut [RecordDraft]) {
     for record in records.iter_mut() {
         let own = ImmediateLayout::capture_depth(record.imm()) == 0;
-        let handler: Handler = if !own {
+        let kind = record.kind();
+        let row: LaneRow = if !own {
             continue;
-        } else if let Some(near) = row_near::<CAPTURE_READ>(record.handler)
-            .or_else(|| row_near::<CAPTURE_WRITE>(record.handler))
+        } else if let Some(near) =
+            row_near::<CAPTURE_READ>(kind).or_else(|| row_near::<CAPTURE_WRITE>(kind))
         {
             // Its own scope's capture: the row reads its depth as the zero it is.
             near
         } else {
             continue;
         };
-        record.handler = handler as *const ();
+        record.set_row(row);
     }
 }
 
 /// Gives each plain two-operand arithmetic record whose operands are both registers its row at
 /// `FLAG_REGISTERS`, which reads them without testing their tags. Runs after the fusion passes, which
 /// find the rows by their plain handlers.
-pub(super) fn specialize_register_operands(records: &mut [LaneInstruction]) {
+pub(super) fn specialize_register_operands(records: &mut [RecordDraft]) {
     for record in records.iter_mut() {
         if !lane_frame::register_operands(record) {
             continue;
         }
-        let row =
-            lane_frame::registers_row::<{ quench_runtime::staged::BINARY_ROW }>(record.handler)
-                .or_else(|| {
-                    lane_frame::registers_row::<{ quench_runtime::staged::NUMERIC_ADD_ROW }>(
-                        record.handler,
-                    )
-                })
-                .or_else(|| {
-                    lane_frame::registers_row::<{ quench_runtime::staged::NUMERIC_MULTIPLY_ROW }>(
-                        record.handler,
-                    )
-                });
+        let kind = record.kind();
+        let row = lane_frame::registers_row::<{ quench_runtime::staged::BINARY_ROW }>(kind)
+            .or_else(|| {
+                lane_frame::registers_row::<{ quench_runtime::staged::NUMERIC_ADD_ROW }>(kind)
+            })
+            .or_else(|| {
+                lane_frame::registers_row::<{ quench_runtime::staged::NUMERIC_MULTIPLY_ROW }>(kind)
+            });
         if let Some(row) = row {
-            record.handler =
-                lane_frame::int_pair_row::<{ quench_runtime::staged::NUMERIC_ADD_ROW }>(
-                    row as *const (),
+            let pair = lane_frame::int_pair_row::<{ quench_runtime::staged::NUMERIC_ADD_ROW }>(
+                row.kind(),
+            )
+            .or_else(|| {
+                lane_frame::int_pair_row::<{ quench_runtime::staged::NUMERIC_MULTIPLY_ROW }>(
+                    row.kind(),
                 )
-                .or_else(|| {
-                    lane_frame::int_pair_row::<{ quench_runtime::staged::NUMERIC_MULTIPLY_ROW }>(
-                        row as *const (),
-                    )
-                })
-                .unwrap_or(row) as *const ();
+            });
+            record.set_row(pair.unwrap_or(row));
         }
     }
 }
@@ -175,11 +170,11 @@ pub(super) fn specialize_register_operands(records: &mut [LaneInstruction]) {
 /// (`LOCAL_LOAD_ROW`): a slot a mapped `arguments` mirrors, or a self binding, keeps the
 /// general handler. A `StoreLocal` keeps the row for every slot: its binding is resolved there
 /// (the row's frame, else the general step), which also covers a captured environment's slot.
-pub(super) fn specialize_frame_locals(function: &Function, records: &mut [LaneInstruction]) {
+pub(super) fn specialize_frame_locals(function: &Function, records: &mut [RecordDraft]) {
     for record in records.iter_mut() {
         let slot = record.imm() as usize;
-        let load = is_row::<{ quench_runtime::staged::LOAD_ENV_LOCAL_ROW }>(record.handler);
-        let store = is_row::<{ quench_runtime::staged::STORE_ENV_LOCAL_ROW }>(record.handler);
+        let load = is_row::<{ quench_runtime::staged::LOAD_ENV_LOCAL_ROW }>(record.kind());
+        let store = is_row::<{ quench_runtime::staged::STORE_ENV_LOCAL_ROW }>(record.kind());
         if (!load && !store)
             || quench_runtime::vm::arguments::mapped_arguments_slot(function, slot).is_some()
         {
@@ -188,10 +183,11 @@ pub(super) fn specialize_frame_locals(function: &Function, records: &mut [LaneIn
         // A slot the frame's captured environment holds is read by its `Names` row; one it does not hold is the frame's own local, which the generated
         // LoadLocal and StoreLocal rows read and write.
         let environment = function.local_slot_uses_environment(slot);
-        let handler: Handler = match (load, environment) {
+        let row: LaneRow = match (load, environment) {
             // A captured slot's load keeps its environment row (`LoadEnvLocal`'s `Names` row).
             (true, true) => continue,
-            (true, false) => generated_row!(
+            (true, false) => lane_row!(
+                generated_row;
                 quench_runtime::staged::LOCAL_LOAD_ROW,
                 ACC_NONE,
                 FLAG_UNREAD
@@ -199,13 +195,14 @@ pub(super) fn specialize_frame_locals(function: &Function, records: &mut [LaneIn
             _ if function.is_self_binding_slot(slot) => continue,
             // An environment slot's store keeps its row, which misses to the general store.
             (false, true) => continue,
-            (false, false) => generated_row!(
+            (false, false) => lane_row!(
+                generated_row;
                 quench_runtime::staged::LOCAL_STORE_ROW,
                 ACC_NONE,
                 FLAG_UNREAD
             ),
         };
-        record.handler = handler as *const ();
+        record.set_row(row);
     }
 }
 
@@ -217,7 +214,7 @@ pub(super) fn specialize_frame_locals(function: &Function, records: &mut [LaneIn
 pub(super) fn specialize_returning_operator(
     instruction: WideInstruction,
     constants: &[Value],
-    record: &mut LaneInstruction,
+    record: &mut RecordDraft,
 ) {
     use quench_runtime::bytecode::OperandKind::Register;
     let left = instruction.operand_b();
@@ -230,7 +227,7 @@ pub(super) fn specialize_returning_operator(
     let Some(handler) = returning_operator_handler(instruction, constant.as_int().is_some()) else {
         return;
     };
-    record.handler = handler as *const ();
+    record.set_row(handler);
     record.b = left.payload();
     record.operand = LaneOperand { constant };
 }
@@ -248,7 +245,7 @@ fn right_constant(instruction: WideInstruction, constants: &[Value]) -> Option<V
 
 /// The returning row of the arithmetic or relation operator of `instruction`, for a constant right
 /// operand that is an int32 (`int32`) or not.
-fn returning_operator_handler(instruction: WideInstruction, int32: bool) -> Option<Handler> {
+fn returning_operator_handler(instruction: WideInstruction, int32: bool) -> Option<LaneRow> {
     macro_rules! pick {
         ($op:expr) => {
             if int32 {

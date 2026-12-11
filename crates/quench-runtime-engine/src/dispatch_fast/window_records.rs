@@ -46,14 +46,14 @@ pub(crate) fn window_local_handler(
     op: Op,
     own: usize,
     scoped: bool,
-) -> Option<Handler> {
+) -> Option<LaneRow> {
     if let Some(handler) = clone_or_closure_handler(op, scoped) {
         return Some(handler);
     }
     // A store to the function's own name is ignored or throws (`Function::strict`), which
     // the general step decides.
     if function.is_self_binding_slot(own) && quench_runtime::staged::stores_local_slot(op) {
-        return Some(exit_lane);
+        return Some(lane_row!(exit_lane));
     }
     if let Some(handler) = scoped_store_handler(function, op, own, scoped) {
         return Some(handler);
@@ -78,7 +78,7 @@ pub(crate) fn window_local_handler(
 /// (`checked_local_hand`), where an environment slot's load or store keeps its own row (`None`).
 /// An environment slot's dead zone opens in place, any other access leaves for the general step, which takes
 /// the binding rules of the activation it runs in.
-fn unplain_local_handler(op: Op, environment_slot: bool) -> Option<Handler> {
+fn unplain_local_handler(op: Op, environment_slot: bool) -> Option<LaneRow> {
     if environment_slot {
         None
     } else {
@@ -89,11 +89,11 @@ fn unplain_local_handler(op: Op, environment_slot: bool) -> Option<Handler> {
 /// The handler of a window's clone or closure record of `op`: its generated clone row, or the
 /// closure row, which takes the scope where the function resolves names at run time (`scoped`).
 /// `None` for any other record.
-fn clone_or_closure_handler(op: Op, scoped: bool) -> Option<Handler> {
+fn clone_or_closure_handler(op: Op, scoped: bool) -> Option<LaneRow> {
     // A clone is its generated row, which clones the window's environment (`LocalStep::Clone`).
     if op as u16 == quench_runtime::staged::CLONE_ENV_ROW {
         return Some(
-            generated_row!(quench_runtime::staged::CLONE_ENV_ROW, ACC_NONE, FLAG_UNREAD) as Handler,
+            lane_row!(generated_row; quench_runtime::staged::CLONE_ENV_ROW, ACC_NONE, FLAG_UNREAD),
         );
     }
     if quench_runtime::staged::makes_closure(op) {
@@ -108,7 +108,7 @@ fn clone_or_closure_handler(op: Op, scoped: bool) -> Option<Handler> {
 
 /// The handler of a store to an environment slot in a function that resolves names at run time
 /// (`scoped`), which takes its scope first; `None` for any other record.
-fn scoped_store_handler(function: &Function, op: Op, own: usize, scoped: bool) -> Option<Handler> {
+fn scoped_store_handler(function: &Function, op: Op, own: usize, scoped: bool) -> Option<LaneRow> {
     // A function that resolves names at run time may store to a `with` object's binding instead of the
     // local: its environment store takes the scope first (the general step).
     let environment = !op.captures_environment() && function.local_slot_uses_environment(own);
@@ -123,34 +123,39 @@ fn scoped_store_handler(function: &Function, op: Op, own: usize, scoped: bool) -
 }
 
 /// The generated row of a plain local record of a window: `None` where its op has none.
-fn plain_local_row(op: Op) -> Option<Handler> {
+fn plain_local_row(op: Op) -> Option<LaneRow> {
     let row = quench_runtime::staged::local_access_row(op)?;
     Some(match row {
-        quench_runtime::staged::LOCAL_LOAD_ROW => generated_row!(
+        quench_runtime::staged::LOCAL_LOAD_ROW => lane_row!(
+            generated_row;
             quench_runtime::staged::LOCAL_LOAD_ROW,
             ACC_NONE,
             FLAG_WINDOW
-        ) as Handler,
-        quench_runtime::staged::LOAD_LOCAL_PLAIN_ROW => generated_row!(
+        ),
+        quench_runtime::staged::LOAD_LOCAL_PLAIN_ROW => lane_row!(
+            generated_row;
             quench_runtime::staged::LOAD_LOCAL_PLAIN_ROW,
             ACC_NONE,
             FLAG_WINDOW
-        ) as Handler,
-        quench_runtime::staged::LOCAL_STORE_ROW => generated_row!(
+        ),
+        quench_runtime::staged::LOCAL_STORE_ROW => lane_row!(
+            generated_row;
             quench_runtime::staged::LOCAL_STORE_ROW,
             ACC_NONE,
             FLAG_WINDOW
-        ) as Handler,
-        quench_runtime::staged::STORE_LOCAL_PLAIN_ROW => generated_row!(
+        ),
+        quench_runtime::staged::STORE_LOCAL_PLAIN_ROW => lane_row!(
+            generated_row;
             quench_runtime::staged::STORE_LOCAL_PLAIN_ROW,
             ACC_NONE,
             FLAG_WINDOW
-        ) as Handler,
-        quench_runtime::staged::LOCAL_INITIALIZE_ROW => generated_row!(
+        ),
+        quench_runtime::staged::LOCAL_INITIALIZE_ROW => lane_row!(
+            generated_row;
             quench_runtime::staged::LOCAL_INITIALIZE_ROW,
             ACC_NONE,
             FLAG_WINDOW
-        ) as Handler,
+        ),
         _ => return None,
     })
 }

@@ -22,9 +22,10 @@ impl Vm {
 }
 
 /// Restore the semantic header at the event that replaces its native owner.
-/// `LoopSite::header_handler` of a retired site (`loop_retire_in_lane`): no record, so the site
+/// `LoopSite::header_row` of a retired site (`loop_retire_in_lane`): no record, so the site
 /// never holds its header again.
-pub(crate) const RETIRED_HEADER: *const () = std::ptr::without_provenance(1);
+pub(crate) const RETIRED_HEADER: LaneRow =
+    LaneRow::new(std::ptr::null(), RowKind::of("retired_header", &[]));
 
 /// Where the lane goes after a loop site's native attempt.
 pub(crate) enum LoopContinuation {

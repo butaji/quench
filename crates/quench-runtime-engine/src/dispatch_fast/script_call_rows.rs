@@ -218,14 +218,14 @@ pub(super) fn call_argument_count<const ARGC: u16>(i: &LaneInstruction) -> u16 {
 }
 
 /// The protocol row of a `Call` record that runs the miss body `MISS` (`protocol_misses`).
-pub(super) const fn call_row<const MISS: u16>() -> Handler {
+pub(super) const fn call_row<const MISS: u16>() -> LaneRow {
     protocol_handler::<{ quench_runtime::bytecode::CALL_ROW as u16 }, ACC_NONE, MISS>()
 }
 
 /// The protocol row of a `Call` record whose argument count is `argc` (`ANY_ARGC` past four), `PLAIN`
 /// where its receiver is `undefined` and `RETURNS` where it returns its callee's completion
 /// (`protocol_misses::script_call`).
-pub(super) const fn script_call_row(argc: u16, plain: bool, returns: bool) -> Handler {
+pub(super) const fn script_call_row(argc: u16, plain: bool, returns: bool) -> LaneRow {
     use protocol_misses::script_call as code;
     macro_rules! by_argc {
         ($parameters:expr) => {
@@ -249,7 +249,7 @@ pub(super) const fn script_call_row(argc: u16, plain: bool, returns: bool) -> Ha
 
 /// The general protocol row of a call record whose immediate is `imm`: that of its argument count, not
 /// `PLAIN` nor `RETURNS`, which the record's requickened form takes (`specialize_script_calls`).
-pub(super) fn script_call_handler(imm: u32) -> Handler {
+pub(super) fn script_call_handler(imm: u32) -> LaneRow {
     script_call_row(ImmediateLayout::argument_count(imm), false, false)
 }
 
@@ -257,20 +257,20 @@ pub(super) fn script_call_handler(imm: u32) -> Handler {
 /// `undefined` register (`undefined`), and, where `admits_returns` (`concrete_admits_returning_call` for
 /// the host and the function), of a returning record (`RETURN_REGISTER`), whose completion the row admits.
 pub(super) fn specialize_script_calls(
-    records: &mut [LaneInstruction],
+    records: &mut [RecordDraft],
     undefined: Option<quench_runtime::bytecode::Register>,
     admits_returns: bool,
 ) {
-    let general = script_call_row(ANY_ARGC, false, false) as *const ();
+    let general = script_call_row(ANY_ARGC, false, false).kind();
     for record in records
         .iter_mut()
-        .filter(|record| record.handler == general)
+        .filter(|record| record.kind() == general)
     {
         let plain = undefined.is_some_and(|register| register == record.c);
         let returns = admits_returns && record.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
         let argc = ImmediateLayout::argument_count(record.imm());
         const _: () = assert!(FIXED_ARGUMENT_COPIES == COPY_COUNT_ASSERTED);
-        record.handler = script_call_row(argc, plain, returns) as *const ();
+        record.set_row(script_call_row(argc, plain, returns));
     }
 }
 
@@ -340,7 +340,7 @@ pub(super) fn settling_body_suspends(cx: *mut LaneContext, target: &ScriptCallTa
 
 /// The `script_call_cross_plain_miss` instantiation of a window of `argc` values, at most
 /// `FIXED_ARGUMENT_COPIES`.
-pub(super) fn cross_plain_handler(argc: u16) -> Handler {
+pub(super) fn cross_plain_handler(argc: u16) -> LaneRow {
     const _: () = assert!(FIXED_ARGUMENT_COPIES == COPY_COUNT_ASSERTED);
     match argc {
         0 => call_row::<

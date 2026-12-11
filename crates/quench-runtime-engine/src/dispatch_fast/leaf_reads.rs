@@ -43,17 +43,18 @@ pub(super) enum FieldHit {
 }
 
 impl FieldHit {
-    /// The hit `record`'s quickened handler names; `None` for any other record state.
+    /// The hit a record of row kind `kind` with cache `cache` answers; `None` for any other record state.
     #[inline(always)]
-    pub(super) fn of(record: &LaneInstruction) -> Option<Self> {
-        let handler = record.handler;
-        if own_bound_handlers().contains(&handler) || math_field_call_handlers().contains(&handler)
+    pub(super) fn of(kind: RowKind, cache: u16) -> Option<Self> {
+        if own_bound_handlers().iter().any(|row| row.kind() == kind)
+            || math_field_call_handlers().iter().any(|row| row.kind() == kind)
         {
-            Some(Self::Own(record.c))
-        } else if handler == generated_row!(FIELD_LEAF_READ, ACC_NONE, HELD_SITE_THIS) as *const ()
-            || handler == generated_row!(FIELD_LEAF_READ, ACC_NONE, HELD_SITE_REGISTER) as *const ()
+            Some(Self::Own(cache))
+        } else if kind == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_THIS).kind()
+            || kind
+                == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_REGISTER).kind()
         {
-            Some(Self::Holder(record.c))
+            Some(Self::Holder(cache))
         } else {
             None
         }
@@ -78,39 +79,43 @@ impl LeafRead {
     #[inline(always)]
     pub(super) unsafe fn of(target: &ScriptCallTarget) -> Option<Self> {
         // SAFETY: the program store keeps a derived view alive with its program.
-        let entry = unsafe { &*(*target.view).records() };
+        let records = unsafe { (*target.view).records() };
+        // SAFETY: as the function's contract.
+        let entry = unsafe { &*records };
+        let kind = unsafe { record_kind(records, records) };
         if target.entry == CallEntry::ReadsElement {
             // SAFETY: as the function's contract.
-            let element = unsafe { &*(*target.view).records().add(1) };
+            let element = unsafe { &*records.add(1) };
             return Some(Self::Element {
                 base: entry.b,
-                field: FieldHit::of(entry)?,
+                field: FieldHit::of(kind, entry.c)?,
                 index: element.c,
             });
         }
-        Self::of_record(target, entry)
+        Self::of_record(target, kind, entry)
     }
 
     /// The leaf read of a record that is not an element read: nested, private, or a returning field
     /// read of its kind.
     #[inline(always)]
-    fn of_record(target: &ScriptCallTarget, entry: &LaneInstruction) -> Option<Self> {
-        let handler = entry.handler;
-        if handler
+    fn of_record(target: &ScriptCallTarget, kind: RowKind, entry: &LaneInstruction) -> Option<Self> {
+        if kind
             == returning_row_of!(
                 quench_runtime::bytecode::FIELD_READ,
                 RETURNING_FIELD_NESTED,
                 NOT_LEAF
-            ) as *const ()
+            )
+            .kind()
         {
             return Some(Self::Nested { site: entry.imm() });
         }
-        if handler
+        if kind
             == returning_row_of!(
                 quench_runtime::bytecode::FIELD_READ,
                 RETURNING_FIELD_PRIVATE,
                 NOT_LEAF
-            ) as *const ()
+            )
+            .kind()
         {
             return Some(Self::Private {
                 base: entry.b,
@@ -122,7 +127,7 @@ impl LeafRead {
         }
         Some(Self::Field {
             base: entry.b,
-            kind: returning_field_kind(handler)?,
+            kind: returning_field_kind(kind)?,
             cache: entry.c,
         })
     }
@@ -170,38 +175,50 @@ impl LeafRead {
 }
 
 /// The kind (`RETURNING_FIELD_*`) of a returning field read's row, `None` for any other row.
-fn returning_field_kind(handler: *const ()) -> Option<u8> {
-    if handler
+fn returning_field_kind(kind: RowKind) -> Option<u8> {
+    if kind
         == returning_row_of!(
             quench_runtime::bytecode::FIELD_READ,
             RETURNING_FIELD_POLYMORPHIC,
             NOT_LEAF
-        ) as *const ()
+        )
+        .kind()
     {
         Some(RETURNING_FIELD_POLYMORPHIC)
-    } else if returning_own_row(handler)
-        || handler
+    } else if returning_own_row(kind)
+        || kind
             == returning_row_of!(
                 quench_runtime::bytecode::FIELD_READ,
                 RETURNING_FIELD_OWN,
                 NOT_LEAF
-            ) as *const ()
+            )
+            .kind()
     {
         Some(RETURNING_FIELD_OWN)
-    } else if handler
+    } else {
+        holder_field_kind(kind)
+    }
+}
+
+/// The kind of a returning field read found on a holder or up its prototype chain, `None` for any
+/// other row.
+fn holder_field_kind(kind: RowKind) -> Option<u8> {
+    if kind
         == returning_row_of!(
             quench_runtime::bytecode::FIELD_READ,
             RETURNING_FIELD_HOLDER,
             NOT_LEAF
-        ) as *const ()
+        )
+        .kind()
     {
         Some(RETURNING_FIELD_HOLDER)
-    } else if handler
+    } else if kind
         == returning_row_of!(
             quench_runtime::bytecode::FIELD_READ,
             RETURNING_FIELD_INHERITED,
             NOT_LEAF
-        ) as *const ()
+        )
+        .kind()
     {
         Some(RETURNING_FIELD_INHERITED)
     } else {
@@ -281,14 +298,16 @@ impl ForwardRead {
     #[inline(always)]
     pub(super) unsafe fn of(target: &ScriptCallTarget) -> Option<Self> {
         // SAFETY: the program store keeps a derived view alive with its program.
-        let (field, method) = unsafe {
-            let records = (*target.view).records();
-            (&*records, &*records.add(1))
+        let records = unsafe { (*target.view).records() };
+        // SAFETY: as the function's contract; the pair's records are the view's first two.
+        let (field, method) = unsafe { (&*records, &*records.add(1)) };
+        let (field_kind, method_kind) = unsafe {
+            (record_kind(records, records), record_kind(records, records.add(1)))
         };
         Some(Self {
             base: field.b,
-            field: FieldHit::of(field)?,
-            method: FieldHit::of(method)?,
+            field: FieldHit::of(field_kind, field.c)?,
+            method: FieldHit::of(method_kind, method.c)?,
         })
     }
 

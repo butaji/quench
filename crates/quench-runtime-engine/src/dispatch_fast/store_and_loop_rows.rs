@@ -93,19 +93,19 @@ script_handler! {
         // cached write from now on.
         let cell_receiver = !THIS && r.get(i.b).direct_object_index().is_none() && vm.is_object_like(r.get(i.b));
         // A private field's store takes the private element path (`row_set_field_miss_path`).
-        let handler: Option<Handler> = if vm.is_private_name(i.imm()) {
-            Some(generated_row!(OP, ACC_NONE, GENERAL_SITE))
+        let handler: Option<LaneRow> = if vm.is_private_name(i.imm()) {
+            Some(lane_row!(generated_row; OP, ACC_NONE, GENERAL_SITE))
         } else if adds && !polymorphic && vm.field_add_atom_eligible(i.imm()) {
-            Some(generated_row!(OP, ACC_NONE, ADD_SITE))
+            Some(lane_row!(generated_row; OP, ACC_NONE, ADD_SITE))
         } else if polymorphic && !cell_receiver {
-            Some(generated_row!(OP, ACC_NONE, POLY_SITE))
+            Some(lane_row!(generated_row; OP, ACC_NONE, POLY_SITE))
         } else if adds || polymorphic {
-            Some(generated_row!(OP, ACC_NONE, GENERAL_SITE))
+            Some(lane_row!(generated_row; OP, ACC_NONE, GENERAL_SITE))
         } else {
             None
         };
         if let Some(handler) = handler {
-            requicken(ip, handler);
+            requicken(cx, ip, handler);
         }
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }

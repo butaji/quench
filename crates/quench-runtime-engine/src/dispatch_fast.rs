@@ -56,6 +56,9 @@ pub(crate) use quench_runtime::vm::engine_types::{
     SkippedForwarder, ToWasmCall, WINDOW_ENVIRONMENT, WINDOW_SLOTS,
 };
 pub(crate) use quench_runtime::vm::engine_types::{WINDOW_LOCALS, WINDOW_STORAGE};
+pub(crate) use quench_runtime::vm::engine_types::{
+    LaneRow, RecordDraft, RowKind, record_kind, record_row, set_record_row,
+};
 use quench_runtime::vm::tier_events::Event;
 #[cfg(feature = "jit")]
 use quench_runtime::wasm::float::F64UnaryOperator;

@@ -112,7 +112,7 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
                         r.set(i.a, raw_word(raw_result, value));
                     }
                 }
-                Step::Control(_) | Step::Unresolved => sibling!(const { row_miss::<{ $flag }>(LaneFields::<A>::OPCODE) }, r, ip, view),
+                Step::Control(_) | Step::Unresolved => sibling!(const { row_miss::<{ $flag }>(LaneFields::<A>::OPCODE) }.dispatch(), r, ip, view),
             }
         }}; }
         if proven && LaneFields::<A>::FLAG_ROLE {
@@ -186,7 +186,7 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
                     }
                     next!(cx, r, following(ip), view)
                 }
-                Step::Control(_) | Step::Unresolved => sibling!(const { row_miss::<{ $flag }>(LaneFields::<B>::OPCODE) }, r, ip, view),
+                Step::Control(_) | Step::Unresolved => sibling!(const { row_miss::<{ $flag }>(LaneFields::<B>::OPCODE) }.dispatch(), r, ip, view),
             }
         }}; }
         if LaneFields::<B>::FLAG_ROLE {
@@ -234,7 +234,7 @@ sharded_handler! { view_handler, chain_rows_shards, chain_rows_handler, [L0, L1,
                         r.set($i.a, raw_word(raw_result, value));
                     }
                 }
-                Step::Control(_) | Step::Unresolved => sibling!(const { row_miss::<{ $flag }>(LaneFields::<$L>::OPCODE) }, r, $ip, view),
+                Step::Control(_) | Step::Unresolved => sibling!(const { row_miss::<{ $flag }>(LaneFields::<$L>::OPCODE) }.dispatch(), r, $ip, view),
             }
         }}; }
         macro_rules! value_link { ($ip:ident, $i:ident, $L:ident, $k:literal) => {
@@ -267,7 +267,7 @@ sharded_handler! { view_handler, chain_rows_shards, chain_rows_handler, [L0, L1,
                     }
                     next!(cx, r, following($ip), view)
                 }
-                Step::Control(_) | Step::Unresolved => sibling!(const { row_miss::<{ $flag }>(LaneFields::<$L>::OPCODE) }, r, $ip, view),
+                Step::Control(_) | Step::Unresolved => sibling!(const { row_miss::<{ $flag }>(LaneFields::<$L>::OPCODE) }.dispatch(), r, $ip, view),
             }
         }}; }
         macro_rules! last_link { ($ip:ident, $i:ident, $L:ident) => {{
@@ -325,52 +325,28 @@ pub(crate) const fn chain_row<
     const L2: u16,
     const L3: u16,
     const FAMILY: u8,
->() -> Handler {
-    chain_rows!(L0, L1, L2, L3, FAMILY)
+>() -> LaneRow {
+    lane_row!(chain_rows; L0, L1, L2, L3, FAMILY)
 }
 
-/// Whether `handler` is opcode `OP`'s window row (`FLAG_WINDOW`): a local record of a plain slot in
+/// Whether `kind` is opcode `OP`'s window row's (`FLAG_WINDOW`): a local record of a plain slot in
 /// an environment window's function, which `window_local_handler` gives its row.
-pub(crate) fn is_window_row<const OP: u16>(handler: *const ()) -> bool {
-    generated_row!(OP, ACC_NONE, FLAG_WINDOW) as Handler as *const () == handler
+pub(crate) fn is_window_row<const OP: u16>(kind: RowKind) -> bool {
+    kind == lane_row!(generated_row; OP, ACC_NONE, FLAG_WINDOW).kind()
 }
 
 /// Opcode pair `(A, B)`'s fused record handler for `B`'s jump direction `backward`. Only a branch table
 /// second row reads the direction (`fused_rows`' `BACKWARD`); any other `B` takes its own distance, so
 /// both directions name one record and one instance.
-pub(crate) fn fused_row<const A: u16, const B: u16, const FAMILY: u8>(backward: bool) -> Handler {
+pub(crate) fn fused_row<const A: u16, const B: u16, const FAMILY: u8>(backward: bool) -> LaneRow {
     if const { quench_runtime::staged::wasm_branch_table(LaneFields::<B>::OPCODE) } {
         if backward {
-            fused_rows!(
-                A,
-                B,
-                true,
-                FAMILY,
-                B,
-                { quench_runtime::staged::NO_LINK },
-                0
-            )
+            lane_row!(fused_rows; A, B, true, FAMILY, B, quench_runtime::staged::NO_LINK, 0)
         } else {
-            fused_rows!(
-                A,
-                B,
-                false,
-                FAMILY,
-                B,
-                { quench_runtime::staged::NO_LINK },
-                0
-            )
+            lane_row!(fused_rows; A, B, false, FAMILY, B, quench_runtime::staged::NO_LINK, 0)
         }
     } else {
-        fused_rows!(
-            A,
-            B,
-            false,
-            FAMILY,
-            B,
-            { quench_runtime::staged::NO_LINK },
-            0
-        )
+        lane_row!(fused_rows; A, B, false, FAMILY, B, quench_runtime::staged::NO_LINK, 0)
     }
 }
 
@@ -397,21 +373,22 @@ const fn fixed_equality(family: u8, cmp: u8) -> ComparisonCode {
 }
 
 /// `Binary` then the truth jump `B` as one `FUSED_PLAIN` record, its equality fixed by `CMP` (`equality_fusion`).
-const fn equality_fused<const B: u16, const CMP: u8>() -> Handler {
-    fused_rows!(
-        { quench_runtime::staged::BINARY_ROW },
+const fn equality_fused<const B: u16, const CMP: u8>() -> LaneRow {
+    lane_row!(
+        fused_rows;
+        quench_runtime::staged::BINARY_ROW,
         B,
         false,
-        { quench_runtime::staged::FUSED_PLAIN },
+        quench_runtime::staged::FUSED_PLAIN,
         B,
-        { quench_runtime::staged::NO_LINK },
+        quench_runtime::staged::NO_LINK,
         CMP
     )
 }
 
 macro_rules! equality_table { ($jump:expr; $($code:literal)*) => { [$(equality_fused::<{ $jump as u16 }, $code>()),*] }; }
 /// The fused records of `Binary` then each truth jump (`EQUALITY_JUMP_ROWS`), indexed by `CMP` - 1.
-const EQUALITY_JUMPS: [[Handler; 12]; 2] = [
+const EQUALITY_JUMPS: [[LaneRow; 12]; 2] = [
     equality_table!(quench_runtime::staged::EQUALITY_JUMP_ROWS[0]; 1 2 3 4 5 6 7 8 9 10 11 12),
     equality_table!(quench_runtime::staged::EQUALITY_JUMP_ROWS[1]; 1 2 3 4 5 6 7 8 9 10 11 12),
 ];

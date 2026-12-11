@@ -90,7 +90,7 @@ fn install_ahead_in_lane(
 ) -> bool {
     // An image body takes a claimed prologue, whichever entry reached it first: its entry reads the function there.
     if let Some(body) = code.function_get(function as usize)
-        && unsafe { (*own.prologue.get()).handler }.is_null()
+        && unsafe { (*own.prologue.get()).handler() }.is_null()
     {
         own.claim_for_tier(tier_prologue_row(), function, body.params, !body.is_arrow);
     }

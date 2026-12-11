@@ -75,7 +75,8 @@ impl LoopKernel {
             if !self.chunk(state, scratch, done, len) {
                 // A chunk met a value the kernel does not compute: the loop's own records
                 // run from its first iteration, now and at every later entry.
-                self.stand_down(ip);
+                // SAFETY: `cx` is the running lane's context, whose base holds `ip`.
+                self.stand_down(unsafe { (*cx).base }, ip);
                 break;
             }
             done += len as u64;

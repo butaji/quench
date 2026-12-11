@@ -4,13 +4,10 @@
 //! to it at any caller origin (`record_pc`). This registry maps an inlined record to its origin by
 //! the record's address, so a slow path's PC is the original's whichever view the run is in.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// Where a call's passed-argument count and receiver sit in its record's `imm` word (`mark_call`).
 const FILL_SHIFT: u32 = 8;
 const RECEIVER_SHIFT: u32 = 16;
-#[allow(unused_imports)]
 use super::*;
 use crate::compiled::lane_unit::{InlinedCall, Origin};
 use quench_runtime::staged::Concrete;

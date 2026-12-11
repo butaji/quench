@@ -391,7 +391,7 @@ pub(super) fn wasm_lane_handler(instruction: WideInstruction) -> Option<Option<L
         produces: false,
     };
     let ret = LaneHandler {
-        handler: lane_return_wasm,
+        handler: lane_row!(lane_return_wasm),
         produces: false,
     };
     if matches!(
