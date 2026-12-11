@@ -432,7 +432,7 @@ fn nested_field<S: Stage, F: PropertyFrame<S>>(
 }
 
 /// `plan` read from `owner`'s `object` as `get_field` reads it: the plans the object's own
-/// record answers inline, every other plan through `read_with`.
+/// record and host callouts answer inline, compound/prototype plans through `compound_plan_read`.
 #[inline(always)]
 fn inline_plan<S: Stage, F: PropertyFrame<S>>(
     stage: &mut S,
@@ -447,22 +447,31 @@ fn inline_plan<S: Stage, F: PropertyFrame<S>>(
         FieldPlan::Own { layout, slot, form } => {
             own_read(stage, frame, (owner, false), object, (layout, slot, form), miss)
         }
-        FieldPlan::Inherited {
-            shape,
-            constants,
-            proof,
-        } => inherited(
-            stage,
-            frame,
-            (owner, false),
-            object,
-            (shape, constants, proof),
-            miss,
-        ),
         FieldPlan::Hinted { ops, entry } => {
             hinted_read(stage, frame, (owner, false), object, ops, entry, miss)
         }
         FieldPlan::Entry(kind) => frame.field_entry(stage, owner, object, kind, miss),
-        _ => read_with(stage, frame, (owner, false), object, plan, miss),
+        FieldPlan::Known
+        | FieldPlan::Host { .. }
+        | FieldPlan::Geometry { .. }
+        | FieldPlan::Length
+        | FieldPlan::Private { .. }
+        | FieldPlan::Sealed(_) => callout_read(stage, frame, owner, object, plan, miss),
+        _ => compound_plan_read(stage, frame, owner, object, plan, miss),
     }
+}
+
+/// Compound and prototype-chain plans used by compiled tiers (`Arms`, `Inherited`, `Readable`,
+/// `Probed`, `Chain`); kept out of line in concrete handlers so lane rows do not inline them.
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
+fn compound_plan_read<S: Stage, F: PropertyFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    owner: Owner,
+    object: S::Word,
+    plan: FieldPlan<'_>,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    read_with(stage, frame, (owner, false), object, plan, miss)
 }

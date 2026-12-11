@@ -4,7 +4,10 @@
 //! (`Vm::relation_without_guest`, `Vm::binary_without_guest`). A probe answers or declines; an operator
 //! every probe declines is the full algorithm's, which may run guest code.
 
-use crate::vm::operations::{LAST_COMPARISON_OPERATOR, binary_operator, equality_operator};
+use crate::vm::operations::{
+    BINARY_OP_VALUE_EQUAL, BINARY_OP_VALUE_NOT_EQUAL, LAST_COMPARISON_OPERATOR, binary_operator,
+    equality_operator,
+};
 
 /// One query of a relation's plan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +31,8 @@ pub enum RelationProbe {
     BigInts,
     /// Two primitives whose conversions are pure (`Vm::primitive_comparison`).
     Primitives,
+    /// Value equality without implicit JS coercions (`Vm::value_equal_without_guest`).
+    ValueEqual,
     /// The truth of a Number operator's result (`if (flags & MASK)`).
     NumberTruth,
 }
@@ -36,6 +41,7 @@ use RelationProbe::*;
 
 const STRICT: &[RelationProbe] = &[Numbers, StrictEqual];
 const LOOSE: &[RelationProbe] = &[Numbers, LooseUnconverted, Identity];
+const VALUE_EQUAL: &[RelationProbe] = &[Numbers, ValueEqual];
 const ORDERING: &[RelationProbe] = &[Numbers, Strings, BigInts, Primitives];
 const INSTANCE: &[RelationProbe] = &[InstanceOf];
 const MEMBERSHIP: &[RelationProbe] = &[PlainIn];
@@ -46,6 +52,9 @@ pub fn relation_probes(operator: u32) -> &'static [RelationProbe] {
     match equality_operator(operator) {
         Some((true, _)) => STRICT,
         Some((false, _)) => LOOSE,
+        None if operator == BINARY_OP_VALUE_EQUAL || operator == BINARY_OP_VALUE_NOT_EQUAL => {
+            VALUE_EQUAL
+        }
         None if operator <= LAST_COMPARISON_OPERATOR => ORDERING,
         None if operator == binary_operator::Instanceof => INSTANCE,
         None if operator == binary_operator::In => MEMBERSHIP,
@@ -58,6 +67,8 @@ pub fn is_relation(operator: u32) -> bool {
     operator <= LAST_COMPARISON_OPERATOR
         || operator == binary_operator::Instanceof
         || operator == binary_operator::In
+        || operator == BINARY_OP_VALUE_EQUAL
+        || operator == BINARY_OP_VALUE_NOT_EQUAL
 }
 
 /// One query of a non-relation operator's plan; each may allocate its result.
@@ -104,11 +115,14 @@ mod tests {
     fn each_operator_class_takes_its_plan() {
         assert_eq!(relation_probes(B::StrictInequality as u32), STRICT);
         assert_eq!(relation_probes(B::Equality as u32), LOOSE);
+        assert_eq!(relation_probes(BINARY_OP_VALUE_EQUAL), VALUE_EQUAL);
+        assert_eq!(relation_probes(BINARY_OP_VALUE_NOT_EQUAL), VALUE_EQUAL);
         assert_eq!(relation_probes(B::LessThan as u32), ORDERING);
         assert_eq!(relation_probes(B::Instanceof as u32), INSTANCE);
         assert_eq!(relation_probes(B::In as u32), MEMBERSHIP);
         assert_eq!(relation_probes(B::BitwiseAnd as u32), TRUTH);
         assert!(is_relation(B::In as u32) && !is_relation(B::Addition as u32));
+        assert!(is_relation(BINARY_OP_VALUE_EQUAL) && is_relation(BINARY_OP_VALUE_NOT_EQUAL));
         assert_eq!(binary_probes(B::Addition as u32), ADDITION);
         assert_eq!(binary_probes(B::Exponential as u32), EXPONENTIAL);
         assert_eq!(binary_probes(B::Division as u32), ARITHMETIC);

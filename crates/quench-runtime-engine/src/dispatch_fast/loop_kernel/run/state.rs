@@ -13,6 +13,8 @@ pub(crate) struct Span {
     pub typed: Option<(TypedArrayKind, (usize, usize))>,
     /// An array's double backing: its words are f64 bits, a hole `Value::DELETED`'s word.
     pub double: bool,
+    /// Logical element index of physical slot 0 (`1` for 1-based arrays, `0` otherwise).
+    pub origin: i64,
 }
 
 const NO_SPAN: Span = Span {
@@ -22,6 +24,7 @@ const NO_SPAN: Span = Span {
     writable: 0,
     typed: None,
     double: false,
+    origin: 0,
 };
 
 /// A run's state: the entry facts and the recurrences' current values.

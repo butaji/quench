@@ -66,7 +66,9 @@ mod object_record;
 mod payload_cells;
 mod record_cells;
 mod stack_records;
+mod value_key_map;
 mod wasm_cells;
+pub(crate) use value_key_map::{NormalizedKey, ValueKeyMap, normalize_value_key};
 pub(crate) use environment_record::ENVIRONMENT_PREFIX_WORDS;
 pub use environment_record::EnvironmentBindings;
 pub use environment_record::EnvironmentRecord;
@@ -203,7 +205,8 @@ const _: () = assert!(PROTO_COLLECTION_RECORD_BASE.is_multiple_of(COLLECTION_PRO
 const _: () = assert!(LEGACY_SLOT_CAPACITY <= PROTO_OBJECT_RECORD_BASE as usize);
 
 use crate::staged::object_encoding::{
-    EXTRAS_TAG, EXTRAS_TAG_MASK, NARROW_RUN_TAG, OBJECT_ARRAY, OBJECT_INLINE_STORAGE,
+    DENSE_ORIGIN_ONE, EXTRAS_TAG, EXTRAS_TAG_MASK, NARROW_RUN_TAG, OBJECT_ARRAY,
+    OBJECT_INLINE_STORAGE,
 };
 const _: () = assert!(
     PROTO_INDEX_BITS & (OBJECT_ARRAY | OBJECT_INLINE_STORAGE | VALUE_VEC_INTEGRITY_BITS) == 0

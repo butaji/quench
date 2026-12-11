@@ -159,7 +159,8 @@ pub(crate) fn number_read<S: Stage>(
 }
 
 /// `IcOp::GuardShape`: continues where the reached record's exact shape is `shape`.
-#[inline(always)]
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
 pub fn guard_shape<S: Stage>(
     stage: &mut S,
     at: &Reached<S::Word, S::Cond>,
@@ -177,7 +178,8 @@ pub fn guard_shape<S: Stage>(
 
 /// `IcOp::GuardShapeFormed`: continues where the reached record's whole auxiliary word is `shape` with no
 /// storage-form bit, the plain arena run (`object::proved_own_layout` of form bits 0).
-#[inline(always)]
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
 pub(super) fn guard_shape_formed<S: Stage>(
     stage: &mut S,
     at: &Reached<S::Word, S::Cond>,
@@ -218,7 +220,8 @@ pub(super) fn guard_layout<S: Stage>(
 
 /// `IcOp::GuardImageLayout`: continues where the reached record's layout id is the one an ahead
 /// image's loader resolves for field guard key `key` (`ImageWord::Layout`).
-#[inline(always)]
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
 pub(super) fn guard_image_layout<S: Stage>(
     stage: &mut S,
     at: &Reached<S::Word, S::Cond>,
@@ -337,7 +340,8 @@ pub(super) fn shape_word<S: Stage>(stage: &mut S, at: &Reached<S::Word, S::Cond>
 }
 
 /// `IcOp::PrototypeConstants`: the value `values` pair with the link of `record`'s prototype.
-#[inline(always)]
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
 pub(super) fn prototype_constants<S: Stage>(
     stage: &mut S,
     receiver: Shaped<S::Word>,
@@ -360,7 +364,8 @@ pub(super) fn prototype_constants<S: Stage>(
 
 /// `IcOp::HolderConstant`: the value the image linked for holder `key`, where `receiver`'s
 /// prototype link is the holder's.
-#[inline(always)]
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
 pub(super) fn holder_constant<S: Stage>(
     stage: &mut S,
     receiver: Shaped<S::Word>,
@@ -376,7 +381,8 @@ pub(super) fn holder_constant<S: Stage>(
 }
 
 /// `IcOp::LoadPrototypeSlot` of the record at `record`.
-#[inline(always)]
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
 pub(super) fn prototype_slot<S: Stage>(
     stage: &mut S,
     holder: Shaped<S::Word>,

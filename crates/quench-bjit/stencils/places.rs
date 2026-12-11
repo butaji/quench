@@ -226,7 +226,7 @@ fn put<const D: u8>(s: &mut S, value: u64, rep: Representation) -> bool {
 /// ToBoolean of an operand: an int32 by its value, a double by its number, a tagged word by the
 /// staged rule (`value::tagged_truthiness`, which also decides a record, a boolean and an int);
 /// `None` where a heap cell decides, which leaves.
-#[inline]
+#[inline(always)]
 fn truthy<const P: u8, const H: u8>(s: &S) -> Option<bool> {
     let word = read_place::<P, H>(s);
     match rep_of(P) {

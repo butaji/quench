@@ -93,16 +93,27 @@ impl Vm {
         executing: &mut ExecutingProgram,
         fast_lane: bool,
     ) -> Result<(usize, usize), JsError> {
-        let mut state = (frame, pc, throwing_pc, error);
+        if error.is_coroutine_yield() {
+            return Err(self.capture_coroutine_yield(
+                entry_program, frame, pc, throwing_pc, pending_calls, executing, error,
+            ));
+        }
+        self.unwind_error_loop(
+            entry_program, (frame, pc, throwing_pc, error), pending_calls, cursor, executing, fast_lane,
+        )
+    }
+
+    fn unwind_error_loop(
+        &mut self,
+        entry_program: &ResidualProgram,
+        mut state: (usize, usize, u32, JsError),
+        pending_calls: &mut Vec<PendingGeneralCall>,
+        cursor: &mut GeneralCodeCursor,
+        executing: &mut ExecutingProgram,
+        fast_lane: bool,
+    ) -> Result<(usize, usize), JsError> {
         loop {
-            match self.unwind_step(
-                entry_program,
-                pending_calls,
-                cursor,
-                executing,
-                fast_lane,
-                state,
-            )? {
+            match self.unwind_step(entry_program, pending_calls, cursor, executing, fast_lane, state)? {
                 ControlFlow::Break(resumed) => return Ok(resumed),
                 ControlFlow::Continue(next) => state = next,
             }
@@ -240,6 +251,11 @@ impl Vm {
             executing.id = saved.id;
             executing.retained = saved.retained;
             self.set_active_program(saved.id);
+        } else if self.frames[frame].program != executing.id {
+            let caller_program = self.frames[frame].program;
+            executing.id = caller_program;
+            executing.retained = self.programs.get(caller_program);
+            self.set_active_program(caller_program);
         }
         *cursor = pending.caller_cursor.take().unwrap_or_else(|| {
             self.general_cursor(

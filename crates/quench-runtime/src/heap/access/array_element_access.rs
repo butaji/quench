@@ -86,17 +86,49 @@ impl Heap {
 
     /// An array's dense element backing, whether it lives in a record or a slot.
     pub fn array_elements(&self, value: Value) -> Option<&super::super::ArrayElements> {
-        self.array(value).map(ArrayObject::elements)
+        self.array(value).and_then(ArrayObject::elements_if_backed)
     }
 
     /// The dense indexed store of any object (`Object::elements`), an array record's tested
-    /// first.
+    /// first. Returns `None` for inline-element arrays (`payload` is inline values, not a pointer).
     #[inline(always)]
     pub fn indexed_elements(&self, value: Value) -> Option<&super::super::ArrayElements> {
         if let Some(array) = self.record_array(value) {
-            return Some(array.elements());
+            return array.elements_if_backed();
         }
-        self.object(value).map(Object::elements)
+        self.object(value)
+            .filter(|object| !object.is_inline_array_elements())
+            .map(Object::elements)
+    }
+
+    /// Reads slot `index` from any object's dense indexed store, honoring inline storage and origin.
+    #[inline(always)]
+    pub(crate) fn indexed_element_at(&self, value: Value, index: usize) -> Option<Value> {
+        if let Some(array) = self.record_array(value) {
+            let slot = index.checked_sub(array.origin())?;
+            return array.element_at(slot);
+        }
+        let object = self.object(value)?;
+        let is_array = object.is_array();
+        let slot = index.checked_sub(usize::from(is_array && object.is_one_based_array()))?;
+        object.element_at_where(is_array, slot)
+    }
+
+    /// Present (non-hole) element at `index` in any object's dense indexed store.
+    #[inline(always)]
+    pub(crate) fn indexed_present_element(&self, value: Value, index: usize) -> Option<Value> {
+        self.indexed_element_at(value, index)
+            .filter(|value| !value.is_deleted())
+    }
+
+    /// Dense element slot length of any object's indexed store, safe for inline arrays.
+    #[inline(always)]
+    pub(crate) fn indexed_element_len(&self, value: Value) -> Option<usize> {
+        if let Some(array) = self.record_array(value) {
+            return Some(array.element_len());
+        }
+        self.object(value)
+            .map(|object| object.element_len_where(object.is_array()))
     }
 
     pub(crate) fn array_elements_mut(
@@ -156,9 +188,12 @@ impl Heap {
         // SAFETY: direct-array Values name live records; `&mut self` is exclusive; a Number
         // writes no reference.
         let object = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
-        if !object.elements().is_double()
+        let Some(elements) = object.elements_if_backed() else {
+            return false;
+        };
+        if !elements.is_double()
             && (value.is_tagged()
-                || object.elements().capacity() != 0 && !object.elements().holds_only_int32())
+                || elements.capacity() != 0 && !elements.holds_only_int32())
         {
             return false;
         }

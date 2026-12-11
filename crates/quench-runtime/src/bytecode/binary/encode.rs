@@ -48,6 +48,7 @@ fn write_program_header(
     out.u64(crate::bytecode::ResidualProgram::RUNTIME_ABI_FINGERPRINT);
     out.u8(u8::from(program.specialized));
     out.u8(program.kind.binary_tag());
+    out.u8(program.key_rule.binary_tag());
     out.string(&program.source_name);
     match &program.source {
         Some(_) if matches!(source_encoding, SourceEncoding::External) => {
@@ -111,50 +112,8 @@ fn write_module_imports(out: &mut BinaryWriter, program: &crate::bytecode::Resid
     }
 }
 
-/// The program's constants, each as its tag and its value.
-fn write_constants(out: &mut BinaryWriter, program: &crate::bytecode::ResidualProgram) {
-    out.u32(program.constants.len() as u32);
-    for value in &program.constants {
-        write_constant(out, value);
-    }
-}
-
-/// One constant: its tag, then its payload.
-fn write_constant(out: &mut BinaryWriter, value: &Constant) {
-    match value {
-        Constant::WasmV128(bits) => {
-            out.u8(WASM_V128_TAG);
-            out.bytes.extend_from_slice(bits);
-        }
-        Constant::WasmBits64(bits) => {
-            out.u8(WASM_BITS64_TAG);
-            out.u64(*bits);
-        }
-        Constant::Number(value) => {
-            out.u8(CONSTANT_NUMBER);
-            out.u64(value.to_bits());
-        }
-        Constant::String(value) => {
-            out.u8(CONSTANT_STRING);
-            out.string(value);
-        }
-        Constant::StringUnits(value) => {
-            out.u8(CONSTANT_STRING_UNITS);
-            out.u16s(value);
-        }
-        Constant::BigInt(value) => {
-            out.u8(CONSTANT_BIG_INT);
-            out.string(&value.to_string());
-        }
-        Constant::Boolean(value) => out.u8(if *value {
-            CONSTANT_TRUE
-        } else {
-            CONSTANT_FALSE
-        }),
-        Constant::Null => out.u8(CONSTANT_NULL),
-        Constant::Undefined => out.u8(CONSTANT_UNDEFINED),
-    }
-}
+mod constants;
+use constants::write_constants;
 
 /// The function records: the body's entry for each, and the records themselves, which every
 /// record but the root's writes to the region after the body. Returns that region.
@@ -210,9 +169,12 @@ fn write_function_entry(
 ) -> bool {
     let deferred = index != ROOT_FUNCTION;
     let unlowered = unlowered_record(index, function, &sink.load_records);
-    let lowered_later = unlowered.is_some()
-        || sink.load_records.contains(index as u32);
-    out.u8(entry_tag(deferred, lowered_later, program.rewrite_ranges.defers(index)));
+    let lowered_later = unlowered.is_some() || sink.load_records.contains(index as u32);
+    out.u8(entry_tag(
+        deferred,
+        lowered_later,
+        program.rewrite_ranges.defers(index),
+    ));
     write_function_header(out, &function.header());
     if let Some(record) = unlowered {
         return write_unlowered_entry(out, program, &record, sink);
@@ -344,7 +306,7 @@ fn write_method_sites(out: &mut BinaryWriter, program: &crate::bytecode::Residua
     out.u32(program.method_sites.len() as u32);
     for site in &program.method_sites {
         out.atom(site.atom);
-        out.u16(site.cache);
+        out.u16(site.cache_site);
         out.u32(site.argument_start);
         out.u16(site.argument_count);
         out.optional_atom_pair(site.receiver_path.get());

@@ -155,18 +155,61 @@ impl Vm {
         if !private_name && let Some(read) = self.restricted_function_read(object, atom) {
             return read;
         }
+        if let Some(res) = self.try_typed_non_object_get(p, object, atom) {
+            return res;
+        }
         let private_target = object;
         let object = match self.primitive_read_holder(object, atom) {
             ControlFlow::Break(builtin) => return Ok(builtin),
             ControlFlow::Continue(holder) => holder,
         };
-        if private_name {
-            self.check_private_brand(p, private_target, atom, PrivateAccess::Read)?;
-            if let Some(value) = self.private_field_value(p, private_target, atom) {
-                return Ok(value);
-            }
+        self.get_property_after_holder(p, object, atom, receiver, private_name, private_target)
+    }
+
+    fn get_property_after_holder(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        receiver: Value,
+        private_name: bool,
+        private_target: Value,
+    ) -> Result<Value, JsError> {
+        if private_name
+            && let Some(value) = self.read_private_field(p, private_target, atom)?
+        {
+            return Ok(value);
         }
         self.get_property_chain(p, object, atom, receiver, private_name, private_target)
+    }
+
+    fn read_private_field(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        atom: Atom,
+    ) -> Result<Option<Value>, JsError> {
+        self.check_private_brand(p, target, atom, PrivateAccess::Read)?;
+        Ok(self.private_field_value(p, target, atom))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn try_typed_non_object_get(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+    ) -> Option<Result<Value, JsError>> {
+        if p.key_rule != crate::bytecode::KeyRule::TypedValue || self.object_data(object).is_some()
+        {
+            return None;
+        }
+        if self.raw_meta_hook(object, super::MetaHook::Index).is_some() {
+            let key = self.atom_string(atom);
+            return Some(self.invoke_meta_index(p, object, key));
+        }
+        Some(Err(self.type_error(p, "attempt to index a non-object value".into())))
     }
 
     /// The walk of `get_property_with_receiver` up the chain from `object`: each link answers the
@@ -197,6 +240,9 @@ impl Vm {
             if let Some(read) = self.own_chain_read(p, object, atom, receiver, private_name) {
                 return read;
             }
+            if self.has_mutated_meta_index(object, private_target) {
+                return self.absent_chain_read(p, private_name, private_target, atom, receiver);
+            }
             match self.chain_step_holder(p, object, atom) {
                 ControlFlow::Break(read) => return read,
                 ControlFlow::Continue(next) => object = next,
@@ -205,6 +251,13 @@ impl Vm {
                 return self.absent_chain_read(p, private_name, private_target, atom, receiver);
             }
         }
+    }
+
+    #[inline]
+    fn has_mutated_meta_index(&self, object: Value, private_target: Value) -> bool {
+        self.atom.meta_hooks.index_mutated
+            && object == private_target
+            && self.object_data(object).is_some_and(Object::has_meta_descriptor)
     }
 
     /// The read of a link that is a Proxy: forwarded to its target, which private names never reach.
@@ -270,9 +323,20 @@ impl Vm {
         if let Some(value) = self.typed_array_own_read(object, atom) {
             return Some(Ok(value));
         }
+        self.own_data_or_string_value(object, atom, own_slot).map(Ok)
+    }
+
+    fn own_data_or_string_value(
+        &mut self,
+        object: Value,
+        atom: Atom,
+        own_slot: Option<usize>,
+    ) -> Option<Value> {
+        let hidden_retained_nil = self.proto_mutated_after_nil()
+            && self.object_data(object).is_some_and(Object::has_meta_descriptor);
         self.own_property_at(object, atom, own_slot)
+            .filter(|v| !(hidden_retained_nil && v.is_undefined()))
             .or_else(|| self.string_wrapper_unit(object, PropertyKey::string(atom)))
-            .map(Ok)
     }
 
     /// The read of an own accessor `atom` holds at `own_slot`, through its getter with `receiver`. A
@@ -305,13 +369,16 @@ impl Vm {
     fn array_index_own_value(&self, object: Value, atom: Atom) -> Option<Value> {
         if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
             && let Some(index) = super::object_static::array_index(self.atom_name(atom))
-            && let Some(elements) = self.heap.indexed_elements(object)
+            && !self.heap.array(object).is_some_and(|array| array.is_one_based())
         {
-            let value = elements
-                .get(index as usize)
-                .filter(|value| !value.is_deleted())
-                .or_else(|| self.heap.sparse_get(object, index as usize));
-            return value.filter(|value| !value.is_deleted());
+            return self
+                .heap
+                .indexed_present_element(object, index as usize)
+                .or_else(|| {
+                    self.heap
+                        .sparse_get(object, index as usize)
+                        .filter(|value| !value.is_deleted())
+                });
         }
         None
     }
@@ -353,6 +420,13 @@ impl Vm {
         receiver: Value,
     ) -> Result<Value, JsError> {
         if !private_name {
+            if self
+                .raw_meta_hook(private_target, super::MetaHook::Index)
+                .is_some()
+            {
+                let key = self.atom_string(atom);
+                return self.invoke_meta_index(p, private_target, key);
+            }
             return Ok(Value::UNDEFINED);
         }
         let home = self.private_brand_home(p, private_target, atom);

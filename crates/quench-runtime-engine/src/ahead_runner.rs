@@ -2,20 +2,20 @@
 //! and the lane view that entry runs with. Kept outside the lane dispatch's census tree
 //! (`quench-lint`'s `lane_dispatch_lines`): it is the interpreter's absence, not its expansion.
 
-#[cfg(not(feature = "jit"))]
+#[cfg(not(feature = "lane"))]
 use crate::dispatch_fast::lane_roots::{LaneRoot, LaneStart};
 use crate::engine_prelude::*;
-#[cfg(not(feature = "jit"))]
+#[cfg(not(feature = "lane"))]
 use crate::ext_traits::*;
 use quench_runtime::Value;
 use quench_runtime::bytecode::{FieldSite, Function, ProgramKind};
 use quench_runtime::compile::liveness::RegisterMasks;
-#[cfg(not(feature = "jit"))]
+#[cfg(not(feature = "lane"))]
 use quench_runtime::vm::ProgramId;
-#[cfg(not(feature = "jit"))]
+#[cfg(not(feature = "lane"))]
 use quench_runtime::vm::dispatch_frame::{ExecutingProgram, PendingGeneralCall};
 use quench_runtime::vm::engine_types::LaneView;
-#[cfg(not(feature = "jit"))]
+#[cfg(not(feature = "lane"))]
 use quench_runtime::vm::engine_types::{
     ActivationShape, Ip, LaneContext, LaneInstruction, LaneOperand, NO_CALL_LINK, Records,
     Registers,
@@ -23,7 +23,7 @@ use quench_runtime::vm::engine_types::{
 
 /// `function`'s view of `code`, derived with this VM's facts (`Vm::entry_lane_view`,
 /// `Vm::view_any_in_lane` and `frame_state_in_lane`).
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn view_in_lane<'a>(
     vm: &Vm,
@@ -60,7 +60,7 @@ pub(crate) fn view_in_lane<'a>(
 /// Execution-only support runs no record: the view's only entry is the function's first
 /// instruction, where its image body runs (`run_ahead_frame`); every other record steps in the
 /// general loop.
-#[cfg(not(feature = "jit"))]
+#[cfg(not(feature = "lane"))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn view_in_lane<'a>(
     vm: &Vm,
@@ -77,7 +77,7 @@ pub(crate) fn view_in_lane<'a>(
 
 /// The lane view of an execution-only build: its records are entered only at the first, where
 /// `run_ahead_frame` runs the image; records keep operands for its helpers and carry no handler.
-#[cfg(not(feature = "jit"))]
+#[cfg(not(feature = "lane"))]
 fn ahead_lane_view(
     function: &Function,
     constants: &[Value],
@@ -117,7 +117,7 @@ fn ahead_lane_view(
 }
 
 /// The entry bits of a body of `count` records: only its first record is an entry.
-#[cfg(not(feature = "jit"))]
+#[cfg(not(feature = "lane"))]
 fn first_entry_bits(count: usize) -> Box<[u64]> {
     let mut entries = vec![0u64; count.div_ceil(u64::BITS as usize)];
     if let Some(first) = entries.first_mut() {
@@ -128,7 +128,7 @@ fn first_entry_bits(count: usize) -> Box<[u64]> {
 
 /// The body's records without handlers: the bytecode's result, operands and immediate metadata,
 /// which its helpers read (`body_calls::ends_run`, `LanePlainEntry`, the general step).
-#[cfg(not(feature = "jit"))]
+#[cfg(not(feature = "lane"))]
 fn body_records(function: &Function, constants: &[Value]) -> Box<[LaneInstruction]> {
     function
         .instructions()
@@ -156,7 +156,7 @@ fn body_records(function: &Function, constants: &[Value]) -> Box<[LaneInstructio
 /// The frame's run in an execution-only build (`run_fast_lane` without a code generator): the
 /// image's body at the frame's first instruction is the lane's only work, and it leaves at the
 /// record the general loop continues at. Kept out of line as `run_fast_lane` is.
-#[cfg(not(feature = "jit"))]
+#[cfg(not(feature = "lane"))]
 #[quench_macros::ext(AheadRunnerVm)]
 impl Vm {
     #[inline(never)]
@@ -203,7 +203,7 @@ impl Vm {
 
 /// The record a frame's lane run starts at: its image body's entry, memory bound to the frame,
 /// or the view's record at `pc` when the body has no image.
-#[cfg(not(feature = "jit"))]
+#[cfg(not(feature = "lane"))]
 fn enter_first_body(
     cx: *mut LaneContext,
     view: &LaneView,
@@ -219,7 +219,7 @@ fn enter_first_body(
 }
 
 /// The frame's lane start (`run_ahead_frame`): its registers, receiver, view and floor.
-#[cfg(not(feature = "jit"))]
+#[cfg(not(feature = "lane"))]
 #[allow(clippy::too_many_arguments)]
 fn frame_start<'a>(
     vm: &mut Vm,

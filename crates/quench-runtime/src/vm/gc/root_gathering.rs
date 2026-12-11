@@ -27,13 +27,28 @@ impl Vm {
         self.append_symbol_roots(roots);
         self.append_startup_roots(roots, all_roots);
         self.append_frame_roots(roots);
+        self.append_meta_and_coroutine_roots(roots);
         roots.extend(external_roots);
+    }
+
+    fn append_meta_and_coroutine_roots(&self, roots: &mut Vec<Value>) {
+        roots.extend(self.atom.meta_hooks.last_deleted_named.map(|(object, _)| object));
+        roots.extend(self.call.extra_returns.iter().copied());
+        roots.extend(self.call.coroutines.active.iter().map(|active| active.cell));
+        if let Some(root) = self.call.coroutines.root_cell {
+            roots.push(root);
+        }
+        if let Some(pending) = &self.call.coroutines.pending_yield {
+            roots.extend(pending.values.iter().copied());
+        }
     }
 
     fn append_prototype_roots(&self, roots: &mut Vec<Value>) {
         roots.extend([
             self.realm.globals,
             self.proto.object,
+            self.proto.string,
+            self.proto.number,
             self.proto.function,
             self.proto.promise,
             self.proto.promise_constructor,

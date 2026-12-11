@@ -135,9 +135,12 @@ fn classify_cell(cell: &Cell) -> DropPayload<'_> {
         | TemporalPlainYearMonth { object, .. }
         | TemporalZonedDateTime { object, .. }
         | TemporalInstant { object, .. } => object_payload(object),
-        WasmBits64(_) | WasmV128(_) | WasmExtern(_) | BigInt(_) | Error(_) => DropPayload::Local,
+        WasmBits64(_) | WasmV128(_) | WasmExtern(_) | ExactInt64(_) | BigInt(_) | Error(_) => {
+            DropPayload::Local
+        }
         ArrayFromAsyncState(_)
         | AwaitState(_)
+        | Coroutine(_)
         | BindingReference { .. }
         | AccessorPair { .. }
         | WasmException { .. }

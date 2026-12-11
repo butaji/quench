@@ -71,6 +71,7 @@ pub(crate) use name_bindings::{CapturedNames, NameBindings};
 mod numeric_ops;
 mod op_classes;
 mod op_scan;
+mod remap_atoms;
 mod rest_alias;
 mod typeof_names;
 mod unary_operators;
@@ -453,6 +454,10 @@ pub use program_source::*;
 #[path = "bytecode/residual_program.rs"]
 mod residual_program;
 pub use residual_program::*;
+
+#[path = "bytecode/program_builder.rs"]
+mod program_builder;
+pub use program_builder::*;
 
 #[path = "bytecode/residual_records.rs"]
 mod residual_records;

@@ -45,9 +45,13 @@ pub enum Operation<W, P> {
     InitializeLocal { slot: u16 },
     /// Continue at the jump target.
     Jump,
-    /// Continue at the jump target when register `register` is truthy, or when it is falsy
-    /// where `taken` is false; otherwise continue after this instruction.
-    JumpIf { register: Register, taken: bool },
+    /// Continue at the jump target when register `register` is truthy under `truth`, or when it
+    /// is falsy where `taken` is false; otherwise continue after this instruction.
+    JumpIf {
+        register: Register,
+        taken: bool,
+        truth: TruthRule,
+    },
     /// Define `destination` with the activation's `this`; where the activation does not hold it, leave at the miss edge.
     LoadThis { destination: Register },
     /// Define `destination` with the running activation's function (`Frame::callee`); where the frame holds none, leave at the miss edge.
@@ -60,10 +64,11 @@ pub enum Operation<W, P> {
     /// Continue where register `register` holds an object or array record, which `RequireIteratorResult` accepts
     /// as it is; any other value leaves at the frame's miss edge, where the VM raises or reads it.
     RequireIteratorResult { register: Register },
-    /// Define `destination` with the logical negation of register `source`'s truthiness.
+    /// Define `destination` with the logical negation of register `source`'s truthiness under `truth`.
     LogicalNot {
         destination: Register,
         source: Register,
+        truth: TruthRule,
     },
     /// Define `destination` with the `typeof` name index (int32) of register `source`'s value
     /// where its own word decides it; a heap value leaves at the frame's miss edge.

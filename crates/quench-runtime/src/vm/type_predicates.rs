@@ -24,6 +24,7 @@ impl Vm {
         } else {
             match self.heap.get(value) {
                 Some(Cell::BigInt(_)) => T::BigInt,
+                Some(Cell::ExactInt64(_)) => T::Number,
                 _ if self.heap.is_symbol(value) => T::Symbol,
                 _ if self.is_function(value) => T::Function,
                 _ => T::Object,

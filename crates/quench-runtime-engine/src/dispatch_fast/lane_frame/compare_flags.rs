@@ -92,7 +92,7 @@ pub(super) fn nullish_jump_row<const BACKWARD: bool>(
         };
     }
     macro_rules! tests { ($($n:literal)+) => { [$(row!(FLAG_COMPARE_NULLISH + $n)),+] } }
-    let (strict, negated) = quench_runtime::vm::operations::equality_operator(operator)?;
+    let (strict, negated) = primitive_equality_operator(operator, constant.is_undefined())?;
     let null = if constant.is_null() {
         true
     } else if constant.is_undefined() {
@@ -146,7 +146,7 @@ pub(super) fn boolean_jump_row<const BACKWARD: bool>(
         };
     }
     macro_rules! tests { ($($n:literal)+) => { [$(row!(FLAG_COMPARE_BOOLEAN + $n)),+] } }
-    let (strict, negated) = quench_runtime::vm::operations::equality_operator(operator)?;
+    let (strict, negated) = primitive_equality_operator(operator, true)?;
     if !strict {
         return None;
     }
@@ -227,4 +227,22 @@ pub(super) const fn notes_compare_operands(op: u16, flag: u8) -> bool {
         Some(operator) => matches!(compare_slot(operator), Some(slot) if slot < IN_SLOT),
         None => flag == FLAG_UNREAD,
     }
+}
+
+pub(super) fn primitive_equality_operator(
+    operator: u32,
+    allow_value_equality: bool,
+) -> Option<(bool, bool)> {
+    use quench_runtime::vm::operations::{
+        BINARY_OP_VALUE_EQUAL, BINARY_OP_VALUE_NOT_EQUAL, equality_operator,
+    };
+    if let Some(pair) = equality_operator(operator) {
+        return Some(pair);
+    }
+    if allow_value_equality
+        && (operator == BINARY_OP_VALUE_EQUAL || operator == BINARY_OP_VALUE_NOT_EQUAL)
+    {
+        return Some((true, operator == BINARY_OP_VALUE_NOT_EQUAL));
+    }
+    None
 }

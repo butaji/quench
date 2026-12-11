@@ -31,3 +31,22 @@ view_handler! {
         }
     }
 }
+
+/// Whether a `KeyRule::TypedValue` field store must fall back to the general step
+/// (storing `undefined` deletes a key, or storing a meta-index atom updates metatable state).
+#[inline(always)]
+unsafe fn typed_key_store_misses(
+    script: *mut LaneContext,
+    r: Registers,
+    i: &LaneInstruction,
+    this_store: bool,
+    is_add_site: bool,
+) -> bool {
+    unsafe {
+        if (*(*script).code).key_rule != quench_runtime::bytecode::KeyRule::TypedValue {
+            return false;
+        }
+        let receiver = if this_store { r.this() } else { r.get(i.b) };
+        vm(script).typed_store_needs_general(receiver, i.imm(), r.get(i.a), is_add_site)
+    }
+}

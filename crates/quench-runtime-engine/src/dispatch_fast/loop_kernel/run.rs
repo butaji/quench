@@ -15,7 +15,8 @@ mod store;
 mod trips;
 
 use ops::{Column, operate};
-pub(crate) use ops::{apply, arith, exact_int32};
+pub(crate) use ops::{apply, arith};
+pub(crate) use quench_runtime::staged::value::safe_int32;
 pub(crate) use state::State;
 pub use state::StateOps1;
 
@@ -242,7 +243,7 @@ impl LoopKernel {
     fn load(&self, state: &State, out: &mut [f64], base: u8, index: u8, done: u64) -> bool {
         let span = state.spans[usize::from(base)];
         let values = span.values;
-        let first = self.index(state, index, done);
+        let first = self.index(state, index, done) - span.origin;
         let step = state.steps[usize::from(index)];
         if let Some((kind, _)) = span.typed {
             // SAFETY: `limit` keeps every index of the run below the span's readable length.
@@ -273,10 +274,15 @@ impl LoopKernel {
         for &(register, step) in &shape.inductions {
             let entry = r.get(register).as_int().map_or(0, i64::from);
             let step = stride(step, r).unwrap_or(0);
-            r.set(register, Value::number((entry + step * done as i64) as f64));
+            r.set(register, Value::integer((entry + step * done as i64) as i32));
         }
         for (slot, &(register, _)) in shape.phis.iter().chain(&shape.temps).enumerate() {
-            r.set(register, Value::number(state.finals[slot]));
+            let value = if shape.exact {
+                Value::from_float_bits64(state.finals[slot].to_bits())
+            } else {
+                Value::number(state.finals[slot])
+            };
+            r.set(register, value);
         }
     }
 }

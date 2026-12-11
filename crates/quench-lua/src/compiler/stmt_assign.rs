@@ -1,0 +1,246 @@
+//! Lua 5.4 assignment target evaluation, RHS multi-value adjustment, and variable stores.
+
+use super::Compiler;
+use super::expr::peel_parens;
+use super::scope::{HELPER_TAKE_EXTRA, HELPER_TAKE_EXTRA1, VarLookup, resolve_var};
+use crate::ast::{BinOp, Expr, LValue};
+use quench_runtime::bytecode::{ImmediateLayout, Op, Register};
+
+enum EvalLValue {
+    Name(String),
+    Field { table: Register, key: String },
+    Index { table: Register, key: Register },
+}
+
+fn expr_writes_dst_early(expr: &Expr) -> bool {
+    matches!(
+        peel_parens(expr),
+        Expr::Binary {
+            op: BinOp::And | BinOp::Or,
+            ..
+        } | Expr::Table { .. }
+    )
+}
+
+impl Compiler {
+    pub(super) fn compile_assign(
+        &mut self,
+        targets: &[LValue],
+        values: &[Expr],
+    ) -> Result<(), String> {
+        if targets.len() == 1
+            && values.len() == 1
+            && self.try_single_assign(&targets[0], &values[0])?
+        {
+            return Ok(());
+        }
+        let saved = self.fn_mut().next_reg;
+        let eval_lhs: Vec<EvalLValue> = targets
+            .iter()
+            .map(|lv| self.eval_assign_target(lv))
+            .collect();
+        let regs = self.eval_rhs_adjusted(targets.len(), values);
+        for (lhs, val_reg) in eval_lhs.iter().zip(regs.iter()).rev() {
+            self.store_eval_target(lhs, *val_reg)?;
+        }
+        self.fn_mut().next_reg = saved;
+        Ok(())
+    }
+
+    fn try_single_assign(&mut self, target: &LValue, value: &Expr) -> Result<bool, String> {
+        match target {
+            LValue::Name { name, .. } => {
+                if let VarLookup::Reg { reg, is_const } =
+                    resolve_var(&mut self.fn_stack, self.cur_fn, name, &mut self.prog)
+                {
+                    if is_const {
+                        return Err(format!("attempt to assign to const variable '{name}'"));
+                    }
+                    if !expr_writes_dst_early(value) {
+                        self.compile_expr_single(value, reg);
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            LValue::Field { table, key, .. } => {
+                let saved = self.fn_mut().next_reg;
+                let t = self.compile_expr_to_reg(table);
+                let v = self.compile_expr_to_reg(value);
+                let atom = self.prog.intern(key);
+                let site = self.prog.next_cache_site();
+                self.fn_mut().emit(Op::SetField, v, t, site, atom);
+                self.fn_mut().next_reg = saved;
+                Ok(true)
+            }
+            LValue::Index { table, key, .. } => {
+                let saved = self.fn_mut().next_reg;
+                let t = self.compile_expr_to_reg(table);
+                let k = self.compile_expr_to_reg(key);
+                let v = self.compile_expr_to_reg(value);
+                self.fn_mut().emit(Op::SetIndex, v, t, k, 0);
+                self.fn_mut().next_reg = saved;
+                Ok(true)
+            }
+        }
+    }
+
+    fn eval_assign_target(&mut self, lv: &LValue) -> EvalLValue {
+        match lv {
+            LValue::Name { name, .. } => EvalLValue::Name(name.clone()),
+            LValue::Field { table, key, .. } => {
+                let t = self.fn_mut().alloc_reg();
+                self.compile_expr_single(table, t);
+                EvalLValue::Field {
+                    table: t,
+                    key: key.clone(),
+                }
+            }
+            LValue::Index { table, key, .. } => {
+                let t = self.fn_mut().alloc_reg();
+                let k = self.fn_mut().alloc_reg();
+                self.compile_expr_single(table, t);
+                self.compile_expr_single(key, k);
+                EvalLValue::Index { table: t, key: k }
+            }
+        }
+    }
+
+    fn store_eval_target(&mut self, lhs: &EvalLValue, val_reg: Register) -> Result<(), String> {
+        match lhs {
+            EvalLValue::Name(name) => self.store_named_var(name, val_reg)?,
+            EvalLValue::Field { table, key } => {
+                let atom = self.prog.intern(key);
+                let site = self.prog.next_cache_site();
+                self.fn_mut().emit(Op::SetField, val_reg, *table, site, atom);
+            }
+            EvalLValue::Index { table, key } => {
+                self.fn_mut().emit(Op::SetIndex, val_reg, *table, *key, 0);
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn store_named_var(&mut self, name: &str, val_reg: Register) -> Result<(), String> {
+        let loc = resolve_var(&mut self.fn_stack, self.cur_fn, name, &mut self.prog);
+        match loc {
+            VarLookup::Reg { is_const: true, .. }
+            | VarLookup::Local { is_const: true, .. }
+            | VarLookup::Capture { is_const: true, .. } => {
+                return Err(format!("attempt to assign to const variable '{name}'"));
+            }
+            VarLookup::Reg { reg, .. } => {
+                if reg != val_reg {
+                    self.fn_mut().emit(Op::Move, reg, val_reg, 0, 0);
+                }
+            }
+            VarLookup::Local { slot, .. } => {
+                self.fn_mut().emit(Op::StoreLocal, val_reg, 0, 0, u32::from(slot));
+            }
+            VarLookup::Capture { depth, slot, .. } => {
+                let imm = ImmediateLayout::capture_immediate(usize::from(depth), slot);
+                self.fn_mut().emit(Op::StoreCapture, val_reg, 0, 0, imm);
+            }
+            VarLookup::EnvLocal { slot, atom } => self.store_env_field(val_reg, None, slot, atom),
+            VarLookup::EnvCapture { depth, slot, atom } => {
+                self.store_env_field(val_reg, Some(depth), slot, atom);
+            }
+        }
+        Ok(())
+    }
+
+    fn store_env_field(&mut self, val_reg: Register, depth: Option<u16>, slot: u16, atom: u32) {
+        let saved = self.fn_mut().next_reg;
+        let env_r = self.fn_mut().alloc_reg();
+        let site = self.prog.next_cache_site();
+        match depth {
+            None => self.fn_mut().emit(Op::LoadLocal, env_r, 0, 0, u32::from(slot)),
+            Some(d) => {
+                let imm = ImmediateLayout::capture_immediate(usize::from(d), slot);
+                self.fn_mut().emit(Op::LoadCapture, env_r, 0, 0, imm)
+            }
+        };
+        self.fn_mut().emit(Op::SetField, val_reg, env_r, site, atom);
+        self.fn_mut().next_reg = saved;
+    }
+
+    fn eval_rhs_adjusted(&mut self, target_count: usize, values: &[Expr]) -> Vec<Register> {
+        let regs: Vec<Register> = (0..target_count).map(|_| self.fn_mut().alloc_reg()).collect();
+        self.eval_rhs_adjusted_into(&regs, values);
+        regs
+    }
+
+    pub(super) fn eval_rhs_adjusted_into(&mut self, regs: &[Register], values: &[Expr]) {
+        if values.is_empty() {
+            let cu = self.prog.const_undefined();
+            for &r in regs {
+                self.fn_mut().emit(Op::LoadConst, r, 0, 0, cu);
+            }
+            return;
+        }
+        let assigned = values.len().min(regs.len());
+        let tail_multival =
+            values.len() < regs.len() && values.last().is_some_and(Expr::is_multival);
+        let prefix = if tail_multival { assigned - 1 } else { assigned };
+        for i in 0..prefix {
+            self.compile_expr_single(&values[i], regs[i]);
+        }
+        if tail_multival {
+            self.fill_trailing_multival(&values[assigned - 1], &regs[assigned - 1..]);
+        } else {
+            let cu = self.prog.const_undefined();
+            for &r in &regs[assigned..] {
+                self.fn_mut().emit(Op::LoadConst, r, 0, 0, cu);
+            }
+        }
+        let discard = self.fn_mut().alloc_reg();
+        for extra_expr in &values[assigned..] {
+            self.compile_expr_single(extra_expr, discard);
+        }
+    }
+
+    fn fill_trailing_multival(&mut self, tail_expr: &Expr, regs: &[Register]) {
+        match tail_expr {
+            Expr::Call(call) => {
+                let saved = self.fn_mut().next_reg;
+                let helper = self.fn_mut().alloc_reg();
+                let undef = self.fn_mut().alloc_reg();
+                let cu = self.prog.const_undefined();
+                self.fn_mut().emit(Op::LoadConst, undef, 0, 0, cu);
+                const SINGLE_EXTRA_TARGET_COUNT: usize = 2;
+                if regs.len() == SINGLE_EXTRA_TARGET_COUNT {
+                    self.emit_load_helper(HELPER_TAKE_EXTRA1, helper);
+                    self.compile_call_expr(call, regs[0], false);
+                    self.emit_direct_call(helper, undef, 0, 0, regs[1], false);
+                } else {
+                    let extra = self.fn_mut().alloc_reg();
+                    self.emit_load_helper(HELPER_TAKE_EXTRA, helper);
+                    self.compile_call_expr(call, regs[0], false);
+                    self.emit_direct_call(helper, undef, 0, 0, extra, false);
+                    let idx_r = self.fn_mut().alloc_reg();
+                    for (offset, &r) in regs[1..].iter().enumerate() {
+                        let ci = self.prog.const_exact_int(offset as i64);
+                        self.fn_mut().emit(Op::LoadConst, idx_r, 0, 0, ci);
+                        self.fn_mut().emit(Op::GetIndex, r, extra, idx_r, 0);
+                    }
+                }
+                self.fn_mut().next_reg = saved;
+            }
+            Expr::Vararg(_) => self.fill_trailing_vararg(regs),
+            _ => unreachable!("is_multival checked"),
+        }
+    }
+
+    fn fill_trailing_vararg(&mut self, regs: &[Register]) {
+        let saved = self.fn_mut().next_reg;
+        let arr = self.fn_mut().alloc_reg();
+        let idx_r = self.fn_mut().alloc_reg();
+        self.emit_load_vararg_slot(arr);
+        for (offset, &r) in regs.iter().enumerate() {
+            let ci = self.prog.const_exact_int(offset as i64);
+            self.fn_mut().emit(Op::LoadConst, idx_r, 0, 0, ci);
+            self.fn_mut().emit(Op::GetIndex, r, arr, idx_r, 0);
+        }
+        self.fn_mut().next_reg = saved;
+    }
+}

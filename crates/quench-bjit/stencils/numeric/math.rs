@@ -21,6 +21,7 @@ fn remainder(frame: &mut Places, domain: Domain) -> bool {
             domain,
             zero: NegativeZero::Exit,
             divisor_nonzero: false,
+            mode: crate::staged::ArithmeticMode::Canonical,
         }),
         Kind::<{ numeric::kind::REMAINDER }>,
     )

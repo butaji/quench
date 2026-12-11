@@ -168,24 +168,38 @@ impl ArrayElements {
 
     /// A wide copy of this backing, of one owner.
     pub(super) fn widened(&self) -> Self {
+        let origin = self.header().len & ORIGIN_ONE_LEN;
         if self.is_encoded() {
             // An empty double backing (`double_with_room`) widens to no allocation.
             if self.is_empty() {
-                return Self::new();
+                return if origin != 0 {
+                    Self::new_one_based()
+                } else {
+                    Self::new()
+                };
             }
             let mut copy = Self::from_fn(self.len(), |index| self.read(index));
             if self.is_narrow() {
                 copy.make_mut().set_others(self.header().others);
             }
             // SAFETY: the copy is a fresh allocation of one owner (the length is not zero).
-            unsafe { (*copy.header.as_ptr()).head.capacity |= KEEP_WIDE };
+            unsafe {
+                let header = copy.header.as_ptr();
+                (*header).head.capacity |= KEEP_WIDE;
+                (*header).head.len |= origin;
+            }
             return copy;
         }
         // SAFETY: the first `len` values of a wide backing are initialized.
-        Self::copied(
+        let copy = Self::copied(
             unsafe { std::slice::from_raw_parts(self.values(), self.len()) },
             self.header().others,
-        )
+        );
+        if origin != 0 && copy.capacity() != 0 {
+            // SAFETY: fresh allocation owned alone.
+            unsafe { (*copy.header.as_ptr()).head.len |= origin };
+        }
+        copy
     }
 
     /// The header pointer as a raw word, which takes over this owner (`from_raw`). Its upper

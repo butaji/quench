@@ -32,7 +32,7 @@ pub(super) fn memoize_getter(vm: &mut Vm, site: u16, getter: Value, base: Value)
 /// # Safety
 /// `target` is a cached target of the running program.
 unsafe fn getter_forward(
-    vm: &Vm,
+    vm: &mut Vm,
     target: &ScriptCallTarget,
     object: Value,
 ) -> Option<AccessorForward> {
@@ -56,17 +56,17 @@ unsafe fn getter_forward(
 /// # Safety
 /// `target` is a `Reads` target of the running program, holding its returning record first.
 unsafe fn returning_read_forward(
-    vm: &Vm,
+    vm: &mut Vm,
     target: &ScriptCallTarget,
     object: Value,
 ) -> Option<AccessorForward> {
-    match unsafe { LeafRead::of(target) }? {
+    match unsafe { LeafRead::of(vm, target) }? {
         LeafRead::Field {
             base,
             kind: RETURNING_FIELD_OWN | RETURNING_FIELD_HOLDER,
-            cache,
+            cache_site,
         } if base == quench_runtime::bytecode::FieldBase::THIS.0 => {
-            Some(AccessorForward::Field(vm.field_cache_entry(cache)))
+            Some(AccessorForward::Field(vm.field_cache_entry(cache_site)))
         }
         LeafRead::Private {
             base,

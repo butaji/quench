@@ -85,7 +85,12 @@ impl Vm {
         {
             return None;
         }
-        let Some(value) = array.elements().get(position) else {
+        let value = if position < array.element_len() {
+            array.element_at(position)
+        } else {
+            None
+        };
+        let Some(value) = value else {
             if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
                 *done = true;
                 *source = Value::UNDEFINED;

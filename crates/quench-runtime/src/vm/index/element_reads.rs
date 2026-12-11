@@ -11,7 +11,11 @@ impl Vm {
             _ if self.heap.is_symbol(value) => Native::Symbol,
             Some(Cell::BigInt(_)) => Native::BigInt,
             _ if value.as_bool().is_some() => Native::Boolean,
-            _ if value.as_number().is_some() => Native::Number,
+            _ if value.as_number().is_some()
+                || matches!(self.heap.get(value), Some(Cell::ExactInt64(_))) =>
+            {
+                Native::Number
+            }
             _ => return None,
         };
         self.realm
@@ -19,6 +23,10 @@ impl Vm {
             .builtin_prototypes
             .get(&(self.realm.globals, native))
             .copied()
+            .or_else(|| {
+                (native == Native::Number && !self.proto.number.is_null())
+                    .then_some(self.proto.number)
+            })
     }
 
     pub(in crate::vm) fn require_object_coercible(
@@ -95,6 +103,9 @@ impl Vm {
             };
             return Err(self.nullish_property_error(p, object, property.as_deref()));
         }
+        if p.key_rule == crate::bytecode::KeyRule::TypedValue {
+            return self.typed_index_read(p, object, key);
+        }
         let key = if self.heap.is_string(key) || self.heap.is_symbol(key) {
             key
         } else {
@@ -136,13 +147,18 @@ impl Vm {
             || data.has_indexed_descriptors()
             || data.boxed_primitive().is_some()
             || data.deferred_module().is_some()
+            || data.has_value_keys()
+            || data.has_meta_descriptor()
             || (self.heap.array(holder).is_none() && self.heap.ordinary_object(holder).is_none())
     }
 
     /// `Some(())` when `current` holds no present element or decisive own state at `index`;
     /// `None` declines the read.
     fn own_element_absent(&self, current: Value, data: &Object, index: usize) -> Option<()> {
-        if self.own_state_decides_index(current, data) || self.own_element_present(current, index) {
+        if self.own_state_decides_index(current, data)
+            || self.own_element_present(current, index)
+            || self.heap.array(current).is_some_and(|array| index < array.origin())
+        {
             return None;
         }
         Some(())

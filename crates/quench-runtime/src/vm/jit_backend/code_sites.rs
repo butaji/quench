@@ -10,9 +10,6 @@ use cranelift_codegen::{CompiledCode, MachExceptionHandler};
 pub struct CodeSites {
     pub bytes: u32,
     pub framed: bool,
-    /// Whether an instruction may fault (a null object's field read): a fault in a function that keeps no frame
-    /// record is read off its span (`unwind::Table::from_fault`).
-    pub traps: bool,
     /// Each catching call site: its return address's offset, the stack pointer's distance below the frame pointer at
     /// the call, and its handler's offset.
     pub sites: Vec<[u32; 3]>,
@@ -32,7 +29,6 @@ impl CodeSites {
                 .buffer
                 .frame_layout()
                 .is_some_and(|layout| layout.framed),
-            traps: !compiled.buffer.traps().is_empty(),
             sites: catching_sites(compiled)?,
         })
     }
@@ -59,10 +55,11 @@ fn catching_sites(compiled: &CompiledCode) -> Option<Vec<[u32; 3]>> {
 
 /// Whether the site table holds the span of `code`, the function at `at` of `count` in address order: the first and
 /// the last bound the image's code (`unwind::Table::holds`), a function with catching sites names them, and one that
-/// keeps no frame record but may fault tells the fault where its return address is. Any other frame is passed by its
-/// frame record and needs no span.
+/// keeps no frame record tells a fault in it where its return address is (`unwind::Table::resume_fault`). A field read
+/// of a null object faults through the hardware whatever its load's flags say, so Cranelift's trap list does not tell
+/// which functions may fault. Any other frame is passed by its frame record and needs no span.
 fn spanned(at: usize, count: usize, code: &CodeSites) -> bool {
-    at == 0 || at + 1 == count || !code.sites.is_empty() || (code.traps && !code.framed)
+    at == 0 || at + 1 == count || !code.sites.is_empty() || !code.framed
 }
 
 /// The site table of `functions` (each a function's declaration index and its sites, in address order): its bytes,

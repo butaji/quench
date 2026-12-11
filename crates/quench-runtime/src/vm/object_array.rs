@@ -25,10 +25,11 @@ impl Vm {
         // An array with extras (named properties) has its elements' length too, unless it
         // ever held sparse elements, whose length the side table keeps.
         if let Some(object) = self.heap.record_array(target)
+            && !object.is_one_based()
             && (!object.has_extras()
                 || (!object.has_sparse_elements() && !object.is_arguments_object()))
         {
-            return Some(object.elements().len());
+            return Some(object.element_len());
         }
         self.own_array_length_general(target)
     }
@@ -40,12 +41,12 @@ impl Vm {
             Some(object) => object,
             None => self.heap.array(target)?,
         };
-        let elements = object.elements();
-        (!object.is_arguments_object()).then(|| {
+        let dense_len = object.element_len();
+        (!object.is_arguments_object() && !object.is_one_based()).then(|| {
             self.heap
                 .sparse_length(target)
                 .unwrap_or(0)
-                .max(elements.len())
+                .max(dense_len)
         })
     }
 
@@ -60,8 +61,12 @@ impl Vm {
                 data.is_extensible()
                     && !data.is_arguments_object()
                     && !data.has_indexed_descriptors()
-                    && data.elements().len() == length
-                    && self.holes_unobserved(object, &data.elements().values_cow())
+                    && data
+                        .elements_if_backed()
+                        .is_some_and(|elements| {
+                            elements.len() == length
+                                && self.holes_unobserved(object, &elements.values_cow())
+                        })
             });
         let writable_length = self
             .property_attributes(
@@ -109,9 +114,7 @@ impl Vm {
 
     /// Whether `holder` stores an element at `index`, densely or sparsely.
     pub(super) fn own_element_present(&self, holder: Value, index: usize) -> bool {
-        self.heap
-            .indexed_elements(holder)
-            .is_some_and(|elements| elements.get(index).is_some_and(|value| !value.is_deleted()))
+        self.heap.indexed_present_element(holder, index).is_some()
             || self
                 .heap
                 .sparse_get(holder, index)
@@ -162,30 +165,34 @@ impl Vm {
     /// The indices `target` holds as own properties, in ascending order: its present dense and
     /// sparse elements, and the indices that only an indexed descriptor names.
     pub(super) fn array_present_indices(&self, target: Value) -> Vec<usize> {
-        let dense = self
-            .heap
-            .indexed_elements(target)
-            .into_iter()
-            .flat_map(|elements| {
-                elements
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, value)| !value.is_deleted())
-                    .map(|(index, _)| index)
-            });
-        let sparse = self
+        let mut indices: Vec<usize> = self
             .heap
             .object(target)
-            .and_then(Object::sparse)
             .into_iter()
-            .flat_map(|sparse| {
-                sparse
-                    .values
-                    .iter()
-                    .filter(|(_, value)| !value.is_deleted())
-                    .map(|(index, _)| *index)
-            });
-        let mut indices: Vec<usize> = dense.chain(sparse).collect();
+            .flat_map(|data| {
+                let is_array = data.is_array();
+                let origin = usize::from(is_array && data.is_one_based_array());
+                let len = data.element_len_where(is_array);
+                (0..len).filter_map(move |slot| {
+                    data.element_at_where(is_array, slot)
+                        .is_some_and(|value| !value.is_deleted())
+                        .then_some(slot + origin)
+                })
+            })
+            .chain(
+                self.heap
+                    .object(target)
+                    .and_then(Object::sparse)
+                    .into_iter()
+                    .flat_map(|sparse| {
+                        sparse
+                            .values
+                            .iter()
+                            .filter(|(_, value)| !value.is_deleted())
+                            .map(|(index, _)| *index)
+                    }),
+            )
+            .collect();
         indices.extend(self.described_indices(target));
         indices.sort_unstable();
         indices.dedup();
@@ -311,8 +318,7 @@ impl Vm {
     /// The element of `target` at `index`, held in its elements or its sparse part, if present.
     fn array_existing_element(&self, target: Value, index: usize) -> Option<Value> {
         self.heap
-            .indexed_elements(target)
-            .and_then(|elements| elements.get(index).filter(|value| !value.is_deleted()))
+            .indexed_present_element(target, index)
             .or_else(|| {
                 self.heap
                     .sparse_get(target, index)
@@ -352,11 +358,11 @@ impl Vm {
     /// Whether `index` lies past the length of `target` while its `length` is read-only, so that
     /// no new element can be added there.
     fn index_past_read_only_length(&self, target: Value, index: usize) -> bool {
-        let current_len = self.heap.array_elements(target).map_or(0, |elements| {
+        let current_len = self.heap.array(target).map_or(0, |array| {
             self.heap
                 .sparse_length(target)
                 .unwrap_or(0)
-                .max(elements.len())
+                .max(array.element_len())
         });
         index >= current_len
             && self
@@ -407,12 +413,8 @@ impl Vm {
     }
 
     pub(super) fn delete_array_index(&mut self, target: Value, index: usize) -> Value {
-        let present = self.heap.indexed_elements(target).is_some_and(|elements| {
-            elements
-                .get(index)
-                .filter(|value| !value.is_deleted())
-                .is_some()
-        }) || self.heap.sparse_get(target, index).is_some();
+        let present = self.heap.indexed_present_element(target, index).is_some()
+            || self.heap.sparse_get(target, index).is_some();
         let key = self.lookup_array_index_atom(index).map(PropertyKey::string);
         let has_descriptor = key.is_some_and(|key| self.descriptors.contains_key(&(target, key)));
         if !present && !has_descriptor {
@@ -426,18 +428,28 @@ impl Vm {
         }
         self.unmap_argument_index(target, index);
         if present {
-            let dense = self
-                .heap
-                .indexed_elements(target)
-                .is_some_and(|elements| index < elements.len());
-            match self.heap.object_mut(target) {
-                Some(object) if dense => object.elements_mut().make_mut().set(index, Value::DELETED),
-                _ => self.heap.sparse_set(target, index, Value::DELETED),
-            }
+            self.clear_present_array_index(target, index);
         }
         if let Some(key) = key {
             self.descriptors.remove(&(target, key));
         }
         Value::TRUE
+    }
+
+    fn clear_present_array_index(&mut self, target: Value, index: usize) {
+        let slot = index - self.heap.object(target).map_or(0, Object::array_origin);
+        let dense = self
+            .heap
+            .indexed_element_len(target)
+            .is_some_and(|len| slot < len);
+        match self.heap.object_mut(target) {
+            Some(object) if dense => {
+                let is_array = object.is_array();
+                if !object.replace_element_in_place_where(is_array, slot, Value::DELETED) {
+                    object.elements_mut().make_mut().set(slot, Value::DELETED);
+                }
+            }
+            _ => self.heap.sparse_set(target, index, Value::DELETED),
+        }
     }
 }

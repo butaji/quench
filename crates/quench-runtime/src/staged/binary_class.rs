@@ -3,12 +3,15 @@
 //! A tier that makes a Number row reads its operator's class here; the staged `Operation::Binary` keeps the raw operator
 //! for the VM's callout.
 
+use crate::staged::ArithmeticMode;
 use crate::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
 /// The class of one `Binary` operator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinaryClass {
     Arithmetic(NumberArithmetic),
+    /// Exact integer/float arithmetic (`BINARY_OP_EXACT_*`, `BINARY_OP_FLOAT_DIV`).
+    ExactArithmetic(NumberArithmetic),
     Bitwise(NumberBitwise),
     /// `%`, the staged Number remainder.
     Remainder,
@@ -21,16 +24,16 @@ pub enum BinaryClass {
 impl BinaryClass {
     /// The class of the binary operator `operator` (the `BinaryOperator` discriminant).
     pub fn of_operator(operator: u32) -> Self {
-        if let Some(operation) = NumberArithmetic::from_operator(operator) {
-            Self::Arithmetic(operation)
-        } else if operator == crate::vm::operations::binary_operator::Remainder {
-            Self::Remainder
-        } else if let Some(operation) = NumberBitwise::from_operator(operator) {
-            Self::Bitwise(operation)
-        } else if let Some(relation) = NumberRelation::from_operator(operator) {
-            Self::Relation(relation)
-        } else {
-            Self::Other
+        match ArithmeticMode::from_operator(operator) {
+            Some((op, ArithmeticMode::Canonical)) => Self::Arithmetic(op),
+            Some((op, ArithmeticMode::Exact)) => Self::ExactArithmetic(op),
+            None if operator == crate::vm::operations::binary_operator::Remainder => {
+                Self::Remainder
+            }
+            None => NumberBitwise::from_operator(operator).map_or_else(
+                || NumberRelation::from_operator(operator).map_or(Self::Other, Self::Relation),
+                Self::Bitwise,
+            ),
         }
     }
 }

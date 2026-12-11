@@ -8,6 +8,7 @@ use super::*;
 pub(super) struct Header {
     pub(super) specialized: bool,
     pub(super) kind: crate::bytecode::ProgramKind,
+    pub(super) key_rule: crate::bytecode::KeyRule,
     pub(super) source_name: String,
     pub(super) source: Option<crate::bytecode::ProgramSource>,
     pub(super) module_requests: Vec<ModuleRequest>,
@@ -41,6 +42,8 @@ pub(super) fn read_header(
     };
     let kind = crate::bytecode::ProgramKind::from_binary_tag(input.u8()?)
         .ok_or_else(|| "invalid residual program kind".to_owned())?;
+    let key_rule = crate::bytecode::KeyRule::from_binary_tag(input.u8()?)
+        .ok_or_else(|| "invalid residual key rule".to_owned())?;
     let source_name = input.string()?;
     let text = read_source_text(encoded, input, elided)?;
     let source = read_program_source(input, text)?;
@@ -53,6 +56,7 @@ pub(super) fn read_header(
     Ok(Header {
         specialized,
         kind,
+        key_rule,
         source_name,
         source,
         module_requests,
@@ -227,6 +231,8 @@ fn read_constant(input: &mut BinaryReader<'_>) -> Result<Constant, String> {
         }
         CONSTANT_TRUE => Ok(Constant::Boolean(true)),
         CONSTANT_FALSE => Ok(Constant::Boolean(false)),
+        CONSTANT_EXACT_INT64 => Ok(Constant::ExactInt64(input.u64()? as i64)),
+        CONSTANT_FLOAT64 => Ok(Constant::Float64(f64::from_bits(input.u64()?))),
         CONSTANT_NULL => Ok(Constant::Null),
         CONSTANT_UNDEFINED => Ok(Constant::Undefined),
         _ => Err("invalid residual constant".into()),

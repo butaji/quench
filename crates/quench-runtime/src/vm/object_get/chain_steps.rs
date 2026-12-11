@@ -121,6 +121,10 @@ impl Vm {
         atom: Atom,
         length: usize,
     ) -> ControlFlow<Result<Value, JsError>, Value> {
+        if p.key_rule == crate::bytecode::KeyRule::TypedValue {
+            let key = self.atom_string(atom);
+            return ControlFlow::Break(self.invoke_meta_index(p, object, key));
+        }
         if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
             && let Some(index) = super::object_static::array_index(self.atom_name(atom))
             && let Some(unit) = self.string_index_value(object, index as usize)

@@ -46,6 +46,16 @@ impl Vm {
         if let Some(step) = self.tail_window_call(p, &call)? {
             return Ok(step);
         }
+        self.finish_window_call_body(p, &call, allow_inline_calls)
+    }
+
+    fn finish_window_call_body(
+        &mut self,
+        p: &ResidualProgram,
+        call: &WindowCall,
+        allow_inline_calls: bool,
+    ) -> Result<StepResult, JsError> {
+        let (f, i, pc) = (call.f, call.i, call.pc);
         let discarded_wasm_frame = self.discard_returned_wasm_frame(p, f, i);
         if allow_inline_calls
             && !call.direct_eval
@@ -54,7 +64,17 @@ impl Vm {
             self.restore_eval_flags(call.previous_eval);
             return result;
         }
-        let value = self.run_window_callee(p, &call, discarded_wasm_frame)?;
+        if allow_inline_calls
+            && !call.direct_eval
+            && !discarded_wasm_frame
+            && let Some(result) = self.try_coroutine_in_loop_window_call(
+                p, f, i, pc, call.callee, call.this, call.args(),
+            )
+        {
+            self.restore_eval_flags(call.previous_eval);
+            return result;
+        }
+        let value = self.run_window_callee(p, call, discarded_wasm_frame)?;
         Ok(self.call_completion(f, i, value))
     }
 
@@ -260,6 +280,34 @@ impl Vm {
         Ok(Some(StepResult::TailCall))
     }
 
+    fn js_tail_target(
+        &self,
+        p: &ResidualProgram,
+        f: usize,
+        callee: Value,
+    ) -> Option<(ProgramId, u32, Value, Option<Rc<ResidualProgram>>)> {
+        let CallTarget::User(program_id, id, env) = self.call_target(callee).ok()? else {
+            return None;
+        };
+        let realm = self
+            .heap
+            .function(callee)
+            .map_or(self.realm.globals, |func| self.record_realm(func));
+        if realm != self.realm.globals {
+            return None;
+        }
+        let retained = if program_id == self.frames[f].program {
+            None
+        } else {
+            Some(self.programs.get(program_id)?)
+        };
+        let func = retained.as_deref().unwrap_or(p).function(id as usize);
+        if func.is_async || func.is_generator || func.is_class_constructor {
+            return None;
+        }
+        Some((program_id, id, env, retained))
+    }
+
     fn js_tail_window_call(
         &mut self,
         p: &ResidualProgram,
@@ -271,33 +319,40 @@ impl Vm {
         {
             return Ok(None);
         }
-        let Some(CallTarget::User(program_id, id, env)) = self.call_target(callee).ok() else {
+        let Some((program_id, id, env, retained)) = self.js_tail_target(p, f, callee) else {
             return Ok(None);
         };
-        if program_id != self.frames[f].program
-            || p.function(id as usize).is_async
-            || p.function(id as usize).is_generator
-        {
-            return Ok(None);
-        }
-        self.with_call_roots(
-            [callee, this]
-                .into_iter()
-                .chain(call.args().iter().copied()),
-            |vm| {
-                vm.prepare_user_tail(
-                    p,
-                    f,
-                    id,
-                    env,
-                    this,
-                    call.args(),
-                    CallContext::Function(callee),
-                )
-            },
-        )?;
+        let caller_program = self.frames[f].program;
+        let target_p = retained.as_deref().unwrap_or(p);
+        let result = self.with_call_roots(
+            [callee, this].into_iter().chain(call.args().iter().copied()),
+            |vm| vm.prepare_js_tail_on_program(target_p, caller_program, program_id, f, id, env, callee, this, call.args()),
+        );
         self.restore_eval_flags(call.previous_eval);
+        result?;
         Ok(Some(StepResult::TailCall))
+    }
+
+    fn prepare_js_tail_on_program(
+        &mut self,
+        target_p: &ResidualProgram,
+        caller_program: ProgramId,
+        program_id: ProgramId,
+        f: usize,
+        id: u32,
+        env: Value,
+        callee: Value,
+        this: Value,
+        args: &[Value],
+    ) -> Result<(), JsError> {
+        if program_id != caller_program {
+            self.set_active_program(program_id);
+        }
+        let prepared = self.prepare_user_tail(target_p, f, id, env, this, args, CallContext::Function(callee));
+        if prepared.is_err() && program_id != caller_program {
+            self.set_active_program(caller_program);
+        }
+        prepared
     }
 
     /// Clears a Wasm frame's activation state for a call that returns from it, reporting whether it did.

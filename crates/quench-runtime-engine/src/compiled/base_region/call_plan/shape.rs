@@ -29,7 +29,7 @@ pub(crate) enum CallForm {
 /// the read writes the callee to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Method {
-    pub(crate) cache: u16,
+    pub(crate) cache_site: u16,
     pub(crate) scratch: Register,
 }
 
@@ -191,7 +191,7 @@ pub(crate) fn method_shape(
     let quench_runtime::staged::Callee::Method { site, .. } = invocation.callee else {
         return None;
     };
-    let cache = context.method_site(site as usize)?.cache;
+    let method = site_method(context, site, scratch)?;
     Some(CallShape {
         call_pc,
         callee: scratch,
@@ -201,7 +201,20 @@ pub(crate) fn method_shape(
         result: instruction.result_register(),
         returning,
         form: CallForm::Method,
-        method: Some(Method { cache, scratch }),
+        method: Some(method),
         op: instruction.op(),
+    })
+}
+
+/// The read of method site `site`: its field-cache site, read into `scratch`.
+fn site_method(
+    context: quench_runtime::staged::DecodeContext<'_>,
+    site: u32,
+    scratch: Register,
+) -> Option<Method> {
+    let cache_site = context.method_site(site as usize)?.cache_site;
+    Some(Method {
+        cache_site,
+        scratch,
     })
 }

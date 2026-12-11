@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod array_store;
+
 impl Vm {
     pub fn set_index_mode(
         &mut self,
@@ -15,7 +17,13 @@ impl Vm {
             let property = self.detail_string(key);
             return Err(self.nullish_assignment_error(p, object, &property));
         }
-        if let Some(index) = self.array_index_key(key)
+        if p.key_rule == crate::bytecode::KeyRule::TypedValue {
+            if self.try_replace_dense_element(object, key, value) {
+                return Ok(());
+            }
+            return self.typed_index_write(p, object, key, value);
+        }
+        if let Some(index) = self.array_index_key_for(key, p.key_rule)
             && self.set_array_index(p, object, index as usize, value, strict)?
         {
             return Ok(());
@@ -40,6 +48,16 @@ impl Vm {
         value: Value,
         strict: bool,
     ) -> Result<bool, JsError> {
+        if self.heap.array(object).is_some_and(|array| {
+            index < array.origin()
+                || (array.has_meta_descriptor()
+                    && self
+                        .raw_meta_hook(object, super::MetaHook::NewIndex)
+                        .is_some()
+                    && !self.element_present(object, array, index))
+        }) {
+            return Ok(false);
+        }
         if self.store_plain_element(object, index, value) {
             return Ok(true);
         }
@@ -116,87 +134,6 @@ impl Vm {
             && !self.inherited_index_unclaimed(object, index)
     }
 
-    /// The refusals of a store at `index` by a frozen or non-extensible object, and by an
-    /// array's non-writable length. `Ok(false)` leaves the store to the element write.
-    fn settle_refused_array_store(
-        &mut self,
-        p: &ResidualProgram,
-        object: Value,
-        index: usize,
-        value: Value,
-        strict: bool,
-    ) -> Result<bool, JsError> {
-        let Some(data) = self.heap.object(object) else {
-            return Ok(false);
-        };
-        let existing = self.element_present(object, data.elements(), index);
-        if self.integrity_refuses_store(object, existing) {
-            let atom = self.index_key_atom(index);
-            return self
-                .set_property_with_program_mode(p, object, atom, value, strict)
-                .map(|()| true);
-        }
-        // An array cannot gain an index at or past a non-writable length
-        // (ArrayDefineOwnProperty step 3.f), so the store fails.
-        if !existing
-            && self.heap.array(object).is_some()
-            && self
-                .own_array_length(object)
-                .is_some_and(|length| index >= length)
-            && self
-                .property_attributes(object, PropertyKey::string(self.atom.length))
-                .is_some_and(|attributes| !attributes.writable)
-        {
-            return if strict {
-                Err(self.type_error(p, "array length is not writable".into()))
-            } else {
-                Ok(true)
-            };
-        }
-        Ok(false)
-    }
-
-    /// The element store of an object past its refusals: a new own index that no prototype
-    /// claims, or the replacement of a present dense element.
-    fn store_plain_array_element(&mut self, object: Value, index: usize, value: Value) -> bool {
-        if self.heap.object(object).is_some()
-            && !self.has_own_array_index(object, index)
-            && self.set_array_element(object, index, value)
-        {
-            return true;
-        }
-        let replaces = self
-            .heap
-            .indexed_elements(object)
-            .is_some_and(|elements| elements.get(index).is_some_and(|value| !value.is_deleted()));
-        if replaces {
-            self.replace_dense_element(object, index, value);
-            return true;
-        }
-        false
-    }
-
-    /// Whether `object` holds an element at `index`: a present dense one, or a sparse entry.
-    fn element_present(
-        &self,
-        object: Value,
-        elements: &crate::heap::ArrayElements,
-        index: usize,
-    ) -> bool {
-        index < elements.len() && elements.get(index).is_some_and(|value| !value.is_deleted())
-            || self
-                .heap
-                .sparse_get(object, index)
-                .is_some_and(|value| !value.is_deleted())
-    }
-
-    /// Whether a frozen array, or a non-extensible one that lacks the index, refuses a store.
-    fn integrity_refuses_store(&self, object: Value, existing: bool) -> bool {
-        let integrity = self.object_data(object);
-        integrity.is_some_and(Object::is_frozen)
-            || integrity.is_some_and(|object| !object.is_extensible()) && !existing
-    }
-
     #[inline(never)]
     pub(super) fn set_index_slow(
         &mut self,
@@ -206,6 +143,9 @@ impl Vm {
         value: Value,
         strict: bool,
     ) -> Result<(), JsError> {
+        if p.key_rule == crate::bytecode::KeyRule::TypedValue {
+            return self.typed_index_write(p, object, key, value);
+        }
         let key = if self.heap.is_string(key) || self.heap.is_symbol(key) {
             key
         } else {
@@ -328,129 +268,5 @@ impl Vm {
         } else {
             Ok(true)
         }
-    }
-
-    /// The stores of index `index` needing no [[Set]] step past a plain array's own elements:
-    /// replacing a present one, appending at the dense length, or filling a hole no prototype
-    /// claims (`set_index_mode`, `general_elements`); `false` before any effect.
-    pub(in crate::vm) fn store_plain_element(
-        &mut self,
-        object: Value,
-        index: usize,
-        value: Value,
-    ) -> bool {
-        if self.store_present_element(object, index, value) {
-            return true;
-        }
-        let Some(data) = self.heap.object(object) else {
-            return false;
-        };
-        if data.has_indexed_descriptors() || data.is_frozen() {
-            return false;
-        }
-        match data.elements().get(index) {
-            Some(_) => {
-                !data.is_arguments_object()
-                    && self.inherited_index_unclaimed(object, index)
-                    && self.set_array_element(object, index, value)
-            }
-            None => self.append_dense_element(object, index, value),
-        }
-    }
-
-    /// Replaces the present dense element `index` of the plain array `object` with `value`: no guest code
-    /// and no allocation, so the direct helper runs it too (`family_helpers`). `false`, before any effect,
-    /// where the element is absent or the array's descriptors or integrity govern the store.
-    #[inline(always)]
-    pub fn store_present_element(&mut self, object: Value, index: usize, value: Value) -> bool {
-        let Some(data) = self.heap.object(object) else {
-            return false;
-        };
-        if data.has_indexed_descriptors() || data.is_frozen() {
-            return false;
-        }
-        if !data
-            .elements()
-            .get(index)
-            .is_some_and(|present| !present.is_deleted())
-        {
-            return false;
-        }
-        self.replace_dense_element(object, index, value);
-        true
-    }
-
-    pub(in crate::vm) fn set_array_element(
-        &mut self,
-        object: Value,
-        index: usize,
-        value: Value,
-    ) -> bool {
-        if self.check_array_element_write(object, index).is_err() {
-            return false;
-        }
-        self.store_validated_array_element(object, index, value)
-    }
-
-    /// Storage after either assignment checks or ValidateAndApplyPropertyDescriptor.
-    /// A compatible definition can replace an accessor hole on a non-extensible
-    /// array, or preserve the same value on a frozen array.
-    pub(in crate::vm) fn store_validated_array_element(
-        &mut self,
-        object: Value,
-        index: usize,
-        value: Value,
-    ) -> bool {
-        let Some(data) = self.heap.object(object) else {
-            return false;
-        };
-        let dense_len = data.elements().len();
-        if index < dense_len {
-            let Some(data) = self.heap.object_store_mut(object, value) else {
-                unreachable!()
-            };
-            let elements = data.elements_mut();
-            set_dense_element(elements, index, value);
-            self.sync_mapped_argument(object, index, value);
-            return true;
-        }
-        self.store_past_dense_length(object, index, value, dense_len);
-        self.sync_mapped_argument(object, index, value);
-        true
-    }
-
-    /// The store at `index` at or past the dense length: a sparse entry where the array keeps
-    /// its indices sparse, otherwise the dense backing grows to hold it.
-    fn store_past_dense_length(
-        &mut self,
-        object: Value,
-        index: usize,
-        value: Value,
-        dense_len: usize,
-    ) {
-        let sparse = self.array_index_uses_sparse_storage(object, index, dense_len);
-        if sparse {
-            self.heap.sparse_set(object, index, value);
-        } else {
-            self.heap.grow_elements(object, |elements| {
-                elements.resize(index + 1, Value::DELETED);
-                elements.set(index, value);
-            });
-        }
-    }
-
-    pub(in crate::vm) fn check_array_element_write(
-        &self,
-        object: Value,
-        index: usize,
-    ) -> Result<(), JsError> {
-        let Some(data) = self.heap.object(object) else {
-            return Err(JsError("element receiver is not an object".into()));
-        };
-        let existing = self.element_present(object, data.elements(), index);
-        if self.integrity_refuses_store(object, existing) {
-            return Err(JsError("cannot write sealed or frozen array".into()));
-        }
-        Ok(())
     }
 }

@@ -2,7 +2,9 @@
 //! and the Number, nullish and record classes that state tests.
 
 use super::*;
-use crate::staged::value::{is_direct_array, is_direct_object, is_double, is_heap, is_int};
+use crate::staged::value::{
+    is_direct_array, is_direct_object, is_double, is_heap, is_int, is_legacy_slot,
+};
 use crate::value::ValueLayout;
 
 /// `decide`'s states of a pair its words leave: the VM's (`OPEN`), apart, or two Numbers equal or not.
@@ -21,13 +23,9 @@ pub fn decide<S: NumericStage>(
     [left, right]: [S::Word; 2],
     strict: bool,
 ) -> (S::Cond, S::Cond) {
-    let gap = stage.sub(left, right);
-    let identical = stage.eq_imm(gap, 0u64);
-    // Identical words are settled first, by the one compare a C `==` makes (`identical_state`).
-    let state = stage.choose(
-        identical,
-        #[inline(always)]
-        |stage| identical_state(stage, left),
+    finish_decide(
+        stage,
+        [left, right],
         #[inline(always)]
         |stage| {
             if strict {
@@ -36,10 +34,92 @@ pub fn decide<S: NumericStage>(
                 loose_apart_state(stage, [left, right])
             }
         },
+    )
+}
+
+/// The value-equality predicate (`BINARY_OP_VALUE_EQUAL` / `NOT_EQUAL`) where words decide it:
+/// `(decided, equal)`. Identical words settle via `identical_state`; inline Numbers settle via
+/// binary64 comparison; two heap cells or a legacy slot against an inline Number defer to the VM;
+/// all other distinct pairs are apart.
+#[inline(always)]
+pub fn decide_value_equal<S: NumericStage>(
+    stage: &mut S,
+    [left, right]: [S::Word; 2],
+) -> (S::Cond, S::Cond) {
+    finish_decide(
+        stage,
+        [left, right],
+        #[inline(always)]
+        |stage| value_equal_apart_state(stage, [left, right]),
+    )
+}
+
+#[inline(always)]
+fn finish_decide<S: NumericStage>(
+    stage: &mut S,
+    [left, right]: [S::Word; 2],
+    apart: impl FnOnce(&mut S) -> S::Word,
+) -> (S::Cond, S::Cond) {
+    let gap = stage.sub(left, right);
+    let identical = stage.eq_imm(gap, 0u64);
+    // Identical words are settled first, by the one compare a C `==` makes (`identical_state`).
+    let state = stage.choose(
+        identical,
+        #[inline(always)]
+        |stage| identical_state(stage, left),
+        #[inline(always)]
+        |stage| apart(stage),
     );
     let decided = stage.ne_imm(state, OPEN);
     let equal = stage.eq_imm(state, NUMBERS_EQUAL);
     (decided, equal)
+}
+
+#[inline(always)]
+fn value_equal_apart_state<S: NumericStage>(
+    stage: &mut S,
+    [left, right]: [S::Word; 2],
+) -> S::Word {
+    let (left_int, right_int) = (is_int(stage, left), is_int(stage, right));
+    let ints = stage.both(left_int, right_int);
+    stage.choose(
+        ints,
+        #[inline(always)]
+        |stage| stage.constant(NOT_OPEN),
+        #[inline(always)]
+        |stage| {
+            numbers_or(
+                stage,
+                [left, right],
+                [left_int, right_int],
+                #[inline(always)]
+                |stage| {
+                    value_equal_non_number_state(stage, [left, right], [left_int, right_int])
+                },
+            )
+        },
+    )
+}
+
+#[inline(always)]
+fn value_equal_non_number_state<S: NumericStage>(
+    stage: &mut S,
+    [left, right]: [S::Word; 2],
+    [left_int, right_int]: [S::Cond; 2],
+) -> S::Word {
+    let (left_heap, right_heap) = (is_heap(stage, left), is_heap(stage, right));
+    let both_heap = stage.both(left_heap, right_heap);
+    let (left_double, right_double) = (is_double(stage, left), is_double(stage, right));
+    let left_number = stage.either(left_int, left_double);
+    let right_number = stage.either(right_int, right_double);
+    let left_leg = is_legacy_slot(stage, left);
+    let left_legacy = stage.both(left_leg, right_number);
+    let right_leg = is_legacy_slot(stage, right);
+    let right_legacy = stage.both(right_leg, left_number);
+    let legacy_against_number = stage.either(left_legacy, right_legacy);
+    let open = stage.either(both_heap, legacy_against_number);
+    let (open_bit, apart) = (stage.constant(OPEN), stage.constant(NOT_OPEN));
+    stage.select(open, open_bit, apart)
 }
 
 /// The state of an identical word: `NUMBERS_EQUAL` unless the word is NaN, which equals nothing.
@@ -63,9 +143,13 @@ fn strict_apart_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2
         |stage| stage.constant(NOT_OPEN),
         #[inline(always)]
         |stage| {
-            numbers_or(stage, [left, right], [left_int, right_int], |stage| {
-                strict_heap_state(stage, [left, right])
-            })
+            numbers_or(
+                stage,
+                [left, right],
+                [left_int, right_int],
+                #[inline(always)]
+                |stage| strict_heap_state(stage, [left, right]),
+            )
         },
     )
 }
@@ -123,9 +207,13 @@ fn loose_non_int_state<S: NumericStage>(
                 |stage| nullish_against_state(stage, [left, right], left_nullish),
                 #[inline(always)]
                 |stage| {
-                    numbers_or(stage, [left, right], [left_int, right_int], |stage| {
-                        loose_records_state(stage, [left, right])
-                    })
+                    numbers_or(
+                        stage,
+                        [left, right],
+                        [left_int, right_int],
+                        #[inline(always)]
+                        |stage| loose_records_state(stage, [left, right]),
+                    )
                 },
             )
         },

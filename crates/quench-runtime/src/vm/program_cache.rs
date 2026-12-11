@@ -362,21 +362,28 @@ impl Vm {
         &mut self,
         mut program: ResidualProgram,
     ) -> ResidualProgram {
-        // Only the names after the VM's sequence are new; the program shares the rest.
-        for index in self.atom.sequence.len()..program.atoms.len() {
-            let atom = self.intern_atom(&program.atoms[index]);
-            debug_assert_eq!(atom as usize, index);
+        let shared_len = self.atom.sequence.len().min(program.atoms.len());
+        let is_prefix =
+            (0..shared_len).all(|index| self.atom_name(index as u32) == &program.atoms[index]);
+        if is_prefix {
+            for index in self.atom.sequence.len()..program.atoms.len() {
+                let atom = self.intern_atom(&program.atoms[index]);
+                debug_assert_eq!(atom as usize, index);
+            }
+            program.atoms = crate::bytecode::AtomTable::shared(
+                self.atom.sequence.clone(),
+                program.atoms.len(),
+            );
+            return program;
         }
-        debug_assert!(
-            program
-                .atoms
-                .iter()
-                .enumerate()
-                .all(|(atom, name)| self.atom_name(atom as u32) == name),
-            "a dynamic program's atoms are a prefix of the VM's"
+        let map: Vec<Atom> = (0..program.atoms.len())
+            .map(|index| self.intern_atom(&program.atoms[index]))
+            .collect();
+        program.remap_atoms(&map);
+        program.atoms = crate::bytecode::AtomTable::shared(
+            self.atom.sequence.clone(),
+            self.atom.sequence.len(),
         );
-        program.atoms =
-            crate::bytecode::AtomTable::shared(self.atom.sequence.clone(), program.atoms.len());
         program
     }
 }

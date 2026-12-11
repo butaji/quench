@@ -100,7 +100,8 @@ pub(super) fn run_op<S: Stage>(
 }
 
 /// The read moves to the record's prototype (`Prototype`), an object record, else it leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
 fn step_prototype<S: Stage>(
     stage: &mut S,
     at: &mut Reached<S::Word, S::Cond>,

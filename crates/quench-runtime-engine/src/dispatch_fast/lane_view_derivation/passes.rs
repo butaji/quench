@@ -120,7 +120,13 @@ impl<'a, 'live> Lane<'a, 'live> {
             self.facts.constants,
             &mut self.scanned.records,
         );
-        specialize_frame_locals(self.facts.function, &mut self.scanned.records);
+        if !self.facts.wasm {
+            specialize_frame_locals(
+                &self.facts.decoded,
+                self.facts.function,
+                &mut self.scanned.records,
+            );
+        }
         specialize_captures(&mut self.scanned.records);
         // A Wasm view's records take no JavaScript context (`script_handler!`): it has no environment windows.
         self.spec.environment_window = if self.facts.wasm {
@@ -206,8 +212,8 @@ impl<'a, 'live> Lane<'a, 'live> {
         // Wasm records fuse too (a bit-field extraction then its i32 operator).
         // Records that read the accumulator wait for the pass at the end, past the
         // accumulator hazard check, which recognizes only generated rows.
-        let fused = crate::jit_routes::jit().map_or_else(Vec::new, |routes| {
-            (routes.fuse)(
+        let fused = crate::jit_routes::lane_fusion().map_or_else(Vec::new, |fuse| {
+            fuse(
                 &mut self.scanned.records,
                 &self.facts.decoded,
                 self.facts.constants,

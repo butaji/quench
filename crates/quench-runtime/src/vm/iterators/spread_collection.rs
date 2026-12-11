@@ -86,7 +86,7 @@ impl Vm {
     ) -> Option<Vec<Value>> {
         match kind {
             IterationSource::Array => {
-                let length = self.heap.array(source)?.elements().len();
+                let length = self.heap.array(source)?.element_len();
                 self.present_dense_elements(source, 0..length)
                     .map(|values| values.into_owned())
             }
