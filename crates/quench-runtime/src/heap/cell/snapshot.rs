@@ -172,10 +172,14 @@ fn write_object(writer: &mut Writer, object: &Object) -> SnapshotResult<()> {
             write_extras(writer, extras)?;
         }
     }
+    writer.values(&object.elements().values_cow());
     Ok(())
 }
 
-fn read_object(reader: &mut Reader<'_>) -> SnapshotResult<Object> {
+/// An object and its elements, which an array's record attaches (`ArrayObject::attach`).
+fn read_object_and_elements(
+    reader: &mut Reader<'_>,
+) -> SnapshotResult<(Object, crate::heap::ArrayElements)> {
     let meta = reader.u32()?;
     let auxiliary = reader.u32()?;
     let payload = match reader.u8()? {
@@ -183,7 +187,17 @@ fn read_object(reader: &mut Reader<'_>) -> SnapshotResult<Object> {
         1 => Object::tag_extras(Box::new(read_extras(reader)?)),
         _ => return Err(SnapshotError("invalid snapshot object".into())),
     };
-    Ok(Object::from_header(meta, auxiliary, payload))
+    let elements = crate::heap::ArrayElements::from(reader.values()?);
+    Ok((Object::from_header(meta, auxiliary, payload), elements))
+}
+
+/// An object that is no array, its elements in its extras.
+fn read_object(reader: &mut Reader<'_>) -> SnapshotResult<Object> {
+    let (mut object, elements) = read_object_and_elements(reader)?;
+    if !elements.is_empty() {
+        *object.elements_raw_mut_where(false) = elements;
+    }
+    Ok(object)
 }
 
 fn read_call_site(reader: &mut Reader<'_>) -> SnapshotResult<CallSiteRecord> {

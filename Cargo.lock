@@ -2150,6 +2150,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "quench-analysis-test"
+version = "0.1.0"
+dependencies = [
+ "quench-runtime",
+]
+
+[[package]]
 name = "quench-bench"
 version = "0.1.0"
 dependencies = [

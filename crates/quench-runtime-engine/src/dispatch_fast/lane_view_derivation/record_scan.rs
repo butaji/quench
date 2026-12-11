@@ -11,9 +11,9 @@ use selection::selected_handler;
 /// What the record scan leaves: one entry per instruction, in PC order.
 #[cfg(feature = "jit")]
 pub(super) struct Scanned {
-    pub(super) records: Vec<LaneInstruction>,
-    /// Per instruction: the handler its record runs before any fusion.
-    pub(super) selected: Vec<*const ()>,
+    pub(super) records: Vec<RecordDraft>,
+    /// Per instruction: the row its record runs before any fusion.
+    pub(super) selected: Vec<LaneRow>,
     /// Per instruction: the general path executes it, and its record reads
     /// the accumulator.
     pub(super) exits: BitSet,
@@ -59,7 +59,7 @@ pub(super) fn scan_records<'live>(scan: Scan<'_, 'live>) -> Scanned {
     for pc in 0..count {
         scan_record(scan, pc, &mut producer, &mut out);
     }
-    out.selected = out.records.iter().map(|record| record.handler).collect();
+    out.selected = out.records.iter().map(RecordDraft::row).collect();
     out
 }
 
@@ -92,12 +92,12 @@ fn scan_record<'live>(
     }
     out.accumulator_registers
         .push(carried.filter(|_| reads).unwrap_or(NO_ACCUMULATOR));
-    let handler = selected.map_or(exit_lane as Handler, |selected| selected.handler) as *const ();
+    let row = selected.map_or(lane_row!(exit_lane), |selected| selected.handler);
     out.records.push(instruction_record(
         instruction,
         op,
         operand,
-        handler,
+        row,
         scan.function,
     ));
 }
@@ -116,31 +116,33 @@ fn carried_accumulator(
         .filter(|_| ACCUMULATOR && !entries.contains(pc))
 }
 
-/// The lane record of an instruction: its handler and operand, and the `c` it carries, which a kept
+/// The lane record of an instruction: its row and operand, and the `c` it carries, which a kept
 /// argument read takes from its function's register count (`ARGUMENT_GET_ROW`) (`scan_record`).
 #[cfg(feature = "jit")]
 fn instruction_record(
     instruction: WideInstruction,
     op: quench_runtime::bytecode::Op,
     operand: Option<LaneOperand>,
-    handler: *const (),
+    row: LaneRow,
     function: &Function,
-) -> LaneInstruction {
-    LaneInstruction {
-        handler,
-        operand: operand.unwrap_or(LaneOperand { imm: 0 }),
-        a: instruction.a(),
-        b: instruction.b(),
-        // A kept argument read finds the values after the function's registers, whose
-        // count its unused field carries (`ARGUMENT_GET_ROW`).
-        c: if op as u16 == quench_runtime::staged::ARGUMENT_GET_ROW {
-            function.registers
-        } else {
-            instruction.c()
-        },
-        call_link: std::cell::Cell::new(NO_CALL_LINK),
-        mode: 0,
-    }
+) -> RecordDraft {
+    // A kept argument read finds the values after the function's registers, whose
+    // count its unused field carries (`ARGUMENT_GET_ROW`).
+    let c = if op as u16 == quench_runtime::staged::ARGUMENT_GET_ROW {
+        function.registers
+    } else {
+        instruction.c()
+    };
+    let draft = RecordDraft::new(
+        row,
+        instruction.a(),
+        instruction.b(),
+        c,
+        operand.unwrap_or(LaneOperand { imm: 0 }),
+        0,
+    );
+    draft.call_link.set(NO_CALL_LINK);
+    draft
 }
 
 /// The operand a record reads: its binding, field and call facts (`scan_record`).

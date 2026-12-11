@@ -12,12 +12,7 @@
 //! combine it with what they sampled (`Vm::site_operand_kinds`).
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use oxc_ast::ast::BinaryOperator;
-
-/// The size of one record, which the feedback bytes in front of the records are counted in.
-const RECORD_BYTES: usize = std::mem::size_of::<LaneInstruction>();
 
 #[path = "operand_feedback/kinds.rs"]
 mod kinds;
@@ -46,12 +41,12 @@ pub(crate) fn has_operand_feedback(op: Op) -> bool {
 /// `ip` is a record of the view starting at `base`, which holds feedback bytes (`Records::new`).
 #[inline(always)]
 unsafe fn feedback_cell<'a>(base: Ip, ip: Ip) -> &'a std::cell::Cell<u8> {
-    // SAFETY: the record's byte is `pc + 1` bytes before the first record, inside the
-    // allocation of the view's records (`Records`), which the view owns.
+    // SAFETY: the record's byte is `pc + 1` bytes before the kinds' header in front of the first
+    // record, inside the allocation of the view's records (`Records::new`), which the view owns.
     unsafe {
-        &*base
-            .cast::<std::cell::Cell<u8>>()
-            .sub(ip.offset_from(base) as usize + 1)
+        &*base.cast::<std::cell::Cell<u8>>().sub(
+            quench_runtime::vm::engine_types::KIND_HEADER_BYTES + ip.offset_from(base) as usize + 1,
+        )
     }
 }
 
@@ -160,56 +155,6 @@ unsafe fn note_completed(cx: *mut LaneContext, ip: Ip, left: Value, right: Value
 }
 
 pub(crate) use quench_runtime::vm::engine_types::Records;
-
-#[quench_macros::ext(RecordsOps1)]
-impl Records {
-    /// A record that holds nothing, whose bytes the feedback bytes are.
-    pub(crate) fn blank() -> LaneInstruction {
-        LaneInstruction {
-            handler: std::ptr::null(),
-            operand: LaneOperand { jump: 0 },
-            a: 0,
-            b: 0,
-            c: 0,
-            call_link: std::cell::Cell::new(0),
-            mode: 0,
-        }
-    }
-
-    /// `records`, with feedback bytes (all `NONE`) in front of them where `feedback`.
-    pub(crate) fn new(records: Box<[LaneInstruction]>, feedback: bool) -> Self {
-        let front = if feedback {
-            records.len().div_ceil(RECORD_BYTES)
-        } else {
-            0
-        };
-        // The records move into their own allocation, grown by the feedback records in front
-        // (`reserve_exact`, so no slack), instead of being copied into a second one: a derivation
-        // holds one copy of its records at its peak, not two.
-        let mut vector = Vec::from(records);
-        vector.reserve_exact(front);
-        vector.splice(0..0, std::iter::repeat_with(Self::blank).take(front));
-        let cells: Box<[std::cell::UnsafeCell<LaneInstruction>]> = vector
-            .into_iter()
-            .map(std::cell::UnsafeCell::new)
-            .collect::<Vec<_>>()
-            .into_boxed_slice();
-        // SAFETY: `front` records lie before the end of `cells`; the pointer keeps the whole
-        // allocation's provenance, which the feedback bytes before it need, and the boxed
-        // records never move.
-        let first =
-            unsafe { std::cell::UnsafeCell::raw_get(cells.as_ptr().add(front)).cast_const() };
-        Self {
-            cells,
-            front,
-            first,
-        }
-    }
-
-    fn has_feedback(&self) -> bool {
-        self.front != 0
-    }
-}
 
 #[quench_macros::ext(LaneViewOpsX2)]
 impl LaneView {

@@ -86,7 +86,7 @@ impl Stage for Emit<'_, '_> {
     /// instructions the C a programmer writes for the same access never executes.
     fn add_imm(&mut self, a: ir::Value, imm: impl Into<EmitImm>) -> ir::Value {
         match imm.into() {
-            EmitImm::Const(bits) => self.builder.ins().iadd_imm_s(a, bits as i64),
+            EmitImm::Const(bits) => self.raw_binary_imm(Binary::Add, a, bits as i64),
             imm => {
                 let v = self.word(imm);
                 self.raw_binary(Binary::Add, a, v)
@@ -102,11 +102,10 @@ impl Stage for Emit<'_, '_> {
             // the access that follows (`[values, index, lsl #3]`): an element's index costs no
             // instruction of its own, where `mul` by a register holding 8 costs two.
             (EmitImm::Const(0), _) => self.constant(0),
-            (EmitImm::Const(bits), Lane::I64) if bits.is_power_of_two() => self
-                .builder
-                .ins()
-                .ishl_imm_s(a, bits.trailing_zeros() as i64),
-            (EmitImm::Const(bits), Lane::I64) => self.builder.ins().imul_imm_s(a, bits as i64),
+            (EmitImm::Const(bits), Lane::I64) if bits.is_power_of_two() => {
+                self.raw_binary_imm(Binary::ShiftLeft, a, i64::from(bits.trailing_zeros()))
+            }
+            (EmitImm::Const(bits), Lane::I64) => self.raw_binary_imm(Binary::Mul, a, bits as i64),
             (imm, _) => {
                 let v = self.word(imm);
                 self.raw_binary(Binary::Mul, a, v)
@@ -115,7 +114,7 @@ impl Stage for Emit<'_, '_> {
     }
     fn and_imm(&mut self, a: ir::Value, imm: impl Into<EmitImm>) -> ir::Value {
         match imm.into() {
-            EmitImm::Const(bits) => self.builder.ins().band_imm_s(a, bits as i64),
+            EmitImm::Const(bits) => self.raw_binary_imm(Binary::And, a, bits as i64),
             imm => {
                 let v = self.word(imm);
                 self.raw_binary(Binary::And, a, v)
@@ -124,7 +123,7 @@ impl Stage for Emit<'_, '_> {
     }
     fn or_imm(&mut self, a: ir::Value, imm: impl Into<EmitImm>) -> ir::Value {
         match imm.into() {
-            EmitImm::Const(bits) => self.builder.ins().bor_imm_s(a, bits as i64),
+            EmitImm::Const(bits) => self.raw_binary_imm(Binary::Or, a, bits as i64),
             imm => {
                 let v = self.word(imm);
                 self.raw_binary(Binary::Or, a, v)
@@ -133,7 +132,9 @@ impl Stage for Emit<'_, '_> {
     }
     fn shr_imm(&mut self, a: ir::Value, shift: impl Into<EmitImm>) -> ir::Value {
         match shift.into() {
-            EmitImm::Const(bits) => self.builder.ins().ushr_imm_s(a, bits as i64),
+            EmitImm::Const(bits) => {
+                self.raw_binary_imm(Binary::ShiftRightUnsigned, a, bits as i64)
+            }
             shift => {
                 let v = self.word(shift);
                 self.raw_binary(Binary::ShiftRightUnsigned, a, v)
@@ -142,7 +143,7 @@ impl Stage for Emit<'_, '_> {
     }
     fn sar32_imm(&mut self, a: ir::Value, shift: u32) -> ir::Value {
         let low = self.narrow(a);
-        let shifted = self.builder.ins().sshr_imm_s(low, i64::from(shift));
+        let shifted = self.raw_binary_imm(Binary::ShiftRightSigned, low, i64::from(shift));
         self.widen(shifted)
     }
     /// Compared at `a`'s width: a record's 32-bit shape word against a shape id is a 32-bit test.

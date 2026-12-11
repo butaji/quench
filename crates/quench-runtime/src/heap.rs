@@ -295,10 +295,19 @@ use property_stores::{
     YoungOwner, append_property, join_object_slot_values, note_young_owner, owner_of_packed,
     pack_offset_owner, read_exact_slot, store_exact_slot,
 };
-#[derive(Default)]
-struct SparseElements {
-    values: FxHashMap<usize, Value>,
-    length: usize,
+/// The index keys an object's dense elements leave out: present far indices, and for an array
+/// the length they give it. Kept in the object's rare extras (`Object::sparse`).
+#[derive(Default, Clone, Debug)]
+pub(crate) struct SparseElements {
+    pub(crate) values: FxHashMap<usize, Value>,
+    pub(crate) length: usize,
+}
+
+impl SparseElements {
+    /// The bytes it holds on the heap: itself and its table.
+    pub(crate) fn allocated_bytes(&self) -> usize {
+        size_of::<Self>() + self.values.capacity() * size_of::<(usize, Value)>()
+    }
 }
 
 for_each_record_space!(record_space_ids,);

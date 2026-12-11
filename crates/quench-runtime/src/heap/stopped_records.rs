@@ -46,7 +46,6 @@ pub(super) struct StoppedRecordSweep<'a> {
     pub(super) payload_bytes: &'a mut usize,
     pub(super) live_payload_bytes: &'a mut usize,
     pub(super) abandoned_contexts: &'a mut AbandonedHostContexts,
-    pub(super) sparse_arrays: &'a mut Option<Box<FxHashMap<Value, SparseElements>>>,
     pub(super) lists: &'a mut SweepLists,
 }
 
@@ -217,34 +216,25 @@ impl StoppedRecordSweep<'_> {
     }
 
     /// The array records. A dead array is released in place, and one owning nothing its drop
-    /// frees is forgotten, as a young array whose elements its young cycle takes back is. The
-    /// dead arrays with sparse elements are listed for `forget_dead_sparse`.
+    /// frees is forgotten, as a young array whose elements its young cycle takes back is.
     fn sweep_arrays(&mut self) -> (usize, usize) {
-        let mut dead_arrays = Vec::new();
         self.array_records
             .warm_before_drop(records::sweep_support::warm_array_elements);
-        let swept = self.sweep_array_records(&mut dead_arrays);
-        self.forget_dead_sparse(dead_arrays);
-        swept
+        self.sweep_array_records()
     }
 
     /// Sweeps the array records: the disposal of the dead ones, and the listing of the survivors
     /// (`list_surviving_array`).
-    fn sweep_array_records(&mut self, dead_arrays: &mut Vec<Value>) -> (usize, usize) {
-        let dispose = |record_id: RecordId, array: &ArrayObject| {
+    fn sweep_array_records(&mut self) -> (usize, usize) {
+        let dispose = |_record_id: RecordId, array: &ArrayObject| {
             // An empty array without extras releases nothing (`ArrayObject::owns_nothing`).
-            if self.sparse_arrays.is_none()
-                && array.owns_nothing()
-            {
+            if array.owns_nothing() {
                 return false;
             }
             *self.payload_bytes = self
                 .payload_bytes
                 .saturating_sub(array_payload_bytes(array));
             self.properties.release_ordinary(array.properties());
-            if self.sparse_arrays.is_some() {
-                dead_arrays.push(Value::direct_array(record_id));
-            }
             array.needs_drop()
         };
         self.array_records.sweep_disposing(
@@ -261,18 +251,6 @@ impl StoppedRecordSweep<'_> {
                 )
             },
         )
-    }
-
-    /// Forgets the sparse elements of the dead arrays, and the sparse table once none is left.
-    fn forget_dead_sparse(&mut self, dead_arrays: Vec<Value>) {
-        if let Some(arrays) = self.sparse_arrays.as_mut() {
-            for array in dead_arrays {
-                arrays.remove(&array);
-            }
-            if arrays.is_empty() {
-                *self.sparse_arrays = None;
-            }
-        }
     }
 }
 

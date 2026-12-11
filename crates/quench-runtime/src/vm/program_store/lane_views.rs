@@ -85,11 +85,11 @@ impl ProgramStore {
         }
     }
 
-    /// `LaneView::rewrite_handlers` on every lane view of every program.
-    pub fn rewrite_lane_handlers(&self, map: &impl Fn(*const ()) -> Option<*const ()>) {
+    /// `LaneView::rewrite_rows` on every lane view of every program.
+    pub fn rewrite_lane_rows(&self, map: &impl Fn(crate::vm::engine_types::RowKind) -> Option<crate::vm::engine_types::LaneRow>) {
         for entry in self.programs.iter().flatten() {
             for view in entry.views_in_lane.arena.borrow().iter().flatten() {
-                view.rewrite_handlers(map);
+                view.rewrite_rows(map);
             }
         }
     }

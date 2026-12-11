@@ -9,7 +9,7 @@ script_handler! {
     #[inline(never)]
     pub(super) fn row_polymorphic_miss<>(cx, r, ip, i, view) {
         if unsafe { vm(cx) }.field_site_hashed(i.c) {
-            requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, HASHED_SITE));
+            requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HASHED_SITE));
         }
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
@@ -27,7 +27,7 @@ script_handler! {
         let Some((object, value)) = (unsafe { known_field_base_in_lane::<THIS>(cx, r, i.b) })
             .and_then(|object| vm.primary_record_holder_field_hit(code, object, i.c).map(|value| (object, value)))
         else {
-            sibling!(generated_row!(FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE), r, ip, Carried::script_in(cx, view))
+            sibling!(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE).dispatch(), r, ip, Carried::script_in(cx, view))
         };
         set_prototype_hint(ip, |owned| vm.hold_holder_hint(owned, i.imm(), object, value, NO_CALL_LINK));
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
@@ -59,7 +59,7 @@ script_handler! {
     pub(super) fn refuse_own_constant_row<>(cx, r, ip, i, view) {
         let _ = i;
         unsafe { vm(cx) }.refuse_own_constant(ip.addr());
-        requicken(ip, own_formed_handler::<false>(None));
+        requicken(cx, ip, own_formed_handler::<false>(None));
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
@@ -75,7 +75,7 @@ script_handler! {
         let vm = unsafe { vm(cx) };
         let base = r.get(i.b);
         let Some(value) = vm.cell_holder_field_hit(code, base, i.c) else {
-            sibling!(generated_row!(FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE), r, ip, Carried::script_in(cx, view))
+            sibling!(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE).dispatch(), r, ip, Carried::script_in(cx, view))
         };
         set_prototype_hint(ip, |owned| vm.hold_holder_hint(owned, i.imm(), base, value, NO_CALL_LINK));
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
@@ -90,18 +90,18 @@ script_handler! {
     pub(super) fn row_get_field_first<>(cx, r, ip, i, view) {
         if quench_runtime::bytecode::FieldBase(i.b).local_index().is_some() {
             if let Some(handler) = local_field_handler(cx, i) {
-                requicken(ip, handler);
+                requicken(cx, ip, handler);
             }
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         }
         let vm = unsafe { vm(cx) };
         if vm.is_private_name(i.imm()) && i.b != quench_runtime::bytecode::FieldBase::NESTED {
             // The private field row of the base; a local base reads through the general private read.
-            let private: Handler = single_base_handler(i.b,
-                generated_row!(FIELD_LEAF_READ, ACC_NONE, PRIVATE_FIELD_THIS),
-                generated_row!(FIELD_LEAF_READ, ACC_NONE, PRIVATE_FIELD_REGISTER),
+            let private: LaneRow = single_base_handler(i.b,
+                lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, PRIVATE_FIELD_THIS),
+                lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, PRIVATE_FIELD_REGISTER),
                 protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::PRIVATE | protocol_misses::private::GET_PRIVATE_FIELD as u16 }>());
-            requicken(ip, private);
+            requicken(cx, ip, private);
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         }
         // `name` reads take the own-field handlers: an own hit needs the receiver's exact shape
@@ -112,22 +112,22 @@ script_handler! {
         if vm.reads_function_info(i.imm()) && i.imm() == vm.atom.length {
             // A register's `length` is most often an array's, which no function information
             // can answer.
-            let handler: Handler = if i.imm() == vm.atom.length
+            let handler: LaneRow = if i.imm() == vm.atom.length
                 && quench_runtime::bytecode::FieldBase(i.b).register_index().is_some()
                 && i.b != quench_runtime::bytecode::FieldBase::NESTED
             {
-                generated_row!(FIELD_LEAF_READ, ACC_NONE, ARRAY_LENGTH_SITE)
+                lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, ARRAY_LENGTH_SITE)
             } else {
                 general_handler(i.b)
             };
-            requicken(ip, handler);
+            requicken(cx, ip, handler);
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         }
         // The generated own read of the form of no particular hint, which binds the lane's
         // object records on its first miss where they are not yet bound.
         let (this, register) = (own_formed_handler::<true>(None), own_formed_handler::<false>(None));
-        let own = single_base_handler(i.b, this, register, row_get_field_miss);
-        requicken(ip, own);
+        let own = single_base_handler(i.b, this, register, lane_row!(row_get_field_miss));
+        requicken(cx, ip, own);
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
@@ -146,17 +146,17 @@ script_handler! {
         if vm.array_length_value(receiver).is_none() {
             if vm.string_length(receiver).is_some() {
                 // A site that reads a string's length mostly reads strings, as a scan over one does.
-                requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, STRING_LENGTH_SITE));
+                requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, STRING_LENGTH_SITE));
             } else if length_read(vm, receiver).is_some() {
                 // A site that reads such a `length` mostly reads these receivers, as a loop over a typed array does.
-                requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, TYPED_LENGTH_SITE));
+                requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, TYPED_LENGTH_SITE));
             } else if vm.primary_own_field_hit(unsafe { &*(*cx).code }, receiver, i.c).is_some()
                 && quench_runtime::bytecode::FieldBase(i.b).register_index().is_some()
                 && i.b != quench_runtime::bytecode::FieldBase::NESTED
             {
                 // A plain object's own `length` data slot (`{ length: n }`): a site that read one
                 // mostly reads such objects, so it takes the own-field handler.
-                requicken(ip, own_formed_handler::<false>(None));
+                requicken(cx, ip, own_formed_handler::<false>(None));
             }
         }
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
@@ -178,12 +178,12 @@ script_handler! {
             (unsafe { vm(cx) }).heap_reads().is_string(base)
         });
         if let Some(handler) = local_field_handler(cx, i) {
-            requicken(ip, handler);
+            requicken(cx, ip, handler);
             resume!(cx, general_step(cx, r, ip, Carried::script(cx)))
         }
         let geometry_base = base.is_some_and(|base| geometry_read_in_lane(unsafe { vm(cx) }, base, i.imm()).is_some());
         let proxy_base = base.is_some_and(|base| (unsafe { vm(cx) }).proxy_parts(base).is_some());
-        let handler: Option<Handler> = match field_site_tier_in_lane(unsafe { vm(cx) }, code, i) {
+        let handler: Option<LaneRow> = match field_site_tier_in_lane(unsafe { vm(cx) }, code, i) {
             // A proxy's read is its `get` trap's activation on the lane (`read_get_trap`), as a getter's is.
             _ if proxy_base => Some(protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>()),
             // A site that read a typed array's, DataView's, Map's or Set's geometry mostly
@@ -191,7 +191,7 @@ script_handler! {
             _ if geometry_base => Some(single_base_handler(
                 i.b,
                 general_handler(i.b),
-                generated_row!(FIELD_LEAF_READ, ACC_NONE, GEOMETRY_SITE),
+                lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GEOMETRY_SITE),
                 general_handler(i.b),
             )),
             // A string primitive reads `String.prototype`, whatever tier its entries name,
@@ -200,7 +200,7 @@ script_handler! {
                 Some(single_base_handler(
                     i.b,
                     protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_STRING as u16 }>(),
-                    generated_row!(FIELD_LEAF_READ, ACC_NONE, STRING_SITE),
+                    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, STRING_SITE),
                     protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_STRING as u16 }>(),
                 ))
             }
@@ -213,44 +213,44 @@ script_handler! {
                 Some(single_base_handler(
                     i.b,
                     general_handler(i.b),
-                    generated_row!(FIELD_LEAF_READ, ACC_NONE, NUMBER_SITE),
+                    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NUMBER_SITE),
                     general_handler(i.b),
                 ))
             }
-            FieldSiteTier::Nested if nested_row_site(unsafe { vm(cx) }, code, i) => Some(generated_row!(FIELD_LEAF_READ, ACC_NONE, NESTED_SITE)),
+            FieldSiteTier::Nested if nested_row_site(unsafe { vm(cx) }, code, i) => Some(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NESTED_SITE)),
             FieldSiteTier::Nested => Some(protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_NESTED as u16 }>()),
             FieldSiteTier::General => Some(general_handler(i.b)),
             // A getter's own-field hint is the generated read (`GETTER_THIS`, `GETTER_REGISTER`); a
             // local base, which no row names, reads through the getter's activation.
             FieldSiteTier::Getter => Some(single_base_handler(
                 i.b,
-                generated_row!(FIELD_LEAF_READ, ACC_NONE, GETTER_THIS),
-                generated_row!(FIELD_LEAF_READ, ACC_NONE, GETTER_REGISTER),
+                lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GETTER_THIS),
+                lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GETTER_REGISTER),
                 protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>(),
             )),
             FieldSiteTier::Polymorphic if is_single_field_base(i.b) =>
-                Some(generated_row!(FIELD_LEAF_READ, ACC_NONE, POLYMORPHIC_SITE) as Handler),
+                Some(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, POLYMORPHIC_SITE)),
             FieldSiteTier::Polymorphic => Some(general_handler(i.b)),
             // A receiver outside the object records, such as a function, takes the cell lookup.
             FieldSiteTier::Holder
                 if base.is_some_and(|object| object.direct_object_index().is_none()) =>
             {
                 Some(if quench_runtime::bytecode::FieldBase(i.b).register_index().is_some() {
-                    generated_row!(FIELD_LEAF_READ, ACC_NONE, HELD_CELL_REGISTER)
+                    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_CELL_REGISTER)
                 } else {
                     general_handler(i.b)
                 })
             }
             FieldSiteTier::Holder => Some(single_base_handler(
                 i.b,
-                generated_row!(FIELD_LEAF_READ, ACC_NONE, HELD_SITE_THIS),
-                generated_row!(FIELD_LEAF_READ, ACC_NONE, HELD_SITE_REGISTER),
+                lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_THIS),
+                lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_REGISTER),
                 general_handler(i.b),
             )),
             FieldSiteTier::Inherited => Some(single_base_handler(
                 i.b,
-                generated_row!(FIELD_LEAF_READ, ACC_NONE, INHERITED_THIS),
-                generated_row!(FIELD_LEAF_READ, ACC_NONE, INHERITED_REGISTER),
+                lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, INHERITED_THIS),
+                lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, INHERITED_REGISTER),
                 general_handler(i.b),
             )),
             // A receiver outside the object records, such as a function, reads its own slot by the
@@ -266,14 +266,14 @@ script_handler! {
                         let form = quench_runtime::tier_surface::layouts::auxiliary(layout) & (EXTRAS_FORM | INLINE_FORM | NARROW_FORM);
                         let run = form == 0;
                         Some(if run {
-                            single_base_handler(i.b, generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_RUN_THIS),
-                                generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_RUN_REGISTER), general_handler(i.b))
+                            single_base_handler(i.b, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_RUN_THIS),
+                                lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_RUN_REGISTER), general_handler(i.b))
                         } else if form == EXTRAS_FORM {
-                            single_base_handler(i.b, generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_EXTRAS_THIS),
-                                generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_EXTRAS_REGISTER), general_handler(i.b))
+                            single_base_handler(i.b, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_EXTRAS_THIS),
+                                lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_EXTRAS_REGISTER), general_handler(i.b))
                         } else {
-                            single_base_handler(i.b, generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_OWN_THIS),
-                                generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_OWN_REGISTER), general_handler(i.b))
+                            single_base_handler(i.b, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_OWN_THIS),
+                                lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_OWN_REGISTER), general_handler(i.b))
                         })
                     }
                     // A site that cached nothing yet (its first read, before the general read
@@ -283,8 +283,8 @@ script_handler! {
                     // A function's own field the layout does not hold: the cached read.
                     _ => Some(single_base_handler(
                         i.b,
-                        generated_row!(FIELD_LEAF_READ, ACC_NONE, CACHED_FIELD_THIS),
-                        generated_row!(FIELD_LEAF_READ, ACC_NONE, CACHED_FIELD_REGISTER),
+                        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CACHED_FIELD_THIS),
+                        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CACHED_FIELD_REGISTER),
                         general_handler(i.b),
                     )),
                 }
@@ -292,7 +292,7 @@ script_handler! {
             FieldSiteTier::Own => None,
         };
         if let Some(handler) = handler {
-            requicken(ip, handler);
+            requicken(cx, ip, handler);
         }
         // A read the caches answer continues in the lane; only a read they do not answer takes
         // the general step, which makes the activations beside the frame frames.

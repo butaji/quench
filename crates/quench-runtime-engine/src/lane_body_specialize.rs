@@ -1,8 +1,8 @@
 //! A lane body's specialization at its function's entries and loops (`specialize_lane_body`):
 //! the attempt a view makes at its body, and the state each attempt leaves (`body_after`).
 
-use super::super::Handler;
 use super::*;
+use quench_runtime::vm::engine_types::LaneRow;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::vm::tier_policy::RECURRENT_ENTRIES;
@@ -94,7 +94,7 @@ impl LaneView {
     /// tests nothing the specialization proved (`lane_body_entry`).
     pub(crate) fn specialize_lane_body(
         &self,
-        entry: Handler,
+        entry: LaneRow,
         looped: bool,
         work: impl FnOnce(crate::compiled::LaneBodyStart) -> crate::compiled::LaneBodyOutcome,
     ) -> bool {
@@ -226,7 +226,7 @@ impl LaneView {
     /// JIT respecializes it on what the run observed, its call targets above all (`LaneView::optimize_due`).
     pub(crate) fn install_ahead_lane_body(
         &self,
-        entry: Handler,
+        entry: LaneRow,
         quick_ir: usize,
         install: impl FnOnce() -> Option<
             std::rc::Rc<quench_runtime::vm::engine_types::PublishedLaneMethod>,
@@ -253,7 +253,7 @@ impl LaneView {
         install: impl FnOnce() -> Option<
             std::rc::Rc<quench_runtime::vm::engine_types::PublishedLaneMethod>,
         >,
-        entry: Handler,
+        entry: LaneRow,
         quick_ir: usize,
         recompiles: u8,
         stuck: LaneLeaves,
@@ -282,7 +282,7 @@ impl LaneView {
         &self,
         outcome: crate::compiled::LaneBodyOutcome,
         tier: quench_runtime::jit_mode::Tier,
-        entry: Handler,
+        entry: LaneRow,
         entries: u32,
         recompiles: u8,
         stuck: LaneLeaves,
@@ -328,7 +328,7 @@ impl LaneView {
     /// its calls, so their sites have linked (`lane_loop_retire`).
     pub(crate) fn specialize_lane_body_now(
         &self,
-        entry: Handler,
+        entry: LaneRow,
         looped: bool,
         specialize: impl FnOnce(crate::compiled::LaneBodyStart) -> crate::compiled::LaneBodyOutcome,
     ) {

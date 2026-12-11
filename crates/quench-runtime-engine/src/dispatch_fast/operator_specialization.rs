@@ -1,10 +1,9 @@
 //! dispatch_fast: operator specialization.
-#![allow(unused_imports)]
 use super::*;
 
 #[path = "operator_specialization/proved_arrays.rs"]
 mod proved_arrays;
-pub(super) use proved_arrays::{proof_span, proved_row, specialize_proved_arrays};
+pub(super) use proved_arrays::{proof_span, specialize_proved_arrays};
 
 /// Gives each `Binary` record that a `Return` consumes its returning form
 /// (`specialize_returning_operator`, the calls thread's). Every other record keeps the handler
@@ -13,15 +12,17 @@ pub(super) use proved_arrays::{proof_span, proved_row, specialize_proved_arrays}
 pub(super) fn specialize_returning_binaries(
     decoded: &[WideInstruction],
     constants: &[Value],
-    records: &mut [LaneInstruction],
+    records: &mut [RecordDraft],
 ) {
-    let returning_binary = returning_row_of!(
-        quench_runtime::bytecode::BINARY_ROW,
-        RETURNING_BINARY,
-        NOT_LEAF
-    ) as *const ();
+    let returning_binary = lane_row!(
+        returning_row;
+        quench_runtime::bytecode::BINARY_ROW as u16,
+        NOT_LEAF,
+        protocol_family::RETURN | (returning_code(RETURNING_BINARY, NOT_LEAF) as u16)
+    )
+    .kind();
     for (pc, &instruction) in decoded.iter().enumerate() {
-        if records[pc].handler == returning_binary {
+        if records[pc].kind() == returning_binary {
             specialize_returning_operator(instruction, constants, &mut records[pc]);
         }
     }
@@ -42,7 +43,7 @@ fn arithmetic_binary_operator(instruction: WideInstruction) -> bool {
 
 /// Returns the fixed unary row handler when `instruction` is a plain `Unary` with a dedicated
 /// operator row (`+x`, `-x`, string coercion).
-fn fixed_unary_handler(instruction: WideInstruction) -> Option<Handler> {
+fn fixed_unary_handler(instruction: WideInstruction) -> Option<LaneRow> {
     use oxc_ast::ast::UnaryOperator::{UnaryNegation, UnaryPlus};
     use quench_runtime::bytecode::{UNARY_ADD_OPERAND_STRING, UNARY_TO_STRING_PRIMITIVE};
     const OP: u16 = quench_runtime::staged::UNARY_ROW;
@@ -52,22 +53,28 @@ fn fixed_unary_handler(instruction: WideInstruction) -> Option<Handler> {
         return None;
     }
     Some(match instruction.unary_operator() {
-        NEGATION => lane_frame::fixed_unary_row::<OP, { NEGATION as u8 }>,
-        PLUS => lane_frame::fixed_unary_row::<OP, { PLUS as u8 }>,
-        UNARY_TO_STRING_PRIMITIVE => {
-            lane_frame::fixed_unary_row::<OP, { UNARY_TO_STRING_PRIMITIVE as u8 }>
+        NEGATION => {
+            lane_row!(lane_frame::fixed_unary_row::<OP, { NEGATION as u8 }>; OP, NEGATION as u8)
         }
-        UNARY_ADD_OPERAND_STRING => {
-            lane_frame::fixed_unary_row::<OP, { UNARY_ADD_OPERAND_STRING as u8 }>
-        }
+        PLUS => lane_row!(lane_frame::fixed_unary_row::<OP, { PLUS as u8 }>; OP, PLUS as u8),
+        UNARY_TO_STRING_PRIMITIVE => lane_row!(
+            lane_frame::fixed_unary_row::<OP, { UNARY_TO_STRING_PRIMITIVE as u8 }>;
+            OP,
+            UNARY_TO_STRING_PRIMITIVE as u8
+        ),
+        UNARY_ADD_OPERAND_STRING => lane_row!(
+            lane_frame::fixed_unary_row::<OP, { UNARY_ADD_OPERAND_STRING as u8 }>;
+            OP,
+            UNARY_ADD_OPERAND_STRING as u8
+        ),
         _ => return None,
     })
 }
 
 /// Whether `plain_operator_row` rewrites a plain `(handler, instruction)` record to a
 /// dedicated operator/equality/unary row after fusion, so fusion and raw-double propagation leave it separate.
-pub(crate) fn uses_plain_operator_row(handler: *const (), instruction: WideInstruction) -> bool {
-    if plain_row_accumulator::<{ quench_runtime::staged::BINARY_ROW }>(handler) == Some(0) {
+pub(crate) fn uses_plain_operator_row(kind: RowKind, instruction: WideInstruction) -> bool {
+    if plain_row_accumulator::<{ quench_runtime::staged::BINARY_ROW }>(kind) == Some(0) {
         return instruction.result_flags() == 0
             && instruction.numeric_local_target().is_none()
             && (arithmetic_binary_operator(instruction)
@@ -76,7 +83,7 @@ pub(crate) fn uses_plain_operator_row(handler: *const (), instruction: WideInstr
                 )
                 .is_some());
     }
-    plain_row_accumulator::<{ quench_runtime::staged::UNARY_ROW }>(handler) == Some(0)
+    plain_row_accumulator::<{ quench_runtime::staged::UNARY_ROW }>(kind) == Some(0)
         && fixed_unary_handler(instruction).is_some()
 }
 
@@ -85,9 +92,9 @@ pub(crate) fn uses_plain_operator_row(handler: *const (), instruction: WideInstr
 pub(super) fn specialize_plain_operators(
     decoded: &[WideInstruction],
     constants: &[Value],
-    records: &mut [LaneInstruction],
+    records: &mut [RecordDraft],
     kinds: Option<&int_kinds::IntKinds>,
-    speculating: &mut Vec<(u32, *const (), *const ())>,
+    speculating: &mut Vec<(u32, LaneRow, LaneRow)>,
 ) {
     for (pc, &instruction) in decoded.iter().enumerate() {
         specialize_operator_record(
@@ -105,13 +112,13 @@ pub(super) fn specialize_plain_operators(
 /// Gives a plain `Unary` record of a Number operator (`+`, `-`) or a string part's operator that still runs
 /// its generated row with no accumulator field its operator's `fixed_unary_row`, which neither decodes nor
 /// dispatches on it.
-fn quicken_fixed_unary(instruction: WideInstruction, record: &mut LaneInstruction) {
+fn quicken_fixed_unary(instruction: WideInstruction, record: &mut RecordDraft) {
     const OP: u16 = quench_runtime::staged::UNARY_ROW;
-    if plain_row_accumulator::<OP>(record.handler) != Some(0) {
+    if plain_row_accumulator::<OP>(record.kind()) != Some(0) {
         return;
     }
-    if let Some(handler) = fixed_unary_handler(instruction) {
-        record.handler = handler as *const ();
+    if let Some(row) = fixed_unary_handler(instruction) {
+        record.set_row(row);
     }
 }
 
@@ -120,13 +127,13 @@ fn quicken_fixed_unary(instruction: WideInstruction, record: &mut LaneInstructio
 fn specialize_operator_record(
     pc: usize,
     instruction: WideInstruction,
-    record: &mut LaneInstruction,
+    record: &mut RecordDraft,
     constants: &[Value],
     kinds: Option<&int_kinds::IntKinds>,
-    speculating: &mut Vec<(u32, *const (), *const ())>,
+    speculating: &mut Vec<(u32, LaneRow, LaneRow)>,
 ) {
     use lane_frame::OPERANDS_REGISTER_INT32;
-    let Some(acc) = plain_row_accumulator::<{ quench_runtime::staged::BINARY_ROW }>(record.handler)
+    let Some(acc) = plain_row_accumulator::<{ quench_runtime::staged::BINARY_ROW }>(record.kind())
     else {
         return;
     };
@@ -138,43 +145,42 @@ fn specialize_operator_record(
     if form == OPERANDS_REGISTER_INT32 {
         fold_int32_constant(constants, right, record);
     }
-    if let Some(handler) = arithmetic_row(acc, form, instruction.binary_operator()) {
-        record.handler = handler as *const ();
+    if let Some(row) = arithmetic_row(acc, form, instruction.binary_operator()) {
+        record.set_row(row);
         specialize_proven_operator(pc, instruction, record, (form, acc), kinds, speculating);
-    } else if let Some(handler) = equality_row_of(acc, instruction.binary_operator()) {
-        record.handler = handler as *const ();
+    } else if let Some(row) = equality_row_of(acc, instruction.binary_operator()) {
+        record.set_row(row);
     }
 }
 
 /// The staged Equality row of an equality `operator` (`==`, `!=`, `===`, `!==`) for the record's
 /// accumulator `acc`, which decides any operand pair its words hold, not only a Number pair.
-fn equality_row_of(acc: usize, operator: u32) -> Option<Handler> {
+fn equality_row_of(acc: usize, operator: u32) -> Option<LaneRow> {
     quench_runtime::vm::operations::equality_operator(operator)?;
     const OP: u16 = quench_runtime::bytecode::BINARY_ROW as u16;
     Some(match acc {
-        0 => lane_frame::equality_row::<OP, ACC_NONE> as Handler,
-        1 => lane_frame::equality_row::<OP, ACC_B> as Handler,
-        _ => lane_frame::equality_row::<OP, ACC_C> as Handler,
+        0 => lane_row!(lane_frame::equality_row::<OP, ACC_NONE>; OP, ACC_NONE),
+        1 => lane_row!(lane_frame::equality_row::<OP, ACC_B>; OP, ACC_B),
+        _ => lane_row!(lane_frame::equality_row::<OP, ACC_C>; OP, ACC_C),
     })
 }
 
 /// The accumulator index (`0` none, `1` B, `2` C) of a plain record of row `ROW` still running its
 /// generated row, or `None` once another row has taken the record.
-fn plain_row_accumulator<const ROW: u16>(handler: *const ()) -> Option<usize> {
-    macro_rules! row_at {
-        ($acc:expr) => {
-            generated_row!(ROW, $acc, FLAG_UNREAD) as Handler as *const ()
-        };
-    }
-    let plain = [row_at!(ACC_NONE), row_at!(ACC_B), row_at!(ACC_C)];
-    plain.iter().position(|row| *row == handler)
+fn plain_row_accumulator<const ROW: u16>(kind: RowKind) -> Option<usize> {
+    let plain = [
+        lane_row!(generated_row; ROW, ACC_NONE, FLAG_UNREAD),
+        lane_row!(generated_row; ROW, ACC_B, FLAG_UNREAD),
+        lane_row!(generated_row; ROW, ACC_C, FLAG_UNREAD),
+    ];
+    plain.iter().position(|row| row.kind() == kind)
 }
 
 /// Folds the int32 constant that operand `right` names into `record.mode`, where the int32 form reads it.
 fn fold_int32_constant(
     constants: &[Value],
     right: quench_runtime::bytecode::Operand,
-    record: &mut LaneInstruction,
+    record: &mut RecordDraft,
 ) {
     if let Some(constant) = constants
         .get(usize::from(right.payload()))
@@ -213,7 +219,7 @@ fn operand_form(
 
 /// The arithmetic operator row of `operator` for the record's accumulator `acc` and operand `form`
 /// (`specialize_operator_record`).
-fn arithmetic_row(acc: usize, form: u8, operator: u32) -> Option<Handler> {
+fn arithmetic_row(acc: usize, form: u8, operator: u32) -> Option<LaneRow> {
     macro_rules! pick {
         ($op:expr) => {
             match acc {
@@ -228,7 +234,7 @@ fn arithmetic_row(acc: usize, form: u8, operator: u32) -> Option<Handler> {
 
 /// The row of arithmetic operator `OPERATOR` at accumulator `ACC` for the operand form `form`
 /// (`OPERANDS_*`): the form is a runtime choice among the instances of one operator row.
-fn operator_form_row<const ACC: u8, const OPERATOR: u8>(form: u8) -> Handler {
+fn operator_form_row<const ACC: u8, const OPERATOR: u8>(form: u8) -> LaneRow {
     use lane_frame::{
         OPERANDS_ANY, OPERANDS_INT32, OPERANDS_REGISTER_CONSTANT, OPERANDS_REGISTER_INT32,
         OPERANDS_REGISTERS,
@@ -246,8 +252,14 @@ fn operator_form_row<const ACC: u8, const OPERATOR: u8>(form: u8) -> Handler {
 
 /// The instance of the `BINARY_ROW` operator row for accumulator `ACC`, operator `OPERATOR` and
 /// operand form `FORM` (`OPERANDS_*`).
-const fn binary_instance<const ACC: u8, const OPERATOR: u8, const FORM: u8>() -> Handler {
-    operator_row::<{ quench_runtime::bytecode::BINARY_ROW as u16 }, ACC, OPERATOR, FORM> as Handler
+const fn binary_instance<const ACC: u8, const OPERATOR: u8, const FORM: u8>() -> LaneRow {
+    lane_row!(
+        operator_row::<{ quench_runtime::bytecode::BINARY_ROW as u16 }, ACC, OPERATOR, FORM>;
+        quench_runtime::bytecode::BINARY_ROW as u16,
+        ACC,
+        OPERATOR,
+        FORM
+    )
 }
 
 /// The proven form of the generic operator record `record` at `pc` (`specialize_plain_operators`), or
@@ -255,12 +267,12 @@ const fn binary_instance<const ACC: u8, const OPERATOR: u8, const FORM: u8>() ->
 fn specialize_proven_operator(
     pc: usize,
     instruction: WideInstruction,
-    record: &mut LaneInstruction,
+    record: &mut RecordDraft,
     (form, acc): (u8, usize),
     kinds: Option<&int_kinds::IntKinds>,
-    speculating: &mut Vec<(u32, *const (), *const ())>,
+    speculating: &mut Vec<(u32, LaneRow, LaneRow)>,
 ) {
-    let generic = record.handler;
+    let generic = record.row();
     let (left, right) = (instruction.operand_b(), instruction.operand_c());
     let Some(proven_form) = proven_operand_form(pc, kinds, (form, acc), (left, right)) else {
         specialize_guarded_operator(instruction, record, form, acc);
@@ -271,9 +283,9 @@ fn specialize_proven_operator(
         return;
     };
     if speculative_register(kinds, pc, left) || speculative_register(kinds, pc, right) {
-        speculating.push((pc as u32, proven_handler as *const (), generic));
+        speculating.push((pc as u32, proven_handler, generic));
     }
-    record.handler = proven_handler as *const ();
+    record.set_row(proven_handler);
 }
 
 /// The proven operand form of a record at `pc` (`OPERANDS_PROVEN`, `OPERANDS_PROVEN_INT32`): the kinds
@@ -321,7 +333,7 @@ fn speculative_register(
 }
 
 /// The proven arithmetic row of `operator` at `proven_form` (`proven_operand_form`).
-fn proven_operator_row(proven_form: u8, operator: u32) -> Option<Handler> {
+fn proven_operator_row(proven_form: u8, operator: u32) -> Option<LaneRow> {
     macro_rules! proven_at {
         ($op:expr) => {
             proven_form_row::<{ $op as u8 }>(proven_form)
@@ -332,7 +344,7 @@ fn proven_operator_row(proven_form: u8, operator: u32) -> Option<Handler> {
 
 /// The instance of the proven operator row of `OPERATOR` at `proven_form` (`OPERANDS_PROVEN` or
 /// `OPERANDS_PROVEN_INT32`).
-fn proven_form_row<const OPERATOR: u8>(proven_form: u8) -> Handler {
+fn proven_form_row<const OPERATOR: u8>(proven_form: u8) -> LaneRow {
     use lane_frame::{OPERANDS_PROVEN, OPERANDS_PROVEN_INT32};
     if proven_form == OPERANDS_PROVEN {
         binary_instance::<ACC_NONE, OPERATOR, OPERANDS_PROVEN>()
@@ -347,52 +359,65 @@ fn proven_form_row<const OPERATOR: u8>(proven_form: u8) -> Handler {
 /// constant keep their int32 form, which tests one tag already.
 fn specialize_guarded_operator(
     instruction: WideInstruction,
-    record: &mut LaneInstruction,
+    record: &mut RecordDraft,
     form: u8,
     acc: usize,
 ) {
     use lane_frame::{OPERANDS_GUARDED, OPERANDS_REGISTERS};
     macro_rules! guarded_at {
         ($op:expr) => {
-            operator_row::<
-                { quench_runtime::bytecode::BINARY_ROW as u16 },
+            lane_row!(
+                operator_row::<
+                    { quench_runtime::bytecode::BINARY_ROW as u16 },
+                    ACC_NONE,
+                    { $op as u8 },
+                    OPERANDS_GUARDED
+                >;
+                quench_runtime::bytecode::BINARY_ROW as u16,
                 ACC_NONE,
-                { $op as u8 },
-                OPERANDS_GUARDED,
-            > as Handler
+                $op as u8,
+                OPERANDS_GUARDED
+            )
         };
     }
     if form == OPERANDS_REGISTERS
         && acc == 0
-        && let Some(guarded_handler) =
-            arithmetic_operators!(instruction.binary_operator(), guarded_at)
+        && let Some(guarded_row) = arithmetic_operators!(instruction.binary_operator(), guarded_at)
     {
-        record.handler = guarded_handler as *const ();
+        record.set_row(guarded_row);
     }
 }
 
 /// Runs each `LoadConst` whose register the next record, a `Return`, returns as one record
 /// (`return_constant_miss`). The `Return` record stays for jumps that reach it, and the
 /// fused record's general return continues there.
-pub(super) fn specialize_constant_returns(records: &mut [LaneInstruction]) {
-    let load = generated_row!(
+pub(super) fn specialize_constant_returns(records: &mut [RecordDraft]) {
+    let load = lane_row!(
+        generated_row;
         quench_runtime::staged::LOAD_CONST_ROW,
         ACC_NONE,
         FLAG_UNREAD
-    ) as Handler as *const ();
-    let ret = return_row!(
-        quench_runtime::bytecode::RETURN_ROW,
-        returning_code(RETURN_KIND, NOT_LEAF)
-    ) as *const ();
+    )
+    .kind();
+    let ret = lane_row!(
+        protocol_row;
+        quench_runtime::bytecode::RETURN_ROW as u16,
+        ACC_NONE,
+        protocol_family::RETURN | (returning_code(RETURN_KIND, NOT_LEAF) as u16)
+    )
+    .kind();
+    let constant_return = lane_row!(
+        protocol_row;
+        quench_runtime::bytecode::RETURN_ROW as u16,
+        ACC_NONE,
+        protocol_family::RETURN | (returning_code(CONSTANT_KIND, NOT_LEAF) as u16)
+    );
     for pc in 0..records.len().saturating_sub(1) {
-        if records[pc].handler == load
-            && records[pc + 1].handler == ret
+        if records[pc].kind() == load
+            && records[pc + 1].kind() == ret
             && records[pc + 1].a == records[pc].a
         {
-            records[pc].handler = return_row!(
-                quench_runtime::bytecode::RETURN_ROW,
-                returning_code(CONSTANT_KIND, NOT_LEAF)
-            ) as *const ();
+            records[pc].set_row(constant_return);
         }
     }
 }

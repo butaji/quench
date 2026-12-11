@@ -305,7 +305,7 @@ impl Vm {
     fn array_index_own_value(&self, object: Value, atom: Atom) -> Option<Value> {
         if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
             && let Some(index) = super::object_static::array_index(self.atom_name(atom))
-            && let Some(elements) = self.heap.array_elements(object)
+            && let Some(elements) = self.heap.indexed_elements(object)
         {
             let value = elements
                 .get(index as usize)

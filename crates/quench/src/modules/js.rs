@@ -162,6 +162,16 @@ pub(crate) fn define_to_string_tag(c: &mut Context<'_>, holder: RootId, tag: &st
 /// a handle's native entry. `identities` is read out of the shared state first, so no borrow is
 /// held across the engine calls.
 #[inline]
+/// The id paired with the first of `entries` whose weak root still resolves to `target`.
+pub(crate) fn weak_id<T: Copy>(
+    c: &mut Context<'_>,
+    entries: Vec<(quench_runtime::HostWeakRoot, T)>,
+    target: RootId,
+) -> Result<Option<T>, RootedError> {
+    let (identities, ids): (Vec<_>, Vec<_>) = entries.into_iter().unzip();
+    Ok(weak_position(c, identities, target)?.map(|index| ids[index]))
+}
+
 pub(crate) fn weak_position(
     c: &mut Context<'_>,
     identities: Vec<quench_runtime::HostWeakRoot>,

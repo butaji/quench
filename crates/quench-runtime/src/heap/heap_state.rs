@@ -144,7 +144,6 @@ pub struct Heap {
     pub(super) collection_state: CollectionState,
     pub(super) properties: ValueArena,
     pub(super) roots: RootTable,
-    pub(super) sparse_arrays: Option<Box<FxHashMap<Value, SparseElements>>>,
     /// The typed arrays' view records by slot (`Heap::typed_view_directory`); declared after `slots`, whose cells' records drop first.
     pub(super) typed_views: TypedViewTable,
     /// Whether plain objects' property runs take the narrow form (`value_vec::NARROW_FORM`) at

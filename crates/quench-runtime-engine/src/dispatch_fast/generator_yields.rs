@@ -232,12 +232,12 @@ script_handler! {
 
 /// The handlers of a frame's suspensions: each runs its staged `Suspend` row on the lane's frame
 /// (`suspension_row_in_lane`), with the suspender its record's activation makes.
-pub(crate) const fn suspend_handler(opcode: Op) -> Option<Handler> {
+pub(crate) const fn suspend_handler(opcode: Op) -> Option<LaneRow> {
     use quench_runtime::staged::SuspendRow;
     match quench_runtime::staged::suspend_row(opcode) {
-        Some(SuspendRow::Yield) => Some(yield_row),
-        Some(SuspendRow::YieldStar) => Some(yield_star_row),
-        Some(SuspendRow::Await) => Some(await_row),
+        Some(SuspendRow::Yield) => Some(lane_row!(yield_row)),
+        Some(SuspendRow::YieldStar) => Some(lane_row!(yield_star_row)),
+        Some(SuspendRow::Await) => Some(lane_row!(await_row)),
         None => None,
     }
 }

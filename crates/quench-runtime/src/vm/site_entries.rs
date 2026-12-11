@@ -236,23 +236,46 @@ pub(in crate::vm) struct FieldCacheSet {
 }
 
 #[quench_macros::test_visible]
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(in crate::vm) struct MethodCache {
     pub(in crate::vm) shape: u32,
     pub(in crate::vm) atom: Atom,
     pub(in crate::vm) proto: Value,
     pub(in crate::vm) callee: Value,
-    pub(in crate::vm) guard: MethodGuard,
+    pub(in crate::vm) fact: MethodFact,
     pub(in crate::vm) target: Option<CallTarget>,
 }
 
+/// The edge fact a method cache entry stands on: `owner`, the receiver itself at `depth` 0
+/// else the prototype `depth` links up, holds `callee` as a data property. Proved once when
+/// the entry is recorded; `watch` (`heap::watch_prototype_values` on the owner's exact shape)
+/// retires when the owner writes a value or changes its own layout, so a hit reads no slot and
+/// compares no callee. The prototypes between are kept by the invalidations that drop entries
+/// (`invalidate_method_caches_for_prototype_add`, `_for_atom`, `set_prototype_of`). `None` only
+/// in an empty way.
 #[quench_macros::test_visible]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::vm) struct MethodGuard {
+#[derive(Clone)]
+pub(in crate::vm) struct MethodFact {
     pub(in crate::vm) owner: Value,
-    pub(in crate::vm) owner_shape: u32,
-    pub(in crate::vm) slot: u16,
     pub(in crate::vm) depth: u16,
+    pub(in crate::vm) watch: Option<crate::heap::PrototypeValueWatch>,
+}
+
+impl MethodFact {
+    /// Whether the owner still holds what the entry recorded.
+    #[inline(always)]
+    pub(in crate::vm) fn holds(&self) -> bool {
+        self.watch
+            .as_ref()
+            .is_some_and(|watch| watch.is_published())
+    }
+
+    /// Whether the owner changed after the entry was recorded: its way is free again.
+    pub(in crate::vm) fn retired(&self) -> bool {
+        self.watch
+            .as_ref()
+            .is_some_and(|watch| !watch.is_published())
+    }
 }
 
 #[quench_macros::test_visible]

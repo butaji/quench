@@ -67,7 +67,7 @@ pub(super) unsafe extern "C" fn kernel_step_in_lane(
         // view holds `call_pc`.
         let ip = unsafe { (*cx).base.add(call_pc as usize) };
         // SAFETY: the kernel runs over the frame's registers, which the chain spilled the pinned ones to.
-        let ran = unsafe { crate::dispatch_fast::loop_kernel::kernel_at(ip) }.is_some_and(
+        let ran = unsafe { crate::dispatch_fast::loop_kernel::kernel_at((*cx).base, ip) }.is_some_and(
             |kernel| unsafe {
                 crate::dispatch_fast::loop_kernel::enter_kernel(kernel, cx, (*cx).registers, ip)
             },

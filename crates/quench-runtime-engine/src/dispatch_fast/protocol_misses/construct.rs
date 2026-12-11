@@ -16,12 +16,12 @@ pub(crate) const SCRIPT_CONSTRUCT_KEEPING: u8 = 3;
 
 /// The miss body of a record of this family with static parameters `parameters`
 /// (`protocol_row!(OP, ACC, { protocol_family::CONSTRUCT | parameters })`).
-pub(crate) const fn construct_miss_of(parameters: u8) -> Handler {
+pub(crate) const fn construct_miss_of(parameters: u8) -> LaneRow {
     match parameters {
-        SCRIPT_CONSTRUCT => super::super::script_construct_miss as Handler,
-        PLANNED_CONSTRUCT => super::super::planned_construct_miss as Handler,
-        PLANNED_CONSTRUCT_RETURNED => super::super::planned_construct_returned_miss as Handler,
-        SCRIPT_CONSTRUCT_KEEPING => super::super::script_construct_keeping_miss as Handler,
-        _ => general_step_in_lane,
+        SCRIPT_CONSTRUCT => lane_row!(super::super::script_construct_miss),
+        PLANNED_CONSTRUCT => lane_row!(super::super::planned_construct_miss),
+        PLANNED_CONSTRUCT_RETURNED => lane_row!(super::super::planned_construct_returned_miss),
+        SCRIPT_CONSTRUCT_KEEPING => lane_row!(super::super::script_construct_keeping_miss),
+        _ => lane_row!(general_step_in_lane),
     }
 }

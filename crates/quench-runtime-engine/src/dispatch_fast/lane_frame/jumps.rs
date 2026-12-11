@@ -30,24 +30,26 @@ pub(crate) const fn jumps_by_row(op: Op) -> bool {
 }
 
 /// Opcode `OP`'s jump row in direction `backward`.
-pub(crate) const fn jump_row<const OP: u16>(backward: bool) -> Handler {
+pub(crate) const fn jump_row<const OP: u16>(backward: bool) -> LaneRow {
     if backward {
-        row_jump!(
+        lane_row!(
+            row_jump;
             OP,
             true,
             FLAG_UNREAD,
-            { quench_runtime::staged::NO_LINK },
-            { quench_runtime::staged::NO_LINK },
-            { quench_runtime::staged::NO_LINK }
+            quench_runtime::staged::NO_LINK,
+            quench_runtime::staged::NO_LINK,
+            quench_runtime::staged::NO_LINK
         )
     } else {
-        row_jump!(
+        lane_row!(
+            row_jump;
             OP,
             false,
             FLAG_UNREAD,
-            { quench_runtime::staged::NO_LINK },
-            { quench_runtime::staged::NO_LINK },
-            { quench_runtime::staged::NO_LINK }
+            quench_runtime::staged::NO_LINK,
+            quench_runtime::staged::NO_LINK,
+            quench_runtime::staged::NO_LINK
         )
     }
 }
@@ -94,22 +96,22 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
             // A register tested against a constant `null` or `undefined`: its tag decides it (`Comparison::Nullish`).
             if decodes_so && Operand(i.b).kind() == Some(quench_runtime::bytecode::OperandKind::Register)
                 && let Some(handler) = constant.and_then(|constant| nullish_jump_row::<BACKWARD>(operator, constant)) {
-                requicken(ip, handler);
-                sibling!(handler, r, ip, view)
+                requicken(cx, ip, handler);
+                sibling!(handler.dispatch(), r, ip, view)
             }
             // A register tested against a constant Boolean (`x === true`, `x !== false`): identity decides it (`Comparison::Boolean`).
             if decodes_so && Operand(i.b).kind() == Some(quench_runtime::bytecode::OperandKind::Register)
                 && let Some(handler) = constant.and_then(|constant| boolean_jump_row::<BACKWARD>(operator, constant)) {
-                requicken(ip, handler);
-                sibling!(handler, r, ip, view)
+                requicken(cx, ip, handler);
+                sibling!(handler.dispatch(), r, ip, view)
             }
             if decodes_so && formable && let Some(handler) = compare_jump_row::<BACKWARD>(operator, Operand(i.b), right) {
                 if let Some(constant) = constant.filter(|_| formed_with_constant(operator, Operand(i.b), right)) {
                     // SAFETY: `ip` is this record of the running view, whose handler changes with it here.
                     unsafe { (*ip.cast_mut()).mode = constant.to_bits() };
                 }
-                requicken(ip, handler);
-                sibling!(handler, r, ip, view)
+                requicken(cx, ip, handler);
+                sibling!(handler.dispatch(), r, ip, view)
             }
         }
         // `instanceof` of two registers decides its steady case under the constructor's proof
@@ -118,7 +120,7 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
         if const { FLAG == FLAG_COMPARE_INSTANCEOF && TEST == quench_runtime::staged::NO_LINK } {
             let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
             let Some(holds) = unsafe { vm(cx) }.record_instanceof(r.get(i.b & payload), r.get(i.c & payload)) else {
-                sibling!(plain_compare_jump::<BACKWARD>(slot_operator(INSTANCEOF_SLOT)), r, ip, view)
+                sibling!(plain_compare_jump::<BACKWARD>(slot_operator(INSTANCEOF_SLOT)).dispatch(), r, ip, view)
             };
             let negate = Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i))).is_some_and(|row| row.jumps_when_false());
             if holds != negate {

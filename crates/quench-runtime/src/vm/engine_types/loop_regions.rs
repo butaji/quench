@@ -27,8 +27,8 @@ pub struct LoopSite {
     pub jump: isize,
     /// The header record's own handler while the site holds that record
     /// (`loop_header_miss`), which enters the loop's native code wherever control arrives at
-    /// the header; null otherwise.
-    pub header_handler: std::cell::Cell<*const ()>,
+    /// the header; `LaneRow::NONE` otherwise.
+    pub header_row: std::cell::Cell<LaneRow>,
     /// Whether the site may hold its header record (`loop_hold_header_in_lane`): one that is
     /// no call record, whose `call_link` names a call target, and the header of no other
     /// site. The record's `call_link` then names the site.

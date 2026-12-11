@@ -111,7 +111,7 @@ macro_rules! target_prefix_row {
                             $at = following($at);
                         }
                         Step::Control(_) | Step::Unresolved => sibling!(
-                            const { row_miss::<{ $flag }>(LaneFields::<$prefix>::OPCODE) },
+                            const { row_miss::<{ $flag }>(LaneFields::<$prefix>::OPCODE) }.dispatch(),
                             $r,
                             $at,
                             $carried
@@ -196,7 +196,7 @@ macro_rules! target_test {
                 next!($cx, $r, following($at), $carried)
             }
             Step::Control(_) | Step::Unresolved => sibling!(
-                const { row_miss::<FLAG_UNREAD>(LaneFields::<$test>::OPCODE) },
+                const { row_miss::<FLAG_UNREAD>(LaneFields::<$test>::OPCODE) }.dispatch(),
                 $r,
                 $at,
                 $carried

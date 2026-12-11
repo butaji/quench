@@ -17,13 +17,13 @@ pub(crate) const F64_SQRT_PAIR: u8 = 4;
 
 /// The miss body of a record of this family with static parameters `parameters`
 /// (`protocol_row!(OP, ACC, { protocol_family::LOOP | parameters })`).
-pub(crate) const fn loop_miss_of(parameters: u8) -> Handler {
+pub(crate) const fn loop_miss_of(parameters: u8) -> LaneRow {
     match parameters {
-        F64_SQRT_NONE => f64_sqrt_miss::<ACC_NONE> as Handler,
-        F64_SQRT_A => f64_sqrt_miss::<ACC_A> as Handler,
-        F64_SQRT_B => f64_sqrt_miss::<ACC_B> as Handler,
-        F64_SQRT_C => f64_sqrt_miss::<ACC_C> as Handler,
-        F64_SQRT_PAIR => f64_sqrt_miss::<ACC_PAIR> as Handler,
-        _ => general_step_in_lane,
+        F64_SQRT_NONE => lane_row!(f64_sqrt_miss::<ACC_NONE>; ACC_NONE),
+        F64_SQRT_A => lane_row!(f64_sqrt_miss::<ACC_A>; ACC_A),
+        F64_SQRT_B => lane_row!(f64_sqrt_miss::<ACC_B>; ACC_B),
+        F64_SQRT_C => lane_row!(f64_sqrt_miss::<ACC_C>; ACC_C),
+        F64_SQRT_PAIR => lane_row!(f64_sqrt_miss::<ACC_PAIR>; ACC_PAIR),
+        _ => lane_row!(general_step_in_lane),
     }
 }

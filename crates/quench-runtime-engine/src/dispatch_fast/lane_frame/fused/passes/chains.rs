@@ -18,10 +18,10 @@ macro_rules! chains {
     ($([$l0:expr, $l1:expr, $l2:expr, $l3:expr]),* $(,)?) => {
         [$((
             [
-                (|handler| plain_row::<{ $l0 }>(handler)) as fn(*const ()) -> bool,
-                (|handler| plain_row::<{ $l1 }>(handler)) as fn(*const ()) -> bool,
-                (|handler| plain_row::<{ $l2 }>(handler)) as fn(*const ()) -> bool,
-                (|handler| if const { $l3 == quench_runtime::staged::NO_LINK } { true } else { plain_row::<{ $l3 }>(handler) }) as fn(*const ()) -> bool,
+                (|kind| plain_row::<{ $l0 }>(kind)) as fn(RowKind) -> bool,
+                (|kind| plain_row::<{ $l1 }>(kind)) as fn(RowKind) -> bool,
+                (|kind| plain_row::<{ $l2 }>(kind)) as fn(RowKind) -> bool,
+                (|kind| if const { $l3 == quench_runtime::staged::NO_LINK } { true } else { plain_row::<{ $l3 }>(kind) }) as fn(RowKind) -> bool,
             ],
             if $l3 == quench_runtime::staged::NO_LINK { 3usize } else { 4 },
             chain_row::<{ $l0 }, { $l1 }, { $l2 }, { $l3 }, { quench_runtime::staged::FUSED_PLAIN }>(),
@@ -37,10 +37,10 @@ macro_rules! window_chains {
     ($($chain:literal),*) => {
         [$((
             [
-                (|handler| is_window_row::<{ link!($chain, 0) }>(handler)) as fn(*const ()) -> bool,
-                (|handler| plain_row::<{ link!($chain, 1) }>(handler)) as fn(*const ()) -> bool,
-                (|handler| plain_row::<{ link!($chain, 2) }>(handler)) as fn(*const ()) -> bool,
-                (|handler| if const { link!($chain, 3) == quench_runtime::staged::NO_LINK } { true } else { plain_row::<{ link!($chain, 3) }>(handler) }) as fn(*const ()) -> bool,
+                (|kind| is_window_row::<{ link!($chain, 0) }>(kind)) as fn(RowKind) -> bool,
+                (|kind| plain_row::<{ link!($chain, 1) }>(kind)) as fn(RowKind) -> bool,
+                (|kind| plain_row::<{ link!($chain, 2) }>(kind)) as fn(RowKind) -> bool,
+                (|kind| if const { link!($chain, 3) == quench_runtime::staged::NO_LINK } { true } else { plain_row::<{ link!($chain, 3) }>(kind) }) as fn(RowKind) -> bool,
             ],
             if link!($chain, 3) == quench_runtime::staged::NO_LINK { 3usize } else { 4 },
             chain_row::<{ link!($chain, 0) }, { link!($chain, 1) }, { link!($chain, 2) }, { link!($chain, 3) }, { quench_runtime::staged::FUSED_WINDOW }>(),
@@ -64,7 +64,7 @@ fn window_chain_table() -> [ChainRow; 2] {
 /// The raw mask of the chain of `length` records at `pc`: each eligible link whose producer's register the next
 /// record takes raw (`chain_link_raw`), and the last link's raw-out bit (`raw_out_link`).
 fn chain_raw_mask(
-    records: &[LaneInstruction],
+    records: &[RecordDraft],
     decoded: &[quench_runtime::bytecode::WideInstruction],
     live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
     targets: Option<&quench_runtime::bitset::BitSet>,
@@ -94,7 +94,7 @@ fn chain_raw_mask(
 fn matching_chain<'a>(
     plain: &'a [ChainRow],
     window: &'a [ChainRow],
-    records: &[LaneInstruction],
+    records: &[RecordDraft],
     decoded: &[quench_runtime::bytecode::WideInstruction],
     pc: usize,
 ) -> Option<&'a ChainRow> {
@@ -104,9 +104,9 @@ fn matching_chain<'a>(
     let matches = |(links, length, ..): &&ChainRow| {
         pc + length <= records.len()
             && (0..*length).all(|k| {
-                links[k](records[pc + k].handler)
+                links[k](records[pc + k].kind())
                     && !super::super::super::uses_plain_operator_row(
-                        records[pc + k].handler,
+                        records[pc + k].kind(),
                         decoded[pc + k],
                     )
             })
@@ -129,7 +129,7 @@ fn matching_chain<'a>(
 /// `chain_raw_links` allows it and `chain_link_raw` holds for the record; `raw_results` (no
 /// handler in the function) gates it, as for `fuse_rows`. Returns each fused record's head and its last record.
 pub(crate) fn fuse_chains(
-    records: &mut [LaneInstruction],
+    records: &mut [RecordDraft],
     decoded: &[quench_runtime::bytecode::WideInstruction],
     live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
     raw_results: bool,
@@ -145,7 +145,7 @@ pub(crate) fn fuse_chains(
         let Some(chain) = matching_chain(&chains, &window_chains, records, decoded, pc) else {
             continue;
         };
-        let &(_, length, handler, ..) = chain;
+        let &(_, length, row, ..) = chain;
         let mode = chain_mode_word(
             records,
             decoded,
@@ -155,7 +155,7 @@ pub(crate) fn fuse_chains(
             pc,
             chain,
         );
-        records[pc].handler = handler as *const ();
+        records[pc].set_row(row);
         records[pc].mode = mode;
         fused_records.push((pc, pc + length - 1));
     }
@@ -165,7 +165,7 @@ pub(crate) fn fuse_chains(
 /// The `mode` word of the chain `chain` at `pc`: its raw mask (`chain_raw_mask`, where `raw_results`), and its backward
 /// direction, which a chain whose last link is a jump takes from that record's distance (`MODE_BACKWARD`).
 fn chain_mode_word(
-    records: &[LaneInstruction],
+    records: &[RecordDraft],
     decoded: &[quench_runtime::bytecode::WideInstruction],
     live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
     targets: Option<&quench_runtime::bitset::BitSet>,

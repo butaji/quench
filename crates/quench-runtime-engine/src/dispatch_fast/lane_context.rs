@@ -347,7 +347,7 @@ pub(crate) unsafe fn vm<'a>(cx: *mut LaneContext) -> &'a mut Vm {
 pub(super) fn handler(ip: Ip) -> Handler {
     // SAFETY: a view is only run by the VM type whose handlers built it, and
     // every reachable record is initialized.
-    unsafe { std::mem::transmute::<*const (), Handler>((*ip).handler) }
+    unsafe { std::mem::transmute::<*const (), Handler>((*ip).handler()) }
 }
 
 /// The lane context record `OP`'s row runs in: the view's bytes, which `MemoryView::script` makes

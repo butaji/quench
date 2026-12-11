@@ -110,7 +110,7 @@ pub(super) fn safepoint_writing(
 
 /// The head record of a move pair followed by a jump (`(Move, Move, Jump)`, a `FUSED_CHAINS`
 /// entry). The pair's two moves and the jump run as one record, whichever way the jump goes.
-pub(super) fn move_pair_jump_handler() -> Handler {
+pub(super) fn move_pair_jump_handler() -> LaneRow {
     lane_frame::chain_row::<
         { quench_runtime::staged::MOVE_ROW },
         { quench_runtime::staged::MOVE_ROW },

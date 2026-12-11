@@ -359,8 +359,8 @@ lane_handler! {
 }
 
 /// The handler of a region's first record.
-pub(crate) fn region_handler() -> Handler {
-    vector_region_row
+pub(crate) fn region_handler() -> LaneRow {
+    lane_row!(vector_region_row)
 }
 
 #[path = "vector_region/exec.rs"]

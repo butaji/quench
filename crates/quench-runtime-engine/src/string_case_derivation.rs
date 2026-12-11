@@ -2,8 +2,6 @@
 //! Candidates group by signature in source order; each group takes one bucket of an
 //! open-addressed table within the probe budget, or the original selector stays.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// Each constant's case with its signature in source order, and the lengths a query
 /// matching one of them may have.
@@ -110,7 +108,7 @@ pub(crate) fn specialize(
     heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
     constants: &[Value],
     decoded: &[WideInstruction],
-    records: &mut [LaneInstruction],
+    records: &mut [RecordDraft],
 ) -> Box<[StringCaseFilter]> {
     let mut filters = Vec::new();
     let mut sites = Vec::new();
@@ -130,11 +128,12 @@ pub(crate) fn specialize(
         records[pc].operand = LaneOperand {
             string_case_filter: filter,
         };
-        records[pc].handler = generated_row!(
+        records[pc].set_row(lane_row!(
+            generated_row;
             quench_runtime::staged::STRING_CASE_INDEX_ROW,
             super::super::ACC_NONE,
             super::super::lane_frame::FLAG_CASE_FILTER
-        ) as *const ();
+        ));
     }
     filters
 }

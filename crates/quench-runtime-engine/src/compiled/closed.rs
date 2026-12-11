@@ -11,8 +11,12 @@ use super::*;
 use crate::compiled::object_slots::Emit;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use crate::compiled::emit_machine::raw;
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
+use quench_runtime::staged::machine::{Lane, MachineFlow, MachineScalar, Relation, Unary};
 use quench_runtime::staged::DecodeContext;
+use quench_runtime::staged::abstract_frame::Slot;
+use quench_runtime::typed_ir::{IntRange, Reals, Type};
 use quench_runtime::staged::NumericStage as _;
 use quench_runtime::staged::{
     self as staged, Float64, Int32, IntFact, NumberFact, NumberOperation,
@@ -86,6 +90,13 @@ pub trait Homes {
         destination: Register,
         source: Register,
     ) -> Option<ir::Value>;
+    /// How many registers the function has.
+    fn register_count(&self) -> usize;
+    /// What the facts know of `register` before the step, as the product stage's facts half reads it
+    /// (`staged::guided::GuidedFrame`): by default what its representation and proven type name.
+    fn slot(&self, register: Register) -> Slot {
+        rep_slot(self.fact(register), self.proven_type(register))
+    }
     /// The function's `this`, an object's address, where it has one (a Static fact: no bound test).
     fn this(&mut self, _builder: &mut FunctionBuilder<'_>) -> Option<ir::Value> {
         None
@@ -127,6 +138,16 @@ pub trait Homes {
     fn grown_values(&mut self, builder: &mut FunctionBuilder<'_>, register: Register) -> ir::Value;
 }
 
+/// The slot a register of representation `rep` and proven type `proven` has: any int32, any Number,
+/// or a word of that type.
+pub fn rep_slot(rep: Rep, proven: Option<Type>) -> Slot {
+    match rep {
+        Rep::Int32 => Slot::of_ints(IntRange::FULL),
+        Rep::Float64 => Slot::of_reals(Reals::ANY),
+        _ => Slot::of_type(proven.unwrap_or(Type::ANY)),
+    }
+}
+
 /// A guard a row emitted on a Static fact: the projection leaves residue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Residue;
@@ -154,14 +175,14 @@ fn constant_word(stage: &mut Emit<'_, '_>, value: quench_runtime::Value) -> (ir:
                 && !(number == 0.0 && number.is_sign_negative()) =>
         {
             (
-                stage
-                    .builder
-                    .ins()
-                    .iconst(ir::types::I32, i64::from(number as i32)),
+                stage.raw_const(Lane::I32, i64::from(number as i32)),
                 Rep::Int32,
             )
         }
-        Some(number) => (stage.builder.ins().f64const(number), Rep::Float64),
+        Some(number) => (
+            stage.raw_const(Lane::F64, number.to_bits() as i64),
+            Rep::Float64,
+        ),
         None if value.is_null() => (stage.constant(0), Rep::Word),
         None if value.is_undefined() => (
             stage.constant(closed_code::UNDEFINED_WORD as u64),
@@ -180,7 +201,7 @@ fn truthy(stage: &mut Emit<'_, '_>, operand: (ir::Value, Rep)) -> Option<ir::Val
         (word, Rep::Word | Rep::Int32) => Some(stage.ne_imm(word, 0u64)),
         // An absent int32's word has a low half of 0 (`closed_code::ABSENT_INT32`), so the low half decides.
         (word, Rep::Optional) => {
-            let int32 = stage.builder.ins().ireduce(ir::types::I32, word);
+            let int32 = stage.raw_unary(Unary::Narrow(Lane::I32), word);
             Some(stage.ne_imm(int32, 0u64))
         }
         (number, Rep::Float64) => Some(quench_runtime::staged::number_machine::number_truthy(
@@ -204,7 +225,7 @@ fn int32_word(
         }
         (word, Rep::Float64) => quench_runtime::staged::int32::int32_of_double(stage, word),
         // ToInt32 of `undefined` and `null` is 0, the low half of their word (`closed_code::ABSENT_INT32`).
-        (word, Rep::Optional) => stage.builder.ins().ireduce(ir::types::I32, word),
+        (word, Rep::Optional) => stage.raw_unary(Unary::Narrow(Lane::I32), word),
         _ => return None,
     })
 }
@@ -219,10 +240,7 @@ fn optional_int_of(
         (word, Rep::Int32) => Some((word, None)),
         (word, Rep::Optional) => {
             let present = closed_code::optional_present(stage.builder, word);
-            Some((
-                stage.builder.ins().ireduce(ir::types::I32, word),
-                Some(present),
-            ))
+            Some((stage.raw_unary(Unary::Narrow(Lane::I32), word), Some(present)))
         }
         _ => None,
     }
@@ -241,9 +259,7 @@ fn widened(stage: &mut Emit<'_, '_>, value: ir::Value, held: staged::sealed::Hel
 /// (the condition a comparison defines, `Rep::Byte`).
 fn byte_of(builder: &mut FunctionBuilder<'_>, word: ir::Value, rep: Rep) -> ir::Value {
     if rep == Rep::Byte && builder.func.dfg.value_type(word) != ir::types::I8 {
-        return builder
-            .ins()
-            .icmp_imm_u(ir::condcodes::IntCC::NotEqual, word, 0);
+        return raw(builder).raw_compare_imm(Relation::NotEqual, word, 0);
     }
     word
 }
@@ -268,10 +284,10 @@ pub fn branch(
     on: ir::Block,
 ) {
     if let Some(word) = zero_test(&builder.func.dfg, condition) {
-        builder.ins().brif(word, on, &[], taken, &[]);
+        raw(builder).branch_if(word, (on, &[]), (taken, &[]));
         return;
     }
-    builder.ins().brif(condition, taken, &[], on, &[]);
+    raw(builder).branch_if(condition, (taken, &[]), (on, &[]));
 }
 
 /// Goes to `entries[index]`, or to the last entry for an index past them (a `Flow::Table` the caller realizes).
@@ -279,14 +295,8 @@ pub fn table(builder: &mut FunctionBuilder<'_>, index: ir::Value, entries: &[ir:
     let Some((last, cases)) = entries.split_last() else {
         return;
     };
-    let pool = &mut builder.func.dfg.value_lists;
-    let default = ir::BlockCall::new(*last, [], pool);
-    let cases: Vec<ir::BlockCall> = cases
-        .iter()
-        .map(|block| ir::BlockCall::new(*block, [], pool))
-        .collect();
-    let jump_table = builder.create_jump_table(ir::JumpTableData::new(default, &cases));
-    builder.ins().br_table(index, jump_table);
+    let jump_table = raw(builder).jump_table(cases, (*last, &[]));
+    raw(builder).dispatch(index, jump_table);
 }
 
 /// The word `condition` tests for zero (`icmp eq word, 0`), if it is such a test.

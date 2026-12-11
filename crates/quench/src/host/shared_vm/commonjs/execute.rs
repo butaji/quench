@@ -88,27 +88,25 @@ pub(super) fn execute_module(
     if declared == Some(quench_runtime::SourceKind::Module) {
         return load_es_module(context, key, module, filename, parent);
     }
-    if filename
-        .extension()
-        .and_then(|extension| extension.to_str())
-        == Some("node")
-    {
+    if file_extension(filename) == Some("node") {
         return load_native_module(context, module, filename);
     }
     if filename.extension().is_some_and(|extension| extension == "lua") {
         return execute_commonjs(context, source, lua_program_text(filename)?.into());
     }
     let file_text = module_file_text(context, filename, declared)?;
-    match filename
-        .extension()
-        .and_then(|extension| extension.to_str())
-    {
+    match file_extension(filename) {
         Some("json") => execute_json(context, module, &file_text),
         Some("mjs") => Err(RootedError::host(
             "this module format is not implemented on the shared VM",
         )),
         _ => execute_commonjs(context, source, file_text),
     }
+}
+
+/// The file name's extension, where it is UTF-8.
+fn file_extension(filename: &Path) -> Option<&str> {
+    filename.extension().and_then(|extension| extension.to_str())
 }
 
 /// A Lua program's text on the JavaScript goal: the Lua front-end lowers the main chunk and

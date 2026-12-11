@@ -8,7 +8,7 @@ use quench_runtime::staged::call_activation::step_entry_of;
 /// The call form a site calls a linked target whose entry is not a plain activation with, from now on:
 /// an environment or keeping activation its own handler, a leaf its leaf form, and any other entry the
 /// out-of-line form, which sorts them out.
-fn entry_call_form(entry: CallEntry, i: &LaneInstruction) -> Handler {
+fn entry_call_form(entry: CallEntry, i: &LaneInstruction) -> LaneRow {
     match entry {
         CallEntry::Environment => call_row::<
             { protocol_family::SCRIPT_CALL | protocol_misses::script_call::ENVIRONMENT as u16 },
@@ -48,14 +48,14 @@ script_handler! {
         let vm = unsafe { vm(cx) };
         let Some(target) = vm.linked_script_call_entry(r.get(i.b), &i.call_link) else {
             let Some(form) = resolved_call_form(cx, ip, i, r.get(i.b)) else { return exit(ip) };
-            sibling!(form, r, ip, Carried::script_in(cx, view))
+            sibling!(form.dispatch(), r, ip, Carried::script_in(cx, view))
         };
         // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
         let target = unsafe { &*target };
         if target.entry != CallEntry::Activates {
             let form = entry_call_form(target.entry, i);
-            requicken(ip, form);
-            sibling!(form, r, ip, Carried::script_in(cx, view))
+            requicken(cx, ip, form);
+            sibling!(form.dispatch(), r, ip, Carried::script_in(cx, view))
         }
         let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
         if returns && !returning_call_admitted(cx) {
@@ -88,7 +88,7 @@ script_handler! {
         debug_assert!(entry.admission == vm.lane_stack.admission, "an admitted entry's word is the lane's");
         i.call_link.set(i.call_link.get() | PLAIN_LINK);
         let row = script_call_row(ARGC, PLAIN, returns);
-        sibling!(row, r, ip, Carried::script_in(cx, view))
+        sibling!(row.dispatch(), r, ip, Carried::script_in(cx, view))
     }
 }
 
@@ -116,17 +116,17 @@ script_handler! {
         }
         let Some(target) = vm.linked_script_call_entry(callee, &i.call_link) else {
             let Some(form) = resolved_call_form(cx, ip, i, callee) else { return exit(ip) };
-            sibling!(form, r, ip, Carried::script_in(cx, view))
+            sibling!(form.dispatch(), r, ip, Carried::script_in(cx, view))
         };
         // SAFETY: as `Vm::script_call_entry`; a read resolves no target and collects nothing.
         let target = unsafe { &*target };
         if target.entry == CallEntry::Frame {
             let Some(row) = frame_call_form(cx, ip, i) else { return exit(ip) };
-            sibling!(row, r, ip, Carried::script_in(cx, view))
+            sibling!(row.dispatch(), r, ip, Carried::script_in(cx, view))
         }
         if target.entry == CallEntry::Environment {
             // The site calls its environment target's form directly from now on.
-            requicken(ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::ENVIRONMENT as u16 }>());
+            requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::ENVIRONMENT as u16 }>());
             sibling!(script_call_environment_miss, r, ip, Carried::script_in(cx, view))
         }
         if target.settles() {
@@ -232,7 +232,7 @@ script_handler! {
         let target = unsafe { &*target };
         if target.entry != CallEntry::Environment {
             // A site this form serves calls the full form once its callee's target differs.
-            requicken(ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>());
+            requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>());
             sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
         }
         let Some(this) = call_this_in_lane(vm, target, r.get(i.c)) else {
@@ -267,7 +267,7 @@ script_handler! {
         debug_assert!(unsafe { (*cx).script_calls } || target.is_none());
         // SAFETY: as `Vm::script_call_entry`; the target is copied before anything allocates.
         let Some(target) = target.map(|target| unsafe { *target }).filter(ScriptCallTarget::settles) else {
-            requicken(ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>());
+            requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>());
             sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
         };
         let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;

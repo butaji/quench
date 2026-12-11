@@ -4,7 +4,7 @@
 
 /// An alias region of memory: an access to one never aliases an access to another, so two
 /// regions own disjoint words. A word has one region wherever it is read or written.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Region {
     /// The activation's register and local slots, and the call records on the lane stack.
     Frame,

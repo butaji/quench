@@ -3,6 +3,7 @@
 //! paths (in place, and grown) share the write (`write_element`).
 use super::*;
 use crate::compiled::object_slots::Emit;
+use quench_runtime::staged::machine::{Lane, MachineScalar, Unary};
 
 /// A growing array's store past its length: the growth edge `edge` makes room for the 64-bit `key` (an int32 key
 /// sign-extended, an integral Number's exact value) among the array's words, which the int32 `length` bounds (`key` in
@@ -73,11 +74,11 @@ fn element_word(
         place.offset, 0,
         "a growing array's element is the word its key indexes"
     );
-    let wide = ir::types::I64;
+    let machine = crate::compiled::emit_machine::raw(builder);
     match place.held {
         staged::sealed::Held::Word => word,
-        staged::sealed::Held::Float64 => builder.ins().bitcast(wide, ir::MemFlagsData::new(), word),
-        staged::sealed::Held::Int32 => builder.ins().sextend(wide, word),
-        staged::sealed::Held::Byte => builder.ins().uextend(wide, word),
+        staged::sealed::Held::Float64 => machine.raw_unary(Unary::Bitcast(Lane::I64), word),
+        staged::sealed::Held::Int32 => machine.raw_unary(Unary::SignExtend(Lane::I64), word),
+        staged::sealed::Held::Byte => machine.raw_unary(Unary::ZeroExtend(Lane::I64), word),
     }
 }

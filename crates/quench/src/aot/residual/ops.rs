@@ -4,16 +4,14 @@ use super::builtins;
 use super::heap::Facts;
 use super::integral;
 use super::kinds::{
-    Argc, Bound, Context, Cut, INT32, Intrinsic, Piece, RANK_INT32, RANK_NUMBER, Val, constant,
-    operand, register,
+    Argc, Bound, Context, Cut, Intrinsic, Piece, RANK_INT32, RANK_NUMBER, Val, constant, operand,
+    register,
 };
 use super::reals;
 use super::trails::{self, LeTable};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
 use quench_layers::engine::closed::Absence;
-use quench_runtime::bytecode::{
-    ImmediateRole, Operand, OperandKind, Register, Traits, WideInstruction,
-};
+use quench_runtime::bytecode::{ImmediateRole, Operand, OperandKind, Traits, WideInstruction};
 use quench_runtime::staged::meaning_facts::is_binary_instruction;
 use quench_runtime::staged::meaning_residual::{
     is_argument_get_opcode, is_arguments_length_opcode, is_get_field_opcode, is_get_index_opcode,
@@ -25,7 +23,7 @@ use quench_runtime::staged::{
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::native_rows::math_function_rows;
-use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
+use quench_runtime::vm::operations::NumberArithmetic;
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
@@ -55,6 +53,8 @@ mod narrow;
 pub(super) use narrow::*;
 #[path = "ops/operators.rs"]
 mod operators;
+#[path = "ops/rows.rs"]
+pub(super) mod rows;
 pub(super) use operators::*;
 
 /// The value `instruction` at `pc` defines in its result register.

@@ -138,7 +138,8 @@ impl Vm {
 
     /// The property `key` of `target` that a deletion addresses. A symbol is its own key. A string
     /// is interned, and the cases an ordinary deletion does not address answer at once with
-    /// `Break`: `length` of an array, a typed array's index, and an array's element.
+    /// `Break`: `length` of an array, a typed array's index, and an element of an object's
+    /// indexed store.
     fn delete_key_target(
         &mut self,
         p: &ResidualProgram,
@@ -155,26 +156,34 @@ impl Vm {
         let atom = self.intern_js_atom(&key);
         self.evaluate_deferred_namespace_for_key(p, target, Some(PropertyKey::string(atom)))?;
         self.materialize_watched_lazy_member(p, target, PropertyKey::string(atom))?;
-        if key.host_string() == "length"
+        if let Some(answer) = self.exotic_delete_answer(target, key.host_string()) {
+            return Ok(ControlFlow::Break(answer));
+        }
+        Ok(ControlFlow::Continue(PropertyKey::string(atom)))
+    }
+
+    /// The answer to deleting the string `name` from `target` where an ordinary deletion does not
+    /// address it: `length` of an array, a typed array's index, and an element of an object's
+    /// indexed store.
+    fn exotic_delete_answer(&mut self, target: Value, name: &str) -> Option<Value> {
+        if name == "length"
             && self.heap.array(target).is_some()
             && !self
                 .object_data(target)
                 .is_some_and(Object::is_arguments_object)
         {
-            return Ok(ControlFlow::Break(Value::FALSE));
+            return Some(Value::FALSE);
         }
         if matches!(self.heap.get(target), Some(Cell::TypedArray { .. }))
-            && let Some(answer) = self.typed_array_delete_answer(target, key.host_string())
+            && let Some(answer) = self.typed_array_delete_answer(target, name)
         {
-            return Ok(ControlFlow::Break(answer));
+            return Some(answer);
         }
-        if let Some(index) =
-            super::super::object_static::array_index(key.host_string()).map(|index| index as usize)
-            && self.heap.array(target).is_some()
-        {
-            return Ok(ControlFlow::Break(self.delete_array_index(target, index)));
+        let index = super::super::object_static::array_index(name)?;
+        if self.is_element_store_owner(target) {
+            return Some(self.delete_array_index(target, index as usize));
         }
-        Ok(ControlFlow::Continue(PropertyKey::string(atom)))
+        None
     }
 
     pub(in crate::vm) fn validate_proxy_property_absence(

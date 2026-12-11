@@ -29,7 +29,7 @@ fn function_named(program: &ResidualProgram, name: &str) -> usize {
 
 /// `f`'s loop sites, how many of them retired, and the handlers of its updates, after the program ran
 /// under `mode`.
-fn after_run(mode: JitMode) -> (usize, usize, Vec<*const ()>) {
+fn after_run(mode: JitMode) -> (usize, usize, Vec<RowKind>) {
     let program = Engine::specialize(SOURCE, "update-fusion.js").unwrap();
     let function = function_named(&program, "f");
     let mut vm = quench_runtime::test_support::vm(TestHost::default());
@@ -57,10 +57,10 @@ fn after_run(mode: JitMode) -> (usize, usize, Vec<*const ()>) {
         view.loops.len(),
         view.loops
             .iter()
-            .filter(|site| site.header_handler.get() == RETIRED_HEADER)
+            .filter(|site| site.header_row.get().kind() == RETIRED_HEADER.kind())
             .count(),
         updates
-            .map(|pc| unsafe { (*view.records().add(pc)).handler })
+            .map(|pc| unsafe { record_kind(view.records(), view.records().add(pc)) })
             .collect(),
     )
 }
@@ -88,22 +88,18 @@ fn a_retired_loop_site_fuses_its_update_as_the_interpreter_does() {
 /// as the loader makes it; any other record before a jump fuses nothing.
 #[test]
 fn an_update_fuses_with_the_jump_after_it() {
-    let record = |handler: *const (), a: u16| LaneInstruction {
-        handler,
-        a,
-        b: 0,
-        c: 0,
-        call_link: std::cell::Cell::new(NO_CALL_LINK),
-        operand: LaneOperand { jump: 0 },
-        mode: 0,
-    };
-    let update = record(
-        generated_row!(opc::IncDec, ACC_NONE, FLAG_UNREAD) as Handler as *const (),
-        0,
+    let record = |row: LaneRow, a: u16| RecordDraft::new(row, a, 0, 0, LaneOperand { jump: 0 }, 0);
+    let records = Records::new(
+        Box::new([
+            record(lane_row!(generated_row; opc::IncDec, ACC_NONE, FLAG_UNREAD), 0),
+            record(jump_row::<{ opc::Jump }>(true), 0),
+        ]),
+        false,
     );
-    let jump = record(jump_row::<{ opc::Jump }>(true) as *const (), 0);
-    let fused =
-        update_fusion(&update, &jump, None).map(|(handler, mode)| (handler as *const (), mode));
+    let base = records.base();
+    // SAFETY: `base` and the record after it are the two records of the view `records`.
+    let (update, jump) = unsafe { (&*base, &*base.add(1)) };
+    let fused = update_fusion(base, update, jump, None).map(|(row, mode)| (row.kind(), mode));
     assert_eq!(
         fused,
         Some((
@@ -111,12 +107,13 @@ fn an_update_fuses_with_the_jump_after_it() {
                 { opc::IncDec },
                 { opc::Jump },
                 { quench_runtime::staged::FUSED_PLAIN },
-            >(true) as *const (),
+            >(true)
+            .kind(),
             quench_runtime::staged::MODE_BACKWARD
         ))
     );
     assert!(
-        update_fusion(&jump, &jump, None).is_none(),
+        update_fusion(base, jump, jump, None).is_none(),
         "only an `IncDec` fuses with the jump after it"
     );
 }

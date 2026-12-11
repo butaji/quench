@@ -14,7 +14,7 @@ fn third_method_receiver_promotes_site_to_megamorphic() {
                 atom: 0,
                 proto: quench_runtime::Value::NULL,
                 callee: quench_runtime::Value::NULL,
-                guard: super::super::EMPTY_METHOD_GUARD,
+                fact: super::super::EMPTY_METHOD_FACT,
                 target: Some(CallTarget::User(
                     super::super::program_store::ProgramId::MAIN,
                     shape,

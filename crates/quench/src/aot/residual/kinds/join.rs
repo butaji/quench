@@ -20,7 +20,7 @@ pub(super) fn integers(left: &Val, right: &Val, widen: Widen) -> Val {
 }
 
 /// How a join meets two ranges: widened (`widened`) or their hull (`IntRange::join`).
-pub(super) type Widen = fn(IntRange, IntRange) -> IntRange;
+pub(in crate::aot::residual) type Widen = fn(IntRange, IntRange) -> IntRange;
 
 /// The join of `a`, what a point held, and `b`, what reaches it now: `a` where it holds `b`, else their hull with each
 /// bound that grew moved out to the nearest program constant past it, or else to an end of a two's complement width of
