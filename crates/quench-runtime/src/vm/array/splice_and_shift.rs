@@ -299,7 +299,7 @@ impl Vm {
         let start = args
             .first()
             .copied()
-            .map(|value| self.to_relative_index(p, value, length))
+            .map(|value| self.coerce_relative_index(p, value, length))
             .transpose()?
             .unwrap_or(0);
         let available = length - start;

@@ -149,7 +149,7 @@ impl FunctionCompiler<'_, '_> {
         // never occupy a slot of it. A primitive literal has no evaluation effect and loads
         // into its slot as a constant.
         let expressions = self.argument_expressions(values);
-        let base = self.next_reg;
+        let base = self.regs.next_reg;
         let targets: Vec<_> = (0..expressions.len()).map(|_| self.reg()).collect();
         let count = targets.len() as u16;
         for (index, (expression, target)) in expressions.into_iter().zip(targets).enumerate() {
@@ -172,7 +172,7 @@ impl FunctionCompiler<'_, '_> {
             }
         }
         // The arguments' temporaries are dead once their values sit in the window.
-        self.next_reg = base + count;
+        self.regs.next_reg = base + count;
         (base, count)
     }
 

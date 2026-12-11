@@ -24,13 +24,13 @@ fn rows_read_every_flat_form_through_the_record() {
     let mut heap = Heap::new();
     let long = "k".repeat(SHORT_ASCII_CAPACITY + 5);
     let forms = [
-        (heap.alloc_string(JsString::from_str("")), Vec::<u16>::new()),
+        (heap.alloc_string(JsString::from_text("")), Vec::<u16>::new()),
         (
-            heap.alloc_string(JsString::from_str("hello")),
+            heap.alloc_string(JsString::from_text("hello")),
             "hello".encode_utf16().collect(),
         ),
         (
-            heap.alloc_string(JsString::from_str(&long)),
+            heap.alloc_string(JsString::from_text(&long)),
             long.encode_utf16().collect(),
         ),
     ];
@@ -58,7 +58,7 @@ fn rows_read_every_flat_form_through_the_record() {
 #[test]
 fn a_slice_a_non_string_and_a_missing_base_leave() {
     let mut heap = Heap::new();
-    let long = JsString::from_str(&"s".repeat(SHORT_ASCII_CAPACITY * 3));
+    let long = JsString::from_text(&"s".repeat(SHORT_ASCII_CAPACITY * 3));
     let slice = heap.alloc_string(long.substring(1..40));
     assert!(
         read(&heap, slice, Value::integer(0)).is_none(),

@@ -145,7 +145,7 @@ impl Vm {
         native: Native,
         text: String,
     ) -> JsError {
-        let message = self.heap.alloc_string(JsString::from_str(&text));
+        let message = self.heap.alloc_string(JsString::from_text(&text));
         let object = self
             .construct_error_native(program, native, &[message])
             .unwrap_or(Value::UNDEFINED);

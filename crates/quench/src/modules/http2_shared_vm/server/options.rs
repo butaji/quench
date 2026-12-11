@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::modules::http2_shared_vm::{
-    assert_is_object, faults::Fault, frame, settings::MAX_ADDITIONAL_SETTINGS, spread, throw,
-    validate_boolean, validate_integer, MAX_INT,
+    MAX_INT, assert_is_object, faults::Fault, frame, settings::MAX_ADDITIONAL_SETTINGS, spread,
+    throw, validate_boolean, validate_integer,
 };
 use crate::modules::js::is_nullish;
 use crate::modules::stream_shared_vm::put_bool;

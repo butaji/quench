@@ -33,6 +33,7 @@ fn next_delivery(
     loop {
         let completion = shared
             .borrow()
+            .modules
             .dns_channels
             .completions
             .lock()
@@ -41,6 +42,7 @@ fn next_delivery(
         // A cancelled query's late result finds its request already completed.
         if let Some(pending) = shared
             .borrow_mut()
+            .modules
             .dns_channels
             .pending
             .remove(&completion.request)

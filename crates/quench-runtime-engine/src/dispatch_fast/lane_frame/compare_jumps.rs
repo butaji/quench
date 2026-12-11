@@ -96,9 +96,7 @@ pub(super) fn proven_compare_of<const BACKWARD: bool>(
         Some(Register) if proven(right) => (0, 0),
         Some(Constant) => {
             let constant = constants.get(usize::from(right.payload()))?;
-            if constant.as_int().is_none() {
-                return None;
-            }
+            constant.as_int()?;
             (1, constant.to_bits())
         }
         _ => return None,

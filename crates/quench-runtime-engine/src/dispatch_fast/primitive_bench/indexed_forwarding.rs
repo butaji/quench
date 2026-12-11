@@ -190,7 +190,7 @@ fn sweep_index_pairs(
                 let mut state = initial(first, second, accumulator);
                 state[Slot::FirstIndex as usize] = Value::integer(first_index as i32 - 1);
                 state[Slot::SecondIndex as usize] = Value::integer(second_index as i32 - 1);
-                reached.insert(compare(&proofs, state));
+                reached.insert(compare(proofs, state));
             }
         }
     }
@@ -200,7 +200,7 @@ fn sweep_indexed_slots(
     proofs: &ArrayStorageProofs,
     first: Value,
     second: Value,
-    values: &Vec<Value>,
+    values: &[Value],
     reached: &mut BTreeSet<Stop>,
 ) {
     for slot in [Slot::FirstIndex, Slot::SecondIndex] {
@@ -212,7 +212,7 @@ fn sweep_indexed_slots(
         ] {
             let mut state = initial(first, second, Value::number(0.25));
             state[slot as usize] = index;
-            reached.insert(compare(&proofs, state));
+            reached.insert(compare(proofs, state));
         }
     }
 }
@@ -227,7 +227,7 @@ fn sweep_base_slots(
     for slot in [Slot::FirstBase, Slot::SecondBase] {
         let mut state = initial(first, second, Value::number(0.25));
         state[slot as usize] = object;
-        reached.insert(compare(&proofs, state));
+        reached.insert(compare(proofs, state));
     }
 }
 

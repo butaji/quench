@@ -137,8 +137,11 @@ impl Vm {
             return Some(self.frame_target(site));
         };
         let tier_may_claim = self.js_tier_may_claim(code, site.program, site.function);
-        let shape = self.target_body_shape(code, body, view, tier_may_claim, facts.environment);
-        self.claim_tier_prologue(view, body, &plan, site, shape, facts, tier_may_claim);
+        // SAFETY: the view is the one the program store keeps for this site's target.
+        let shape =
+            unsafe { self.target_body_shape(code, body, view, tier_may_claim, facts.environment) };
+        // SAFETY: as above.
+        unsafe { self.claim_tier_prologue(view, body, &plan, site, shape, facts, tier_may_claim) };
         let target =
             self.body_entry_target(code, body, &plan, site, view, shape, facts, lexical_this)?;
         self.remember_target(target, site.numeric, site.cross);
@@ -247,7 +250,7 @@ impl Vm {
     }
 
     /// The body shape of a view's target, derived once per view (`TargetBody`).
-    fn target_body_shape(
+    unsafe fn target_body_shape(
         &self,
         code: &ResidualProgram,
         body: &quench_runtime::bytecode::Function,
@@ -287,7 +290,7 @@ impl Vm {
 
     /// Claim the view's body for the tier prologue where the tier may run it.
     #[allow(clippy::too_many_arguments)]
-    fn claim_tier_prologue(
+    unsafe fn claim_tier_prologue(
         &self,
         view: *const LaneView,
         body: &quench_runtime::bytecode::Function,

@@ -68,7 +68,7 @@ impl Function {
     /// The caches this function fills on demand, boxed by the first fill.
     #[inline(always)]
     pub fn caches(&self) -> &FunctionCaches {
-        self.caches.get_or_init(|| Box::default())
+        self.caches.get_or_init(Box::default)
     }
 
     /// The derived boolean `flag`, derived by `derive` on its first ask and kept.

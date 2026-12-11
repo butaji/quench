@@ -320,8 +320,7 @@ impl Walk<'_> {
         tables: &Tables<'_, M>,
     ) -> Option<Vec<(usize, Instr)>> {
         let mut rewrites = Vec::new();
-        let mut at = load + 1;
-        for _ in 0..WALK_LIMIT {
+        for at in (load + 1..).take(WALK_LIMIT) {
             if at >= self.function.code.len()
                 || self.touched.contains(at)
                 || self.handled.contains(at)
@@ -343,7 +342,6 @@ impl Walk<'_> {
                     return Some(rewrites);
                 }
             }
-            at += 1;
         }
         None
     }

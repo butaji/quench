@@ -26,6 +26,34 @@ pub enum WasmReferenceKind {
     BottomExternal,
 }
 
+fn reference_kind(heap: wasmparser::HeapType) -> Option<WasmReferenceKind> {
+    Some(match heap {
+        wasmparser::HeapType::FUNC => WasmReferenceKind::Function,
+        wasmparser::HeapType::EXTERN => WasmReferenceKind::External,
+        wasmparser::HeapType::Abstract {
+            shared: false,
+            ty: wasmparser::AbstractHeapType::NoFunc,
+        } => WasmReferenceKind::BottomFunction,
+        wasmparser::HeapType::Abstract {
+            shared: false,
+            ty: wasmparser::AbstractHeapType::NoExtern,
+        } => WasmReferenceKind::BottomExternal,
+        wasmparser::HeapType::Abstract {
+            shared: false,
+            ty:
+                ty @ (wasmparser::AbstractHeapType::Any
+                | wasmparser::AbstractHeapType::Eq
+                | wasmparser::AbstractHeapType::Struct
+                | wasmparser::AbstractHeapType::Array
+                | wasmparser::AbstractHeapType::I31
+                | wasmparser::AbstractHeapType::None
+                | wasmparser::AbstractHeapType::Exn
+                | wasmparser::AbstractHeapType::NoExn),
+        } => WasmReferenceKind::Internal(ty),
+        _ => return None,
+    })
+}
+
 impl WasmType {
     pub const FUNCREF: Self = Self::Reference {
         kind: WasmReferenceKind::Function,
@@ -109,44 +137,17 @@ impl WasmType {
     }
 
     pub fn from_wasm(ty: wasmparser::ValType) -> Option<Self> {
-        match ty {
-            wasmparser::ValType::I32 => Some(Self::I32),
-            wasmparser::ValType::I64 => Some(Self::I64),
-            wasmparser::ValType::F32 => Some(Self::F32),
-            wasmparser::ValType::F64 => Some(Self::F64),
-            wasmparser::ValType::V128 => Some(Self::V128),
-            wasmparser::ValType::Ref(ty) => {
-                let kind = match ty.heap_type() {
-                    wasmparser::HeapType::FUNC => WasmReferenceKind::Function,
-                    wasmparser::HeapType::EXTERN => WasmReferenceKind::External,
-                    wasmparser::HeapType::Abstract {
-                        shared: false,
-                        ty: wasmparser::AbstractHeapType::NoFunc,
-                    } => WasmReferenceKind::BottomFunction,
-                    wasmparser::HeapType::Abstract {
-                        shared: false,
-                        ty: wasmparser::AbstractHeapType::NoExtern,
-                    } => WasmReferenceKind::BottomExternal,
-                    wasmparser::HeapType::Abstract {
-                        shared: false,
-                        ty:
-                            ty @ (wasmparser::AbstractHeapType::Any
-                            | wasmparser::AbstractHeapType::Eq
-                            | wasmparser::AbstractHeapType::Struct
-                            | wasmparser::AbstractHeapType::Array
-                            | wasmparser::AbstractHeapType::I31
-                            | wasmparser::AbstractHeapType::None
-                            | wasmparser::AbstractHeapType::Exn
-                            | wasmparser::AbstractHeapType::NoExn),
-                    } => WasmReferenceKind::Internal(ty),
-                    _ => return None,
-                };
-                Some(Self::Reference {
-                    kind,
-                    nullable: ty.is_nullable(),
-                })
-            }
-        }
+        Some(match ty {
+            wasmparser::ValType::I32 => Self::I32,
+            wasmparser::ValType::I64 => Self::I64,
+            wasmparser::ValType::F32 => Self::F32,
+            wasmparser::ValType::F64 => Self::F64,
+            wasmparser::ValType::V128 => Self::V128,
+            wasmparser::ValType::Ref(ty) => Self::Reference {
+                kind: reference_kind(ty.heap_type())?,
+                nullable: ty.is_nullable(),
+            },
+        })
     }
 
     pub(crate) fn default_value(self) -> Option<WasmValue> {

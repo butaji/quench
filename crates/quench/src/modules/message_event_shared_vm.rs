@@ -3,7 +3,7 @@
 //! dictionary; one table describes every interface's fields and their Web IDL types.
 
 use crate::modules::host_members::{captured, current, function, members};
-use crate::modules::js::{arg, get, is_nullish, is_undefined, node_state, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, node_state, put};
 use crate::modules::webstreams_shared_vm::{self as web, record};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
@@ -108,13 +108,20 @@ impl Event {
 
 /// The classes table by interface name, built once over `Event`.
 fn classes(c: &mut Context<'_>) -> Outcome {
-    if let Some(table) = node_state(c).borrow().builtin_cache.get(CLASSES).copied() {
+    if let Some(table) = node_state(c)
+        .borrow()
+        .apis
+        .builtin_cache
+        .get(CLASSES)
+        .copied()
+    {
         return Ok(table);
     }
     let table = c.with_startup_intrinsics(build)?;
     let retained = c.retain(table)?;
     node_state(c)
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(CLASSES.to_owned(), retained);
     Ok(table)
@@ -260,10 +267,11 @@ fn convert_string(c: &mut Context<'_>, undefined: bool, value: RootId) -> Outcom
 /// type's range, zero when undefined.
 fn convert_integer(c: &mut Context<'_>, kind: Kind, undefined: bool, value: RootId) -> Outcome {
     let number = if undefined { 0.0 } else { c.to_number(value)? };
-    let short = number
-        .is_finite()
-        .then(|| number.trunc().rem_euclid(UNSIGNED_SHORT_MODULUS))
-        .unwrap_or(0.0);
+    let short = if number.is_finite() {
+        number.trunc().rem_euclid(UNSIGNED_SHORT_MODULUS)
+    } else {
+        0.0
+    };
     Ok(c.number(if kind == Kind::UnsignedShort {
         short
     } else {

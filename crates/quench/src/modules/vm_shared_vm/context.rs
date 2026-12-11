@@ -5,7 +5,7 @@ use super::args::{
 };
 use super::*;
 use crate::modules::contextify_shared_vm as contextify;
-use crate::modules::js::{arg, get, node_state, Context};
+use crate::modules::js::{Context, arg, get, node_state};
 use crate::modules::util_shared_vm::{
     argument_type_error, argument_value_error, validate_boolean, validate_string,
 };
@@ -97,8 +97,8 @@ fn next_context_name(c: &mut Context<'_>) -> RootId {
     let index = {
         let shared = node_state(c);
         let mut shared = shared.borrow_mut();
-        let index = shared.vm_scripts.next_context_name;
-        shared.vm_scripts.next_context_name += 1;
+        let index = shared.modules.vm_scripts.next_context_name;
+        shared.modules.vm_scripts.next_context_name += 1;
         index
     };
     c.string_rooted(&format!("{CONTEXT_NAME_PREFIX}{index}"))

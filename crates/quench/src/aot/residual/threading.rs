@@ -1,6 +1,6 @@
 //! Jump threading of a body before the solve (`bodies::body_of`): a truthiness jump whose edge already decides the
 //! test it lands on goes where that test would, so the analysis sees each path's own facts rather than their join.
-use super::bodies::{landed, ProgramPc};
+use super::bodies::{ProgramPc, landed};
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{Traits, WideInstruction};
 use quench_runtime::staged::Operation;
@@ -28,9 +28,17 @@ pub(super) fn threaded(
 fn local_read(instruction: WideInstruction) -> Option<(bool, u16, u16)> {
     let traits = instruction.op().traits();
     if traits.has(Traits::CAPTURE_LOAD) {
-        Some((false, instruction.capture_depth(), instruction.capture_slot()))
+        Some((
+            false,
+            instruction.capture_depth(),
+            instruction.capture_slot(),
+        ))
     } else if traits.has(Traits::FRAME_LOCAL_LOAD) {
-        Some((true, 0, quench_runtime::staged::window_slot(instruction.imm())))
+        Some((
+            true,
+            0,
+            quench_runtime::staged::window_slot(instruction.imm()),
+        ))
     } else {
         None
     }
@@ -59,7 +67,11 @@ fn decided_tests(code: &mut [WideInstruction]) {
         let target = jump.jump_target() as usize;
         match code.get(target).copied() {
             Some(test) if tests(test) && test.register_a() == jump.register_a() => {
-                let decided = if truthy(jump) == truthy(test) { test.jump_target() } else { target as u32 + 1 };
+                let decided = if truthy(jump) == truthy(test) {
+                    test.jump_target()
+                } else {
+                    target as u32 + 1
+                };
                 code[pc] = to(jump, decided);
             }
             _ => {}
@@ -76,18 +88,29 @@ fn reread_copies(
 ) -> (Vec<WideInstruction>, Vec<ProgramPc>) {
     for pc in 1..code.len() {
         let (jump, before) = (code[pc], code[pc - 1]);
-        if !tests(jump) || landed.contains(pc) || local_read(before).is_none() || before.result_register() != jump.register_a()
+        if !tests(jump)
+            || landed.contains(pc)
+            || local_read(before).is_none()
+            || before.result_register() != jump.register_a()
         {
             continue;
         }
         let target = jump.jump_target() as usize;
-        let (Some(load), Some(test)) = (code.get(target).copied(), code.get(target + 1).copied()) else {
+        let (Some(load), Some(test)) = (code.get(target).copied(), code.get(target + 1).copied())
+        else {
             continue;
         };
-        if local_read(load) != local_read(before) || !tests(test) || test.register_a() != load.result_register() {
+        if local_read(load) != local_read(before)
+            || !tests(test)
+            || test.register_a() != load.result_register()
+        {
             continue;
         }
-        let decided = if truthy(jump) == truthy(test) { test.jump_target() } else { target as u32 + RETEST };
+        let decided = if truthy(jump) == truthy(test) {
+            test.jump_target()
+        } else {
+            target as u32 + RETEST
+        };
         code[pc] = to(jump, code.len() as u32);
         code.extend([load, Operation::<u64, ()>::encode_jump(decided)]);
         sites.extend([sites[target], sites[target]]);

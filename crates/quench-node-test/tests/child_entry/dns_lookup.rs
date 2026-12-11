@@ -2,9 +2,8 @@
 
 use super::*;
 
-#[test]
-fn net_lookup_callbacks_preserve_original_errors_order_metadata_and_preconnect_bytes() {
-    const SOURCE: &str = r#"
+const NET_LOOKUP_CALLBACKS_PRESERVE_ORIGINAL_ERRORS_ORDER_METADATA_AND_PRECONNECT_BYTES_SOURCE:
+    &str = r#"
 const net=require('net'),assert=require('assert'),cp=require('child_process'),result=[];
 (async()=>{
 for(const family of [undefined,4,6])for(const kind of ['original','ip','family'])await new Promise((resolve,reject)=>{
@@ -39,25 +38,17 @@ const child=cp.spawnSync(process.execPath,['-e',source],{encoding:'utf8',timeout
 console.log(JSON.stringify(result));
 })().catch(error=>{console.error(error);process.exitCode=1});
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(20)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+
+#[test]
+fn net_lookup_callbacks_preserve_original_errors_order_metadata_and_preconnect_bytes() {
+    const SOURCE: &str =
+        NET_LOOKUP_CALLBACKS_PRESERVE_ORIGINAL_ERRORS_ORDER_METADATA_AND_PRECONNECT_BYTES_SOURCE;
+    compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(20),
+    );
 }
 
 #[test]

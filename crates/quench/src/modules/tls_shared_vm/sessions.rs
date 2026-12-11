@@ -37,6 +37,7 @@ pub(crate) fn register(
     let identity = context.host_weak_root(socket)?;
     node_state(context)
         .borrow_mut()
+        .modules
         .tls_contexts
         .sessions
         .entries
@@ -64,6 +65,7 @@ pub(crate) fn find_owner(
 ) -> Result<Option<usize>, RootedError> {
     let identities = node_state(context)
         .borrow()
+        .modules
         .tls_contexts
         .sessions
         .entries
@@ -80,6 +82,7 @@ pub(crate) fn set_purpose(
     let index = owner(context, socket)?;
     node_state(context)
         .borrow_mut()
+        .modules
         .tls_contexts
         .sessions
         .entries[index]
@@ -90,6 +93,7 @@ pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
     let dead = shared
         .borrow()
+        .modules
         .tls_contexts
         .sessions
         .entries
@@ -102,6 +106,7 @@ pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
     for index in dead.into_iter().rev() {
         let entry = shared
             .borrow_mut()
+            .modules
             .tls_contexts
             .sessions
             .entries
@@ -111,7 +116,7 @@ pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
 }
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let entries = std::mem::take(&mut shared.borrow_mut().tls_contexts.sessions.entries);
+    let entries = std::mem::take(&mut shared.borrow_mut().modules.tls_contexts.sessions.entries);
     for entry in entries {
         runtime.release_host_weak_root(entry.identity);
     }

@@ -220,10 +220,9 @@ fn repatch_leaves_in_mode(changes: i32) -> Vec<(u64, u64)> {
 
 /// The program whose `sum` is repatched in place.
 fn repatch_program() -> quench_runtime::ResidualProgram {
-    let program = Engine::compile(quench_runtime::ExecutionRequest::script(
+    Engine::compile(quench_runtime::ExecutionRequest::script(
         REPATCH_SOURCE,
         "bjit-repatch.js",
     ))
-    .unwrap();
-    program
+    .unwrap()
 }

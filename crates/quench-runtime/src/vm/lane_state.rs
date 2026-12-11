@@ -10,7 +10,7 @@ pub struct LaneState {
     /// Empty lane stacks a nested run returned, which the next one starts over
     /// (`Vm::nested_lane_run`): a fresh stack reserves its whole value and activation room and
     /// starts with no call target resolved.
-    pub spare_stacks: Vec<Box<crate::vm::engine_types::LaneStack>>,
+    pub spare_stacks: Vec<crate::vm::pinned::Pinned<crate::vm::engine_types::LaneStack>>,
     /// Whether any compiled tier may run under this execution mode and memory policy, decided at
     /// the first lane run after either changes (`Vm::lane_tiers_run`): none until then.
     pub tiers_run: Option<bool>,

@@ -174,7 +174,7 @@ pub(crate) fn stitch(plan: &NativePlan) -> Option<Stitched> {
         pc_offsets: (0..count).map(|pc| at(1 + pc)).collect(),
         resume_offsets: resume_offsets(&rows, &offsets, count),
         leaves: [
-            accept_row(plan).map_or(at(rows.fail), at),
+            accept_row(plan).map_or_else(|| at(rows.fail), at),
             at(rows.fail),
             at(rows.overflow),
         ],

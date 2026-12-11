@@ -97,11 +97,11 @@ impl JsString {
     }
 
     pub(crate) fn push_js_string(&mut self, text: &Self) {
-        if self.len() == 0 {
+        if self.is_empty() {
             *self = text.clone();
             return;
         }
-        if text.len() == 0 {
+        if text.is_empty() {
             return;
         }
         if self.append_in_place(text) {
@@ -243,7 +243,7 @@ impl JsString {
 
     pub(crate) fn repeat(&self, count: usize) -> Self {
         let mut count = count;
-        let mut result = Self::from_str("");
+        let mut result = Self::from_text("");
         let mut power = self.clone();
         while count > 0 {
             if count & 1 != 0 {

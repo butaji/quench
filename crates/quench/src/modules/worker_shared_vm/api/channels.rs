@@ -193,6 +193,7 @@ pub(crate) fn port_has_ref(
     let id = receiver_port(c, receiver)?;
     let referenced = state(c)
         .borrow()
+        .modules
         .messaging
         .ports
         .get(&id)

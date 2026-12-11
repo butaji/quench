@@ -50,15 +50,26 @@ pub(super) unsafe extern "C" fn quench_string_unit(string: *const u8, index: i32
 ///
 /// # Safety
 /// As `text`.
-pub(super) unsafe extern "C" fn quench_text_substring(string: *const u8, start: i32, end: i32) -> bool {
+pub(super) unsafe extern "C" fn quench_text_substring(
+    string: *const u8,
+    start: i32,
+    end: i32,
+) -> bool {
     // SAFETY: the caller's contract.
     let (word, text) = unsafe { text(string) };
     let cut = |length: usize| {
-        quench_runtime::staged::string_cut(Native::StringSubstring, length as i64, start.into(), end.into())
+        quench_runtime::staged::string_cut(
+            Native::StringSubstring,
+            length as i64,
+            start.into(),
+            end.into(),
+        )
     };
     let piece = match word & STRING_NON_ASCII {
         0 => &text[cut(text.len())],
-        _ => match super::wide_text::Cursor::new(text).slice(cut(super::wide_text::unit_count(text))) {
+        _ => match super::wide_text::Cursor::new(text)
+            .slice(cut(super::wide_text::unit_count(text)))
+        {
             Some(piece) => piece,
             None => return false,
         },

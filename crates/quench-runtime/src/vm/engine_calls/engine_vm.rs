@@ -47,11 +47,11 @@ pub trait EngineVm {
     fn may_run_in_lane(&self, program: ProgramId, code: &ResidualProgram) -> bool;
     fn entry_lane_view(&self, program: ProgramId, function: u32) -> *const LaneView;
     fn hot_loop_lane_view(&self, program: ProgramId, function: u32) -> *const LaneView;
-    fn runs_call_in_lane(view: *const LaneView) -> bool;
+    unsafe fn runs_call_in_lane(view: *const LaneView) -> bool;
     fn tier_may_run(&self, tiers: &[crate::jit_mode::Tier]) -> bool;
     fn view_any_in_lane(&self, program: ProgramId, function: u32) -> Option<*const LaneView>;
-    fn runs_in_lane(view: *const LaneView, pc: usize) -> bool;
-    fn run_fast_lane(
+    unsafe fn runs_in_lane(view: *const LaneView, pc: usize) -> bool;
+    unsafe fn run_fast_lane(
         &mut self,
         code: &ResidualProgram,
         program: ProgramId,

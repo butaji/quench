@@ -146,7 +146,7 @@ impl Vm {
             args.first().copied().unwrap_or(Value::UNDEFINED),
             args.get(1).copied().unwrap_or(Value::UNDEFINED),
         ];
-        let separator = JsString::from_str(",");
+        let separator = JsString::from_text(",");
         let mut result = super::wtf16::JsStringBuilder::default();
         for index in 0..length {
             if index != 0 {

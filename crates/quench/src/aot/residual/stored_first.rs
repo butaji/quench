@@ -2,7 +2,7 @@
 //! through constant loads, copies and jumps on a value's truthiness (`x ? x : 0`), up to the first instruction of any
 //! other kind. Until then nothing reads `this`, calls or allocates, so neither a read nor a collection sees those words
 //! of the object a construction just made, which its allocation need not zero (`heap_emit`'s construction).
-use quench_runtime::bytecode::{for_each_instruction_successor, Traits, WideInstruction};
+use quench_runtime::bytecode::{Traits, WideInstruction, for_each_instruction_successor};
 use quench_runtime::staged::meaning_residual::{
     is_jump_opcode, is_load_const_opcode, is_move_opcode, is_return_opcode,
 };
@@ -63,7 +63,10 @@ pub(super) fn entry(code: &[WideInstruction]) -> Entry {
             }
         }
         for_each_instruction_successor(pc, code[pc], |target| {
-            if entered.get_mut(target).is_some_and(|entry| narrowed(entry, &stored)) {
+            if entered
+                .get_mut(target)
+                .is_some_and(|entry| narrowed(entry, &stored))
+            {
                 work.push(target);
             }
         });

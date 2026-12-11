@@ -9,8 +9,8 @@ use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{
     FieldBase, FieldLookup, ImmediateLayout, ResidualProgram, Traits, WideInstruction,
 };
-use quench_runtime::staged::meaning;
 use quench_runtime::staged::Operation;
+use quench_runtime::staged::meaning;
 use quench_runtime::vm::tier_policy;
 
 /// The longest callee inlined, in bytecodes: the accessors and predicates whose call costs more than their work.
@@ -140,17 +140,22 @@ fn unfolds(code: &[WideInstruction]) -> bool {
 /// `code`, a callee's body of `registers` registers, with each plain local access a move from or to the register past
 /// them its slot names, and the registers it then needs: a plain local is a slot of the callee's frame alone, so its
 /// unfolding holds it in a register of its own. Every other instruction is as it is.
-pub(super) fn registered_locals(code: &[WideInstruction], registers: u16) -> Option<(Vec<WideInstruction>, u16)> {
+pub(super) fn registered_locals(
+    code: &[WideInstruction],
+    registers: u16,
+) -> Option<(Vec<WideInstruction>, u16)> {
     let mut top = registers;
     let code = code
         .iter()
-        .map(|instruction| match instruction.op().traits().has(Traits::ACCESSES_LOCAL_SLOT) {
-            false => Some(*instruction),
-            true => local_move(*instruction, registers).map(|(moved, slot)| {
-                top = top.max(registers + slot + 1);
-                moved
-            }),
-        })
+        .map(
+            |instruction| match instruction.op().traits().has(Traits::ACCESSES_LOCAL_SLOT) {
+                false => Some(*instruction),
+                true => local_move(*instruction, registers).map(|(moved, slot)| {
+                    top = top.max(registers + slot + 1);
+                    moved
+                }),
+            },
+        )
         .collect::<Option<Vec<_>>>()?;
     Some((code, top))
 }
@@ -162,12 +167,15 @@ fn local_move(instruction: WideInstruction, registers: u16) -> Option<(WideInstr
         return None;
     }
     match Operation::<u64, ()>::decode_local(instruction)? {
-        Operation::LoadLocalPlain { destination, slot } => {
-            Some((meaning::move_instruction(destination, registers + slot), slot))
-        }
-        Operation::StoreLocalPlain { source, slot, result: None } => {
-            Some((meaning::move_instruction(registers + slot, source), slot))
-        }
+        Operation::LoadLocalPlain { destination, slot } => Some((
+            meaning::move_instruction(destination, registers + slot),
+            slot,
+        )),
+        Operation::StoreLocalPlain {
+            source,
+            slot,
+            result: None,
+        } => Some((meaning::move_instruction(registers + slot, source), slot)),
         _ => None,
     }
 }

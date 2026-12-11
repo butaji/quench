@@ -348,6 +348,13 @@ fn write_scalar_value(output: &mut String, instruction: WideInstruction) -> fmt:
         ),
         ImmediateRole::BooleanFlag => write!(output, " flag={:?}", instruction.boolean_flag()),
         ImmediateRole::ArrayIndex => write!(output, " index={}", instruction.array_index()),
+        _ => write_operator_scalar_value(output, instruction),
+    }
+}
+
+/// The operator and target immediates of `write_scalar_value`, falling back to the Wasm names.
+fn write_operator_scalar_value(output: &mut String, instruction: WideInstruction) -> fmt::Result {
+    match instruction.op().immediate_role() {
         ImmediateRole::BinaryOperator
         | ImmediateRole::AdditionOperator
         | ImmediateRole::MultiplicationOperator => {

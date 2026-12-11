@@ -33,7 +33,7 @@ pub(crate) fn lookup<'a>(
 /// leave int32 (`IntRange::fits_int32`), which is where the operation overflows.
 fn arithmetic(operation: NumberArithmetic, left: IntRange, right: IntRange) -> Option<IntRange> {
     match operation {
-        NumberArithmetic::Add => left.add(right),
+        NumberArithmetic::Add => left.checked_add(right),
         NumberArithmetic::Subtract => left.subtract(right),
         NumberArithmetic::Multiply => left.multiply(right),
         _ => None,
@@ -93,7 +93,7 @@ fn stepped(lookup: Lookup<'_>, instruction: WideInstruction) -> Option<IntRange>
     if instruction.boolean_flag()? {
         source.subtract(one)
     } else {
-        source.add(one)
+        source.checked_add(one)
     }
 }
 

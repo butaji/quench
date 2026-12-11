@@ -76,11 +76,7 @@ impl Vm {
             native: NativeState::new(),
             job: JobState::new(),
             call: CallState::new(),
-            execution: ExecutionState::new(
-                interrupt,
-                statics,
-                (host.runs_lane(), host.proper_tail_calls()),
-            ),
+            execution: ExecutionState::new(interrupt, statics, &host),
             host: Box::new(host),
             builtins: &BuiltinTable::ALL,
             specialized: true,

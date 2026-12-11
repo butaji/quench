@@ -30,8 +30,7 @@ impl<'a> oxc_ast_visit::Visit<'a> for ReleasedInside<'_> {
             .body
             .as_ref()
             .is_some_and(|body| body.statements.is_empty())
-            && (self.facts.free_names.contains_key(&start)
-                || self.facts.unbounded.contains(&start));
+            && (self.facts.free_names.contains_key(&start) || self.facts.unbounded.contains(start));
         if released {
             self.inside.push((start, function.scope_id.get()));
         } else {

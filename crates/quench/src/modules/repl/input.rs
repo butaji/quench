@@ -4,7 +4,7 @@
 use super::errors::{get_recoverable_cause, is_recoverable, report_error};
 use super::prompt::display_prompt;
 use super::*;
-use crate::modules::js::{call_method, get, is_nullish, node_state, set, Context};
+use crate::modules::js::{Context, call_method, get, is_nullish, node_state, set};
 use quench_runtime::{RootId, RootedError};
 
 /// Node's message for `.`-input that names no command.
@@ -117,8 +117,8 @@ fn resource_name(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(c);
     let number = {
         let mut state = shared.borrow_mut();
-        state.repl_resources += 1;
-        state.repl_resources
+        state.loader.repl_resources += 1;
+        state.loader.repl_resources
     };
     Ok(c.string_rooted(&format!("{RESOURCE_PREFIX}{number}")))
 }

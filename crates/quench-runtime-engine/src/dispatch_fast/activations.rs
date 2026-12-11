@@ -18,7 +18,7 @@ const _: () = {
 };
 
 const _: () = {
-    assert!(KIND_OFFSET % std::mem::size_of::<u64>() == 0);
+    assert!(KIND_OFFSET.is_multiple_of(std::mem::size_of::<u64>()));
 };
 
 #[quench_macros::ext(ActivationOps1)]

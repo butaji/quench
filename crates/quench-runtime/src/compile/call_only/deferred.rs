@@ -4,7 +4,7 @@
 //! compiles anyway finds them here, from its own text, once for the functions inside it, and
 //! a first-call chunk finds them in its own analysis. Most such functions never compile at
 //! load (octane-code-load: 36 of 2,091).
-use crate::compile::{Compiler, lazy_bodies, replay};
+use crate::compile::{Compiler, StartSet, lazy_bodies, replay};
 use oxc_ast::ast::{Expression, Function, Program, Statement};
 
 /// Whether the load compiles `program`, a lazily parsed function alone, whatever stubs
@@ -117,6 +117,19 @@ fn insert_span(spans: &mut Vec<(u32, u32)>, start: u32, end: u32) {
     spans.splice(at..at + held, [(start, end)]);
 }
 
+/// Whether a lazily parsed body parsed without error and within the stack limits.
+fn parse_is_clean(parsed: &oxc_parser::ParserReturn<'_>) -> bool {
+    !parsed.stack_exhausted
+        && parsed.diagnostics.is_empty()
+        && crate::compile::stack::validate(&parsed.program).is_ok()
+}
+
+/// The prototype-unobservable function starts of a lazily parsed body, in its own coordinates.
+fn deferred_prototype_facts(program: &Program<'_>) -> StartSet {
+    let built = oxc_semantic::SemanticBuilder::new().build(program);
+    super::prototype_unobservable_functions(&built.semantic, program, &Default::default())
+}
+
 #[cfg(test)]
 mod span_tests {
     use super::{insert_span, normalize_spans, spans_contain};
@@ -134,17 +147,4 @@ mod span_tests {
         assert_eq!(spans, vec![(0, 100), (120, 170), (200, 300)]);
         assert!(spans_contain(&spans, 151, 159));
     }
-}
-
-/// Whether a lazily parsed body parsed without error and within the stack limits.
-fn parse_is_clean(parsed: &oxc_parser::ParserReturn<'_>) -> bool {
-    !parsed.stack_exhausted
-        && parsed.diagnostics.is_empty()
-        && crate::compile::stack::validate(&parsed.program).is_ok()
-}
-
-/// The prototype-unobservable function starts of a lazily parsed body, in its own coordinates.
-fn deferred_prototype_facts(program: &Program<'_>) -> rustc_hash::FxHashSet<u32> {
-    let built = oxc_semantic::SemanticBuilder::new().build(program);
-    super::prototype_unobservable_functions(&built.semantic, program, &Default::default())
 }

@@ -1,13 +1,13 @@
 //! A lazily parsed function's text parsed again alone, where the function compiles.
 use super::{parse, stand_in};
 use crate::compile::Compiler;
+use crate::compile::StartSet;
 use crate::compile::first_call::{FreeNameCheck, FreeNames, alone_function};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     ArrowFunctionBody, ArrowFunctionExpression, Expression, Function, Program, Statement,
 };
 use oxc_span::SourceType;
-use rustc_hash::FxHashSet;
 
 /// A function's text parsed again alone, with every position an offset into the program's
 /// text.
@@ -70,7 +70,7 @@ pub(in crate::compile) enum Nesting<'s> {
     Parse(&'s mut FreeNames, bool),
     /// Those of the given starts, in the program's text, the load released: a replay's,
     /// which compiles as the load did whatever the parser's choices.
-    Recorded(&'s FxHashSet<u32>),
+    Recorded(&'s StartSet),
 }
 
 /// A first-call chunk's `text`, a function's source with its function at `offset`, parsed with the
@@ -115,7 +115,7 @@ fn stand_in_recorded<'a>(
     len: usize,
 ) {
     let own = Reparsed::own_body_start(program);
-    let inside: FxHashSet<u32> = starts
+    let inside: StartSet = starts
         .map(|start| start.wrapping_sub(delta))
         .filter(|start| *start > offset && (*start as usize) < len && Some(*start) != own)
         .collect();
@@ -136,9 +136,12 @@ pub(in crate::compile) fn reparse<'a>(
 ) -> Result<Reparsed<'a>, ReparseFailure> {
     // The bodies inside whose free names and ends a parse before found are skipped unread: a
     // body nested deep is otherwise read again by each function around it that compiles.
-    let mut known = rustc_hash::FxHashMap::default();
+    let mut known = Vec::new();
     let (names, recorded) = nesting_parts(nesting, text, offset, delta, &mut known);
-    let skip = |start: u32| known.get(&start).copied();
+    let skip = |start: u32| {
+        let index = known.binary_search_by_key(&start, |(key, _)| *key).ok()?;
+        Some(known[index].1)
+    };
     let lazy_from = names.is_some().then_some(offset + 1);
     let skipping = (!known.is_empty()).then_some(&skip);
     let (mut parsed, declared) = parse_hooked(
@@ -233,8 +236,8 @@ fn nesting_parts<'s>(
     text: &str,
     offset: u32,
     delta: u32,
-    known: &mut rustc_hash::FxHashMap<u32, u32>,
-) -> (Option<FreeNameCheck<'s>>, Option<&'s FxHashSet<u32>>) {
+    known: &mut Vec<(u32, u32)>,
+) -> (Option<FreeNameCheck<'s>>, Option<&'s StartSet>) {
     match nesting {
         Nesting::Parse(found, direct) => {
             extend_known(known, found, text, offset, delta);
@@ -279,25 +282,19 @@ fn parse_reparsed<'a>(
 fn stand_in_if_recorded<'a>(
     allocator: &'a Allocator,
     program: &mut Program<'a>,
-    recorded: Option<&FxHashSet<u32>>,
+    recorded: Option<&StartSet>,
     (offset, delta): (u32, u32),
     len: usize,
 ) {
     if let Some(starts) = recorded {
-        stand_in_recorded(
-            allocator,
-            program,
-            starts.iter().copied(),
-            (offset, delta),
-            len,
-        );
+        stand_in_recorded(allocator, program, starts.iter(), (offset, delta), len);
     }
 }
 
 /// The bodies of `found` that lie in `text` (a function at `offset`, `delta` past its place in the
 /// program), keyed by their starts in `text`, with their ends.
 fn extend_known(
-    known: &mut rustc_hash::FxHashMap<u32, u32>,
+    known: &mut Vec<(u32, u32)>,
     found: &FreeNames,
     text: &str,
     offset: u32,

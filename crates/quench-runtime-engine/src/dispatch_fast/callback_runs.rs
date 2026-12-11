@@ -16,7 +16,7 @@ impl Vm {
         }
         let site = self.lane.native?;
         let cx: *mut LaneContext = site.cx.cast();
-        if !self.prepared_site_admitted(site, cx) {
+        if !unsafe { self.prepared_site_admitted(site, cx) } {
             return None;
         }
         let stack = quench_runtime::stack::StackGuard::enter().ok()?;
@@ -78,7 +78,8 @@ impl Vm {
         self.refresh_prepared_target(prepared)?;
         Self::refresh_prepared_shape(prepared, args.len());
         let registers = self.active.registers;
-        let start = Self::enter_prepared_callback(prepared, cx, args)?;
+        // SAFETY: as `prepare_lane_callback`'s site: the context lives while its native runs.
+        let start = unsafe { Self::enter_prepared_callback(prepared, cx, args) }?;
         let exit = dispatch_in_lane(cx, start);
         let outcome = match self.lane.completion.take_native_returned() {
             Some(value) => {
@@ -88,7 +89,8 @@ impl Vm {
                 );
                 Ok(value)
             }
-            None => self.finish_prepared_callback(prepared, site, program, exit),
+            // SAFETY: the prepared callback's context lives while its native runs.
+            None => unsafe { self.finish_prepared_callback(prepared, site, program, exit) },
         };
         self.active.registers = registers;
         if self.active.program != program {
@@ -99,7 +101,11 @@ impl Vm {
 
     /// Whether a native's lane site still admits a prepared loop: the frame depth it saw, its context being the
     /// lane's, no activation or scope of the lane open, and the context's program admitted by the lane.
-    fn prepared_site_admitted(&self, site: LaneNativeCall, cx: *mut LaneContext) -> bool {
+    ///
+    /// # Safety
+    ///
+    /// The site's context lives while its native runs.
+    unsafe fn prepared_site_admitted(&self, site: LaneNativeCall, cx: *mut LaneContext) -> bool {
         site.frames == self.frames.len()
             && context_in_lane() == cx
             && self.lane_stack.activation_count() == 0
@@ -111,7 +117,7 @@ impl Vm {
     /// Points the lane's pending and executing state at a prepared callback's run and starts its activation.
     /// Named past the call until the loop ends (`finish_lane_callback`) or an exit restores
     /// the caller's: between calls no run of this lane reads them, and a nested one restores them.
-    fn enter_prepared_callback(
+    unsafe fn enter_prepared_callback(
         prepared: &mut PreparedLaneCallback,
         cx: *mut LaneContext,
         args: &[Value],
@@ -196,7 +202,7 @@ impl Vm {
 
     /// The outcome of a prepared callback's run that exits without its return: its activation became a
     /// frame, which the loop runs on from the exit and completes.
-    fn finish_prepared_callback(
+    unsafe fn finish_prepared_callback(
         &mut self,
         prepared: &mut PreparedLaneCallback,
         site: LaneNativeCall,
@@ -205,8 +211,9 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let cx = prepared.cx;
         // SAFETY: handlers only return records of the active view.
-        let pc = unsafe { record_pc(cx, exit) } as usize;
-        self.materialize_lane_exit(cx);
+        let pc = unsafe { record_pc(cx, exit) };
+        // SAFETY: the lane's context is live until its exit materializes.
+        unsafe { self.materialize_lane_exit(cx) };
         let frame = unsafe { (*cx).frame() };
         debug_assert!(
             frame >= site.frames,

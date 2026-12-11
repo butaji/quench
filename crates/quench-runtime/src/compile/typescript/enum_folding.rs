@@ -25,7 +25,7 @@ pub(super) fn foldable(
         candidates: FxHashMap::default(),
         depth: 0,
         hoisted: BitSet::default(),
-        allowed: FxHashSet::default(),
+        allowed: BitSet::default(),
         dynamic: false,
     };
     uses.visit_program(program);
@@ -63,7 +63,7 @@ struct Uses<'b> {
     /// The nesting depths of the enclosing functions that are declarations (hoisted).
     hoisted: BitSet,
     /// Identifier positions that are the object of a static member read.
-    allowed: FxHashSet<u32>,
+    allowed: BitSet,
     /// A `with` statement or a direct `eval` can reach any binding: nothing folds.
     dynamic: bool,
 }
@@ -194,7 +194,7 @@ impl<'a, 'b> Visit<'a> for Uses<'b> {
         if identifier.name == "eval" {
             self.dynamic = true;
         }
-        let allowed = self.allowed.contains(&identifier.span.start);
+        let allowed = self.allowed.contains(identifier.span.start as usize);
         if let Some(candidate) = self.candidates.get_mut(identifier.name.as_str())
             && !allowed
         {
@@ -206,7 +206,7 @@ impl<'a, 'b> Visit<'a> for Uses<'b> {
         if let Some(identifier) = base_identifier(&member.object)
             && let Some(candidate) = self.candidates.get_mut(identifier.name.as_str())
         {
-            self.allowed.insert(identifier.span.start);
+            self.allowed.insert_growing(identifier.span.start as usize);
             candidate.hoisted_read |= self.hoisted.iter().any(|frame| frame >= candidate.depth);
         }
         walk::walk_static_member_expression(self, member);

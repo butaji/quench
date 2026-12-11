@@ -3,7 +3,10 @@
 //! and the module functions.
 
 use crate::modules::host_members::{accessors, constructor, current, function, members};
-use crate::modules::js::{call_method, get, is_nullish, node_state, set, Context, Outcome};
+use crate::modules::js::{
+    Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, call_method, get, is_nullish, node_state,
+    set,
+};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "surface/alpn.rs"]
@@ -131,10 +134,76 @@ fn inherit(c: &mut Context<'_>, class: RootId, net: RootId, base: &str) -> Resul
     crate::modules::stream_shared_vm::inherit(c, class, base).map(drop)
 }
 
+/// The members each dispatch group answers, one table per domain.
+const CONTEXT_MEMBERS: &[Surface] = &[
+    Surface::NativeSecureContext,
+    Surface::NativeExternal,
+    Surface::SecureContext,
+    Surface::CreateSecureContext,
+    Surface::CreateServer,
+    Surface::Server,
+];
+const SERVER_MEMBERS: &[Surface] = &[
+    Surface::SetSecureContext,
+    Surface::ServerRejection,
+    Surface::ServerSocketKeylog,
+    Surface::KeylogNewListener,
+    Surface::SetTicketKeys,
+    Surface::GetTicketKeys,
+    Surface::AddContext,
+    Surface::HandleTimeout,
+];
+const MODULE_MEMBERS: &[Surface] = &[
+    Surface::GetCiphers,
+    Surface::ConvertAlpnProtocols,
+    Surface::GetCaCertificates,
+    Surface::SetDefaultCaCertificates,
+    Surface::CheckServerIdentity,
+    Surface::GetPeerX509Certificate,
+    Surface::GetX509Certificate,
+];
+const INFO_MEMBERS: &[Surface] = &[
+    Surface::GetProtocol,
+    Surface::GetPeerCertificate,
+    Surface::GetCertificate,
+    Surface::GetCipher,
+    Surface::GetSession,
+    Surface::GetTlsTicket,
+    Surface::IsSessionReused,
+];
+const SOCKET_MEMBERS: &[Surface] = &[
+    Surface::TlsSocket,
+    Surface::Connect,
+    Surface::Start,
+    Surface::TlsError,
+    Surface::EmitTlsError,
+    Surface::ReleaseControl,
+];
+
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+    let surface = current::<Surface>(c)?;
+    if CONTEXT_MEMBERS.contains(&surface) {
+        return context_member(c, this, args, surface);
+    }
+    if SERVER_MEMBERS.contains(&surface) {
+        return server_member(c, this, args, surface);
+    }
+    if MODULE_MEMBERS.contains(&surface) {
+        return module_member(c, this, args, surface);
+    }
+    if INFO_MEMBERS.contains(&surface) {
+        return info_member(c, this, args, surface);
+    }
+    if SOCKET_MEMBERS.contains(&surface) {
+        return socket_member(c, this, args, surface);
+    }
+    connection_member(c, this, args, surface)
+}
+
+/// The context facades and the constructors that build a secure context or a server.
+fn context_member(c: &mut Context<'_>, this: RootId, args: &[RootId], surface: Surface) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
-    let surface = current::<Surface>(c)?;
     match surface {
         Surface::NativeSecureContext => super::contexts::register(c, undefined, &[this]),
         Surface::NativeExternal => {
@@ -145,13 +214,47 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let class = get_api(c, "SecureContext")?;
             let existing = c.is_object_rooted(this)? && c.instance_of_rooted(this, class)?;
             let existing = c.boolean(existing);
-            super::facade::initialize(c, undefined, &[this, existing, at(0), at(1), at(2), at(3)])
+            super::facade::initialize(
+                c,
+                undefined,
+                &[
+                    this,
+                    existing,
+                    at(0),
+                    at(1),
+                    at(THIRD_ARGUMENT),
+                    at(FOURTH_ARGUMENT),
+                ],
+            )
         }
         Surface::CreateSecureContext => super::facade::create(c, undefined, &[at(0)]),
-        Surface::TlsSocket => construct_socket(c, this, args),
-        Surface::Server => construct_server(c, this, args),
         Surface::CreateServer => super::server::create(c, undefined, &[at(0), at(1)]),
-        Surface::Connect => connect(c, args),
+        Surface::Server => construct_server(c, this, args),
+        _ => unreachable!("routed to a context member"),
+    }
+}
+
+/// The server's keylog, ticket, context registry and handshake-timeout members.
+fn server_member(c: &mut Context<'_>, this: RootId, args: &[RootId], surface: Surface) -> Outcome {
+    let undefined = c.undefined();
+    let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
+    match surface {
+        Surface::SetSecureContext => super::server::set_context(c, this, &[at(0)]),
+        Surface::ServerRejection => server_rejection(c, this, args),
+        Surface::ServerSocketKeylog => server_socket_keylog(c, this, args),
+        Surface::KeylogNewListener => keylog_new_listener(c, this, args),
+        Surface::SetTicketKeys | Surface::GetTicketKeys => ticket_keys(c, this, args, surface),
+        Surface::AddContext => add_context(c, this, args),
+        Surface::HandleTimeout => handle_timeout(c, this),
+        _ => unreachable!("routed to a server member"),
+    }
+}
+
+/// The module functions and the certificate projections they share with sockets.
+fn module_member(c: &mut Context<'_>, this: RootId, args: &[RootId], surface: Surface) -> Outcome {
+    let undefined = c.undefined();
+    let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
+    match surface {
         Surface::GetCiphers => super::discovery::ciphers(c, undefined, &[]),
         Surface::ConvertAlpnProtocols => {
             convert_alpn_protocols(c, at(0), at(1))?;
@@ -162,13 +265,6 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Surface::CheckServerIdentity => {
             super::identity::check_server_identity(c, undefined, &[at(0), at(1)])
         }
-        Surface::GetProtocol => info(c, this, "protocol", &[]),
-        Surface::GetPeerCertificate => info(c, this, "peerCertificate", &[at(0)]),
-        Surface::GetCertificate => info(c, this, "certificate", &[]),
-        Surface::GetCipher => info(c, this, "cipher", &[]),
-        Surface::GetSession => info(c, this, "session", &[]),
-        Surface::GetTlsTicket => info(c, this, "ticket", &[]),
-        Surface::IsSessionReused => info(c, this, "sessionReused", &[]),
         Surface::GetPeerX509Certificate => {
             let yes = c.boolean(true);
             let certificate = call_method(c, this, "getPeerCertificate", &[yes])?;
@@ -178,23 +274,58 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let certificate = call_method(c, this, "getCertificate", &[])?;
             x509(c, certificate)
         }
-        Surface::DestroySoon => destroy_soon(c, this),
+        _ => unreachable!("routed to a module member"),
+    }
+}
+
+/// The session queries a TLSSocket answers.
+fn info_member(c: &mut Context<'_>, this: RootId, args: &[RootId], surface: Surface) -> Outcome {
+    let undefined = c.undefined();
+    let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
+    match surface {
+        Surface::GetProtocol => info(c, this, "protocol", &[]),
+        Surface::GetPeerCertificate => info(c, this, "peerCertificate", &[at(0)]),
+        Surface::GetCertificate => info(c, this, "certificate", &[]),
+        Surface::GetCipher => info(c, this, "cipher", &[]),
+        Surface::GetSession => info(c, this, "session", &[]),
+        Surface::GetTlsTicket => info(c, this, "ticket", &[]),
+        Surface::IsSessionReused => info(c, this, "sessionReused", &[]),
+        _ => unreachable!("routed to an info member"),
+    }
+}
+
+/// Construction and the connect and control operations of a TLSSocket.
+fn socket_member(c: &mut Context<'_>, this: RootId, args: &[RootId], surface: Surface) -> Outcome {
+    let undefined = c.undefined();
+    let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
+    match surface {
+        Surface::TlsSocket => construct_socket(c, this, args),
+        Surface::Connect => connect(c, args),
         Surface::Start => super::socket::start(c, undefined, &[this]),
         Surface::TlsError => super::socket::tls_error(c, undefined, &[this, at(0)]),
         Surface::EmitTlsError => {
             emit_tls_error(c, this, at(0))?;
             Ok(undefined)
         }
-        Surface::HandleTimeout => handle_timeout(c, this),
-        Surface::KeylogNewListener => keylog_new_listener(c, this, args),
-        Surface::ServerSocketKeylog => server_socket_keylog(c, this, args),
         Surface::ReleaseControl => super::socket::release_control(c, undefined, &[this]),
-        Surface::ServerRejection => server_rejection(c, this, args),
-        Surface::SetSecureContext => super::server::set_context(c, this, &[at(0)]),
-        Surface::SetTicketKeys | Surface::GetTicketKeys => ticket_keys(c, this, args, surface),
-        Surface::AddContext => add_context(c, this, args),
+        _ => unreachable!("routed to a socket member"),
+    }
+}
+
+/// The connection-end handlers that a TLSSocket's connect path installs.
+fn connection_member(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+    surface: Surface,
+) -> Outcome {
+    let undefined = c.undefined();
+    let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
+    match surface {
+        Surface::DestroySoon => destroy_soon(c, this),
         Surface::ConnectEnd => connect_end(c, this),
         Surface::ConnectError => connect_error(c, this, at(0)),
+        _ => unreachable!("routed to a connection member"),
     }
 }
 

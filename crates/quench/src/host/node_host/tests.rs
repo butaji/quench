@@ -71,14 +71,14 @@ fn seed_vm_roots(state: &mut SharedNodeState, root: RootId, trace_log_path: &std
         primordials: root,
     });
     seed_net_and_process_roots(state, root);
-    state.hmr = Some(crate::host::hmr::HmrState::new(std::path::PathBuf::from(
+    state.loader.hmr = Some(crate::host::hmr::HmrState::new(std::path::PathBuf::from(
         "hmr-entry.js",
     )));
-    state.trace.configure(&[
+    state.modules.trace.configure(&[
         format!("--trace-event-file-pattern={}", trace_log_path.display()),
         "--trace-event-categories=node.async_hooks".into(),
     ]);
-    state.trace.enabled.insert(
+    state.modules.trace.enabled.insert(
         TEST_HANDLE_ID,
         EnabledTracing {
             retained: root,
@@ -95,15 +95,15 @@ fn seed_vm_roots(state: &mut SharedNodeState, root: RootId, trace_log_path: &std
 
 fn assert_vm_roots_cleared(state: &SharedNodeState) {
     assert!(state.intrinsics.util.is_none());
-    assert!(state.node_error_api.is_none());
+    assert!(state.apis.node_error_api.is_none());
     assert!(state.net.sockets.is_empty());
     assert!(state.net.closing_sockets.is_empty());
     assert!(state.net.socket_close_completed.is_none());
     assert!(state.net.servers.is_empty());
     assert!(state.child_processes.is_empty());
-    assert!(state.hmr.is_none());
-    assert!(state.trace.enabled.is_empty());
-    assert!(state.trace.category_buffers.is_empty());
+    assert!(state.loader.hmr.is_none());
+    assert!(state.modules.trace.enabled.is_empty());
+    assert!(state.modules.trace.category_buffers.is_empty());
     assert!(!state.scheduler.has_shared_next_ticks());
     assert!(!state.scheduler.has_refed_shared_timers());
     assert!(!state.scheduler.has_refed_shared_immediates());
@@ -137,7 +137,7 @@ fn reset_cached_vm_roots_clears_vm_handles_and_preserves_host_config() {
     let shared = runtime.host_mut().shared_state();
     let mut state = shared.borrow_mut();
     seed_vm_roots(&mut state, root, &trace_log_path);
-    assert!(state.node_error_api.is_some());
+    assert!(state.apis.node_error_api.is_some());
     assert!(state.async_hooks.has_visible_store());
 
     let cwd_before = state.cwd.path();
@@ -153,7 +153,7 @@ fn reset_cached_vm_roots_clears_vm_handles_and_preserves_host_config() {
     assert_eq!(state.config.cli.expose_gc, expose_gc_before);
     assert_eq!(state.exec_argv, exec_argv_before);
     assert_eq!(
-        state.trace.enabled_categories().as_deref(),
+        state.modules.trace.enabled_categories().as_deref(),
         Some("node.async_hooks")
     );
     assert!(state.async_hooks.identity().allocate_async_id() > next_async_id_before);

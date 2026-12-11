@@ -72,7 +72,7 @@ fn lower_global_loop(
     initial: quench_runtime::WasmValue,
     operators: Vec<Operator<'static>>,
 ) -> quench_runtime::WasmModule {
-    let module = quench_runtime::Engine::lower_wasm_module_definition(
+    quench_runtime::Engine::lower_wasm_module_definition(
         "tier-global-loop",
         [quench_runtime::WasmFunctionBody {
             ty: quench_runtime::WasmCallableType::Embedded(quench_runtime::WasmSignature {
@@ -88,8 +88,7 @@ fn lower_global_loop(
             mutable: true,
         }],
     )
-    .unwrap();
-    module
+    .unwrap()
 }
 
 /// `run`'s pair with every NaN's payload dropped: a NaN's payload after arithmetic is the

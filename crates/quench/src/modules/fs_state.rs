@@ -83,28 +83,7 @@ impl FsState {
         // read (`pread`) leaves the descriptor's own offset where it was, as Node's does.
         let mut bytes = Vec::<u8>::with_capacity(size);
         let fd = file.as_raw_fd();
-        let read = loop {
-            // SAFETY: the kernel writes at most `size` bytes into the reserved capacity.
-            let read = unsafe {
-                match position {
-                    Some(position) => libc::pread(
-                        fd,
-                        bytes.as_mut_ptr().cast(),
-                        size,
-                        libc::off_t::try_from(position)
-                            .map_err(|_| std::io::Error::from_raw_os_error(libc::EINVAL))?,
-                    ),
-                    None => libc::read(fd, bytes.as_mut_ptr().cast(), size),
-                }
-            };
-            if read >= 0 {
-                break read as usize;
-            }
-            let error = std::io::Error::last_os_error();
-            if error.kind() != std::io::ErrorKind::Interrupted {
-                return Err(error);
-            }
-        };
+        let read = read_retrying(fd, &mut bytes, size, position)?;
         if read == 0 {
             return Ok(None);
         }
@@ -116,5 +95,36 @@ impl FsState {
     /// Whether no descriptor is open (`startup_snapshot`).
     pub(crate) fn snapshot_quiescent(&self) -> bool {
         self.0.borrow().is_empty()
+    }
+}
+
+/// One `read` or `pread` into the reserved capacity, retried across interruptions.
+fn read_retrying(
+    fd: i32,
+    bytes: &mut Vec<u8>,
+    size: usize,
+    position: Option<u64>,
+) -> std::io::Result<usize> {
+    loop {
+        // SAFETY: the kernel writes at most `size` bytes into the reserved capacity.
+        let read = unsafe {
+            match position {
+                Some(position) => libc::pread(
+                    fd,
+                    bytes.as_mut_ptr().cast(),
+                    size,
+                    libc::off_t::try_from(position)
+                        .map_err(|_| std::io::Error::from_raw_os_error(libc::EINVAL))?,
+                ),
+                None => libc::read(fd, bytes.as_mut_ptr().cast(), size),
+            }
+        };
+        if read >= 0 {
+            return Ok(read as usize);
+        }
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(error);
+        }
     }
 }

@@ -114,7 +114,7 @@ struct CaptureWalk {
 fn native_frame_record(name: &str) -> CallSiteRecord {
     CallSiteRecord {
         location: CallSiteLocation::Native,
-        name: CallSiteName::Static(JsString::from_str(name)),
+        name: CallSiteName::Static(JsString::from_text(name)),
         this_value: Value::UNDEFINED,
         hide_identity: true,
         is_constructor: false,

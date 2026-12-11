@@ -1,7 +1,7 @@
 //! The `fs` module and `fs/promises`: every operation is one Rust implementation (`ops`)
 //! presented through the sync, callback and promise APIs (`api`).
 
-use crate::modules::js::{arg, get, node_state, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, get, node_state, put};
 use quench_runtime::{RootId, RootedError};
 
 pub(crate) mod api;
@@ -408,13 +408,14 @@ pub(crate) fn promises_get(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outc
 fn stream_class(c: &mut Context<'_>, index: usize) -> Outcome {
     let (key, build) = STREAM_CLASSES[index];
     let shared = node_state(c);
-    if let Some(class) = shared.borrow().builtin_cache.get(key).copied() {
+    if let Some(class) = shared.borrow().apis.builtin_cache.get(key).copied() {
         return Ok(class);
     }
     let class = build(c)?;
     let retained = c.retain(class)?;
     shared
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(key.to_owned(), retained);
     Ok(class)
@@ -438,6 +439,7 @@ pub(crate) fn stream_class_set(c: &mut Context<'_>, _: RootId, args: &[RootId]) 
     let retained = c.retain(value)?;
     node_state(c)
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(key.to_owned(), retained);
     Ok(c.undefined())

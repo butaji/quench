@@ -114,16 +114,16 @@ impl Compiler<'_> {
         let capture_script_completion =
             source.parent.is_none() && self.script.capture_script_completion;
         if capture_script_completion && !body.strict {
-            layout
-                .function_scope
-                .retain(|atom| body.atoms.contains(atom));
+            retain_atoms(&mut layout.function_scope, |atom| {
+                body.atoms.contains(&atom)
+            });
         }
         let arguments = self.arguments_layout(source, &mut layout);
         let environment_atoms = layout
             .locals
             .iter()
             .copied()
-            .filter(|atom| layout.function_scope.contains(atom))
+            .filter(|atom| layout.function_scope.contains(*atom as usize))
             .collect();
         let parameters =
             self.parameter_plan(source, &params, &layout, &body, names.self_binding_slot);
@@ -206,7 +206,9 @@ impl Compiler<'_> {
         // closure captures them. `root_lexical_atoms` is empty for a module and for an eval.
         if source.parent.is_none() && !self.root_lexical_atoms.is_empty() {
             locals.retain(|atom| !self.root_lexical_atoms.contains(atom));
-            function_scope.retain(|atom| !self.root_lexical_atoms.contains(atom));
+            retain_atoms(&mut function_scope, |atom| {
+                !self.root_lexical_atoms.contains(&atom)
+            });
         }
         let layout = FunctionLocals {
             locals,

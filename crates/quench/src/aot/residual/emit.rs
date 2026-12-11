@@ -242,7 +242,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             .function(origin)
             .name
             .and_then(|atom| program.atoms.get(atom as usize))
-            .map_or("<anonymous>", |name| name.as_ref());
+            .map_or("<anonymous>", |name| name);
         format!("function {} {name} pc {pc}", self.index)
     }
 }

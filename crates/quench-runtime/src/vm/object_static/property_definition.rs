@@ -93,8 +93,9 @@ impl Vm {
         let descriptor_value = descriptor.value;
         let descriptor_accessor = descriptor.has_accessor_fields();
         let descriptor_data = descriptor.has_data_fields();
-        let current_record = (!is_new)
-            .then(|| DescriptorFields::from_attributes(existing.unwrap_or(Value::UNDEFINED), current));
+        let current_record = (!is_new).then(|| {
+            DescriptorFields::from_attributes(existing.unwrap_or(Value::UNDEFINED), current)
+        });
         let extensible = self.key_extensible(target, key);
         if !descriptor.compatible_with(current_record, extensible, |a, b| self.same_value(a, b)) {
             return Ok(false);

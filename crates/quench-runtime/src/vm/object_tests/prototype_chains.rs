@@ -280,7 +280,7 @@ fn assign_shape_adoption_yields_to_prototype_setters_read_only_keys_and_proto() 
 }
 
 fn adoption_cases() -> impl IntoIterator<Item = (&'static str, &'static str, bool)> {
-    let cases = [
+    [
         ("", "{ a: 1, b: 2 }", true),
         (
             "Object.defineProperty(Object.prototype, 'a', { set(v) {}, configurable: true });",
@@ -297,6 +297,5 @@ fn adoption_cases() -> impl IntoIterator<Item = (&'static str, &'static str, boo
             "Object.defineProperty({}, '__proto__', { value: 1, writable: true, enumerable: true, configurable: true })",
             false,
         ),
-    ];
-    cases
+    ]
 }

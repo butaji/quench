@@ -1,7 +1,29 @@
 //! Certificate name authorization shared by public TLS and encrypted sockets.
-use crate::modules::node_errors_shared_vm::{plain_coded, throw_plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded, throw_plain_coded};
 use quench_runtime::{NativeArithmetic, NativeContext, RootId, RootedError};
 use std::net::IpAddr;
+
+/// A DNS label Node accepts: non-empty printable ASCII.
+fn is_ascii_label(part: &str) -> bool {
+    !part.is_empty() && part.chars().all(|c| ('!'..='\u{7f}').contains(&c))
+}
+
+/// Matches a wildcard label: `prefix*suffix` against `label`, with at least three labels.
+fn matches_wildcard(label: &str, subdomain: &str, labels: usize, wildcards: bool) -> bool {
+    const MIN_WILDCARD_DNS_LABELS: usize = 3;
+    if !wildcards || labels < MIN_WILDCARD_DNS_LABELS {
+        return false;
+    }
+    let mut pieces = subdomain.split('*');
+    let prefix = pieces.next().unwrap();
+    let suffix = pieces.next().unwrap();
+    if pieces.next().is_some() {
+        return false;
+    }
+    label.len() >= prefix.len() + suffix.len()
+        && label.starts_with(prefix)
+        && label.ends_with(suffix)
+}
 
 fn matches_dns(host: &str, pattern: &str, wildcards: bool) -> bool {
     if pattern.is_empty() {
@@ -9,11 +31,7 @@ fn matches_dns(host: &str, pattern: &str, wildcards: bool) -> bool {
     }
     let host: Vec<_> = host.split('.').collect();
     let pattern: Vec<_> = pattern.split('.').collect();
-    if host.len() != pattern.len()
-        || pattern
-            .iter()
-            .any(|part| part.is_empty() || part.chars().any(|c| !('!'..='\u{7f}').contains(&c)))
-    {
+    if host.len() != pattern.len() || !pattern.iter().all(|part| is_ascii_label(part)) {
         return false;
     }
     if host[1..] != pattern[1..] {
@@ -23,19 +41,7 @@ fn matches_dns(host: &str, pattern: &str, wildcards: bool) -> bool {
     if !subdomain.contains('*') || subdomain.contains("xn--") {
         return host[0] == subdomain;
     }
-    const MIN_WILDCARD_DNS_LABELS: usize = 3;
-    if !wildcards || pattern.len() < MIN_WILDCARD_DNS_LABELS {
-        return false;
-    }
-    let mut pieces = subdomain.split('*');
-    let prefix = pieces.next().unwrap();
-    let suffix = pieces.next().unwrap();
-    if pieces.next().is_some() {
-        return false;
-    }
-    host[0].len() >= prefix.len() + suffix.len()
-        && host[0].starts_with(prefix)
-        && host[0].ends_with(suffix)
+    matches_wildcard(host[0], subdomain, pattern.len(), wildcards)
 }
 
 use crate::modules::js::{define, get};
@@ -63,6 +69,31 @@ fn quoted_end(text: &str) -> Option<usize> {
     }
     None
 }
+/// A JSON string at the start of `quoted`: its decoded text, and its length in bytes.
+fn quoted_segment(
+    context: &mut NativeContext<'_>,
+    quoted: &str,
+) -> Result<(String, usize), RootedError> {
+    let end = quoted_end(quoted).ok_or_else(|| format_error(context))?;
+    let parsed = context
+        .parse_json_rooted(&quoted[..end])
+        .map_err(|_| format_error(context))?;
+    let text = context
+        .string_text(parsed)?
+        .ok_or_else(|| format_error(context))?;
+    Ok((text, end))
+}
+
+/// The offset after the comma at `comma`, and the one character Node skips after it.
+fn past_separator(text: &str, comma: usize) -> usize {
+    let next = comma + 1;
+    if next < text.len() {
+        next + text[next..].chars().next().unwrap().len_utf8()
+    } else {
+        next
+    }
+}
+
 fn alt_names(context: &mut NativeContext<'_>, text: &str) -> Result<Vec<String>, RootedError> {
     if !text.contains('"') {
         return Ok(text.split(", ").map(str::to_owned).collect());
@@ -78,25 +109,13 @@ fn alt_names(context: &mut NativeContext<'_>, text: &str) -> Result<Vec<String>,
             quote.filter(|quote| separator.is_none_or(|separator| *quote < separator))
         {
             token.push_str(&tail[..quote]);
-            let quoted = &tail[quote..];
-            let end = quoted_end(quoted).ok_or_else(|| format_error(context))?;
-            let parsed = context
-                .parse_json_rooted(&quoted[..end])
-                .map_err(|_| format_error(context))?;
-            token.push_str(
-                &context
-                    .string_text(parsed)?
-                    .ok_or_else(|| format_error(context))?,
-            );
+            let (segment, end) = quoted_segment(context, &tail[quote..])?;
+            token.push_str(&segment);
             offset += quote + end;
         } else if let Some(separator) = separator {
             token.push_str(&tail[..separator]);
             names.push(std::mem::take(&mut token));
-            // Node advances across the comma and one following character.
-            offset += separator + 1;
-            if offset < text.len() {
-                offset += text[offset..].chars().next().unwrap().len_utf8();
-            }
+            offset = past_separator(text, offset + separator);
         } else {
             token.push_str(tail);
             offset = text.len();
@@ -104,6 +123,32 @@ fn alt_names(context: &mut NativeContext<'_>, text: &str) -> Result<Vec<String>,
     }
     names.push(token);
     Ok(names)
+}
+
+/// The hostname as Node compares it, and its ASCII form as a root value.
+fn host_names(
+    context: &mut NativeContext<'_>,
+    hostname: RootId,
+) -> Result<(String, RootId), RootedError> {
+    let empty = context.string_rooted("");
+    let hostname = context.arithmetic_rooted(NativeArithmetic::Add, empty, hostname)?;
+    let original = context.to_string(hostname)?;
+    let ascii = url::Host::parse(&original)
+        .map(|host| host.to_string())
+        .unwrap_or_default();
+    let hostname_root = unfqdn_root(context, hostname)?;
+    let normalized = context.to_string(hostname_root)?;
+    let ascii_root = context.string_rooted(&ascii);
+    let ascii_root = unfqdn_root(context, ascii_root)?;
+    Ok((normalized, ascii_root))
+}
+
+/// The `net` module object and its `isIP` function.
+fn ip_predicate(context: &mut NativeContext<'_>) -> Result<(RootId, RootId), RootedError> {
+    let api = super::facade::install(context)?;
+    let net = get(context, api, "identityNet")?;
+    let is_ip_fn = get(context, net, "isIP")?;
+    Ok((net, is_ip_fn))
 }
 
 pub(crate) fn check_server_identity(
@@ -115,43 +160,31 @@ pub(crate) fn check_server_identity(
     let cert = args.get(1).copied().unwrap_or_else(|| context.undefined());
     let subject = get(context, cert, "subject")?;
     let alt = get(context, cert, "subjectaltname")?;
-    let empty = context.string_rooted("");
-    let hostname = context.arithmetic_rooted(NativeArithmetic::Add, empty, hostname)?;
-    let original = context.to_string(hostname)?;
-    let ascii = url::Host::parse(&original)
-        .map(|host| host.to_string())
-        .unwrap_or_default();
-    let hostname_root = unfqdn_root(context, hostname)?;
-    let normalized = context.to_string(hostname_root)?;
-    let hostname = normalized.as_str();
-    let ascii_root = context.string_rooted(&ascii);
-    let ascii_root = unfqdn_root(context, ascii_root)?;
+    let (hostname, ascii_root) = host_names(context, hostname)?;
     let dns_array = context.array_rooted(&[])?;
     let ip_array = context.array_rooted(&[])?;
     if context.truthy_rooted(alt)? {
         collect_alt_names(context, alt, dns_array, ip_array)?;
     }
-    let api = super::facade::install(context)?;
-    let net = get(context, api, "identityNet")?;
-    let is_ip_fn = get(context, net, "isIP")?;
-    let hostname_value = context.string_rooted(hostname);
+    let (net, is_ip_fn) = ip_predicate(context)?;
+    let hostname_value = context.string_rooted(&hostname);
     let hostname_is_ip = context.call_rooted(is_ip_fn, net, &[hostname_value])?;
     let ascii_is_ip = context.call_rooted(is_ip_fn, net, &[ascii_root])?;
     if !context.truthy_rooted(hostname_is_ip)? && context.truthy_rooted(ascii_is_ip)? {
         return name_mismatch_error(
             context,
-            hostname,
+            &hostname,
             cert,
             "Host is a non-canonical IP address",
         );
     }
     let reason = if context.truthy_rooted(hostname_is_ip)? {
-        ip_name_mismatch(context, hostname, ip_array)?
+        ip_name_mismatch(context, &hostname, ip_array)?
     } else {
-        dns_name_mismatch(context, hostname, subject, alt, dns_array, ascii_root)?
+        dns_name_mismatch(context, &hostname, subject, alt, dns_array, ascii_root)?
     };
     match reason {
-        Some(reason) => name_mismatch_error(context, hostname, cert, &reason),
+        Some(reason) => name_mismatch_error(context, &hostname, cert, &reason),
         None => Ok(context.undefined()),
     }
 }

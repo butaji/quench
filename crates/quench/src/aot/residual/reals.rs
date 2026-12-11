@@ -2,7 +2,7 @@
 //! narrowed on each edge of a comparison jump, the interval of an int32 range `+`, `-` or `*` a finite constant,
 //! the int32 range a binary64 interval's ToInt32 lies in (its truncation, with no range test), and a product by a
 //! factor that is exactly 1, which is its other factor.
-use super::kinds::{self, Context, Val, RANK_INT32, RANK_NUMBER};
+use super::kinds::{self, Context, RANK_INT32, RANK_NUMBER, Val};
 use super::ops;
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
 use quench_runtime::staged::{Domain, NumberOperation};
@@ -131,20 +131,32 @@ pub(super) fn scaled(
     if !constant.is_finite() {
         return None;
     }
-    let apply = |x: f64| match (operation, reversed) {
-        (NumberArithmetic::Add, _) => Some(x + constant),
-        (NumberArithmetic::Subtract, false) => Some(x - constant),
-        (NumberArithmetic::Subtract, true) => Some(constant - x),
-        (NumberArithmetic::Multiply, _) => Some(x * constant),
-        _ => None,
-    };
     let (min, max) = super::integral::bounds(range);
-    let (a, b) = (apply(min)?, apply(max)?);
+    let (a, b) = (
+        scaled_endpoint(operation, reversed, constant, min)?,
+        scaled_endpoint(operation, reversed, constant, max)?,
+    );
     if a.is_nan() || b.is_nan() {
         return None;
     }
     let (low, high) = (a.min(b), a.max(b));
     Some(Val::Real(low, high, low <= 0.0 && high >= 0.0, false))
+}
+
+/// The image of `x` under the operation with the constant (`reversed`: the constant is the left operand).
+fn scaled_endpoint(
+    operation: NumberArithmetic,
+    reversed: bool,
+    constant: f64,
+    x: f64,
+) -> Option<f64> {
+    match (operation, reversed) {
+        (NumberArithmetic::Add, _) => Some(x + constant),
+        (NumberArithmetic::Subtract, false) => Some(x - constant),
+        (NumberArithmetic::Subtract, true) => Some(constant - x),
+        (NumberArithmetic::Multiply, _) => Some(x * constant),
+        _ => None,
+    }
 }
 
 /// A product with a factor that is exactly 1 (a constant, or a kind that holds 1 alone: a parameter of a copy a site
@@ -216,8 +228,8 @@ pub(super) fn bitwise_range(
         return None;
     }
     let other = match constants {
-        [Some(zero), None] if zero == 0.0 => right,
-        [None, Some(zero)] if zero == 0.0 => left,
+        [Some(0.0), None] => right,
+        [None, Some(0.0)] => left,
         _ => return None,
     };
     match other {

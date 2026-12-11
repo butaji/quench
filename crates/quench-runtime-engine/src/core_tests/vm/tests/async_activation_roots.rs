@@ -120,8 +120,7 @@ fn await_state_traces_its_continuation_until_a_reaction_takes_it() {
 
 /// An environment record with no slots, no scope bindings and no parent.
 fn empty_environment(vm: &mut Vm) -> Value {
-    let live = vm
-        .heap
+    vm.heap
         .alloc_environment(
             Value::NULL,
             u32::MAX,
@@ -136,8 +135,7 @@ fn empty_environment(vm: &mut Vm) -> Value {
                 },
             ),
         )
-        .0;
-    live
+        .0
 }
 
 /// A suspended async activation is traced by the registers live at its await alone

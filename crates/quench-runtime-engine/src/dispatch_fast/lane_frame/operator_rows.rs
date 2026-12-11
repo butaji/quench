@@ -267,9 +267,7 @@ script_handler! {
                 // A proven form's result left int32: its checked Number form, over the same proven operands.
                 let widened: Handler = if const { FORM == OPERANDS_PROVEN } {
                     operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTERS> as Handler
-                } else if const { FORM == OPERANDS_PROVEN_INT32 } {
-                    operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTER_CONSTANT> as Handler
-                } else if const { FORM == OPERANDS_REGISTER_INT32 } {
+                } else if const { FORM == OPERANDS_PROVEN_INT32 || FORM == OPERANDS_REGISTER_INT32 } {
                     operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTER_CONSTANT> as Handler
                 } else if const { FORM != OPERANDS_ANY } {
                     // An int32 constant's or a Number form's pair is no Number pair (a concatenation, a BigInt, a

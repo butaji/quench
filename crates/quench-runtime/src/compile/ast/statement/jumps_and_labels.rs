@@ -25,29 +25,7 @@ impl FunctionCompiler<'_, '_> {
             );
             return;
         };
-        let context_index = self.abrupt_context_index(index);
-        if context_index.is_none() {
-            self.close_iterators_leaving(index, 0);
-            let target_depth = self.controls[index].with_depth;
-            self.emit_with_exits_to(target_depth);
-        }
-        self.record_finalizer_abrupt_completion();
-        let edge = self.emit(Op::Jump, 0, 0, 0, 0);
-        if let Some(context_index) = context_index {
-            let destination = Rc::new(std::cell::Cell::new(None));
-            self.controls[index]
-                .break_destinations
-                .push(destination.clone());
-            let context = &mut self.finally_contexts[context_index];
-            context.abrupt_edges.push(FinallyAbrupt {
-                edge,
-                control: index,
-                destination,
-                continue_edge: false,
-            });
-        } else {
-            self.controls[index].breaks.push(edge);
-        }
+        self.abrupt_jump(index, false);
     }
 
     pub(super) fn continue_statement(&mut self, item: &ContinueStatement<'_>) {
@@ -72,6 +50,13 @@ impl FunctionCompiler<'_, '_> {
             );
             return;
         };
+        self.abrupt_jump(index, true);
+    }
+
+    /// Jumps out of the control at `index` by a `break`, or by a `continue` when `continue_edge`.
+    /// The jump runs the exits between here and the control: when a finally context lies in
+    /// between, the jump is recorded there and its destination is set once the control resolves.
+    fn abrupt_jump(&mut self, index: usize, continue_edge: bool) {
         let context_index = self.abrupt_context_index(index);
         if context_index.is_none() {
             self.close_iterators_leaving(index, 0);
@@ -80,21 +65,30 @@ impl FunctionCompiler<'_, '_> {
         }
         self.record_finalizer_abrupt_completion();
         let edge = self.emit(Op::Jump, 0, 0, 0, 0);
-        if let Some(context_index) = context_index {
-            let destination = Rc::new(std::cell::Cell::new(None));
-            self.controls[index]
-                .continue_destinations
-                .push(destination.clone());
-            let context = &mut self.finally_contexts[context_index];
-            context.abrupt_edges.push(FinallyAbrupt {
+        let Some(context_index) = context_index else {
+            let control = &mut self.controls[index];
+            if continue_edge {
+                control.continues.push(edge);
+            } else {
+                control.breaks.push(edge);
+            }
+            return;
+        };
+        let destination = Rc::new(std::cell::Cell::new(None));
+        let control = &mut self.controls[index];
+        if continue_edge {
+            control.continue_destinations.push(destination.clone());
+        } else {
+            control.break_destinations.push(destination.clone());
+        }
+        self.pending.finally_contexts[context_index]
+            .abrupt_edges
+            .push(FinallyAbrupt {
                 edge,
                 control: index,
                 destination,
-                continue_edge: true,
+                continue_edge,
             });
-        } else {
-            self.controls[index].continues.push(edge);
-        }
     }
 
     pub(super) fn labeled_statement(&mut self, item: &LabeledStatement<'_>) {

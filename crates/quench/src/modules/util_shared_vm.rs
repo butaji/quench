@@ -107,8 +107,9 @@ pub(crate) use arguments::{
     argument_type_description, argument_type_error, argument_type_error_units,
     argument_type_error_with_expected, argument_type_error_with_expected_units,
     argument_value_error, argument_value_error_inspected_units, argument_value_error_units,
-    out_of_range_error, range_error_received, validate_abort_signal, validate_boolean,
-    validate_function, validate_integer, validate_integer_in, validate_number, validate_string, require_string, invalid_type, invalid_value,
+    invalid_type, invalid_value, out_of_range_error, range_error_received, require_string,
+    validate_abort_signal, validate_boolean, validate_function, validate_integer,
+    validate_integer_in, validate_number, validate_string,
 };
 
 pub(crate) use bindings::{key_binding, symbols_binding, types_binding};
@@ -137,37 +138,7 @@ pub(crate) fn own_non_index_properties(
     // ALL_PROPERTIES preserves integer keys as numbers, while filtered queries
     // skip indices and only the enumerable filter consults descriptors.
     if context.proxy_target_rooted(object)?.is_some() {
-        let mut keys = Vec::new();
-        for key in context.own_keys_rooted(object)? {
-            if let Some(text) = context.string_text(key)? {
-                if flags & SKIP_STRINGS != 0 {
-                    continue;
-                }
-                let index = text
-                    .parse::<u32>()
-                    .ok()
-                    .filter(|index| *index != u32::MAX && index.to_string() == text);
-                if let Some(index) = index {
-                    if flags == 0 {
-                        keys.push(context.number(f64::from(index)));
-                    }
-                    continue;
-                }
-            } else if flags & SKIP_SYMBOLS != 0 {
-                continue;
-            }
-            if flags & ONLY_ENUMERABLE != 0 {
-                let descriptor = context.own_property_descriptor_rooted(object, key)?;
-                if !context.is_object_rooted(descriptor)? {
-                    continue;
-                }
-                let enumerable = get(context, descriptor, "enumerable")?;
-                if !context.truthy_rooted(enumerable)? {
-                    continue;
-                }
-            }
-            keys.push(key);
-        }
+        let keys = proxy_own_keys(context, object, flags)?;
         return context.array_rooted(&keys);
     }
     let mut keys = Vec::new();
@@ -176,33 +147,99 @@ pub(crate) fn own_non_index_properties(
         if (string && flags & SKIP_STRINGS != 0) || (!string && flags & SKIP_SYMBOLS != 0) {
             continue;
         }
-        if flags & (ONLY_WRITABLE | ONLY_CONFIGURABLE) != 0 {
-            let descriptor = context.own_property_descriptor_rooted(object, key)?;
-            if !context.is_object_rooted(descriptor)? {
-                continue;
-            }
-            if flags & ONLY_WRITABLE != 0 {
-                let name = context.string_rooted("writable");
-                let writable = context.own_property_descriptor_rooted(descriptor, name)?;
-                // V8 accessors have no READ_ONLY attribute. A data property's
-                // explicit writable=false is the only rejection here.
-                if context.is_object_rooted(writable)? {
-                    let value = get(context, writable, "value")?;
-                    if !context.truthy_rooted(value)? {
-                        continue;
-                    }
-                }
-            }
-            if flags & ONLY_CONFIGURABLE != 0 {
-                let value = get(context, descriptor, "configurable")?;
-                if !context.truthy_rooted(value)? {
-                    continue;
-                }
-            }
+        if flags & (ONLY_WRITABLE | ONLY_CONFIGURABLE) != 0
+            && !descriptor_selected(context, object, key, flags)?
+        {
+            continue;
         }
         keys.push(key);
     }
     context.array_rooted(&keys)
+}
+
+/// The own keys of a proxy, filtered by `flags` and with canonical index keys as numbers.
+fn proxy_own_keys(
+    context: &mut NativeContext<'_>,
+    object: RootId,
+    flags: u32,
+) -> Result<Vec<RootId>, RootedError> {
+    let mut keys = Vec::new();
+    for key in context.own_keys_rooted(object)? {
+        if let Some(text) = context.string_text(key)? {
+            if flags & SKIP_STRINGS != 0 {
+                continue;
+            }
+            if let Some(index) = array_index(&text) {
+                if flags == 0 {
+                    keys.push(context.number(f64::from(index)));
+                }
+                continue;
+            }
+        } else if flags & SKIP_SYMBOLS != 0 {
+            continue;
+        }
+        if flags & ONLY_ENUMERABLE != 0 && !is_enumerable(context, object, key)? {
+            continue;
+        }
+        keys.push(key);
+    }
+    Ok(keys)
+}
+
+/// The canonical array index spelled by `text`; `4294967295` is not an index.
+fn array_index(text: &str) -> Option<u32> {
+    text.parse::<u32>()
+        .ok()
+        .filter(|index| *index != u32::MAX && index.to_string() == text)
+}
+
+fn is_enumerable(
+    context: &mut NativeContext<'_>,
+    object: RootId,
+    key: RootId,
+) -> Result<bool, RootedError> {
+    let descriptor = context.own_property_descriptor_rooted(object, key)?;
+    if !context.is_object_rooted(descriptor)? {
+        return Ok(false);
+    }
+    let enumerable = get(context, descriptor, "enumerable")?;
+    context.truthy_rooted(enumerable)
+}
+
+/// Whether an own property's descriptor passes the writable and configurable filters.
+fn descriptor_selected(
+    context: &mut NativeContext<'_>,
+    object: RootId,
+    key: RootId,
+    flags: u32,
+) -> Result<bool, RootedError> {
+    let descriptor = context.own_property_descriptor_rooted(object, key)?;
+    if !context.is_object_rooted(descriptor)? {
+        return Ok(false);
+    }
+    if flags & ONLY_WRITABLE != 0 && !writable_selected(context, descriptor)? {
+        return Ok(false);
+    }
+    if flags & ONLY_CONFIGURABLE != 0 {
+        let value = get(context, descriptor, "configurable")?;
+        return context.truthy_rooted(value);
+    }
+    Ok(true)
+}
+
+fn writable_selected(
+    context: &mut NativeContext<'_>,
+    descriptor: RootId,
+) -> Result<bool, RootedError> {
+    let name = context.string_rooted("writable");
+    let writable = context.own_property_descriptor_rooted(descriptor, name)?;
+    // V8 accessors have no READ_ONLY attribute. A data property's
+    // explicit writable=false is the only rejection here.
+    if !context.is_object_rooted(writable)? {
+        return Ok(true);
+    }
+    let value = get(context, writable, "value")?;
+    context.truthy_rooted(value)
 }
 
 /// Inspect Core's promise slots without invoking guest properties or reactions.

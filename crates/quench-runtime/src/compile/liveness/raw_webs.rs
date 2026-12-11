@@ -156,10 +156,10 @@ impl Classes {
     }
 
     fn union(&mut self, left: u32, right: u32) {
-        if let Some((kept, absorbed)) = self.sets.union(right as usize, left as usize) {
-            if self.boxed.contains(absorbed) {
-                self.boxed.insert(kept);
-            }
+        if let Some((kept, absorbed)) = self.sets.union(right as usize, left as usize)
+            && self.boxed.contains(absorbed)
+        {
+            self.boxed.insert(kept);
         }
     }
 
@@ -182,6 +182,7 @@ const NODE_BUDGET: usize = 1 << 22;
 /// (uses, definitions). A function with exception handlers, or past the node budget, has none.
 pub(crate) fn raw_webs(
     function: &Function,
+    successors: &Successors,
     live: &[RegisterSet],
     transfers: &[(RegisterSet, RegisterSet)],
     constant_neutral: &dyn Fn(usize) -> bool,
@@ -189,6 +190,7 @@ pub(crate) fn raw_webs(
 ) -> RawWebs {
     webs(
         function,
+        successors,
         live,
         transfers,
         constant_neutral,
@@ -197,23 +199,10 @@ pub(crate) fn raw_webs(
     )
 }
 
-/// The registers live before each pc of the lowered Wasm function `function` that hold raw
-/// words there, which a collection must not read as `Value`s; `None` where it has no raw op.
-pub(crate) fn raw_live(function: &Function) -> Option<Vec<RegisterSet>> {
-    if !function
-        .instructions()
-        .any(|instruction| is_raw(instruction.op()))
-    {
-        return None;
-    }
-    let no_method_sites: &[MethodSite] = &[];
-    let transfers = super::transfers(function, no_method_sites, &[], &[])?;
-    let live = super::solve::analyze_wide(function, &transfers, &Successors::of_code(function));
-    Some(webs(function, &live, &transfers, &|_| true, false, true).raw_live)
-}
 
 fn webs(
     function: &Function,
+    successors: &Successors,
     live: &[RegisterSet],
     transfers: &[(RegisterSet, RegisterSet)],
     constant_neutral: &dyn Fn(usize) -> bool,
@@ -235,7 +224,7 @@ fn webs(
     };
     box_entry_values(&mut classes, &live_in);
     let wide_group = wide_groups(
-        function,
+        successors,
         &instructions,
         transfers,
         live,
@@ -261,7 +250,7 @@ fn box_entry_values(classes: &mut Classes, live_in: &[Vec<Option<u32>>]) {
 /// The wide group of each instruction that has one, by pc, after every instruction's share of the
 /// webs.
 fn wide_groups(
-    function: &Function,
+    successors: &Successors,
     instructions: &[WideInstruction],
     transfers: &[(RegisterSet, RegisterSet)],
     live: &[RegisterSet],
@@ -272,7 +261,6 @@ fn wide_groups(
     rewritten: bool,
     registers: usize,
 ) -> Vec<Option<u32>> {
-    let successors = Successors::of_code(function);
     let mut wide_group: Vec<Option<u32>> = vec![None; instructions.len()];
     // Each definition's node by register, for the instruction at hand: cleared after it, so a pc costs its members alone.
     let mut defined: Vec<Option<u32>> = vec![None; registers];
@@ -282,7 +270,7 @@ fn wide_groups(
             &mut defined,
             live_in,
             live,
-            &successors,
+            successors,
             pc,
             *instruction,
             transfers[pc],
@@ -421,10 +409,11 @@ fn mark_uncovered(
                 .unwrap_or_else(|| classes.add());
             classes.mark_boxed(node);
         }
-        if definitions.contains(register) && !covered_definitions.contains(register) {
-            if let Some(node) = defined[register] {
-                classes.mark_boxed(node);
-            }
+        if definitions.contains(register)
+            && !covered_definitions.contains(register)
+            && let Some(node) = defined[register]
+        {
+            classes.mark_boxed(node);
         }
     }
 }
@@ -456,37 +445,12 @@ fn raw_results(
     RawWebs { raw_ops, raw_live }
 }
 
-/// Switches each op of the Wasm function `function` whose wide web is raw to its raw form
-/// (`raw_form`). `constant_neutral` and `returns_wide` are as `raw_webs`'. A function past the
-/// liveness budget or the root-map width keeps every op boxed. Returns the live sets it solved,
-/// which are the live sets of the function as it stands after the switch: a raw form has its
-/// boxed op's transfers and control flow, so only the opcodes change. `None` where it solved none.
-pub(crate) fn use_raw_forms(
-    function: &mut Function,
-    constant_neutral: &dyn Fn(usize) -> bool,
-    returns_wide: bool,
-) -> Option<Vec<RegisterSet>> {
-    let no_method_sites: &[MethodSite] = &[];
-    let transfers = super::transfers(function, no_method_sites, &[], &[])?;
-    let live = super::solve::analyze_wide(function, &transfers, &Successors::of_code(function));
-    let webs = raw_webs(function, &live, &transfers, constant_neutral, returns_wide);
-    for pc in webs.raw_ops.iter() {
-        let packed = function.code[pc];
-        let op = function.instruction_at(pc).op();
-        let Some(raw_op) = raw_form(op) else { continue };
-        if packed.is_wide() {
-            crate::bytecode::wide_entry_mut(&mut function.wide, packed).set_op(raw_op);
-        } else {
-            function.code[pc].set_op(raw_op);
-        }
-    }
-    Some(live)
-}
-
 mod coverage;
+mod entries;
 mod flow;
 mod roles;
 use coverage::role_coverage;
+pub(crate) use entries::{raw_live, use_raw_forms};
 use flow::carry_live_registers;
 use roles::roles;
 

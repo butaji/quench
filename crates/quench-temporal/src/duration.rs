@@ -96,24 +96,35 @@ fn duration_field_index(is_time: bool, unit: char) -> Option<usize> {
 }
 
 fn validate_duration_number(number: &str, suffix: &str, is_time: bool, unit: char) -> Option<()> {
-    let separators = number.matches(['.', ',']).count();
+    (valid_number_shape(number)
+        && valid_fraction_placement(number, suffix, is_time, unit)
+        && within_fraction_precision(number, unit))
+    .then_some(())
+}
+
+/// A non-empty run of digits with at most one separator, neither side empty.
+fn valid_number_shape(number: &str) -> bool {
     let digits = number.split(['.', ',']).collect::<Vec<_>>();
-    if number.is_empty()
-        || !number
+    !number.is_empty()
+        && number
             .chars()
             .all(|character| character.is_ascii_digit() || matches!(character, '.' | ','))
-        || separators > 1
-        || digits.first().is_some_and(|part| part.is_empty())
-        || digits.get(1).is_some_and(|part| part.is_empty())
-        || separators > 0 && (!is_time || !suffix[unit.len_utf8()..].is_empty())
-        || unit.eq_ignore_ascii_case(&'S')
-            && digits
-                .get(1)
-                .is_some_and(|part| part.len() > FRACTIONAL_SECOND_DIGIT_LIMIT)
-    {
-        return None;
-    }
-    Some(())
+        && number.matches(['.', ',']).count() <= 1
+        && digits.first().is_none_or(|part| !part.is_empty())
+        && digits.get(1).is_none_or(|part| !part.is_empty())
+}
+
+/// A fraction is only allowed on the final unit of a time section.
+fn valid_fraction_placement(number: &str, suffix: &str, is_time: bool, unit: char) -> bool {
+    !number.contains(['.', ',']) || is_time && suffix[unit.len_utf8()..].is_empty()
+}
+
+fn within_fraction_precision(number: &str, unit: char) -> bool {
+    !unit.eq_ignore_ascii_case(&'S')
+        || number
+            .split(['.', ','])
+            .nth(1)
+            .is_none_or(|part| part.len() <= FRACTIONAL_SECOND_DIGIT_LIMIT)
 }
 
 fn parse_duration_number(number: &str) -> Option<(f64, f64)> {

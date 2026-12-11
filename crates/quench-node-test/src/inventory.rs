@@ -74,61 +74,8 @@ impl NodeInventory {
             if !paths.insert(&input.path) {
                 return Err(format!("duplicate Node input: {}", input.path.display()));
             }
-            let path = repository_path(repository, &input.path)?;
-            let bytes =
-                fs::read(&path).map_err(|error| format!("read {}: {error}", path.display()))?;
-            if format!("{:x}", Sha256::digest(bytes)) != input.sha256 {
-                return Err(format!("changed Node input: {}", input.path.display()));
-            }
-            match (&input.implementation, input.role.is_case()) {
-                (Some(_), false) => {
-                    return Err(format!(
-                        "support input has case membership: {}",
-                        input.path.display()
-                    ));
-                }
-                (
-                    Some(Implementation::Included {
-                        owners,
-                        obligations,
-                    }),
-                    true,
-                ) => {
-                    if owners.is_empty()
-                        || obligations.is_empty()
-                        || obligations.iter().any(|item| item.trim().is_empty())
-                    {
-                        return Err(format!(
-                            "included case has no implementation obligations: {}",
-                            input.path.display()
-                        ));
-                    }
-                    for owner in owners {
-                        if !repository_path(repository, owner)?.is_file() {
-                            return Err(format!(
-                                "missing implementation owner: {}",
-                                owner.display()
-                            ));
-                        }
-                    }
-                }
-                (
-                    Some(Implementation::Excluded {
-                        missing_capabilities,
-                    }),
-                    true,
-                ) if missing_capabilities.is_empty()
-                    || missing_capabilities
-                        .iter()
-                        .any(|item| item.trim().is_empty()) =>
-                {
-                    return Err(format!(
-                        "excluded case has no missing capability: {}",
-                        input.path.display()
-                    ));
-                }
-                _ => {}
-            }
+            check_input_hash(repository, input)?;
+            check_membership(repository, input)?;
         }
         Ok(Self {
             document: inventory,
@@ -221,6 +168,73 @@ impl NodeInventory {
     }
 }
 
+/// Reject an input whose bytes no longer match the digest recorded in the inventory.
+fn check_input_hash(repository: &Path, input: &Input) -> Result<(), String> {
+    let path = repository_path(repository, &input.path)?;
+    let bytes = fs::read(&path).map_err(|error| format!("read {}: {error}", path.display()))?;
+    if format!("{:x}", Sha256::digest(bytes)) != input.sha256 {
+        return Err(format!("changed Node input: {}", input.path.display()));
+    }
+    Ok(())
+}
+
+/// Check that an input's role agrees with its implementation record.
+fn check_membership(repository: &Path, input: &Input) -> Result<(), String> {
+    match (&input.implementation, input.role.is_case()) {
+        (Some(_), false) => Err(format!(
+            "support input has case membership: {}",
+            input.path.display()
+        )),
+        (
+            Some(Implementation::Included {
+                owners,
+                obligations,
+            }),
+            true,
+        ) => check_included(repository, input, owners, obligations),
+        (
+            Some(Implementation::Excluded {
+                missing_capabilities,
+            }),
+            true,
+        ) if missing_capabilities.is_empty()
+            || missing_capabilities
+                .iter()
+                .any(|item| item.trim().is_empty()) =>
+        {
+            Err(format!(
+                "excluded case has no missing capability: {}",
+                input.path.display()
+            ))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// An included case needs implementation obligations and owners that exist in the repository.
+fn check_included(
+    repository: &Path,
+    input: &Input,
+    owners: &[PathBuf],
+    obligations: &[String],
+) -> Result<(), String> {
+    if owners.is_empty()
+        || obligations.is_empty()
+        || obligations.iter().any(|item| item.trim().is_empty())
+    {
+        return Err(format!(
+            "included case has no implementation obligations: {}",
+            input.path.display()
+        ));
+    }
+    for owner in owners {
+        if !repository_path(repository, owner)?.is_file() {
+            return Err(format!("missing implementation owner: {}", owner.display()));
+        }
+    }
+    Ok(())
+}
+
 fn repository_path(repository: &Path, path: &Path) -> Result<PathBuf, String> {
     if path.as_os_str().is_empty()
         || path
@@ -242,6 +256,33 @@ mod tests {
 
     #[test]
     fn membership_and_inputs_must_be_valid_before_execution() {
+        let root = inert_repository();
+        let inventory_path = root.join("inventory.json");
+        let document = inert_inventory_document();
+        fs::write(&inventory_path, document.to_string()).unwrap();
+        let inventory = NodeInventory::read(&inventory_path, &root).unwrap();
+        let selected = inventory.included_paths(&root);
+        assert_eq!(selected, [root.join("case.js"), root.join("case-two.js")]);
+        assert!(inventory.validate_execution(&root, &selected).is_ok());
+        assert!(inventory.validate_execution(&root, &selected[..1]).is_err());
+        assert!(
+            inventory
+                .validate_subset_execution(&root, &selected[..1])
+                .is_ok()
+        );
+        assert!(inventory.validate_subset_execution(&root, &[]).is_err());
+        assert!(
+            inventory
+                .validate_subset_execution(&root, &[root.join("outside.js")])
+                .is_err()
+        );
+        assert_rejected_changes(&root, &inventory_path, &document);
+        assert_pending_roles_stay_unexecutable(&root, &inventory_path, &document);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Create a temporary repository with the inert inputs named by the inventory.
+    fn inert_repository() -> PathBuf {
         let unique = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -252,8 +293,11 @@ mod tests {
         fs::write(root.join("case-two.js"), "second inert case input").unwrap();
         fs::write(root.join("helper.js"), "inert support input").unwrap();
         fs::write(root.join("host.rs"), "inert owner input").unwrap();
-        let inventory_path = root.join("inventory.json");
-        let document = json!({
+        root
+    }
+
+    fn inert_inventory_document() -> serde_json::Value {
+        json!({
             "schema":INPUT_INVENTORY_SCHEMA,"state":FROZEN_MEMBERSHIP_STATE,
             "entries":[
                 {"path":"case.js","sha256":format!("{:x}",Sha256::digest(b"inert case input")),"role":"assertion_case",
@@ -262,90 +306,79 @@ mod tests {
                  "implementation":{"status":"included","owners":["host.rs"],"obligations":["implemented API"]}},
                 {"path":"helper.js","sha256":format!("{:x}",Sha256::digest(b"inert support input")),"role":"module"}
             ]
-        });
-        fs::write(&inventory_path, document.to_string()).unwrap();
-        let inventory = NodeInventory::read(&inventory_path, &root).unwrap();
-        let selected = inventory.included_paths(&root);
-        assert_eq!(selected, [root.join("case.js"), root.join("case-two.js")]);
-        assert!(inventory.validate_execution(&root, &selected).is_ok());
-        assert!(inventory.validate_execution(&root, &selected[..1]).is_err());
-        assert!(inventory
-            .validate_subset_execution(&root, &selected[..1])
-            .is_ok());
-        assert!(inventory.validate_subset_execution(&root, &[]).is_err());
-        assert!(inventory
-            .validate_subset_execution(&root, &[root.join("outside.js")])
-            .is_err());
+        })
+    }
 
-        for (label, changed) in [
-            ("duplicate", {
-                let mut value = document.clone();
-                value["entries"][1] = value["entries"][0].clone();
-                value
-            }),
-            ("hash", {
-                let mut value = document.clone();
-                value["entries"][0]["sha256"] = json!("changed");
-                value
-            }),
-            ("parent path", {
-                let mut value = document.clone();
-                value["entries"][0]["path"] = json!("../case.js");
-                value
-            }),
-            ("support membership", {
-                let mut value = document.clone();
-                value["entries"][2]["implementation"] =
-                    value["entries"][0]["implementation"].clone();
-                value
-            }),
-            ("unknown role", {
-                let mut value = document.clone();
-                value["entries"][0]["role"] = json!("unknown");
-                value
-            }),
-            ("missing owner", {
-                let mut value = document.clone();
-                value["entries"][0]["implementation"]["owners"] = json!(["missing.rs"]);
-                value
-            }),
-            ("empty obligation", {
-                let mut value = document.clone();
-                value["entries"][0]["implementation"]["obligations"] = json!([""]);
-                value
-            }),
-            ("unsupported exclusion", {
-                let mut value = document.clone();
-                value["entries"][0]["implementation"] =
-                    json!({"status":"excluded","missing_capabilities":[]});
-                value
-            }),
-        ] {
-            fs::write(&inventory_path, changed.to_string()).unwrap();
+    /// Every single-field corruption of the frozen inventory must be refused by `read`.
+    fn assert_rejected_changes(root: &Path, inventory_path: &Path, document: &serde_json::Value) {
+        for (label, changed) in rejected_variants(document) {
+            fs::write(inventory_path, changed.to_string()).unwrap();
             assert!(
-                NodeInventory::read(&inventory_path, &root).is_err(),
+                NodeInventory::read(inventory_path, root).is_err(),
                 "{label}"
             );
         }
+    }
+
+    /// Each pair names one corruption of `document`.
+    fn rejected_variants(document: &serde_json::Value) -> Vec<(&'static str, serde_json::Value)> {
+        let mut duplicate = document.clone();
+        duplicate["entries"][1] = duplicate["entries"][0].clone();
+        let mut hash = document.clone();
+        hash["entries"][0]["sha256"] = json!("changed");
+        let mut parent = document.clone();
+        parent["entries"][0]["path"] = json!("../case.js");
+        let mut support = document.clone();
+        support["entries"][2]["implementation"] = document["entries"][0]["implementation"].clone();
+        let mut role = document.clone();
+        role["entries"][0]["role"] = json!("unknown");
+        let mut owner = document.clone();
+        owner["entries"][0]["implementation"]["owners"] = json!(["missing.rs"]);
+        let mut obligation = document.clone();
+        obligation["entries"][0]["implementation"]["obligations"] = json!([""]);
+        let mut exclusion = document.clone();
+        exclusion["entries"][0]["implementation"] =
+            json!({"status":"excluded","missing_capabilities":[]});
+        vec![
+            ("duplicate", duplicate),
+            ("hash", hash),
+            ("parent path", parent),
+            ("support membership", support),
+            ("unknown role", role),
+            ("missing owner", owner),
+            ("empty obligation", obligation),
+            ("unsupported exclusion", exclusion),
+        ]
+    }
+
+    /// A pending audit must keep case roles out of execution, with or without an implementation.
+    fn assert_pending_roles_stay_unexecutable(
+        root: &Path,
+        inventory_path: &Path,
+        document: &serde_json::Value,
+    ) {
         for role in ["assertion_case", "observation_case"] {
             let mut pending = document.clone();
             pending["state"] = json!("audit_pending");
             pending["entries"][0]["role"] = json!(role);
-            fs::write(&inventory_path, pending.to_string()).unwrap();
-            let inventory = NodeInventory::read(&inventory_path, &root).unwrap();
-            assert!(inventory
-                .validate_execution(&root, &inventory.included_paths(&root))
-                .is_err());
+            fs::write(inventory_path, pending.to_string()).unwrap();
+            let inventory = NodeInventory::read(inventory_path, root).unwrap();
+            assert!(
+                inventory
+                    .validate_execution(root, &inventory.included_paths(root))
+                    .is_err()
+            );
             pending["state"] = json!(FROZEN_MEMBERSHIP_STATE);
             if role == "assertion_case" {
                 pending["entries"][0]["implementation"] = json!(null);
             }
-            fs::write(&inventory_path, pending.to_string()).unwrap();
-            let inventory = NodeInventory::read(&inventory_path, &root).unwrap();
-            assert!(inventory
-                .validate_execution(&root, &inventory.included_paths(&root))
-                .is_err());
+            fs::write(inventory_path, pending.to_string()).unwrap();
+            let inventory = NodeInventory::read(inventory_path, root).unwrap();
+            assert!(
+                inventory
+                    .validate_execution(root, &inventory.included_paths(root))
+                    .is_err()
+            );
         }
-        fs::remove_dir_all(root).unwrap();
     }
 }

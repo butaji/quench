@@ -332,7 +332,7 @@ impl LoopTier {
                 self.pending = Some(pending);
                 return true;
             }
-            Ok(OsrCompile::Done(region)) => self.publish(vm, region),
+            Ok(OsrCompile::Done(region)) => self.publish(vm, *region),
             Ok(OsrCompile::Stale) => {}
             Ok(OsrCompile::Failed) => {
                 // A region that lowered no code (it is lowered off the loop's thread) or whose

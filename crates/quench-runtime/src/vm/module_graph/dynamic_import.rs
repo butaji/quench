@@ -82,10 +82,10 @@ impl Vm {
         phase: crate::bytecode::ModuleRequestPhase,
     ) -> Result<Value, JsError> {
         let module_type = module_type.unwrap_or("javascript");
-        if phase != crate::bytecode::ModuleRequestPhase::Source {
-            if let Err(error) = self.host.validate_module_type(&module, module_type) {
-                return Err(self.module_load_error(p, error));
-            }
+        if phase != crate::bytecode::ModuleRequestPhase::Source
+            && let Err(error) = self.host.validate_module_type(&module, module_type)
+        {
+            return Err(self.module_load_error(p, error));
         }
         if phase == crate::bytecode::ModuleRequestPhase::Source {
             let source = self.module_source_value(p, &module)?;

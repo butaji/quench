@@ -112,7 +112,7 @@ impl NumberRelationStage<IntRange> for Intervals {
 impl NumberArithmeticStage<IntRange> for Intervals {
     type Output = Option<IntRange>;
     fn add(&mut self, a: IntRange, b: IntRange) -> Option<IntRange> {
-        a.add(b).filter(IntRange::fits_int32)
+        a.checked_add(b).filter(IntRange::fits_int32)
     }
     fn subtract(&mut self, a: IntRange, b: IntRange) -> Option<IntRange> {
         a.subtract(b).filter(IntRange::fits_int32)

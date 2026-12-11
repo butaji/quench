@@ -413,7 +413,7 @@ impl Analysis<'_> {
                 let value = |state: &AnalysisState, register: u16| {
                     wasm_instance_stage::value_kind(state.get(register, function.registers)?)
                 };
-                wasm_stage::transfer(state, function.registers, instruction, operation, &value)
+                wasm_stage::transfer(state, function.registers, instruction, operation, value)
             }
             Step::Instance(step) => {
                 self.transfer_instance(function, instruction, state, step, memory)

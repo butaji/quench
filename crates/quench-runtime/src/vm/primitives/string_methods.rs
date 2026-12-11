@@ -226,7 +226,7 @@ impl Vm {
             return Err(JsError("string method receiver is not a string".into()));
         };
         let count = self.repeat_count(p, args)?;
-        if receiver.len() == 0 {
+        if receiver.is_empty() {
             return Ok(if self.heap.is_string(this) {
                 this
             } else {

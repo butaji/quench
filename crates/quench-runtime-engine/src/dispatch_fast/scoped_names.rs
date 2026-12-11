@@ -38,7 +38,7 @@ pub(crate) fn window_scope(
     let script = activation.script().filter(|script| script.environment)?;
     // SAFETY: the context's program outlives the lane run, and `ip` is a record of the running
     // function's view.
-    let (code, pc) = unsafe { (&*(*cx).code, record_pc(cx, ip) as usize) };
+    let (code, pc) = unsafe { (&*(*cx).code, record_pc(cx, ip)) };
     let body = code.function(activation.function() as usize);
     // SAFETY: the activation's window follows its registers (`activate_environment_in_lane`).
     let entries = unsafe { r.0.add(usize::from(body.registers)) };
@@ -195,9 +195,9 @@ fn window_closure_environment(
     cx: *mut LaneContext,
     r: Registers,
     registers: u16,
-    scope: &WindowScope,
+    scope: &mut WindowScope,
 ) -> Value {
-    let bindings = scope.record_bindings().map(std::mem::take);
+    let bindings = scope.record_bindings_mut().map(std::mem::take);
     // SAFETY: the running window activation's entries start at `registers`, and its
     // environment's parent is the context's.
     unsafe {
@@ -246,11 +246,11 @@ fn scoped_closure_value(
     function: u32,
     registers: u16,
 ) -> Option<Value> {
-    let scope = window_scope(cx, r, ip, true)?;
+    let mut scope = window_scope(cx, r, ip, true)?;
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    let environment = window_closure_environment(vm, code, cx, r, registers, &scope);
+    let environment = window_closure_environment(vm, code, cx, r, registers, &mut scope);
     let value = closure_in_scope(vm, code, function, environment, &scope);
     note_allocation(vm);
     value

@@ -6,9 +6,9 @@ use super::{
     crypto_digest_error::{self as errors, Operation},
     crypto_digest_state::{HashState, HmacState},
 };
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::host::NodeHost;
-use crate::modules::js::{define, node_state, Context};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::js::{Context, define, node_state};
 use quench_runtime::{CollectionContext, HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::Arc;
 #[derive(Default)]
@@ -127,7 +127,7 @@ fn register(c: &mut Context<'_>, receiver: RootId, value: Value) -> Result<RootI
     let shared = node_state(c);
     let index = {
         let mut shared = shared.borrow_mut();
-        let state = &mut *shared.crypto_hashes;
+        let state = &mut *shared.modules.crypto_hashes;
         let handle = Some(Handle { identity, value });
         match state.free.pop() {
             Some(index) => {
@@ -144,8 +144,8 @@ fn register(c: &mut Context<'_>, receiver: RootId, value: Value) -> Result<RootI
     let key = c.host_function_data()?;
     let slot = c.number(index as f64);
     if let Err(error) = c.define_data_property_rooted(receiver, key, slot, false, false, false) {
-        shared.borrow_mut().crypto_hashes.handles[index] = None;
-        shared.borrow_mut().crypto_hashes.free.push(index);
+        shared.borrow_mut().modules.crypto_hashes.handles[index] = None;
+        shared.borrow_mut().modules.crypto_hashes.free.push(index);
         c.release_host_weak_root(identity);
         return Err(error);
     }
@@ -163,7 +163,7 @@ fn resolve(
         .filter(|n| n.fract() == 0.0 && *n >= i32::MIN as f64 && *n <= i32::MAX as f64)
         .map(|n| n as i32);
     let mut state = shared.borrow_mut();
-    state.crypto_secret_jobs.digests.resolve_cached(
+    state.modules.crypto_secret_jobs.digests.resolve_cached(
         name,
         id,
         super::crypto_provider_shared_vm::fips_generation,
@@ -201,7 +201,7 @@ pub(crate) fn create_hash(
     let state = if c.is_object_rooted(algorithm)? {
         let index = index(c, algorithm)?;
         let shared = node_state(c);
-        let result = match &shared.borrow().crypto_hashes.handles[index]
+        let result = match &shared.borrow().modules.crypto_hashes.handles[index]
             .as_ref()
             .expect("live hash slot")
             .value
@@ -250,7 +250,7 @@ pub(crate) fn init_hmac(
     let state = result.map_err(|error| errors::throw(c, Operation::Hmac(&name), error))?;
     let shared = node_state(c);
     let mut state_ref = shared.borrow_mut();
-    let handle = state_ref.crypto_hashes.handles[index]
+    let handle = state_ref.modules.crypto_hashes.handles[index]
         .as_mut()
         .expect("live hash slot");
     if !matches!(handle.value, Value::Hmac(_)) {
@@ -277,7 +277,7 @@ pub(crate) fn update(
     }
     let index = index(c, receiver)?;
     let shared = node_state(c);
-    let result = match &mut shared.borrow_mut().crypto_hashes.handles[index]
+    let result = match &mut shared.borrow_mut().modules.crypto_hashes.handles[index]
         .as_mut()
         .expect("live hash slot")
         .value
@@ -296,7 +296,7 @@ pub(crate) fn digest(
 ) -> Result<RootId, RootedError> {
     let index = index(c, receiver)?;
     let shared = node_state(c);
-    let result = match &mut shared.borrow_mut().crypto_hashes.handles[index]
+    let result = match &mut shared.borrow_mut().modules.crypto_hashes.handles[index]
         .as_mut()
         .expect("live hash slot")
         .value
@@ -417,7 +417,7 @@ pub(crate) fn binding(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<Ro
 impl crate::host::Teardown for State {
     fn teardown(runtime: &mut Runtime<NodeHost>) {
         let shared = runtime.host_mut().shared_state();
-        let state = std::mem::take(&mut *shared.borrow_mut().crypto_hashes);
+        let state = std::mem::take(&mut *shared.borrow_mut().modules.crypto_hashes);
         for handle in state.handles.into_iter().flatten() {
             runtime.release_host_weak_root(handle.identity);
         }
@@ -426,7 +426,7 @@ impl crate::host::Teardown for State {
     fn prune_at_collection(context: &mut CollectionContext<'_>) {
         let shared = node_state(context);
         let mut shared = shared.borrow_mut();
-        let state = &mut *shared.crypto_hashes;
+        let state = &mut *shared.modules.crypto_hashes;
         for (index, slot) in state.handles.iter_mut().enumerate() {
             if slot
                 .as_ref()

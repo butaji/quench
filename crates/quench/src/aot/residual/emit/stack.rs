@@ -1,6 +1,6 @@
 //! Growing arrays: push, pop and join of the arrays a literal grows.
 use super::super::kinds;
-use super::super::kinds::{Val, RANK_INT32};
+use super::super::kinds::{RANK_INT32, Val};
 use super::super::lower::Edge;
 use super::{Emitter, Held};
 use quench_layers::engine::closed;
@@ -133,7 +133,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         // int32-or-absent word (`Val::Optional`).
         let (absent, optional) = match self.after(pc)?.get(usize::from(result)) {
             Some(Val::Optional(..)) => (code::ABSENT_INT32, true),
-            Some(Val::Union(_, true)) => (super::super::register_emit::UNDEFINED_WORD as i64, false),
+            Some(Val::Union(_, true)) => (super::super::register_emit::UNDEFINED_WORD, false),
             Some(kind) if kind.is_pointer() => (0, false),
             kind => return Err(format!("a pop answering {kind:?}")),
         };

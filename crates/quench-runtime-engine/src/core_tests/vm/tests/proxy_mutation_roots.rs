@@ -279,13 +279,12 @@ fn run_proxy_mutation(
 }
 
 fn proxy_mutation_native(reflect: bool, prototype: bool) -> Native {
-    let native = match (reflect, prototype) {
+    match (reflect, prototype) {
         (false, false) => Native::ObjectPreventExtensions,
         (false, true) => Native::ObjectSetPrototypeOf,
         (true, false) => Native::ReflectPreventExtensions,
         (true, true) => Native::ReflectSetPrototypeOf,
-    };
-    native
+    }
 }
 
 fn assert_proxy_mutation_result(

@@ -257,15 +257,15 @@ fn promoted_pair_is_released(heap: &mut Heap, owner: Value, child: Value) {
     // The owner, not written since it was carried, holds nothing young and is dropped; the
     // child just promoted is carried once.
     assert!(!heap.carried_owners.contains(&owner));
-    assert_eq!(remembered_owners(&heap), 1);
+    assert_eq!(remembered_owners(heap), 1);
     collect_minor(heap, []);
     assert_eq!(
-        remembered_owners(&heap),
+        remembered_owners(heap),
         0,
         "nothing was written or promoted"
     );
     collect_minor(heap, []);
-    assert!(heap.is_live(child) && remembered_owners(&heap) == 0);
+    assert!(heap.is_live(child) && remembered_owners(heap) == 0);
     heap.collect([]);
     assert!(!heap.is_live(owner) && !heap.is_live(child));
 }

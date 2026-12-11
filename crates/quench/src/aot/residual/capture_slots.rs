@@ -98,7 +98,9 @@ impl Emitter<'_, '_> {
         place: &Val,
     ) -> Result<Option<ir::Value>, String> {
         Ok(Some(match place {
-            Val::Dynamic(..) if !matches!(value, Val::Dynamic(..)) => self.boxed_slot(slot, value)?,
+            Val::Dynamic(..) if !matches!(value, Val::Dynamic(..)) => {
+                self.boxed_slot(slot, value)?
+            }
             place if value.string() && *value != Val::Str && place.string_value() => {
                 let held = self.read(slot, value);
                 super::print::string(self, held, value)?

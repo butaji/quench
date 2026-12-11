@@ -120,8 +120,7 @@ fn window_count_row(
 /// A depth-0 record is its row read as
 /// the zero depth it is (`row_near`).
 pub(super) fn specialize_captures(records: &mut [LaneInstruction]) {
-    for pc in 0..records.len() {
-        let record = &records[pc];
+    for record in records.iter_mut() {
         let own = ImmediateLayout::capture_depth(record.imm()) == 0;
         let handler: Handler = if !own {
             continue;
@@ -133,7 +132,7 @@ pub(super) fn specialize_captures(records: &mut [LaneInstruction]) {
         } else {
             continue;
         };
-        records[pc].handler = handler as *const ();
+        record.handler = handler as *const ();
     }
 }
 

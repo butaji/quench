@@ -14,6 +14,7 @@ pub(super) fn add_ca_certs(
         let result = op
             .shared
             .borrow_mut()
+            .modules
             .tls_contexts
             .configuration(op.index)?
             .cert_store_mut()
@@ -34,6 +35,7 @@ pub(super) fn add_root_certs(
         let result = op
             .shared
             .borrow_mut()
+            .modules
             .tls_contexts
             .configuration(op.index)?
             .cert_store_mut()
@@ -52,6 +54,7 @@ fn root_certificates(
     let defaults = op
         .shared
         .borrow()
+        .modules
         .tls_contexts
         .default_ca_certificates
         .clone();
@@ -83,6 +86,7 @@ pub(super) fn allow_partial_trust_chain(
     let result = op
         .shared
         .borrow_mut()
+        .modules
         .tls_contexts
         .configuration(op.index)?
         .cert_store_mut()
@@ -107,7 +111,11 @@ pub(super) fn add_crl(
     })?;
     let result = {
         let mut state = op.shared.borrow_mut();
-        let store = state.tls_contexts.configuration(op.index)?.cert_store_mut();
+        let store = state
+            .modules
+            .tls_contexts
+            .configuration(op.index)?
+            .cert_store_mut();
         let success = unsafe { X509_STORE_add_crl(store.as_ptr(), crl.as_ptr()) };
         if success == 1 {
             store.set_flags(

@@ -27,7 +27,7 @@ impl Vm {
         let realm_prototype = self.heap.alloc_object(Self::empty_object(error_prototype));
         self.set_named(program, realm_constructor, "prototype", realm_prototype)?;
         self.set_named(program, realm_prototype, "constructor", realm_constructor)?;
-        let realm_name = self.heap.alloc_string(JsString::from_str("TypeError"));
+        let realm_name = self.heap.alloc_string(JsString::from_text("TypeError"));
         self.set_named(program, realm_prototype, "name", realm_name)?;
         Ok(())
     }
@@ -49,9 +49,9 @@ impl Vm {
         self.set_named_constant(program, constructor, "prototype", prototype)?;
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.set_builtin_function_name(constructor, name)?;
-        let name_value = self.heap.alloc_string(JsString::from_str(name));
+        let name_value = self.heap.alloc_string(JsString::from_text(name));
         self.set_builtin_value_named(prototype, "name", name_value)?;
-        let empty_message = self.heap.alloc_string(JsString::from_str(""));
+        let empty_message = self.heap.alloc_string(JsString::from_text(""));
         self.set_builtin_value_named(prototype, "message", empty_message)?;
         if native != Native::Error {
             let error_constructor = self.native_value(Native::Error);

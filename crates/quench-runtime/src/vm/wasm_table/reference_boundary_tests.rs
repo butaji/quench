@@ -2,9 +2,9 @@ use super::*;
 use crate::{Engine, WasmFunctionBody, WasmSignature, WasmType, WasmValue};
 use wasmparser::Operator;
 
-#[test]
-fn external_heap_reference_is_owned_by_table_and_function_boundary_checks_reference_kind() {
-    let module = Engine::lower_wasm_module_with_tables(
+/// A module whose function 0 stores its externref parameter into table 0 and reads it back.
+fn external_table_module() -> crate::WasmModule {
+    Engine::lower_wasm_module_with_tables(
         "external-table-owner",
         [WasmFunctionBody {
             ty: crate::WasmCallableType::Embedded(WasmSignature {
@@ -36,18 +36,25 @@ fn external_heap_reference_is_owned_by_table_and_function_boundary_checks_refere
         }
         .into()],
     )
-    .unwrap();
-    let mut vm = Vm::new(crate::SystemHost);
-    let instance = vm.instantiate_wasm_module(&module).unwrap();
-    let host_value = vm.heap.alloc_string("host-owned external identity".into());
+    .unwrap()
+}
+
+/// The host reference round-trips through function 0 and table 0 of `module`, and only the
+/// externref table accepts it. Returns the table.
+fn assert_external_reference_checks(
+    vm: &mut Vm,
+    instance: &crate::WasmInstance,
+    module: &crate::WasmModule,
+    host_value: Value,
+) -> Value {
     let reference = WasmValue::ExternRef(host_value);
     assert_eq!(
-        vm.invoke_wasm(&instance, 0, &[reference]).unwrap(),
+        vm.invoke_wasm(instance, 0, &[reference]).unwrap(),
         Some(reference)
     );
     assert!(vm.decode_wasm_value(host_value, WasmType::FUNCREF).is_err());
     assert!(
-        vm.invoke_wasm(&instance, 0, &[WasmValue::FuncRef(host_value)])
+        vm.invoke_wasm(instance, 0, &[WasmValue::FuncRef(host_value)])
             .is_err()
     );
     vm.collect_now(module.residual());
@@ -55,10 +62,12 @@ fn external_heap_reference_is_owned_by_table_and_function_boundary_checks_refere
     let env = vm.root_value(instance.environment).unwrap();
     let table = vm.heap.environment_slot(env, 0).unwrap();
     assert_eq!(vm.wasm_table_get(table, 0).unwrap(), host_value);
-    // An imported initializer must transfer its reference into owned table
-    // and segment cells, even after the import and instance roots disappear.
-    type Empty = std::iter::Empty<Result<Operator<'static>, wasmparser::BinaryReaderError>>;
-    let globals = [crate::WasmGlobal {
+    table
+}
+
+/// The immutable externref global 0 of the imported-reference module: the host's `reference`.
+fn reference_import_global() -> crate::WasmGlobal {
+    crate::WasmGlobal {
         mutable: false,
         initial: crate::WasmGlobalInitializer::Import {
             ty: WasmType::EXTERNREF,
@@ -68,19 +77,31 @@ fn external_heap_reference_is_owned_by_table_and_function_boundary_checks_refere
                 name: "reference".into(),
             },
         },
-    }];
-    let initializer = crate::WasmReferenceInitializer::Expression(
+    }
+}
+
+/// The reference of global 0 of `globals`, as the table and element segment initialise it.
+fn reference_initializer(globals: &[crate::WasmGlobal]) -> crate::WasmReferenceInitializer {
+    crate::WasmReferenceInitializer::Expression(
         Engine::lower_wasm_constant_expression(
             "imported-reference-owner",
             WasmType::EXTERNREF,
-            &globals,
+            globals,
             [Operator::GlobalGet { global_index: 0 }, Operator::End]
                 .into_iter()
                 .map(Ok),
         )
         .unwrap(),
-    );
-    let imported = Engine::lower_wasm_module_with_elements::<Empty>(
+    )
+}
+
+/// A module importing the host reference as global 0, whose table and element segment at
+/// index 1 are initialised from it.
+fn imported_reference_module() -> crate::WasmModule {
+    type Empty = std::iter::Empty<Result<Operator<'static>, wasmparser::BinaryReaderError>>;
+    let globals = [reference_import_global()];
+    let initializer = reference_initializer(&globals);
+    Engine::lower_wasm_module_with_elements::<Empty>(
         "imported-reference-owner",
         [],
         &crate::WasmTypes::default(),
@@ -106,7 +127,19 @@ fn external_heap_reference_is_owned_by_table_and_function_boundary_checks_refere
             items: vec![initializer].into(),
         }],
     )
-    .unwrap();
+    .unwrap()
+}
+
+#[test]
+fn external_heap_reference_is_owned_by_table_and_function_boundary_checks_reference_kind() {
+    let module = external_table_module();
+    let mut vm = Vm::new(crate::SystemHost);
+    let instance = vm.instantiate_wasm_module(&module).unwrap();
+    let host_value = vm.heap.alloc_string("host-owned external identity".into());
+    let table = assert_external_reference_checks(&mut vm, &instance, &module, host_value);
+    // An imported initializer must transfer its reference into owned table
+    // and segment cells, even after the import and instance roots disappear.
+    let imported = imported_reference_module();
     let binding = vm.alloc_wasm_global(host_value, WasmType::EXTERNREF, Default::default(), false);
     let binding_root = vm.root(binding);
     let imported_instance = vm

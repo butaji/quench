@@ -1,7 +1,7 @@
 //! The report's `header`: what made the report and when, the process that wrote it, the
 //! software it ran with, and the host, CPUs and network interfaces it ran on.
 use super::*;
-use crate::modules::js::{define, node_state, Context};
+use crate::modules::js::{Context, define, node_state};
 use quench_runtime::{RootId, RootedError};
 
 /// src/node_report.cc's `NODE_REPORT_VERSION`.
@@ -69,6 +69,7 @@ impl LocalTime {
 pub(super) fn thread_id(context: &mut Context<'_>) -> u64 {
     node_state(context)
         .borrow()
+        .modules
         .messaging
         .context
         .as_ref()

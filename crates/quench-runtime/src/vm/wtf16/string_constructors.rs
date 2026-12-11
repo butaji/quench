@@ -45,7 +45,7 @@ impl JsString {
         }))
     }
 
-    pub fn from_str(text: &str) -> Self {
+    pub fn from_text(text: &str) -> Self {
         if text.is_ascii() {
             return Self::from_flat(FlatUnits::ascii(text));
         }
@@ -58,10 +58,7 @@ impl JsString {
     pub(crate) fn existing_units(&self) -> Option<Units<'_>> {
         match &self.repr {
             Repr::Flat(units) => Some(units.view()),
-            Repr::Shared(inner) => match inner.flat.get() {
-                Some(units) => Some(units.view()),
-                None => None,
-            },
+            Repr::Shared(inner) => inner.flat.get().map(|units| units.view()),
         }
     }
 

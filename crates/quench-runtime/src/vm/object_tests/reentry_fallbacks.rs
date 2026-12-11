@@ -114,9 +114,7 @@ fn inherited_field_cache_preserves_proxy_prototype_traps() {
     }
 }
 
-#[test]
-fn method_cache_fallback_preserves_proxy_get_trap_and_receiver() {
-    let source = r#"
+const PROXY_METHOD_READ_SOURCE: &str = r#"
       var reads = 0;
       var target = { method: function() { return this === proxy; } };
       var proxy = new Proxy(target, {
@@ -130,7 +128,29 @@ fn method_cache_fallback_preserves_proxy_get_trap_and_receiver() {
       print(reads);
       print(callMethod(proxy));
       print(reads);
-    "#;
+"#;
+
+/// The specialized-VM checks of `method_cache_fallback_preserves_proxy_get_trap_and_receiver`.
+fn assert_proxy_method_reads_stay_generic(vm: &mut Vm) {
+    let method = vm.intern_atom("method");
+    assert!(
+        method_cache_entries(vm).all(|entry| entry.atom != method),
+        "Proxy method reads must retain the generic trap path"
+    );
+    assert!(
+        vm.method
+            .megamorphic
+            .iter()
+            .all(|cache| cache.entries[..usize::from(cache.len)]
+                .iter()
+                .all(|entry| entry.atom != method)),
+        "Proxy method reads must not enter a megamorphic cache"
+    );
+}
+
+#[test]
+fn method_cache_fallback_preserves_proxy_get_trap_and_receiver() {
+    let source = PROXY_METHOD_READ_SOURCE;
     for (mode, compile) in [
         ("specialized", Engine::specialize as fn(&str, &str) -> _),
         ("unspecialized", Engine::specialize_unspecialized),
@@ -151,27 +171,12 @@ fn method_cache_fallback_preserves_proxy_get_trap_and_receiver() {
         );
 
         if vm.specialized {
-            let method = vm.intern_atom("method");
-            assert!(
-                method_cache_entries(&vm).all(|entry| entry.atom != method),
-                "Proxy method reads must retain the generic trap path"
-            );
-            assert!(
-                vm.method
-                    .megamorphic
-                    .iter()
-                    .all(|cache| cache.entries[..usize::from(cache.len)]
-                        .iter()
-                        .all(|entry| entry.atom != method)),
-                "Proxy method reads must not enter a megamorphic cache"
-            );
+            assert_proxy_method_reads_stay_generic(&mut vm);
         }
     }
 }
 
-#[test]
-fn optional_method_lookup_reenters_accessor_once_and_preserves_receiver() {
-    let source = r#"
+const ACCESSOR_METHOD_LOOKUP_SOURCE: &str = r#"
       var reads = 0;
       var receiver = {
         get method() {
@@ -184,7 +189,11 @@ fn optional_method_lookup_reenters_accessor_once_and_preserves_receiver() {
       print(reads);
       print(callMethod(receiver));
       print(reads);
-    "#;
+"#;
+
+#[test]
+fn optional_method_lookup_reenters_accessor_once_and_preserves_receiver() {
+    let source = ACCESSOR_METHOD_LOOKUP_SOURCE;
     for (mode, compile) in [
         ("specialized", Engine::specialize as fn(&str, &str) -> _),
         ("unspecialized", Engine::specialize_unspecialized),

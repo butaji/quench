@@ -65,7 +65,7 @@ impl JsString {
     /// mostly-ASCII text.
     pub(crate) fn decoded(text: &str) -> Self {
         if text.is_ascii() || text.len() < DEFERRED_DECODE_MIN_BYTES {
-            return Self::from_str(text);
+            return Self::from_text(text);
         }
         charge_materialized_beside(text.len());
         Self::shared(JsStringInner::decoded(Rc::from(text), utf16_len(text)))

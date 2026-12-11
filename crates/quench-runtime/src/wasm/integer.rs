@@ -1,9 +1,7 @@
 //! Integer rules have one declaration; width-specific selectors and execution
 //! are macro-derived. Selector order is the residual ABI, not a Wasm opcode.
 
-#[macro_use]
-#[path = "../staged/wasm_lists.rs"]
-mod wasm_lists;
+use crate::staged::wasm_simd_lanes::wasm_lists::{i64_binary_list, i64_unary_list};
 
 use super::WasmTrap;
 #[cfg(not(stencil_build))]

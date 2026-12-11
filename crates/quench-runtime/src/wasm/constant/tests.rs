@@ -17,7 +17,7 @@ fn initializer_facts_fold_once_and_unresolved_dependencies_remain_instance_owned
 }
 
 fn initializer_imported_global() -> WasmGlobal {
-    let imported = WasmGlobal {
+    WasmGlobal {
         mutable: false,
         initial: WasmGlobalInitializer::Import {
             ty: WasmType::I32,
@@ -27,8 +27,7 @@ fn initializer_imported_global() -> WasmGlobal {
                 name: "offset".into(),
             },
         },
-    };
-    imported
+    }
 }
 
 fn initializer_operators()

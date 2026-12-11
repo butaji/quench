@@ -13,7 +13,7 @@ use super::zlib_constants::Mode;
 use super::zlib_native_codec::{Codec as Engine, Failure};
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
-use crate::modules::js::{define, get, node_state, Context};
+use crate::modules::js::{Context, define, get, node_state};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::mpsc::Receiver;
 const CACHE: &str = "\0binding:zlib/native";
@@ -72,12 +72,16 @@ fn payload(c: &mut Context<'_>, api: RootId, handle: RootId) -> Result<RootId, R
 }
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(c);
-    if let Some(v) = shared.borrow().builtin_cache.get(CACHE).copied() {
+    if let Some(v) = shared.borrow().apis.builtin_cache.get(CACHE).copied() {
         return Ok(v);
     }
     let binding = c.with_startup_intrinsics(binding_objects::build)?;
     let root = c.retain(binding)?;
-    shared.borrow_mut().builtin_cache.insert(CACHE.into(), root);
+    shared
+        .borrow_mut()
+        .apis
+        .builtin_cache
+        .insert(CACHE.into(), root);
     Ok(binding)
 }
 pub(crate) fn create(

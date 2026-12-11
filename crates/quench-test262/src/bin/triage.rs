@@ -5,8 +5,8 @@ use std::{
     path::{Path, PathBuf},
     process::ExitCode,
     sync::{
-        atomic::{AtomicUsize, Ordering},
         Arc,
+        atomic::{AtomicUsize, Ordering},
     },
     thread,
 };
@@ -14,8 +14,8 @@ use std::{
 use serde_json::json;
 
 use quench_test262::{
-    discover_js_files, required_timeout_ms, select_files, HarnessCache, Test262Runner,
-    Test262RuntimeHost, TestMetadata, TestOutcome,
+    HarnessCache, Test262Runner, Test262RuntimeHost, TestMetadata, TestOutcome, discover_js_files,
+    required_timeout_ms, select_files,
 };
 
 /// Per-thread outcomes for one contiguous chunk of files.
@@ -62,31 +62,12 @@ fn main() -> ExitCode {
         Err(error) => return fail(&error),
     };
     let root = test262_root();
-    let base = root.join("test").join(&args.target);
-    let discovered = match discover_js_files(&base) {
-        Ok(files) => files,
-        Err(error) => return fail(&format!("discover: {error}")),
-    };
-    let discovered_count = discovered.len();
-    let files = select_files(discovered, &base, &args.filters);
-    let files: Vec<PathBuf> = files
-        .into_iter()
-        .filter(|path| {
-            let path_str = path.to_string_lossy();
-            !CRASHED_AT_RUNTIME
-                .iter()
-                .any(|needle| path_str.contains(needle))
-        })
-        .collect();
-    if files.is_empty() {
-        return fail("no tests matched the requested filters");
-    }
-    let sources = match load_test_sources(&files) {
-        Ok(sources) => sources,
+    let (discovered_count, sources) = match select_sources(&root, &args) {
+        Ok(selection) => selection,
         Err(error) => return fail(&error),
     };
-    println!("selected={} discovered={discovered_count}", files.len());
-    let threads = args.threads.max(1).min(files.len());
+    println!("selected={} discovered={discovered_count}", sources.len());
+    let threads = args.threads.max(1).min(sources.len());
     let emit_outcomes = args.json.is_some();
     let (passed, failed, failures, outcomes) =
         run_parallel(&root, sources, args.limit, threads, emit_outcomes);
@@ -102,6 +83,26 @@ fn main() -> ExitCode {
     } else {
         ExitCode::from(1)
     }
+}
+
+/// The discovered-file count and the loaded sources of every runnable test that matches `args`.
+fn select_sources(root: &Path, args: &Args) -> Result<(usize, Vec<TestSource>), String> {
+    let base = root.join("test").join(&args.target);
+    let discovered = discover_js_files(&base).map_err(|error| format!("discover: {error}"))?;
+    let discovered_count = discovered.len();
+    let files: Vec<PathBuf> = select_files(discovered, &base, &args.filters)
+        .into_iter()
+        .filter(|path| {
+            let path_str = path.to_string_lossy();
+            !CRASHED_AT_RUNTIME
+                .iter()
+                .any(|needle| path_str.contains(needle))
+        })
+        .collect();
+    if files.is_empty() {
+        return Err("no tests matched the requested filters".into());
+    }
+    Ok((discovered_count, load_test_sources(&files)?))
 }
 
 /// Emit a machine-readable JSON report consumable by
@@ -339,12 +340,7 @@ fn run_fixture_batch(
             &fixture.path,
             harness,
         );
-        let (category, reason) = match outcome {
-            Ok(TestOutcome::Pass) => (String::from("pass"), None),
-            Ok(TestOutcome::Fail { reason }) | Err(reason) => {
-                (normalize_reason(reason.trim()), Some(reason))
-            }
-        };
+        let (category, reason) = categorize(outcome);
         if emit_outcomes {
             report.outcomes.push(JsonOutcome {
                 path: fixture.path.clone(),
@@ -353,15 +349,27 @@ fn run_fixture_batch(
         }
         match reason {
             None => report.passed += 1,
-            Some(reason) => {
-                counter.fetch_add(1, Ordering::Relaxed);
-                report.failed += 1;
-                report
-                    .failures
-                    .push((fixture.path.clone(), reason.trim().to_string()));
-            }
+            Some(reason) => record_failure(counter, report, &fixture.path, reason),
         }
     }
+}
+
+/// The report category of one outcome, and its failure reason when it failed.
+fn categorize(outcome: Result<TestOutcome, String>) -> (String, Option<String>) {
+    match outcome {
+        Ok(TestOutcome::Pass) => (String::from("pass"), None),
+        Ok(TestOutcome::Fail { reason }) | Err(reason) => {
+            (normalize_reason(reason.trim()), Some(reason))
+        }
+    }
+}
+
+fn record_failure(counter: &Arc<AtomicUsize>, report: &mut RunReport, path: &Path, reason: String) {
+    counter.fetch_add(1, Ordering::Relaxed);
+    report.failed += 1;
+    report
+        .failures
+        .push((path.to_path_buf(), reason.trim().to_string()));
 }
 
 fn load_test_sources(files: &[PathBuf]) -> Result<Vec<TestSource>, String> {

@@ -1,220 +1,17 @@
-use quench_runtime::native_link::{CATALOG_FILENAME, REQUIRED_EXPORTS_FILENAME};
-use quench_runtime::{
-    ExecutionMode, NativeProgramNamespace, NativeSourceCompilation, ResidualProgram, SourceKind,
-};
+use quench_runtime::native_link::{CATALOG_FILENAME, NativeSupport, REQUIRED_EXPORTS_FILENAME};
+use quench_runtime::{ExecutionMode, NativeProgramNamespace, SourceKind};
 use quench_test262::{HarnessCache, TestMetadata, TestVariant};
 use std::{
-    collections::{BTreeMap, BTreeSet},
-    fmt::Write as _,
+    collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
 };
+
+#[path = "emit-native/build.rs"]
+mod build;
+use build::Build;
+
 const LINK_REPORT_SCHEMA_VERSION: u32 = 1;
-
-/// The native units one case emits: their exports and objects, and the catalog text that binds them.
-struct Build<'a> {
-    root: &'a Path,
-    /// The next unit index; the entry is unit 0 and the others number from 1.
-    count: usize,
-    exports: BTreeSet<String>,
-    objects: Vec<PathBuf>,
-    catalog: String,
-    binders: String,
-    module_binders: String,
-    source_binders: String,
-    errors: String,
-}
-
-impl<'a> Build<'a> {
-    fn new(root: &'a Path) -> Self {
-        Self {
-            root,
-            count: 1,
-            exports: BTreeSet::new(),
-            objects: Vec::new(),
-            catalog: String::new(),
-            binders: String::new(),
-            module_binders: String::new(),
-            source_binders: String::new(),
-            errors: String::new(),
-        }
-    }
-
-    /// Lower one program to a native unit: its object, its metadata file, and its `source` literal.
-    fn unit(
-        &mut self,
-        program: &ResidualProgram,
-        index: usize,
-        namespace: Option<&NativeProgramNamespace>,
-    ) -> Result<(String, String, String), String> {
-        let root = self.root;
-        program.freeze_native_diagnostics();
-        let label = format!("test262_linked_{index}");
-        let module = quench_layers::engine::lower_native_js_module(program, &label)?;
-        let symbol = module.entry_table_symbol().to_owned();
-        for f in &module.functions {
-            if let quench_layers::engine::NativeFunction::Import { name, .. } = f {
-                self.exports.insert(name.clone());
-            }
-        }
-        let object = root.join(format!("unit_{index}.o"));
-        fs::write(
-            &object,
-            quench_layers::engine::emit_native_module(&label, module.functions, module.data)?,
-        )
-        .map_err(|e| e.to_string())?;
-        self.objects.push(object);
-        let metadata = root.join(format!("unit_{index}.bin"));
-        if let Some(namespace) = namespace {
-            fs::write(&metadata, namespace.encode_with_external_source(program)?)
-                .map_err(|e| e.to_string())?;
-        } else {
-            program.write_binary(&metadata)?;
-        }
-        let source = source_literal(program, namespace, root, index)?;
-        Ok((metadata.to_str().unwrap().into(), symbol, source))
-    }
-
-    /// Emit the entry program as unit 0 and open the catalog that binds every unit.
-    fn entry(&mut self, entry: &ResidualProgram) -> Result<(), String> {
-        let (entry_metadata, entry_symbol, _) = self.unit(entry, 0, None)?;
-        self.catalog = format!(
-            "quench_runtime::linked_native_sources!{{host quench_test262::Test262RuntimeHost; entry bind_entry: entry_table => ({entry_symbol:?},{entry_metadata:?}); resolver resolve {{\n"
-        );
-        Ok(())
-    }
-
-    fn harness_units(
-        &mut self,
-        scripts: &[ResidualProgram],
-        namespace: &NativeProgramNamespace,
-    ) -> Result<(), String> {
-        for (i, script) in scripts.iter().enumerate() {
-            let index = self.count;
-            let (meta, symbol, source) = self.unit(script, index, Some(namespace))?;
-            let key = format!("<linked-harness:{i}>");
-            writeln!(
-                self.catalog,
-                "unit_{index}_table => ({symbol:?},{meta:?},{key:?},[],source {source}),"
-            )
-            .unwrap();
-            writeln!(self.binders,"unsafe{{resolve(&namespace,{key:?},&[])}}.map_err(source_error)?.ok_or(\"missing harness\")?,").unwrap();
-            self.count += 1;
-        }
-        Ok(())
-    }
-
-    fn module_units(
-        &mut self,
-        modules: &[(quench_runtime::ModuleSource, ResidualProgram)],
-        namespace: &NativeProgramNamespace,
-    ) -> Result<(), String> {
-        for (i, (module, program)) in modules.iter().enumerate() {
-            let index = self.count;
-            let (meta, symbol, source) = self.unit(program, index, Some(namespace))?;
-            let key = format!("<linked-module:{i}>");
-            writeln!(
-                self.catalog,
-                "unit_{index}_table => ({symbol:?},{meta:?},{key:?},[],source {source}),"
-            )
-            .unwrap();
-            writeln!(self.module_binders,"unsafe{{resolve(&namespace,{key:?},&[])}}.map_err(source_error)?.ok_or(\"missing module\")?,").unwrap();
-            self.count += 1;
-            self.module_source(module, &format!("module_{i}.input"))?;
-        }
-        Ok(())
-    }
-
-    /// Write a module's exact input beside the unit and bind it as a module source.
-    fn module_source(
-        &mut self,
-        module: &quench_runtime::ModuleSource,
-        file_name: &str,
-    ) -> Result<(), String> {
-        let file = self.root.join(file_name);
-        fs::write(&file, module.bytes()).map_err(|e| e.to_string())?;
-        writeln!(
-            self.source_binders,
-            "quench_runtime::ModuleSource::from_bytes({:?},include_bytes!({:?}).to_vec()),",
-            module.name,
-            file.to_str().unwrap()
-        )
-        .unwrap();
-        Ok(())
-    }
-
-    /// Emit each source request: a program joins the catalog, a syntax error becomes a catalog error.
-    fn source_units(
-        &mut self,
-        requests: BTreeMap<quench_runtime::NativeSourceKey, NativeSourceCompilation>,
-        namespace: &NativeProgramNamespace,
-    ) -> Result<(), String> {
-        for (key, compilation) in requests {
-            let parts = key
-                .parts()
-                .map(|p| format!("{p:?}"))
-                .collect::<Vec<_>>()
-                .join(",");
-            match compilation {
-                NativeSourceCompilation::Program(program) => {
-                    let index = self.count;
-                    let (meta, symbol, source) = self.unit(&program, index, Some(namespace))?;
-                    writeln!(
-                        self.catalog,
-                        "unit_{index}_table => ({symbol:?},{meta:?},{:?},[{parts}],source {source}),",
-                        key.name()
-                    )
-                    .unwrap();
-                    self.count += 1;
-                }
-                NativeSourceCompilation::SyntaxError(message) => {
-                    writeln!(self.errors, "({:?},[{parts}]) => {message:?},", key.name()).unwrap();
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Close the catalog: its error table, the ABI assertion, and the semantic exports unless the
-    /// SDK provides them.
-    fn close(&mut self, sdk_provides_semantic_exports: bool) {
-        writeln!(self.catalog, "}} errors {{{}}}}}", self.errors).unwrap();
-        writeln!(
-            self.catalog,
-            "const _:()=assert!(quench_runtime::ResidualProgram::RUNTIME_ABI_FINGERPRINT=={:#x});",
-            ResidualProgram::RUNTIME_ABI_FINGERPRINT
-        )
-        .unwrap();
-        if !sdk_provides_semantic_exports {
-            let operations = self
-                .exports
-                .iter()
-                .map(|name| format!("{name:?}"))
-                .collect::<Vec<_>>()
-                .join(",");
-            writeln!(self.catalog,"quench_runtime::export_native_js_operations!(quench_test262::Test262RuntimeHost,semantic_exports,[{operations}]);").unwrap();
-        }
-    }
-}
-
-/// The `source` the emitted unit gives: `Some(include_str!(..))` of the program's source, written
-/// beside the unit, when the unit has a namespace and the program has a source; else `None`.
-fn source_literal(
-    program: &ResidualProgram,
-    namespace: Option<&NativeProgramNamespace>,
-    root: &Path,
-    index: usize,
-) -> Result<String, String> {
-    if namespace.is_none() {
-        return Ok("None".into());
-    }
-    let Some(text) = program.source_text() else {
-        return Ok("None".into());
-    };
-    let path = root.join(format!("unit_{index}.source"));
-    fs::write(&path, text).map_err(|e| e.to_string())?;
-    Ok(format!("Some(include_str!({:?}))", path.to_str().unwrap()))
-}
 
 fn main() -> Result<(), String> {
     std::thread::Builder::new()
@@ -247,37 +44,130 @@ fn options(
     Some((explicit, sdk_report))
 }
 
+/// One prepared case: its inputs, the programs compiled from them, and where its outputs go.
+struct Case {
+    root: PathBuf,
+    path: PathBuf,
+    variant: TestVariant,
+    metadata: TestMetadata,
+    support: quench_runtime::NativeImageSupport,
+    sdk_report: Option<PathBuf>,
+    harness_len: usize,
+    programs: quench_test262::NativeCasePrograms,
+}
+
 fn run() -> Result<(), String> {
     let args = std::env::args().collect::<Vec<_>>();
+    let Some(case) = prepare_case(&args)? else {
+        return Ok(());
+    };
+    emit_case(case)
+}
+
+fn prepare_case(args: &[String]) -> Result<Option<Case>, String> {
     const USAGE: &str = "usage: emit-native CASE OUTPUT_DIRECTORY VARIANT HARNESS_DIRECTORY [--dynamic-source|--static] [--sdk-report CARGO_REPORT]";
-    let [_, case_path, output_directory, variant_name, harness_directory, trailing @ ..] =
-        args.as_slice()
+    let [
+        _,
+        case_path,
+        output_directory,
+        variant_name,
+        harness_directory,
+        trailing @ ..,
+    ] = args
     else {
         return Err(USAGE.into());
     };
     let (explicit, sdk_report) = options(trailing).ok_or(USAGE)?;
     let path = PathBuf::from(case_path);
-    let root = PathBuf::from(output_directory);
-    fs::create_dir(&root).map_err(|e| e.to_string())?;
-    let root = root.canonicalize().map_err(|e| e.to_string())?;
+    let root = create_output_root(output_directory)?;
     let original = fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let mut metadata = TestMetadata::parse(&original)?;
-    let variants = metadata.variants();
-    let variant = *variants
-        .iter()
-        .find(|v| v.name() == variant_name.as_str())
-        .ok_or("variant is not declared by test metadata")?;
+    let variant = select_variant(&metadata, variant_name)?;
     metadata.only_strict = variant == TestVariant::Strict;
     let mut cache = HarnessCache::new(PathBuf::from(harness_directory));
     let harness = quench_test262::harness_sources(&metadata, &mut cache)?;
     let path = path.canonicalize().map_err(|e| e.to_string())?;
-    let Some(prepared) = compile_case(&root, &path, variant, &metadata, &harness, &original)?
+    let Some(programs) = compile_case(&root, &path, variant, &metadata, &harness, &original)?
     else {
-        return Ok(());
+        return Ok(None);
     };
     let support =
-        quench_runtime::NativeImageSupport::select(explicit, prepared.requires_dynamic_source);
-    let sdk = sdk_report
+        quench_runtime::NativeImageSupport::select(explicit, programs.requires_dynamic_source);
+    Ok(Some(Case {
+        root,
+        path,
+        variant,
+        metadata,
+        support,
+        sdk_report,
+        harness_len: harness.len(),
+        programs,
+    }))
+}
+
+fn emit_case(case: Case) -> Result<(), String> {
+    let sdk = load_sdk(case.sdk_report, case.support)?;
+    let sdk_provides = sdk
+        .as_ref()
+        .is_some_and(NativeSupport::provides_semantic_exports);
+    let build = emit_units(&case.root, case.programs, sdk_provides)?;
+    let driver_path = write_outputs(&build, &case.root, case.support, &case.metadata)?;
+    let units = build.count;
+    link_if_sdk(
+        sdk,
+        build.objects,
+        &case.root,
+        &driver_path,
+        &case.path,
+        case.variant,
+        case.support,
+    )?;
+    println!(
+        "prepared {} {:?}: {} native units, original harness count {}",
+        case.path.display(),
+        case.variant,
+        units,
+        case.harness_len
+    );
+    Ok(())
+}
+
+fn link_if_sdk(
+    sdk: Option<NativeSupport>,
+    objects: Vec<PathBuf>,
+    root: &Path,
+    driver_path: &Path,
+    path: &Path,
+    variant: TestVariant,
+    support: quench_runtime::NativeImageSupport,
+) -> Result<(), String> {
+    match sdk {
+        Some(sdk) => link_native(&sdk, objects, root, driver_path, path, variant, support),
+        None => Ok(()),
+    }
+}
+
+/// Creates the empty output directory and returns its canonical path.
+fn create_output_root(output_directory: &str) -> Result<PathBuf, String> {
+    let root = PathBuf::from(output_directory);
+    fs::create_dir(&root).map_err(|e| e.to_string())?;
+    root.canonicalize().map_err(|e| e.to_string())
+}
+
+fn select_variant(metadata: &TestMetadata, variant_name: &str) -> Result<TestVariant, String> {
+    metadata
+        .variants()
+        .iter()
+        .find(|v| v.name() == variant_name)
+        .copied()
+        .ok_or_else(|| "variant is not declared by test metadata".to_string())
+}
+
+fn load_sdk(
+    sdk_report: Option<PathBuf>,
+    support: quench_runtime::NativeImageSupport,
+) -> Result<Option<quench_runtime::native_link::NativeSupport>, String> {
+    sdk_report
         .map(|report_path| {
             let report = fs::read_to_string(report_path).map_err(|error| error.to_string())?;
             quench_runtime::native_link::NativeSupport::from_cargo_report(
@@ -286,7 +176,15 @@ fn run() -> Result<(), String> {
                 support,
             )
         })
-        .transpose()?;
+        .transpose()
+}
+
+/// Lowers the prepared programs into the build: the entry, the harness, the modules, and the sources.
+fn emit_units(
+    root: &Path,
+    prepared: quench_test262::NativeCasePrograms,
+    sdk_provides_semantic_exports: bool,
+) -> Result<Build<'_>, String> {
     let quench_test262::NativeCasePrograms {
         harness: scripts,
         modules,
@@ -296,7 +194,7 @@ fn run() -> Result<(), String> {
         ..
     } = prepared;
     let namespace = NativeProgramNamespace::from_entry(&entry)?;
-    let mut build = Build::new(&root);
+    let mut build = Build::new(root);
     build.entry(&entry)?;
     build.harness_units(&scripts, &namespace)?;
     build.module_units(&modules, &namespace)?;
@@ -304,33 +202,22 @@ fn run() -> Result<(), String> {
         build.module_source(&module, "entry.input")?;
     }
     build.source_units(source_requests, &namespace)?;
-    build.close(
-        sdk.as_ref()
-            .is_some_and(|sdk| sdk.provides_semantic_exports()),
-    );
+    build.close(sdk_provides_semantic_exports);
+    Ok(build)
+}
+
+/// Writes the catalog, the driver and the link inputs, and returns the driver's path.
+fn write_outputs(
+    build: &Build<'_>,
+    root: &Path,
+    support: quench_runtime::NativeImageSupport,
+    metadata: &TestMetadata,
+) -> Result<PathBuf, String> {
     fs::write(root.join(CATALOG_FILENAME), &build.catalog).map_err(|e| e.to_string())?;
     let driver_path = root.join("driver.rs");
-    fs::write(&driver_path, driver_text(&build, support, &metadata)).map_err(|e| e.to_string())?;
-    write_link_inputs(&build)?;
-    if let Some(sdk) = sdk {
-        link_native(
-            &sdk,
-            build.objects,
-            &root,
-            &driver_path,
-            &path,
-            variant,
-            support,
-        )?;
-    }
-    println!(
-        "prepared {} {:?}: {} native units, original harness count {}",
-        path.display(),
-        variant,
-        build.count,
-        harness.len()
-    );
-    Ok(())
+    fs::write(&driver_path, driver_text(build, support, metadata)).map_err(|e| e.to_string())?;
+    write_link_inputs(build)?;
+    Ok(driver_path)
 }
 
 /// Compile the case's programs. An expected compiler rejection is written as the case's report and
@@ -441,7 +328,7 @@ fn option_literal(value: &Option<String>) -> String {
     value
         .as_ref()
         .map(|s| format!("Some({s:?}.into())"))
-        .unwrap_or("None".into())
+        .unwrap_or_else(|| "None".into())
 }
 
 /// The input lists the native link consumes: the required exports, the exports manifest, and the unit count.
@@ -472,7 +359,7 @@ fn link_native(
     variant: TestVariant,
     support: quench_runtime::NativeImageSupport,
 ) -> Result<(), String> {
-    use quench_runtime::native_link::{remove_offline_symbols, NativeImageInputs};
+    use quench_runtime::native_link::{NativeImageInputs, remove_offline_symbols};
     let inputs = NativeImageInputs::new(root.to_path_buf(), objects, BTreeSet::new());
     let executable = root.join("native-test");
     let staged = root.join("native-test-linking");

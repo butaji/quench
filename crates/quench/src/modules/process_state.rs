@@ -389,33 +389,7 @@ impl ProcessCwd {
         }
         #[cfg(target_os = "linux")]
         if let Some(directory) = self.0.lock().expect("cwd lock poisoned").directory.clone() {
-            use std::os::fd::AsRawFd;
-            use std::os::unix::process::CommandExt;
-            let relative = requested
-                .map(std::ffi::CString::new)
-                .transpose()
-                .map_err(|_| {
-                    std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        "cwd contains a null byte",
-                    )
-                })?;
-            // Only async-signal-safe directory syscalls run between fork and exec.
-            // The captured CLOEXEC descriptor stays owned until command completion.
-            unsafe {
-                command.pre_exec(move || {
-                    if libc::fchdir(directory.as_raw_fd()) != 0 {
-                        return Err(std::io::Error::last_os_error());
-                    }
-                    if let Some(relative) = &relative {
-                        if libc::chdir(relative.as_ptr()) != 0 {
-                            return Err(std::io::Error::last_os_error());
-                        }
-                    }
-                    Ok(())
-                });
-            }
-            return Ok(());
+            return child_cwd::fchdir_pre_exec(command, directory, requested);
         }
         command.current_dir(match requested {
             Some(path) => self.join(path),
@@ -441,6 +415,9 @@ impl ProcessArgs {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[path = "process_state/child_cwd.rs"]
+mod child_cwd;
 #[path = "process_state/process_control.rs"]
 mod process_control;
 pub(crate) use process_control::ProcessControl;

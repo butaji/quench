@@ -28,6 +28,7 @@ pub(super) fn load_with_resolution(
     let key = filename.to_string_lossy().into_owned();
     let active = node_state(context)
         .borrow()
+        .apis
         .active_esm_requires
         .get(&key)
         .copied();
@@ -73,17 +74,23 @@ fn load_new_record(
         Some(handler) => run_extension_handler(context, handler, module, filename),
         None => execute_module(context, source),
     };
-    if let Some(retained) = node_state(context)
-        .borrow_mut()
-        .active_esm_requires
-        .remove(key)
-    {
-        context.release_root(retained);
-    }
+    release_active_esm_require(context, key);
     if result.is_err() {
         unwind_failed_load(context, cache, key, module, parent, resolution)?;
     }
     result
+}
+
+/// Releases the root retained for `key` when an ES module that was still loading was required.
+fn release_active_esm_require(context: &mut Context<'_>, key: &str) {
+    let retained = node_state(context)
+        .borrow_mut()
+        .apis
+        .active_esm_requires
+        .remove(key);
+    if let Some(retained) = retained {
+        context.release_root(retained);
+    }
 }
 
 /// The error of a `require` of an ES module that is still loading from `active`: a cycle back to

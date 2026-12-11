@@ -149,6 +149,7 @@ pub(super) fn load_es_module(
     let retained = context.retain(module)?;
     node_state(context)
         .borrow_mut()
+        .apis
         .active_esm_requires
         .insert(key.to_owned(), retained);
     let exports = require_es_module(context, filename, parent)?;

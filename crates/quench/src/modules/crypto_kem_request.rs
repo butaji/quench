@@ -58,102 +58,127 @@ impl Request {
     }
 
     pub(crate) fn run(self) -> std::result::Result<Result, openssl::error::ErrorStack> {
-        use std::ptr;
+        let ctx = PkeyContext::new(self.key.raw())?;
+        if !self.init_operation(ctx.0) {
+            return Err(openssl::error::ErrorStack::get());
+        }
+        match &self.ciphertext {
+            Some(ciphertext) => decapsulate_shared(ctx.0, ciphertext),
+            None => encapsulate_shared(ctx.0),
+        }
+    }
 
-        let raw_key = self.key.raw();
-        let ctx = unsafe { openssl_sys::EVP_PKEY_CTX_new(raw_key, ptr::null_mut()) };
+    fn init_operation(&self, ctx: *mut openssl_sys::EVP_PKEY_CTX) -> bool {
+        unsafe {
+            match self.ciphertext.as_ref() {
+                Some(ciphertext) => {
+                    openssl_sys::EVP_PKEY_decapsulate_init(ctx, std::ptr::null()) > 0
+                        && set_operation(ctx, &self.key)
+                        && decapsulate(ctx, ciphertext).is_some()
+                }
+                None => {
+                    openssl_sys::EVP_PKEY_encapsulate_init(ctx, std::ptr::null()) > 0
+                        && set_operation(ctx, &self.key)
+                }
+            }
+        }
+    }
+}
+
+struct PkeyContext(*mut openssl_sys::EVP_PKEY_CTX);
+
+impl PkeyContext {
+    fn new(
+        key: *mut openssl_sys::EVP_PKEY,
+    ) -> std::result::Result<Self, openssl::error::ErrorStack> {
+        let ctx = unsafe { openssl_sys::EVP_PKEY_CTX_new(key, std::ptr::null_mut()) };
         if ctx.is_null() {
             return Err(openssl::error::ErrorStack::get());
         }
-        struct Context(*mut openssl_sys::EVP_PKEY_CTX);
-        impl Drop for Context {
-            fn drop(&mut self) {
-                unsafe { openssl_sys::EVP_PKEY_CTX_free(self.0) }
-            }
-        }
-        let ctx = Context(ctx);
-        let valid = unsafe {
-            if let Some(ciphertext) = self.ciphertext.as_ref() {
-                openssl_sys::EVP_PKEY_decapsulate_init(ctx.0, ptr::null()) > 0
-                    && set_operation(ctx.0, &self.key)
-                    && decapsulate(ctx.0, ciphertext).is_some()
-            } else {
-                openssl_sys::EVP_PKEY_encapsulate_init(ctx.0, ptr::null()) > 0
-                    && set_operation(ctx.0, &self.key)
-            }
-        };
-        if !valid {
-            return Err(openssl::error::ErrorStack::get());
-        }
-        if let Some(ciphertext) = self.ciphertext {
-            let mut shared_len = 0;
-            if unsafe {
-                openssl_sys::EVP_PKEY_decapsulate(
-                    ctx.0,
-                    ptr::null_mut(),
-                    &mut shared_len,
-                    ciphertext.as_ptr(),
-                    ciphertext.len(),
-                )
-            } <= 0
-            {
-                return Err(openssl::error::ErrorStack::get());
-            }
-            let mut shared_key = Material::new(vec![0; shared_len]);
-            if unsafe {
-                openssl_sys::EVP_PKEY_decapsulate(
-                    ctx.0,
-                    shared_key.as_mut_ptr(),
-                    &mut shared_len,
-                    ciphertext.as_ptr(),
-                    ciphertext.len(),
-                )
-            } <= 0
-            {
-                return Err(openssl::error::ErrorStack::get());
-            }
-            Ok(Result {
-                shared_key,
-                ciphertext: Vec::new(),
-                decapsulation: true,
-            })
-        } else {
-            let mut ciphertext_len = 0;
-            let mut shared_len = 0;
-            if unsafe {
-                openssl_sys::EVP_PKEY_encapsulate(
-                    ctx.0,
-                    ptr::null_mut(),
-                    &mut ciphertext_len,
-                    ptr::null_mut(),
-                    &mut shared_len,
-                )
-            } <= 0
-            {
-                return Err(openssl::error::ErrorStack::get());
-            }
-            let mut ciphertext = vec![0; ciphertext_len];
-            let mut shared_key = Material::new(vec![0; shared_len]);
-            if unsafe {
-                openssl_sys::EVP_PKEY_encapsulate(
-                    ctx.0,
-                    ciphertext.as_mut_ptr(),
-                    &mut ciphertext_len,
-                    shared_key.as_mut_ptr(),
-                    &mut shared_len,
-                )
-            } <= 0
-            {
-                return Err(openssl::error::ErrorStack::get());
-            }
-            ciphertext.truncate(ciphertext_len);
-            Ok(Result {
-                shared_key,
-                ciphertext,
-                decapsulation: false,
-            })
-        }
+        Ok(Self(ctx))
     }
+}
+
+impl Drop for PkeyContext {
+    fn drop(&mut self) {
+        unsafe { openssl_sys::EVP_PKEY_CTX_free(self.0) }
+    }
+}
+
+fn decapsulate_shared(
+    ctx: *mut openssl_sys::EVP_PKEY_CTX,
+    ciphertext: &[u8],
+) -> std::result::Result<Result, openssl::error::ErrorStack> {
+    let mut shared_len = 0;
+    if unsafe {
+        openssl_sys::EVP_PKEY_decapsulate(
+            ctx,
+            std::ptr::null_mut(),
+            &mut shared_len,
+            ciphertext.as_ptr(),
+            ciphertext.len(),
+        )
+    } <= 0
+    {
+        return Err(openssl::error::ErrorStack::get());
+    }
+    let mut shared_key = Material::new(vec![0; shared_len]);
+    if unsafe {
+        openssl_sys::EVP_PKEY_decapsulate(
+            ctx,
+            shared_key.as_mut_ptr(),
+            &mut shared_len,
+            ciphertext.as_ptr(),
+            ciphertext.len(),
+        )
+    } <= 0
+    {
+        return Err(openssl::error::ErrorStack::get());
+    }
+    Ok(Result {
+        shared_key,
+        ciphertext: Vec::new(),
+        decapsulation: true,
+    })
+}
+
+fn encapsulate_shared(
+    ctx: *mut openssl_sys::EVP_PKEY_CTX,
+) -> std::result::Result<Result, openssl::error::ErrorStack> {
+    let mut ciphertext_len = 0;
+    let mut shared_len = 0;
+    if unsafe {
+        openssl_sys::EVP_PKEY_encapsulate(
+            ctx,
+            std::ptr::null_mut(),
+            &mut ciphertext_len,
+            std::ptr::null_mut(),
+            &mut shared_len,
+        )
+    } <= 0
+    {
+        return Err(openssl::error::ErrorStack::get());
+    }
+    let mut ciphertext = vec![0; ciphertext_len];
+    let mut shared_key = Material::new(vec![0; shared_len]);
+    if unsafe {
+        openssl_sys::EVP_PKEY_encapsulate(
+            ctx,
+            ciphertext.as_mut_ptr(),
+            &mut ciphertext_len,
+            shared_key.as_mut_ptr(),
+            &mut shared_len,
+        )
+    } <= 0
+    {
+        return Err(openssl::error::ErrorStack::get());
+    }
+    ciphertext.truncate(ciphertext_len);
+    Ok(Result {
+        shared_key,
+        ciphertext,
+        decapsulation: false,
+    })
 }
 
 unsafe fn decapsulate(ctx: *mut openssl_sys::EVP_PKEY_CTX, ciphertext: &[u8]) -> Option<()> {

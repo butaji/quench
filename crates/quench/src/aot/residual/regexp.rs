@@ -99,11 +99,7 @@ fn subject(kind: &Val) -> bool {
 }
 
 /// The value a call of `method` answers, its receiver `receiver` and its arguments `arguments`.
-pub(super) fn call(
-    method: Method,
-    receiver: &Val,
-    arguments: &[Val],
-) -> Result<Val, String> {
+pub(super) fn call(method: Method, receiver: &Val, arguments: &[Val]) -> Result<Val, String> {
     if arguments.contains(&Val::Unset) || *receiver == Val::Unset {
         return Ok(Val::Unset);
     }

@@ -409,28 +409,38 @@ fn walk(directory: &Path, segments: &[&str], files: &mut Vec<String>) {
         walk(directory, rest, files);
     }
     for entry in entries {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let is_directory = entry.file_type().is_ok_and(|kind| kind.is_dir());
-        if name.starts_with('.') || (name == IGNORED_DIRECTORY && *segment != IGNORED_DIRECTORY) {
-            continue;
+        visit_entry(&entry, segment, rest, segments, files);
+    }
+}
+
+fn visit_entry(
+    entry: &std::fs::DirEntry,
+    segment: &str,
+    rest: &[&str],
+    segments: &[&str],
+    files: &mut Vec<String>,
+) {
+    let name = entry.file_name().to_string_lossy().into_owned();
+    let is_directory = entry.file_type().is_ok_and(|kind| kind.is_dir());
+    if name.starts_with('.') || (name == IGNORED_DIRECTORY && segment != IGNORED_DIRECTORY) {
+        return;
+    }
+    let path = entry.path();
+    if segment == "**" {
+        if is_directory {
+            walk(&path, segments, files);
         }
-        let path = entry.path();
-        if *segment == "**" {
-            if is_directory {
-                walk(&path, segments, files);
-            }
-            continue;
+        return;
+    }
+    if !matches(segment.as_bytes(), name.as_bytes()) {
+        return;
+    }
+    if rest.is_empty() {
+        if !is_directory {
+            files.push(path.to_string_lossy().into_owned());
         }
-        if !matches(segment.as_bytes(), name.as_bytes()) {
-            continue;
-        }
-        if rest.is_empty() {
-            if !is_directory {
-                files.push(path.to_string_lossy().into_owned());
-            }
-        } else if is_directory {
-            walk(&path, rest, files);
-        }
+    } else if is_directory {
+        walk(&path, rest, files);
     }
 }
 

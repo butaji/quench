@@ -116,14 +116,14 @@ impl Vm {
         let start = args
             .first()
             .copied()
-            .map(|value| self.to_relative_index(p, value, length))
+            .map(|value| self.coerce_relative_index(p, value, length))
             .transpose()?
             .unwrap_or(0);
         let end = args
             .get(1)
             .copied()
             .filter(|value| !value.is_undefined())
-            .map(|value| self.to_relative_index(p, value, length))
+            .map(|value| self.coerce_relative_index(p, value, length))
             .transpose()?
             .unwrap_or(length);
         Ok((start, end))

@@ -5,10 +5,10 @@
 //! handle's parts own the bytes, so slices share them.
 
 use crate::modules::blob_binding_shared_vm as binding;
-use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
 use crate::modules::webstreams_shared_vm::{
-    self as web, custom_inspect, deferred, install, literal, record, rejected_with, throw, Brand,
-    ClassMember, WebError,
+    self as web, Brand, ClassMember, WebError, custom_inspect, deferred, install, literal, record,
+    rejected_with, throw,
 };
 use crate::{
     modules::host_members::{captured, current, function, members},
@@ -117,7 +117,12 @@ const FILE_MEMBERS: [ClassMember<Member>; 2] = [
 
 /// `[Blob, File]`, built once.
 pub(crate) fn classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
-    let cached = node_state(c).borrow().builtin_cache.get(CLASSES).copied();
+    let cached = node_state(c)
+        .borrow()
+        .apis
+        .builtin_cache
+        .get(CLASSES)
+        .copied();
     let table = match cached {
         Some(table) => table,
         None => {
@@ -125,6 +130,7 @@ pub(crate) fn classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedErr
             let retained = c.retain(table)?;
             node_state(c)
                 .borrow_mut()
+                .apis
                 .builtin_cache
                 .insert(CLASSES.to_owned(), retained);
             table

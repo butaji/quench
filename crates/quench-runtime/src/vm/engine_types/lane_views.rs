@@ -272,7 +272,6 @@ impl LaneView {
     }
 
     #[inline]
-
     pub fn clear_hints(&self, pcs: &[u32]) {
         for &pc in pcs {
             let record = std::cell::UnsafeCell::raw_get(&self.records[pc as usize]);

@@ -134,7 +134,7 @@ fn instruction_record(
         // A kept argument read finds the values after the function's registers, whose
         // count its unused field carries (`ARGUMENT_GET_ROW`).
         c: if op as u16 == quench_runtime::staged::ARGUMENT_GET_ROW {
-            function.registers as u16
+            function.registers
         } else {
             instruction.c()
         },
@@ -175,7 +175,7 @@ fn operand_of(
                 && call_fits_in_lane(instruction)
         })
         .map(|operand| call_result_marked_in_lane(operand, instruction, pc, live))
-        .map(|operand| call_awaited_marked_in_lane(operand, &decoded, pc, live))
+        .map(|operand| call_awaited_marked_in_lane(operand, decoded, pc, live))
 }
 
 /// Whether the record's jump, or one of a table's entries, goes back (`scan_record`).

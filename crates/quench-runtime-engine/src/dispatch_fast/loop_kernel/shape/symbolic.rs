@@ -84,7 +84,7 @@ pub(super) fn shifted(kind: SymOp, a: Sym, b: Sym) -> Option<Sym> {
         u64::from(offset as u32),
         u64::from(integer(other)? as u32),
     );
-    (!overflowed).then(|| Sym::Affine(register, word as u32 as i32))
+    (!overflowed).then_some(Sym::Affine(register, word as u32 as i32))
 }
 
 /// The relation with its operands swapped.

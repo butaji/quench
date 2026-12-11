@@ -145,13 +145,9 @@ const UNICODE_REGEXP_LAST_INDEX_INSIDE_A_SURROGATE_PAIR_STARTS_AT_ITS_LEAD_SOURC
     })();
 "#;
 
-#[test]
-fn unicode_regexp_last_index_inside_a_surrogate_pair_starts_at_its_lead() {
-    // RegExpBuiltinExec reads a Unicode-mode `lastIndex` inside a surrogate pair as the
-    // index of the code point holding it, the pair's lead: a sticky match may start there,
-    // and a global search starts there rather than past the pair (Node's results).
-    let source = UNICODE_REGEXP_LAST_INDEX_INSIDE_A_SURROGATE_PAIR_STARTS_AT_ITS_LEAD_SOURCE;
-    let expected = r#"
+/// The expected `exec`, `test` and string-method results of the surrogate-pair `lastIndex`
+/// program, one per line.
+const UNICODE_LAST_INDEX_EXPECTED: &str = r#"
         exec /\u{1F600}x|a/uy @1:1|["😀x"]|li=4
         test:true|li=4
         exec /\u{1F600}x|a/uy @2:1|["😀x"]|li=4
@@ -293,6 +289,17 @@ fn unicode_regexp_last_index_inside_a_surrogate_pair_starts_at_its_lead() {
         matchAll:[]
         matchAllLI:[1]
 "#;
-    let expected = expected.trim().lines().map(str::trim).collect::<Vec<_>>();
+
+#[test]
+fn unicode_regexp_last_index_inside_a_surrogate_pair_starts_at_its_lead() {
+    // RegExpBuiltinExec reads a Unicode-mode `lastIndex` inside a surrogate pair as the
+    // index of the code point holding it, the pair's lead: a sticky match may start there,
+    // and a global search starts there rather than past the pair (Node's results).
+    let source = UNICODE_REGEXP_LAST_INDEX_INSIDE_A_SURROGATE_PAIR_STARTS_AT_ITS_LEAD_SOURCE;
+    let expected = UNICODE_LAST_INDEX_EXPECTED
+        .trim()
+        .lines()
+        .map(str::trim)
+        .collect::<Vec<_>>();
     assert_eq!(output(source), expected);
 }

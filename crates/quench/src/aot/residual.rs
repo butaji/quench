@@ -71,7 +71,7 @@ mod regions;
 mod register_emit;
 mod reuse;
 /// A register's kind as the product stage's facts half reads it.
-mod slots;
+mod kind_slots;
 mod splice;
 mod split_fold;
 mod states;
@@ -173,7 +173,7 @@ fn unbound_atoms(program: &quench_runtime::ResidualProgram) -> Vec<u32> {
     read.dedup();
     let names: Vec<&str> = read
         .iter()
-        .filter_map(|atom| program.atoms.get(*atom as usize).map(|name| name.as_ref()))
+        .filter_map(|atom| program.atoms.get(*atom as usize))
         .collect();
     let unbound = unbound(&names);
     read.iter()

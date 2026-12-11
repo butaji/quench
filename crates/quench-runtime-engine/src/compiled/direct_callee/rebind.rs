@@ -1,6 +1,7 @@
 //! The rebinding of a direct call's record to another closure of its function: the closure site's guard (`rebind_closure`)
 //! and the region's planned record (`rebind_region_call`), which name the callee the lane would call by its entry.
 use super::*;
+use quench_runtime::vm::pinned::Pinned;
 
 /// Rebinds the running region's direct calls at `ip` (`LaneContext::region_calls`) to `target`, another closure of the
 /// function they call (`DirectCallee::bound`): the guard of a closure made per call of the caller misses once, not on
@@ -149,7 +150,7 @@ pub(crate) unsafe fn rebind_region_call(
     let Some(direct) = fresh_region_callee(cx, vm, argc, target, site, record.cell) else {
         return;
     };
-    rebound.push(Box::new(direct));
+    rebound.push(Pinned::new(direct));
     let Some(direct) = rebound.last() else { return };
     // SAFETY: `direct` is boxed in the region's `rebound`, and `record` is the region's, named by its code.
     unsafe { point_record_at(record, direct) };
@@ -165,7 +166,7 @@ fn rebindable_record<'a>(
     let record = calls
         .records
         .iter()
-        .map(Box::as_ref)
+        .map(|record| &**record)
         .find(|record| record.call == site && record.callee != 0)?;
     (record.callee != target.callee.to_bits()
         && record.packed & u64::from(u32::MAX) == u64::from(target.function))

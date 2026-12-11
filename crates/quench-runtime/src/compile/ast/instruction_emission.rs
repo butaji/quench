@@ -103,13 +103,13 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     /// names by the scope they run in.
     #[inline]
     pub(super) fn record_emitted_sites(&mut self, op: Op, at: usize, imm: u32) {
-        if op == Op::MakeClosure && self.with_depth != self.inherited_with_depth {
+        if op == Op::MakeClosure && self.with_depth != self.modes.inherited_with_depth {
             self.record_lexical_binding_site(at);
         }
         // Deletion always resolves a binding by name, including block slots
         // whose storage atom differs from their source name.
         if op == Op::DeleteName
-            || (self.with_depth != self.inherited_with_depth
+            || (self.with_depth != self.modes.inherited_with_depth
                 && matches!(
                     op,
                     Op::LoadName
@@ -162,9 +162,9 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     }
 
     pub(super) fn reject_packed_domain(&mut self, reason: &str) {
-        if !self.packed_domain_error {
+        if !self.pending.packed_domain_error {
             self.owner.reject(Span::default(), reason);
-            self.packed_domain_error = true;
+            self.pending.packed_domain_error = true;
         }
     }
 
@@ -178,62 +178,82 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     pub(in crate::compile) fn emit_hoisted(&mut self, body: &[Statement<'_>]) {
         for statement in body {
             let statement = super::super::early::statement_without_labels(statement);
-            let (function, default_export) = match statement {
-                Statement::FunctionDeclaration(function) => (Some(function), false),
-                Statement::ExportDeclaration(export) => match &export.declaration {
-                    oxc_ast::ast::Declaration::FunctionDeclaration(function) => {
-                        (Some(function), false)
-                    }
-                    _ => (None, false),
-                },
-                Statement::ExportDefaultDeclaration(export) => match &export.declaration {
-                    oxc_ast::ast::ExportDefaultDeclarationKind::FunctionDeclaration(function) => {
-                        (Some(function), true)
-                    }
-                    _ => (None, false),
-                },
-                _ => (None, false),
+            let Some((function, default_export)) = hoisted_function(statement) else {
+                continue;
             };
-            if let Some(function) = function {
-                if function.id.is_none() && !default_export || function.body.is_none() {
-                    continue;
-                }
-                let context = super::super::replay::PlainFunctionContext {
-                    expression: false,
-                    default_export,
-                    scopes: self.capture_scopes(),
-                    parent: self.function_id,
-                    with_depth: self.with_depth,
-                    inherited_strict: self.strict,
-                    prototype_unobservable: false,
-                };
-                let id = self.owner.compile_plain_function(function, context);
-                let dst = self.reg();
-                self.emit(Op::MakeClosure, dst, 0, 0, id);
-                if default_export {
-                    let binding = function
-                        .id
-                        .as_ref()
-                        .map(|identifier| identifier.name.to_string())
-                        .unwrap_or_else(|| super::super::module_default_binding(self.owner.source));
-                    let atom = self.owner.atom(&binding);
-                    self.store_atom_with_initialization(atom, dst, true);
-                } else if let Some(identifier) = &function.id {
-                    let atom = self.owner.atom(identifier.name.as_str());
-                    if self.function_id == 0
-                        && self.owner.eval_context.is_some()
-                        && self.active_lexical_binding(atom).is_none()
-                        && let Some(slot) = self.local_slots.get(&atom).copied()
-                    {
-                        self.emit(Op::StoreVarBinding, dst, 0, 0, u32::from(slot));
-                    } else {
-                        self.initialize_atom(atom, dst);
-                    }
-                } else {
-                    continue;
-                }
-                self.release_temporaries();
+            if function.body.is_none() || (function.id.is_none() && !default_export) {
+                continue;
+            }
+            self.emit_hoisted_function(function, default_export);
+        }
+    }
+
+    /// Initializes the module's default binding with the closure `dst` of the default-exported
+    /// `function`, which is named by its own name or the module's default binding name.
+    fn initialize_default_export(&mut self, function: &oxc_ast::ast::Function<'_>, dst: Register) {
+        let binding = function
+            .id
+            .as_ref()
+            .map(|identifier| identifier.name.to_string())
+            .unwrap_or_else(|| super::super::module_default_binding(self.owner.source));
+        let atom = self.owner.atom(&binding);
+        self.store_atom_with_initialization(atom, dst, true);
+    }
+
+    /// Makes the closure of a hoisted function declaration and initializes its binding: the
+    /// default export's, or the function's own name.
+    fn emit_hoisted_function(
+        &mut self,
+        function: &oxc_ast::ast::Function<'_>,
+        default_export: bool,
+    ) {
+        let context = super::super::replay::PlainFunctionContext {
+            expression: false,
+            default_export,
+            scopes: self.capture_scopes(),
+            parent: self.function_id,
+            with_depth: self.with_depth,
+            inherited_strict: self.strict,
+            prototype_unobservable: false,
+        };
+        let id = self.owner.compile_plain_function(function, context);
+        let dst = self.reg();
+        self.emit(Op::MakeClosure, dst, 0, 0, id);
+        if default_export {
+            self.initialize_default_export(function, dst);
+        } else if let Some(identifier) = &function.id {
+            let atom = self.owner.atom(identifier.name.as_str());
+            if self.function_id == 0
+                && self.owner.eval_context.is_some()
+                && self.active_lexical_binding(atom).is_none()
+                && let Some(slot) = self.regs.local_slots.get(&atom).copied()
+            {
+                self.emit(Op::StoreVarBinding, dst, 0, 0, u32::from(slot));
+            } else {
+                self.initialize_atom(atom, dst);
             }
         }
+        self.release_temporaries();
+    }
+}
+
+/// The function a statement hoists, and whether it is a default export's (`export default
+/// function`).
+fn hoisted_function<'s, 'a>(
+    statement: &'s Statement<'a>,
+) -> Option<(&'s oxc_ast::ast::Function<'a>, bool)> {
+    match statement {
+        Statement::FunctionDeclaration(function) => Some((&**function, false)),
+        Statement::ExportDeclaration(export) => match &export.declaration {
+            oxc_ast::ast::Declaration::FunctionDeclaration(function) => Some((&**function, false)),
+            _ => None,
+        },
+        Statement::ExportDefaultDeclaration(export) => match &export.declaration {
+            oxc_ast::ast::ExportDefaultDeclarationKind::FunctionDeclaration(function) => {
+                Some((&**function, true))
+            }
+            _ => None,
+        },
+        _ => None,
     }
 }

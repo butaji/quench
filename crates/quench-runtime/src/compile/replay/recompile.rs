@@ -108,7 +108,7 @@ fn parse_recompiled<'a>(
     replay: &ProgramReplay,
     start: u32,
     end: u32,
-) -> Result<(oxc_parser::ParserReturn<'a>, rustc_hash::FxHashSet<u32>), String> {
+) -> Result<(oxc_parser::ParserReturn<'a>, StartSet), String> {
     let mut parsed = parse_wrapped(allocator, &snippet.wrapped, replay.source_type)?;
     oxc_ast_visit::VisitMut::visit_program(&mut ShiftSpans(snippet.delta), &mut parsed.program);
     let lazy_bodies = lazy_bodies_within(&replay.lazy_bodies, start, end);
@@ -126,7 +126,7 @@ fn compile_recompiled<'a>(
     function_replay: &FunctionReplay,
     parsed: &oxc_ast::ast::Program<'_>,
     (delta, start, end): (u32, u32, u32),
-    lazy_bodies: rustc_hash::FxHashSet<u32>,
+    lazy_bodies: StartSet,
 ) -> Result<crate::bytecode::Function, String> {
     let atoms = ReplayAtoms {
         table: &program.atoms,

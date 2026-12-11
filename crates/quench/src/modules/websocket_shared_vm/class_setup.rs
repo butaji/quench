@@ -47,13 +47,20 @@ fn accessor(
 
 /// The class over `EventTarget`, built once.
 pub(crate) fn class(c: &mut Context<'_>) -> Outcome {
-    if let Some(class) = node_state(c).borrow().builtin_cache.get(CLASS).copied() {
+    if let Some(class) = node_state(c)
+        .borrow()
+        .apis
+        .builtin_cache
+        .get(CLASS)
+        .copied()
+    {
         return Ok(class);
     }
     let class = c.with_startup_intrinsics(build_class)?;
     let retained = c.retain(class)?;
     node_state(c)
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(CLASS.to_owned(), retained);
     Ok(class)

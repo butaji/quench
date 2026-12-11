@@ -61,6 +61,7 @@ pub(crate) fn environment_names(context: &mut NativeContext<'_>, name: &str) -> 
 pub(crate) fn environment(context: &mut NativeContext<'_>) -> Vec<(String, String)> {
     let worker_env = node_state(context)
         .borrow()
+        .modules
         .messaging
         .context
         .as_ref()
@@ -77,7 +78,7 @@ pub(crate) fn environment_is(
 ) -> bool {
     let shared = node_state(context);
     let state = shared.borrow();
-    match state.messaging.context.as_ref() {
+    match state.modules.messaging.context.as_ref() {
         Some(worker) => worker
             .env
             .iter()

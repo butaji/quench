@@ -235,12 +235,12 @@ impl Vm {
             parts.push(self.number_format_part("literal", "(", None)?);
             rest = &rest[1..];
         }
-        if style.style == "unit" {
-            if let Some((label, consumed)) = unit_prefix_label(&style.locale, rest) {
-                parts.push(self.number_format_part("unit", label, Some(style.unit.as_str()))?);
-                parts.push(self.number_format_part("literal", " ", None)?);
-                rest = &rest[consumed.len()..];
-            }
+        if style.style == "unit"
+            && let Some((label, consumed)) = unit_prefix_label(&style.locale, rest)
+        {
+            parts.push(self.number_format_part("unit", label, Some(style.unit.as_str()))?);
+            parts.push(self.number_format_part("literal", " ", None)?);
+            rest = &rest[consumed.len()..];
         }
         if rest.starts_with('-') || rest.starts_with('+') {
             let (kind, sign) = if rest.starts_with('-') {

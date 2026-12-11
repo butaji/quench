@@ -13,19 +13,21 @@ pub(in crate::compile) fn open_function<'c, 'a>(
     let options = source.options;
     let mut function = FunctionCompiler::new(
         owner,
-        layout.locals,
-        layout.function_scope,
-        layout.annex_b_collisions,
-        scopes.clone(),
-        source.id,
-        (options.super_static, options.super_home),
-        options.async_function,
-        options.generator,
-        plan.arguments.parameter_slot,
-        layout.parameter_local_count,
-        options.with_depth,
-        &plan.parameters.promotion.promoted_local_slots,
-        &plan.parameters.promotion.clobbered_local_slots,
+        FunctionFrame {
+            locals: layout.locals,
+            function_scope: layout.function_scope,
+            annex_b_collisions: layout.annex_b_collisions,
+            scopes: scopes.clone(),
+            function_id: source.id,
+            super_flags: (options.super_static, options.super_home),
+            async_function: options.async_function,
+            generator: options.generator,
+            parameter_arguments_slot: plan.arguments.parameter_slot,
+            parameter_local_count: layout.parameter_local_count,
+            with_depth: options.with_depth,
+            promoted_local_slots: &plan.parameters.promotion.promoted_local_slots,
+            clobbered_local_slots: &plan.parameters.promotion.clobbered_local_slots,
+        },
     );
     function
         .code
@@ -45,13 +47,13 @@ fn configure_function(
     plan: &FunctionPlan,
 ) {
     let options = source.options;
-    function.super_home_atom = options.super_home_atom;
-    function.declared_key = if source.parent.is_none() {
+    function.supers.home_atom = options.super_home_atom;
+    function.bookkeeping.declared_key = if source.parent.is_none() {
         Some(u32::MAX)
     } else {
         options.source_span.map(|span| span.start)
     };
-    function.super_call_binds_this = options.derived_constructor
+    function.supers.call_binds_this = options.derived_constructor
         || (source.parent.is_none()
             && function
                 .owner
@@ -62,7 +64,7 @@ fn configure_function(
     if plan.capture_script_completion {
         track_script_completion(function, options.directive_completion);
     }
-    function.dynamic_eval = plan.parameters.direct_eval.eval;
+    function.modes.dynamic_eval = plan.parameters.direct_eval.eval;
     function.literal_singletons = literal_singletons::Owner {
         parent: source.parent,
         binds_dynamically: plan.parameters.direct_eval.binds_dynamically(),
@@ -70,7 +72,7 @@ fn configure_function(
     }
     .declarations(&function.owner.atoms, &plan.params, source.body);
     if plan.arguments.slot.is_some() && plan.arguments.parameter_slot.is_none() {
-        function.arguments_alias = plan
+        function.modes.arguments_alias = plan
             .body
             .rest_alias
             .clone()
@@ -87,14 +89,17 @@ fn initialize_body_tdz(
 ) {
     let mut lexical_slots: Vec<_> = lexical_atoms
         .iter()
-        .filter_map(|atom| function.local_slots.get(atom).copied())
+        .filter_map(|atom| function.regs.local_slots.get(atom).copied())
         .collect();
     if source.parent.is_none() && function.owner.script.module_goal {
         let module_source = function.owner.source;
         for statement in source.body {
             if let Statement::ExportDefaultDeclaration(export) = statement
                 && let Some(binding) = default_export_binding(&export.declaration, module_source)
-                && let Some(slot) = function.local_slots.get(&function.owner.atom(&binding))
+                && let Some(slot) = function
+                    .regs
+                    .local_slots
+                    .get(&function.owner.atom(&binding))
             {
                 lexical_slots.push(*slot);
             }

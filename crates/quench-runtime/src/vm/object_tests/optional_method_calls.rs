@@ -34,6 +34,15 @@ fn optional_method_call_field_cache_observes_callable_replacement() {
     }
 }
 
+/// The specialized-VM checks of `optional_method_cache_observes_callable_replacement_without_shape_change`.
+fn assert_method_cache_populated(vm: &mut Vm) {
+    let method = vm.intern_atom("method");
+    assert!(
+        method_cache_entries(vm).any(|entry| entry.atom == method && entry.target.is_some()),
+        "specialized method site should populate its method cache"
+    );
+}
+
 #[test]
 fn optional_method_cache_observes_callable_replacement_without_shape_change() {
     let source = r#"
@@ -62,12 +71,7 @@ fn optional_method_cache_observes_callable_replacement_without_shape_change() {
         assert_eq!(output.borrow().as_slice(), ["1", "1", "2"], "{mode}");
 
         if vm.specialized {
-            let method = vm.intern_atom("method");
-            assert!(
-                method_cache_entries(&vm)
-                    .any(|entry| entry.atom == method && entry.target.is_some()),
-                "specialized method site should populate its method cache"
-            );
+            assert_method_cache_populated(&mut vm);
         }
     }
 }
@@ -103,9 +107,7 @@ fn optional_method_cache_invalidates_when_inherited_callable_changes() {
     }
 }
 
-#[test]
-fn optional_method_cache_executes_megamorphic_receiver_shapes() {
-    let source = r#"
+const MEGAMORPHIC_RECEIVER_SOURCE: &str = r#"
       var method = function() { return this.value; };
       var first = { method: method, value: 1 };
       var second = { extra: 0, method: method, value: 2 };
@@ -122,7 +124,34 @@ fn optional_method_cache_executes_megamorphic_receiver_shapes() {
       print(callMethod(fourth));
       third.method = function() { return this.value + 10; };
       print(callMethod(third));
-    "#;
+"#;
+
+/// The specialized-VM checks of `optional_method_cache_executes_megamorphic_receiver_shapes`.
+fn assert_megamorphic_refill(vm: &mut Vm) {
+    assert!(
+        vm.method.megamorphic.is_empty(),
+        "mutation should clear the megamorphic method cache"
+    );
+    let third_atom = vm.intern_atom("third");
+    let third = vm.own_property(vm.realm.globals, third_atom).unwrap();
+    let third_shape = vm.object_data(third).unwrap().shape();
+    let method_atom = vm.intern_atom("method");
+    let target = vm
+        .call_target(vm.own_property(third, method_atom).unwrap())
+        .unwrap();
+    assert!(
+        vm.method.caches[0]
+            .iter()
+            .any(|entry| entry.shape == third_shape
+                && entry.atom == method_atom
+                && entry.target == Some(target)),
+        "the replacement should refill the receiver's method cache"
+    );
+}
+
+#[test]
+fn optional_method_cache_executes_megamorphic_receiver_shapes() {
+    let source = MEGAMORPHIC_RECEIVER_SOURCE;
     for (mode, compile) in [
         ("specialized", Engine::specialize as fn(&str, &str) -> _),
         ("unspecialized", Engine::specialize_unspecialized),
@@ -141,25 +170,7 @@ fn optional_method_cache_executes_megamorphic_receiver_shapes() {
         );
 
         if vm.specialized {
-            assert!(
-                vm.method.megamorphic.is_empty(),
-                "mutation should clear the megamorphic method cache"
-            );
-            let third_atom = vm.intern_atom("third");
-            let third = vm.own_property(vm.realm.globals, third_atom).unwrap();
-            let third_shape = vm.object_data(third).unwrap().shape();
-            let method_atom = vm.intern_atom("method");
-            let target = vm
-                .call_target(vm.own_property(third, method_atom).unwrap())
-                .unwrap();
-            assert!(
-                vm.method.caches[0]
-                    .iter()
-                    .any(|entry| entry.shape == third_shape
-                        && entry.atom == method_atom
-                        && entry.target == Some(target)),
-                "the replacement should refill the receiver's method cache"
-            );
+            assert_megamorphic_refill(&mut vm);
         }
     }
 }

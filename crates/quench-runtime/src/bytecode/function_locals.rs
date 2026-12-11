@@ -3,6 +3,15 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The set of `atoms`, one bit per atom.
+fn atom_set(atoms: &[Atom]) -> crate::bitset::BitSet {
+    let mut set = crate::bitset::BitSet::default();
+    for atom in atoms {
+        set.insert_growing(*atom as usize);
+    }
+    set
+}
+
 impl Function {
     /// Reusing an activation is observable while its call is protected by a handler.
     /// A terminal return may skip its following Return instruction without being a
@@ -192,30 +201,32 @@ impl Function {
 
     pub(super) fn declared_atoms(&self) -> &DeclaredAtomSets {
         self.caches().declared_atom_sets.get_or_init(|| {
-            let global_lexical: rustc_hash::FxHashSet<Atom> =
-                self.global_lexical_atoms().iter().copied().collect();
-            let global_var: rustc_hash::FxHashSet<Atom> =
-                self.global_var_atoms().iter().copied().collect();
+            let global_lexical = atom_set(self.global_lexical_atoms());
+            let global_var = atom_set(self.global_var_atoms());
             let slots = self
                 .local_atoms
                 .iter()
                 .map(|atom| SlotDeclaration {
-                    global_var: global_var.contains(atom),
-                    global_lexical: global_lexical.contains(atom),
+                    global_var: global_var.contains(*atom as usize),
+                    global_lexical: global_lexical.contains(*atom as usize),
                 })
                 .collect();
             Box::new(DeclaredAtomSets {
                 global_lexical,
                 global_var,
-                global_immutable: self.global_immutable_atoms().iter().copied().collect(),
-                environment: self.environment_atoms.iter().copied().collect(),
+                global_immutable: atom_set(self.global_immutable_atoms()),
+                environment: atom_set(&self.environment_atoms),
                 slots,
                 local_slots: (self.local_atoms.len() > LOCAL_SLOT_SCAN).then(|| {
-                    let mut slots = rustc_hash::FxHashMap::default();
-                    for (slot, atom) in self.local_atoms.iter().enumerate().rev() {
-                        slots.insert(*atom, slot as u32);
-                    }
-                    slots
+                    let mut slots: Vec<(Atom, u32)> = self
+                        .local_atoms
+                        .iter()
+                        .enumerate()
+                        .map(|(slot, atom)| (*atom, slot as u32))
+                        .collect();
+                    slots.sort_unstable();
+                    slots.dedup_by_key(|(atom, _)| *atom);
+                    slots.into_boxed_slice()
                 }),
             })
         })
@@ -230,11 +241,9 @@ impl Function {
                 .iter()
                 .position(|candidate| *candidate == atom);
         }
-        self.declared_atoms()
-            .local_slots
-            .as_ref()?
-            .get(&atom)
-            .map(|slot| *slot as usize)
+        let slots = self.declared_atoms().local_slots.as_ref()?;
+        let index = slots.binary_search_by_key(&atom, |(name, _)| *name).ok()?;
+        Some(slots[index].1 as usize)
     }
 
     /// The declaration kinds of local `slot`'s name (none for a slot outside the function).
@@ -263,7 +272,7 @@ impl Function {
         if atoms.len() <= LOCAL_SLOT_SCAN {
             return atoms.contains(&atom);
         }
-        self.declared_atoms().global_lexical.contains(&atom)
+        self.declared_atoms().global_lexical.contains(atom as usize)
     }
 
     /// Whether `atom` is among `global_var_atoms`.
@@ -273,7 +282,7 @@ impl Function {
         if atoms.len() <= LOCAL_SLOT_SCAN {
             return atoms.contains(&atom);
         }
-        self.declared_atoms().global_var.contains(&atom)
+        self.declared_atoms().global_var.contains(atom as usize)
     }
 
     /// Whether `atom` is among `global_immutable_atoms`.
@@ -283,7 +292,9 @@ impl Function {
         if atoms.len() <= LOCAL_SLOT_SCAN {
             return atoms.contains(&atom);
         }
-        self.declared_atoms().global_immutable.contains(&atom)
+        self.declared_atoms()
+            .global_immutable
+            .contains(atom as usize)
     }
 
     /// Whether `atom` is among `environment_atoms`.
@@ -293,7 +304,7 @@ impl Function {
         if atoms.len() <= LOCAL_SLOT_SCAN {
             return atoms.contains(&atom);
         }
-        self.declared_atoms().environment.contains(&atom)
+        self.declared_atoms().environment.contains(atom as usize)
     }
 
     /// Whether anything can read an activation's implicit `new.target` and lexical-this

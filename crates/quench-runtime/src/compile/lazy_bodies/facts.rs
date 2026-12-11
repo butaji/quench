@@ -1,4 +1,5 @@
 //! What the checks of the lazily parsed bodies leave for the compilation.
+use crate::compile::StartSet;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{Program, Statement};
 use oxc_span::SourceType;
@@ -23,7 +24,7 @@ pub(in crate::compile) struct BodyFacts {
     pub(in crate::compile) private_name_labels: rustc_hash::FxHashMap<(u32, u32), String>,
     /// Function expressions whose `prototype` no program text observes (`call_only`), unless
     /// `call_only_deferred`.
-    pub(in crate::compile) prototype_unobservable: FxHashSet<u32>,
+    pub(in crate::compile) prototype_unobservable: StartSet,
     /// The functions may compile on first call: their call-only facts wait for the
     /// compilation that reads them (`call_only::deferred`), unless their load compiles them.
     pub(in crate::compile) call_only_deferred: bool,
@@ -48,16 +49,16 @@ pub(in crate::compile) struct BodyFacts {
     /// Each body's free names (`first_call::free_names`).
     pub(in crate::compile) free_names: crate::compile::first_call::FreeNames,
     /// The bodies checked whose free names do not bound what they reach by name.
-    unbounded: FxHashSet<u32>,
+    unbounded: StartSet,
     /// The functions whose bodies the semantic analysis of `check` found free of early errors, by
     /// start. A first-call chunk of one takes that verdict instead of checking its text again
     /// (`ProgramReplay::checked_bodies`).
     pub(in crate::compile) checked: Vec<u32>,
     /// The functions whose bodies compile as a stream of statement runs (`statement_stream`).
-    pub(in crate::compile) streamed: FxHashSet<u32>,
+    pub(in crate::compile) streamed: StartSet,
     /// The functions checked without their tree whose bodies may stream, which their
     /// compilation finds by reading their statements first (`statement_stream`).
-    pub(in crate::compile) stream_candidates: FxHashSet<u32>,
+    pub(in crate::compile) stream_candidates: StartSet,
     pub(in crate::compile) native_source_requests:
         Option<(bool, Vec<crate::compile::NativeSourceKey>)>,
 }
@@ -151,7 +152,7 @@ impl BodyFacts {
     /// Whether the body of the function at `start`, released and checked alone, bounds what it
     /// reaches by name with its free names.
     fn bounds_names(&self, start: u32) -> bool {
-        self.free_names.contains_key(&start) && !self.unbounded.contains(&start)
+        self.free_names.contains_key(&start) && !self.unbounded.contains(start)
     }
 
     /// Takes the parse's verdict on a body it found no early error could lie in
@@ -261,7 +262,7 @@ impl BodyFacts {
             let Some(names) = self
                 .free_names
                 .get(&start)
-                .filter(|_| !self.unbounded.contains(&start))
+                .filter(|_| !self.unbounded.contains(start))
             else {
                 released.bounded = false;
                 continue;

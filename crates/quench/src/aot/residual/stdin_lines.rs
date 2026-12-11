@@ -199,7 +199,7 @@ pub(super) fn confined(
     let mut escaped = None;
     facts.each_kind(&mut |kind| {
         if kind.borrowed() || reads_input(kind) {
-            escaped.get_or_insert_with(|| kind.clone());
+            escaped.get_or_insert(*kind);
         }
     });
     match escaped {

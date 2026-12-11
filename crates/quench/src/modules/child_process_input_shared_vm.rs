@@ -1,6 +1,6 @@
 //! Nonblocking child stdin owns each accepted byte until OS write completion.
 use crate::host::NodeHost;
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::collections::VecDeque;
 #[cfg(unix)]
@@ -137,53 +137,8 @@ impl Input {
             progressed: false,
             callbacks: Vec::new(),
         };
-        let mut failure = None;
-        while let Some(pending) = self.pending.front() {
-            let bytes = &pending.bytes[pending.offset..];
-            let written = match &mut self.phase {
-                Phase::Open(pipe) | Phase::Ending(pipe) => write_pipe(pipe, bytes),
-                Phase::Closed => Err(std::io::Error::from_raw_os_error(libc::EPIPE)),
-            };
-            match written {
-                Ok(0) => {
-                    failure = Some(libc::EPIPE);
-                    break;
-                }
-                Ok(length) => {
-                    result.progressed = true;
-                    let pending = self.pending.front_mut().expect("pending stdin write");
-                    pending.offset += length;
-                    if pending.offset == pending.bytes.len() {
-                        let pending = self.pending.pop_front().expect("completed stdin write");
-                        result.callbacks.push(Completion {
-                            callback: pending.callback,
-                            errno: None,
-                        });
-                    }
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
-                Err(error) => {
-                    failure = Some(error.raw_os_error().unwrap_or(libc::EIO));
-                    break;
-                }
-            }
-        }
-        if let Some(errno) = failure {
-            self.phase = Phase::Closed;
-            result.progressed = true;
-            result
-                .callbacks
-                .extend(self.pending.drain(..).map(|pending| Completion {
-                    callback: pending.callback,
-                    errno: Some(errno),
-                }));
-            if let Some(callback) = self.final_callback.take() {
-                result.callbacks.push(Completion {
-                    callback,
-                    errno: Some(errno),
-                });
-            }
+        if let Some(errno) = self.write_pending(&mut result) {
+            self.fail_all(errno, &mut result);
         } else if self.pending.is_empty() && matches!(self.phase, Phase::Ending(_)) {
             self.phase = Phase::Closed;
             result.progressed = true;
@@ -195,6 +150,55 @@ impl Input {
             }
         }
         result
+    }
+
+    /// Write queued chunks until the pipe blocks or fails; returns the failure errno.
+    fn write_pending(&mut self, result: &mut Progress) -> Option<i32> {
+        while let Some(pending) = self.pending.front() {
+            let bytes = &pending.bytes[pending.offset..];
+            let written = match &mut self.phase {
+                Phase::Open(pipe) | Phase::Ending(pipe) => write_pipe(pipe, bytes),
+                Phase::Closed => Err(std::io::Error::from_raw_os_error(libc::EPIPE)),
+            };
+            match written {
+                Ok(0) => return Some(libc::EPIPE),
+                Ok(length) => self.advance_front(length, result),
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return None,
+                Err(error) => return Some(error.raw_os_error().unwrap_or(libc::EIO)),
+            }
+        }
+        None
+    }
+
+    fn advance_front(&mut self, length: usize, result: &mut Progress) {
+        result.progressed = true;
+        let pending = self.pending.front_mut().expect("pending stdin write");
+        pending.offset += length;
+        if pending.offset == pending.bytes.len() {
+            let pending = self.pending.pop_front().expect("completed stdin write");
+            result.callbacks.push(Completion {
+                callback: pending.callback,
+                errno: None,
+            });
+        }
+    }
+
+    fn fail_all(&mut self, errno: i32, result: &mut Progress) {
+        self.phase = Phase::Closed;
+        result.progressed = true;
+        result
+            .callbacks
+            .extend(self.pending.drain(..).map(|pending| Completion {
+                callback: pending.callback,
+                errno: Some(errno),
+            }));
+        if let Some(callback) = self.final_callback.take() {
+            result.callbacks.push(Completion {
+                callback,
+                errno: Some(errno),
+            });
+        }
     }
 }
 

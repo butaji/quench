@@ -14,13 +14,13 @@ impl std::fmt::Debug for JsString {
 
 impl From<&str> for JsString {
     fn from(value: &str) -> Self {
-        Self::from_str(value)
+        Self::from_text(value)
     }
 }
 
 impl From<String> for JsString {
     fn from(value: String) -> Self {
-        Self::from_str(&value)
+        Self::from_text(&value)
     }
 }
 

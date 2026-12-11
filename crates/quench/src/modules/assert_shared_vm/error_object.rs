@@ -2,8 +2,8 @@
 //! throws.
 use super::exports::function_of;
 use super::message::generated_message;
-use super::{cache, cached, Invocation, DEFAULT_DIFF};
-use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context};
+use super::{DEFAULT_DIFF, Invocation, cache, cached};
+use crate::modules::js::{Context, arg, get, is_nullish, is_undefined, put};
 use quench_runtime::{RootId, RootedError};
 
 const ERROR_CLASS_KEY: &str = "\0builtin:assert/AssertionError";

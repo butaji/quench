@@ -151,10 +151,8 @@ impl Options {
             }
             "sorted" => self.sorted = sorted_of(c, value, truthy)?,
             "getters" => self.getters = getters_of(c, value)?,
-            "stylize" => {
-                if c.is_callable_rooted(value)? {
-                    self.stylize = Stylize::User(value);
-                }
+            "stylize" if c.is_callable_rooted(value)? => {
+                self.stylize = Stylize::User(value);
             }
             _ => {}
         }

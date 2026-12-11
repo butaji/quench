@@ -25,9 +25,9 @@ impl FunctionCompiler<'_, '_> {
     pub(in crate::compile::ast) fn stores_locally(&self, atom: Atom, initializing: bool) -> bool {
         let source_atom = self.parameter_binding_atom(atom);
         let binding_kind = self.lexical_binding_kind(source_atom);
-        if self.dynamic_eval
+        if self.modes.dynamic_eval
             || self.with_depth != 0
-            || self.with_depth != self.inherited_with_depth
+            || self.with_depth != self.modes.inherited_with_depth
             || (!initializing && binding_kind != LexicalBindingKind::Mutable)
             || self.is_class_binding(source_atom)
         {
@@ -56,7 +56,7 @@ impl FunctionCompiler<'_, '_> {
             && !self.owner.script.module_goal;
         !mirrored
             && (self.frame_var(atom) || lexical || compiler_binding)
-            && self.local_slots.contains_key(&atom)
+            && self.regs.local_slots.contains_key(&atom)
     }
 
     pub(crate) fn store_atom(&mut self, atom: Atom, value: Register) {
@@ -73,13 +73,13 @@ impl FunctionCompiler<'_, '_> {
     /// `None` for any other binding, which keeps the value in its own register.
     pub(in crate::compile::ast) fn plain_store_register(&self, atom: Atom) -> Option<Register> {
         let source_atom = self.parameter_binding_atom(atom);
-        if self.dynamic_eval
-            || self.with_depth != self.inherited_with_depth
+        if self.modes.dynamic_eval
+            || self.with_depth != self.modes.inherited_with_depth
             || self.active_lexical_binding(source_atom).is_some()
             || self.is_compiler_binding(source_atom)
             || self.lexical_binding_kind(source_atom) != LexicalBindingKind::Mutable
             || !self.frame_var(source_atom)
-            || !self.local_slots.contains_key(&source_atom)
+            || !self.regs.local_slots.contains_key(&source_atom)
         {
             return None;
         }
@@ -112,17 +112,17 @@ impl FunctionCompiler<'_, '_> {
         let kind = self.lexical_binding_kind(source);
         let immutable_lexical = !initializing
             && kind == LexicalBindingKind::Immutable
-            && (self.with_depth == self.inherited_with_depth
+            && (self.with_depth == self.modes.inherited_with_depth
                 || self.active_lexical_binding(source).is_some());
         let compiler_binding = self.is_compiler_binding(source);
-        let lexical = if self.dynamic_eval && kind == LexicalBindingKind::FunctionName {
+        let lexical = if self.modes.dynamic_eval && kind == LexicalBindingKind::FunctionName {
             None
         } else {
             self.active_lexical_binding(source)
         };
         let atom = lexical.unwrap_or(source);
         // A captured binding is only reached when no local binding shadows it.
-        let local = self.local_slots.contains_key(&atom);
+        let local = self.regs.local_slots.contains_key(&atom);
         StoredBinding {
             source,
             kind,
@@ -137,11 +137,12 @@ impl FunctionCompiler<'_, '_> {
     /// Whether a store of `binding` assigns a function's own name, which a strict store throws on and a sloppy one ignores.
     fn is_function_name_store(&mut self, binding: &StoredBinding, initializing: bool) -> bool {
         !initializing
-            && ((!self.dynamic_eval
+            && ((!self.modes.dynamic_eval
                 && binding.kind == LexicalBindingKind::FunctionName
-                && (self.with_depth == self.inherited_with_depth || binding.lexical.is_some()))
+                && (self.with_depth == self.modes.inherited_with_depth
+                    || binding.lexical.is_some()))
                 || (self.with_depth == 0
-                    && !self.dynamic_eval
+                    && !self.modes.dynamic_eval
                     && !binding.local
                     && self.has_function_name_capture(binding.source)))
     }
@@ -151,7 +152,7 @@ impl FunctionCompiler<'_, '_> {
         self.owner.atoms[binding.atom as usize].contains("\0quench:class-binding:")
             || binding.immutable_lexical
             || (self.with_depth == 0
-                && !self.dynamic_eval
+                && !self.modes.dynamic_eval
                 && !binding.local
                 && self.has_immutable_capture(binding.atom))
     }
@@ -199,14 +200,14 @@ impl FunctionCompiler<'_, '_> {
 
     /// The local slot a store of `binding` writes: a binding of this frame, a lexical or a compiler binding.
     fn frame_slot_store(&self, binding: &StoredBinding) -> Option<u16> {
-        let in_frame = (self.with_depth == self.inherited_with_depth
+        let in_frame = (self.with_depth == self.modes.inherited_with_depth
             || binding.lexical.is_some()
             || binding.compiler_binding)
             && (self.frame_var(binding.atom)
                 || binding.lexical.is_some()
                 || binding.compiler_binding);
         if in_frame {
-            self.local_slots.get(&binding.atom).copied()
+            self.regs.local_slots.get(&binding.atom).copied()
         } else {
             None
         }
@@ -269,7 +270,7 @@ impl FunctionCompiler<'_, '_> {
         if !self.annex_b_outer_binding_allowed(atom, declaration_start) {
             return;
         }
-        if let Some(slot) = self.local_slots.get(&atom).copied() {
+        if let Some(slot) = self.regs.local_slots.get(&atom).copied() {
             self.emit(Op::StoreVarBinding, value, 0, 0, u32::from(slot));
         }
     }

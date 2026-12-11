@@ -2,7 +2,7 @@
 //! the existing task-pool boundary; sync byte views are supplied at run time.
 use super::{
     crypto_asymmetric::{KeyError, OwnedKey},
-    crypto_asymmetric_operations::{sign, verify, SignatureOptions},
+    crypto_asymmetric_operations::{SignatureOptions, sign, verify},
     crypto_digest::Digest,
 };
 use foreign_types::ForeignType;
@@ -109,96 +109,146 @@ pub(crate) enum Output {
 }
 impl Request {
     pub(crate) fn run(self, data: Vec<u8>, signature: Vec<u8>) -> Result<Output, KeyError> {
-        if self.context.as_ref().is_none_or(Vec::is_empty) {
-            if let Some(digest) = self.digest.as_ref() {
-                // The streaming Sign API uses an incremental MdCtx, while
-                // WebCrypto one-shot RSA-PSS uses a direct digest-sign path.
-                // OpenSSL providers can reject that path for ordinary RSA
-                // keys even though the equivalent PkeyCtx operation works.
-                // Hash the supplied bytes once and use the same prehashed
-                // operation as Sign.final() for RSA-PSS.
-                if self.options.padding == Some(openssl::rsa::Padding::PKCS1_PSS)
-                    && crate::modules::crypto_provider_facts::is_rsa(self.key.public_ref().id())
-                {
-                    let digest_bytes = digest.hash(&data, None).map_err(|error| match error {
-                        super::crypto_digest::DigestError::OpenSsl(stack) => {
-                            KeyError::OpenSsl(stack)
-                        }
-                        _ => KeyError::Unsupported("RSA-PSS digest operation failed"),
-                    })?;
-                    return if self.verify {
-                        super::crypto_asymmetric_operations::verify_prehashed(
-                            &self.key,
-                            digest,
-                            &digest_bytes,
-                            &signature,
-                            &self.options,
-                        )
-                        .map(Output::Verified)
-                    } else {
-                        super::crypto_asymmetric_operations::sign_prehashed(
-                            &self.key,
-                            digest,
-                            &digest_bytes,
-                            &self.options,
-                        )
-                        .map(Output::Signature)
-                    };
-                }
-                return if self.verify {
-                    verify(&self.key, digest, &data, &signature, &self.options)
-                        .map(Output::Verified)
-                } else {
-                    sign(&self.key, digest, &data, &self.options).map(Output::Signature)
-                };
-            }
+        if let Some(digest) = self.digest.as_ref().filter(|_| self.context_is_empty()) {
+            return self.run_one_shot(digest, &data, &signature);
         }
+        self.run_streaming(&data, &signature)
+    }
+
+    fn context_is_empty(&self) -> bool {
+        self.context.as_ref().is_none_or(Vec::is_empty)
+    }
+
+    fn run_one_shot(
+        &self,
+        digest: &Digest,
+        data: &[u8],
+        signature: &[u8],
+    ) -> Result<Output, KeyError> {
+        if self.options.padding == Some(openssl::rsa::Padding::PKCS1_PSS)
+            && crate::modules::crypto_provider_facts::is_rsa(self.key.public_ref().id())
+        {
+            return self.run_rsa_pss_prehashed(digest, data, signature);
+        }
+        if self.verify {
+            verify(&self.key, digest, data, signature, &self.options).map(Output::Verified)
+        } else {
+            sign(&self.key, digest, data, &self.options).map(Output::Signature)
+        }
+    }
+
+    // The streaming Sign API uses an incremental MdCtx, while
+    // WebCrypto one-shot RSA-PSS uses a direct digest-sign path.
+    // OpenSSL providers can reject that path for ordinary RSA
+    // keys even though the equivalent PkeyCtx operation works.
+    // Hash the supplied bytes once and use the same prehashed
+    // operation as Sign.final() for RSA-PSS.
+    fn run_rsa_pss_prehashed(
+        &self,
+        digest: &Digest,
+        data: &[u8],
+        signature: &[u8],
+    ) -> Result<Output, KeyError> {
+        let digest_bytes = digest.hash(data, None).map_err(|error| match error {
+            super::crypto_digest::DigestError::OpenSsl(stack) => KeyError::OpenSsl(stack),
+            _ => KeyError::Unsupported("RSA-PSS digest operation failed"),
+        })?;
+        if self.verify {
+            super::crypto_asymmetric_operations::verify_prehashed(
+                &self.key,
+                digest,
+                &digest_bytes,
+                signature,
+                &self.options,
+            )
+            .map(Output::Verified)
+        } else {
+            super::crypto_asymmetric_operations::sign_prehashed(
+                &self.key,
+                digest,
+                &digest_bytes,
+                &self.options,
+            )
+            .map(Output::Signature)
+        }
+    }
+
+    fn run_streaming(&self, data: &[u8], signature: &[u8]) -> Result<Output, KeyError> {
         let mut ctx = MdCtx::new()?;
-        let nonempty = self.context.as_ref().filter(|bytes| !bytes.is_empty());
-        if let Some(context) = nonempty {
-            let mut params = Vec::new();
-            unsafe {
-                if super::crypto_provider_facts::key_algorithm_for(self.key.raw())
-                    .is_some_and(|algorithm| algorithm.name() == "Ed25519")
-                {
-                    params.push(OSSL_PARAM_construct_utf8_string(
-                        c"instance".as_ptr(),
-                        c"Ed25519ctx".as_ptr().cast_mut(),
-                        0,
-                    ))
-                }
-                params.push(openssl_sys::OSSL_PARAM_construct_octet_string(
-                    c"context-string".as_ptr(),
-                    context.as_ptr().cast_mut().cast(),
-                    context.len(),
-                ));
-                params.push(openssl_sys::OSSL_PARAM_construct_end());
-                let status = if self.verify {
-                    EVP_DigestVerifyInit_ex(
-                        ctx.as_ptr(),
-                        ptr::null_mut(),
-                        ptr::null(),
-                        ptr::null_mut(),
-                        ptr::null(),
-                        self.key.raw(),
-                        params.as_ptr(),
-                    )
-                } else {
-                    EVP_DigestSignInit_ex(
-                        ctx.as_ptr(),
-                        ptr::null_mut(),
-                        ptr::null(),
-                        ptr::null_mut(),
-                        ptr::null(),
-                        self.key.raw(),
-                        params.as_ptr(),
-                    )
-                };
-                if status <= 0 {
-                    return Err(KeyError::OpenSsl(openssl::error::ErrorStack::get()));
-                }
+        match self.context.as_ref().filter(|bytes| !bytes.is_empty()) {
+            Some(context) => self.init_with_context(&mut ctx, context)?,
+            None => self.init_plain(&mut ctx)?,
+        }
+        if self.verify {
+            Ok(Output::Verified(
+                ctx.digest_verify(data, signature).unwrap_or(false),
+            ))
+        } else {
+            let mut output = Vec::new();
+            ctx.digest_sign_to_vec(data, &mut output)?;
+            if self.options.ieee_p1363 {
+                output =
+                    super::crypto_asymmetric_operations::to_p1363(self.key.public_ref(), &output)?;
             }
-        } else if self.verify {
+            Ok(Output::Signature(output))
+        }
+    }
+
+    fn init_with_context(&self, ctx: &mut MdCtx, context: &[u8]) -> Result<(), KeyError> {
+        let params = self.context_params(context);
+        let status = unsafe {
+            if self.verify {
+                EVP_DigestVerifyInit_ex(
+                    ctx.as_ptr(),
+                    ptr::null_mut(),
+                    ptr::null(),
+                    ptr::null_mut(),
+                    ptr::null(),
+                    self.key.raw(),
+                    params.as_ptr(),
+                )
+            } else {
+                EVP_DigestSignInit_ex(
+                    ctx.as_ptr(),
+                    ptr::null_mut(),
+                    ptr::null(),
+                    ptr::null_mut(),
+                    ptr::null(),
+                    self.key.raw(),
+                    params.as_ptr(),
+                )
+            }
+        };
+        if status <= 0 {
+            return Err(KeyError::OpenSsl(openssl::error::ErrorStack::get()));
+        }
+        Ok(())
+    }
+
+    fn context_params(&self, context: &[u8]) -> Vec<openssl_sys::OSSL_PARAM> {
+        let mut params = Vec::new();
+        unsafe {
+            if super::crypto_provider_facts::key_algorithm_for(self.key.raw())
+                .is_some_and(|algorithm| algorithm.name() == "Ed25519")
+            {
+                params.push(OSSL_PARAM_construct_utf8_string(
+                    c"instance".as_ptr(),
+                    c"Ed25519ctx".as_ptr().cast_mut(),
+                    0,
+                ))
+            }
+            params.push(openssl_sys::OSSL_PARAM_construct_octet_string(
+                c"context-string".as_ptr(),
+                context.as_ptr().cast_mut().cast(),
+                context.len(),
+            ));
+            params.push(openssl_sys::OSSL_PARAM_construct_end());
+        }
+        params
+    }
+
+    fn init_plain(&self, ctx: &mut MdCtx) -> Result<(), KeyError> {
+        if self.verify {
             let pkey = ctx.digest_verify_init(None, self.key.public_ref())?;
             super::crypto_asymmetric_operations::apply_signature_options(
                 pkey,
@@ -218,18 +268,6 @@ impl Request {
                 &self.options,
             )?;
         }
-        if self.verify {
-            Ok(Output::Verified(
-                ctx.digest_verify(&data, &signature).unwrap_or(false),
-            ))
-        } else {
-            let mut output = Vec::new();
-            ctx.digest_sign_to_vec(&data, &mut output)?;
-            if self.options.ieee_p1363 {
-                output =
-                    super::crypto_asymmetric_operations::to_p1363(self.key.public_ref(), &output)?;
-            }
-            Ok(Output::Signature(output))
-        }
+        Ok(())
     }
 }

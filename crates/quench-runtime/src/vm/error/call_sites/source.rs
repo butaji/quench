@@ -69,7 +69,7 @@ impl Vm {
         context: &ResidualProgram,
     ) -> Result<JsString, JsError> {
         let Some((mut record, module, name)) = self.eval_origin_caller() else {
-            return Ok(JsString::from_str(
+            return Ok(JsString::from_text(
                 crate::vm::program_store::ANONYMOUS_EVAL_ORIGIN,
             ));
         };
@@ -138,9 +138,9 @@ fn eval_origin_text(
     name: Option<JsString>,
 ) -> Result<JsString, crate::vm::wtf16::StringBuildError> {
     let mut text = crate::vm::wtf16::JsStringBuilder::default();
-    text.append(&JsString::from_str("eval at "));
-    text.append(&name.unwrap_or_else(|| JsString::from_str("<anonymous>")));
-    text.append(&JsString::from_str(" ("));
+    text.append(&JsString::from_text("eval at "));
+    text.append(&name.unwrap_or_else(|| JsString::from_text("<anonymous>")));
+    text.append(&JsString::from_text(" ("));
     if let Some(origin) = &record.eval_origin {
         text.append(origin);
     } else if let CallSiteLocation::Source {
@@ -149,10 +149,12 @@ fn eval_origin_text(
         column,
     } = &record.location
     {
-        text.append(&JsString::from_str(&format!("{file_name}:{line}:{column}")));
+        text.append(&JsString::from_text(&format!(
+            "{file_name}:{line}:{column}"
+        )));
     } else {
-        text.append(&JsString::from_str("unknown source"));
+        text.append(&JsString::from_text("unknown source"));
     }
-    text.append(&JsString::from_str(")"));
+    text.append(&JsString::from_text(")"));
     text.finish()
 }

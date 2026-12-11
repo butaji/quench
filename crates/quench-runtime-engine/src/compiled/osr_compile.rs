@@ -74,7 +74,7 @@ pub(crate) struct OsrOnline {
 
 /// What a background loop-region compile came to.
 pub(crate) enum OsrCompile {
-    Done(CompiledOsrRegion),
+    Done(Box<CompiledOsrRegion>),
     /// A fact it took changed meanwhile: the next entry may compile from fresh facts.
     Stale,
     Failed,

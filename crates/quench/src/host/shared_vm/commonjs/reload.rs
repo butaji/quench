@@ -11,7 +11,7 @@ pub(super) fn record_hmr_load(
     filename: &Path,
     specifier: Option<&str>,
 ) -> Result<(), RootedError> {
-    if node_state(context).borrow().hmr.is_none() {
+    if node_state(context).borrow().loader.hmr.is_none() {
         return Ok(());
     }
     let importer = match parent {

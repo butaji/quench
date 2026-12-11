@@ -326,7 +326,6 @@ fn imported_symbols(file: &object::File<'_>) -> Result<Vec<(Vec<u8>, Vec<u8>)>, 
     let mut imports: Vec<_> = file
         .imports()
         .map_err(|error| error.to_string())?
-        .into_iter()
         .map(|import| {
             let import = import.map_err(|error| error.to_string())?;
             let name = import

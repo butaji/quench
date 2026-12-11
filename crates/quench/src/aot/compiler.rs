@@ -1,7 +1,7 @@
 use super::{DependencyGraph, ModuleAssetState, ModuleAssets, PreparedModuleSource};
 use crate::NodeHost;
 use quench_layers::engine::{emit_native_module_for, lower_native_js_module_for};
-use quench_runtime::native_link::{NativeImageInputs, CATALOG_FILENAME, REQUIRED_EXPORTS_FILENAME};
+use quench_runtime::native_link::{CATALOG_FILENAME, NativeImageInputs, REQUIRED_EXPORTS_FILENAME};
 use quench_runtime::{
     Engine, NativeJsCompiler, NativeSourceCompilation, NativeSourceKey, NativeTarget,
     ResidualProgram, Runtime,
@@ -34,11 +34,7 @@ pub enum ImageHost {
 
 impl ImageHost {
     pub const fn of(core: bool) -> Self {
-        if core {
-            Self::Core
-        } else {
-            Self::Node
-        }
+        if core { Self::Core } else { Self::Node }
     }
 
     pub const fn crate_path(self) -> &'static str {
@@ -112,80 +108,138 @@ impl CompiledSources {
         } else {
             quench_runtime::BuiltinFamilies::ALL
         };
-        fs::create_dir(directory).map_err(|error| error.to_string())?;
-        let directory = directory
-            .canonicalize()
-            .map_err(|error| error.to_string())?;
+        let directory = create_directory(directory)?;
         let pool = SourcePool::new(pool_texts(&self));
         let pool_path = directory.join("source_pool.utf8");
         fs::write(&pool_path, pool.text()).map_err(|error| error.to_string())?;
-        let mut required_exports = BTreeSet::new();
-        let mut objects = Vec::new();
         let namespace = quench_runtime::NativeProgramNamespace::from_entry(&self.entry)?;
-        let mut write =
-            |program: &ResidualProgram,
-             name: &str,
-             namespace: Option<&quench_runtime::NativeProgramNamespace>| {
-                write_program(
-                    program,
-                    name,
-                    namespace,
-                    target,
-                    &directory,
-                    &mut required_exports,
-                    &mut objects,
-                )
-            };
-        let (entry, entry_symbol) = write(&self.entry, NATIVE_ENTRY_UNIT, None)?;
+        let mut writer = ProgramWriter {
+            target,
+            required_exports: BTreeSet::new(),
+            objects: Vec::new(),
+        };
+        let (entry, entry_symbol) =
+            writer.write(&directory, &self.entry, NATIVE_ENTRY_UNIT, None)?;
         let mut catalog = fs::File::create(directory.join(CATALOG_FILENAME))
             .map_err(|error| error.to_string())?;
         write_pool_header(&mut catalog, host, &pool_path, families)?;
         write_entry_head(&mut catalog, host, &entry_symbol, &entry)?;
-        for (index, unit) in self.units.iter().enumerate() {
-            let (metadata, symbol) =
-                write(&unit.program, &format!("unit_{index}"), Some(&namespace))?;
-            let parts = part_references(&pool, unit.key.parts());
-            let source = unit.program.source_text().map_or_else(
-                || "None".to_owned(),
-                |text| format!("Some({})", pool.reference(text)),
-            );
-            writeln!(
-                catalog,
-                "source_{index}_table => ({symbol:?}, {:?}, {:?}, [{parts}], source {source}),",
-                metadata.to_str().ok_or("native image path is not UTF-8")?,
-                unit.key.name()
-            )
-            .map_err(|error| error.to_string())?;
-        }
-        writeln!(catalog, "}} errors {{").map_err(|error| error.to_string())?;
-        for error in &self.syntax_errors {
-            let parts = part_references(&pool, error.key.parts());
-            writeln!(
-                catalog,
-                "({:?}, [{parts}]) => {},",
-                error.key.name(),
-                pool.reference(&error.message)
-            )
-            .map_err(|error| error.to_string())?;
-        }
-        writeln!(catalog, "}}\n}}").map_err(|error| error.to_string())?;
+        let units = (&namespace, directory.as_path());
+        write_unit_tables(&mut catalog, &pool, &self.units, units, &mut writer)?;
+        write_error_table(&mut catalog, &pool, &self.syntax_errors)?;
         if host.carries_modules() {
             write_module_assets(&mut catalog, &directory, &self.assets, &pool)?;
         }
-        write_required_exports(&directory, &required_exports)?;
-        writeln!(
-            catalog,
-            "quench_runtime::export_native_js_operations!({}, semantic_exports, [{}]);",
-            host.host_type(),
-            native_exports(&required_exports, host).join(",")
-        )
-        .map_err(|error| error.to_string())?;
+        write_exports(&mut catalog, &directory, host, &writer.required_exports)?;
         Ok(NativeImageInputs::new(
             directory,
-            objects,
+            writer.objects,
             host_exports(host),
         ))
     }
+}
+
+/// The catalog's export lines: the names the image requires from its program objects, then the
+/// host's native JS operations under those names.
+fn write_exports(
+    catalog: &mut fs::File,
+    directory: &Path,
+    host: ImageHost,
+    required_exports: &BTreeSet<String>,
+) -> Result<(), String> {
+    write_required_exports(directory, required_exports)?;
+    writeln!(
+        catalog,
+        "quench_runtime::export_native_js_operations!({}, semantic_exports, [{}]);",
+        host.host_type(),
+        native_exports(required_exports, host).join(",")
+    )
+    .map_err(|error| error.to_string())
+}
+
+/// Creates the fresh compiler-owned `directory` and returns its canonical path.
+fn create_directory(directory: &Path) -> Result<PathBuf, String> {
+    fs::create_dir(directory).map_err(|error| error.to_string())?;
+    directory.canonicalize().map_err(|error| error.to_string())
+}
+
+/// Writes the object files of an image's programs into its directory, collecting the exports
+/// the image must link.
+struct ProgramWriter<'a> {
+    target: &'a NativeTarget,
+    required_exports: BTreeSet<String>,
+    objects: Vec<PathBuf>,
+}
+
+impl ProgramWriter<'_> {
+    fn write(
+        &mut self,
+        directory: &Path,
+        program: &ResidualProgram,
+        name: &str,
+        namespace: Option<&quench_runtime::NativeProgramNamespace>,
+    ) -> Result<(PathBuf, String), String> {
+        write_program(
+            program,
+            name,
+            namespace,
+            self.target,
+            directory,
+            &mut self.required_exports,
+            &mut self.objects,
+        )
+    }
+}
+
+/// The catalog's unit table: one object per compiled unit, with its source and key parts.
+fn write_unit_tables(
+    catalog: &mut fs::File,
+    pool: &SourcePool,
+    units: &[CompiledSource],
+    (namespace, directory): (&quench_runtime::NativeProgramNamespace, &Path),
+    writer: &mut ProgramWriter<'_>,
+) -> Result<(), String> {
+    for (index, unit) in units.iter().enumerate() {
+        let (metadata, symbol) = writer.write(
+            directory,
+            &unit.program,
+            &format!("unit_{index}"),
+            Some(namespace),
+        )?;
+        let parts = part_references(pool, unit.key.parts());
+        let source = unit.program.source_text().map_or_else(
+            || "None".to_owned(),
+            |text| format!("Some({})", pool.reference(text)),
+        );
+        writeln!(
+            catalog,
+            "source_{index}_table => ({symbol:?}, {:?}, {:?}, [{parts}], source {source}),",
+            metadata.to_str().ok_or("native image path is not UTF-8")?,
+            unit.key.name()
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// The catalog's syntax error table, closing the catalog's program tables.
+fn write_error_table(
+    catalog: &mut fs::File,
+    pool: &SourcePool,
+    errors: &[DeferredSourceSyntaxError],
+) -> Result<(), String> {
+    writeln!(catalog, "}} errors {{").map_err(|error| error.to_string())?;
+    for error in errors {
+        let parts = part_references(pool, error.key.parts());
+        writeln!(
+            catalog,
+            "({:?}, [{parts}]) => {},",
+            error.key.name(),
+            pool.reference(&error.message)
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    writeln!(catalog, "}}\n}}").map_err(|error| error.to_string())
 }
 
 /// The realm's intrinsic table: a family the program reaches names its installer, and one

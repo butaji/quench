@@ -178,7 +178,7 @@ mod tests {
                 super::str_text_hash(&text[..len]),
                 super::Units::Ascii(ascii).text_hash()
             );
-            let inline = super::JsString::from_str(&text[..len]);
+            let inline = super::JsString::from_text(&text[..len]);
             assert_eq!(
                 inline.inline_text_hash(),
                 Some(super::Units::Ascii(ascii).text_hash())

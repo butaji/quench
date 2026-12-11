@@ -27,7 +27,7 @@ pub(super) enum JsonByteClass {
 }
 
 /// The bytes JSON whitespace is made of: space, tab, line feed and carriage return.
-pub(super) const WHITESPACE_BYTES: [u8; 4] = [b' ', b'\t', b'\n', b'\r'];
+pub(super) const WHITESPACE_BYTES: [u8; 4] = *b" \t\n\r";
 
 /// The class of every byte, so the parser learns a byte's class from one load of this table
 /// (`byte_class_of`).

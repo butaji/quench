@@ -1,14 +1,14 @@
 //! Applying a polled update to the running program: each changed module is replaced by the
 //! loader that loaded it, or the process restarts when that cannot be done consistently.
 
-use super::accept::{accept_plan, rejected, ModuleSystem};
+use super::AcceptCallback;
+use super::accept::{ModuleSystem, accept_plan, rejected};
 use super::graph::with_state;
 use super::hot::{dispose, set_active};
 use super::object::release;
 use super::watch::Update;
-use super::AcceptCallback;
 use crate::host::NodeHost;
-use crate::modules::js::{node_host, node_state, Context};
+use crate::modules::js::{Context, node_host, node_state};
 use quench_runtime::{RootId, RootedError};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Path, PathBuf};
@@ -28,7 +28,14 @@ pub(crate) fn poll(
     program: &quench_runtime::ResidualProgram,
 ) -> Result<bool, String> {
     if quench_runtime::NATIVE_SUPPORT_IS_EXECUTION_ONLY {
-        return if runtime.host_mut().shared_state().borrow().hmr.is_some() {
+        return if runtime
+            .host_mut()
+            .shared_state()
+            .borrow()
+            .loader
+            .hmr
+            .is_some()
+        {
             Err(SOURCE_REPLACEMENT_UNAVAILABLE.into())
         } else {
             Ok(false)
@@ -37,6 +44,7 @@ pub(crate) fn poll(
     let shared_state = runtime.host_mut().shared_state();
     let update = shared_state
         .borrow_mut()
+        .loader
         .hmr
         .as_mut()
         .and_then(|state| state.poll(Instant::now()));
@@ -185,7 +193,7 @@ fn replace_es_module(context: &mut Context<'_>, path: &Path) -> Result<bool, Roo
 fn esm_update_inputs(context: &mut Context<'_>, path: &Path) -> Option<EsmInputs> {
     let shared_state = node_state(context);
     let state = shared_state.borrow();
-    let state = state.hmr.as_ref()?;
+    let state = state.loader.hmr.as_ref()?;
     let name = state.source_name(path)?.to_owned();
     let importers = state
         .importers(path)
@@ -227,6 +235,7 @@ fn dispose_replaced(
     let shared_state = node_state(context);
     let previous = shared_state
         .borrow_mut()
+        .loader
         .hmr
         .as_mut()
         .and_then(|state| state.replace_carried_data(path, Some(data)));

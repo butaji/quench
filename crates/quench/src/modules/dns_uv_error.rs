@@ -16,22 +16,33 @@ pub fn status(error: ResolveError) -> i32 {
             if code == libc::EAI_SYSTEM {
                 return -system_errno.expect("EAI_SYSTEM preserves errno");
             }
-            let name = match code {
-                native::EAI_ADDRFAMILY => "EAI_ADDRFAMILY",
-                native::EAI_AGAIN => "EAI_AGAIN",
-                native::EAI_BADFLAGS => "EAI_BADFLAGS",
-                native::EAI_CANCELED => "EAI_CANCELED",
-                native::EAI_FAIL => "EAI_FAIL",
-                native::EAI_FAMILY => "EAI_FAMILY",
-                native::EAI_MEMORY => "EAI_MEMORY",
-                native::EAI_NODATA => "EAI_NODATA",
-                native::EAI_NONAME => "EAI_NONAME",
-                native::EAI_OVERFLOW => "EAI_OVERFLOW",
-                native::EAI_SERVICE => "EAI_SERVICE",
-                native::EAI_SOCKTYPE => "EAI_SOCKTYPE",
-                other => panic!("unknown platform EAI code {other}"),
-            };
-            uv(name)
+            uv(gai_name(code))
         }
     }
 }
+
+/// The libuv name of a platform `getaddrinfo` code.
+fn gai_name(code: i32) -> &'static str {
+    GAI_NAMES
+        .iter()
+        .find(|(native_code, _)| *native_code == code)
+        .map_or_else(
+            || panic!("unknown platform EAI code {code}"),
+            |(_, name)| name,
+        )
+}
+
+const GAI_NAMES: [(i32, &str); 12] = [
+    (native::EAI_ADDRFAMILY, "EAI_ADDRFAMILY"),
+    (native::EAI_AGAIN, "EAI_AGAIN"),
+    (native::EAI_BADFLAGS, "EAI_BADFLAGS"),
+    (native::EAI_CANCELED, "EAI_CANCELED"),
+    (native::EAI_FAIL, "EAI_FAIL"),
+    (native::EAI_FAMILY, "EAI_FAMILY"),
+    (native::EAI_MEMORY, "EAI_MEMORY"),
+    (native::EAI_NODATA, "EAI_NODATA"),
+    (native::EAI_NONAME, "EAI_NONAME"),
+    (native::EAI_OVERFLOW, "EAI_OVERFLOW"),
+    (native::EAI_SERVICE, "EAI_SERVICE"),
+    (native::EAI_SOCKTYPE, "EAI_SOCKTYPE"),
+];

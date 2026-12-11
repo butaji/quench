@@ -13,22 +13,22 @@
 //!   cargo run -p quench-node-test --bin run-parallel -- --profile framework-core
 //!   cargo run -p quench-node-test --bin run-parallel -- --triage [--filter NAME]
 
-use std::io::BufWriter;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use quench_node_test::case_process::{
-    cleanup_adopted_children, observe_parallel_case, worker_entry, CaseObservation, RunResult,
-    DEFAULT_CASE_TIMEOUT_SECS,
+    CaseObservation, DEFAULT_CASE_TIMEOUT_SECS, RunResult, cleanup_adopted_children,
+    observe_parallel_case, worker_entry,
 };
 
+#[path = "run-parallel/all.rs"]
+mod all;
 #[path = "run-parallel/checkpoint.rs"]
 mod checkpoint;
 #[path = "run-parallel/pending.rs"]
 mod pending;
 
-use checkpoint::load_checkpoint;
-use pending::observe_pending_fixtures;
+use all::run_all;
 
 const PARALLEL_DIR: &str = "tests/node/test/parallel";
 
@@ -47,11 +47,7 @@ fn main() -> ExitCode {
         print_help();
         return ExitCode::SUCCESS;
     }
-    if let Some(path) = args
-        .iter()
-        .position(|arg| arg == "--one")
-        .and_then(|index| args.get(index + 1))
-    {
+    if let Some(path) = value_of(&args, "--one") {
         return run_one(PathBuf::from(path));
     }
     if args.iter().any(|arg| arg == "--triage-one") {
@@ -59,76 +55,68 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     if args.iter().any(|a| a == "--triage") {
-        let filter = args
-            .iter()
-            .position(|a| a == "--filter")
-            .and_then(|i| args.get(i + 1));
-        let timeout = args
-            .iter()
-            .position(|a| a == "--timeout-secs")
-            .and_then(|i| args.get(i + 1))
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(DEFAULT_CASE_TIMEOUT_SECS);
-        return triage(filter, timeout);
+        return triage(value_of(&args, "--filter"), timeout_arg(&args));
     }
     if args.iter().any(|a| a == "--all") {
-        let filter = args
-            .iter()
-            .position(|a| a == "--filter")
-            .and_then(|i| args.get(i + 1));
-        let timeout = args
-            .iter()
-            .position(|a| a == "--timeout-secs")
-            .and_then(|i| args.get(i + 1))
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(DEFAULT_CASE_TIMEOUT_SECS);
-        let jobs = args
-            .iter()
-            .position(|a| a == "--jobs")
-            .and_then(|i| args.get(i + 1))
-            .and_then(|value| value.parse::<usize>().ok())
-            .filter(|jobs| *jobs > 0)
-            .unwrap_or_else(|| {
-                std::thread::available_parallelism()
-                    .map(usize::from)
-                    .unwrap_or(1)
-            });
-        let results = args
-            .iter()
-            .position(|a| a == "--results")
-            .and_then(|i| args.get(i + 1));
-        let checkpoint = args
-            .iter()
-            .position(|a| a == "--checkpoint")
-            .and_then(|i| args.get(i + 1));
-        let resume = args.iter().any(|a| a == "--resume");
-        let root = match args.iter().position(|arg| arg == "--parallel-dir") {
-            Some(index) => match args.get(index + 1) {
-                Some(path) => PathBuf::from(path),
-                None => {
-                    eprintln!("error: --parallel-dir requires a directory");
-                    return ExitCode::from(2);
-                }
-            },
-            None => PathBuf::from(PARALLEL_DIR),
-        };
-        return run_all(filter, timeout, jobs, results, checkpoint, resume, root);
+        return run_all_from_args(&args);
     }
-    let profile = args
-        .iter()
-        .position(|arg| arg == "--profile")
-        .and_then(|index| args.get(index + 1));
+    run_manifest_from_args(&args)
+}
+
+/// Run the checked-in manifest, or the reviewed profile named by `--profile`.
+fn run_manifest_from_args(args: &[String]) -> ExitCode {
+    let profile = value_of(args, "--profile");
     if args.iter().any(|arg| arg == "--profile") && profile.is_none() {
         eprintln!("error: --profile requires a profile name");
         return ExitCode::from(2);
     }
-    let timeout = args
-        .iter()
-        .position(|arg| arg == "--timeout-secs")
+    run_manifest(profile.map(String::as_str), timeout_arg(args))
+}
+
+/// The value that follows `flag`, when the flag appears with one.
+fn value_of<'a>(args: &'a [String], flag: &str) -> Option<&'a String> {
+    args.iter()
+        .position(|arg| arg == flag)
         .and_then(|index| args.get(index + 1))
+}
+
+/// The `--timeout-secs` value, or the default case timeout when absent or unparsable.
+fn timeout_arg(args: &[String]) -> u64 {
+    value_of(args, "--timeout-secs")
         .and_then(|value| value.parse().ok())
-        .unwrap_or(DEFAULT_CASE_TIMEOUT_SECS);
-    run_manifest(profile.map(String::as_str), timeout)
+        .unwrap_or(DEFAULT_CASE_TIMEOUT_SECS)
+}
+
+/// Parse the `--all` options and run the whole parallel directory.
+fn run_all_from_args(args: &[String]) -> ExitCode {
+    let filter = value_of(args, "--filter");
+    let jobs = value_of(args, "--jobs")
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|jobs| *jobs > 0)
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map(usize::from)
+                .unwrap_or(1)
+        });
+    let root = match args.iter().position(|arg| arg == "--parallel-dir") {
+        Some(index) => match args.get(index + 1) {
+            Some(path) => PathBuf::from(path),
+            None => {
+                eprintln!("error: --parallel-dir requires a directory");
+                return ExitCode::from(2);
+            }
+        },
+        None => PathBuf::from(PARALLEL_DIR),
+    };
+    run_all(
+        filter,
+        timeout_arg(args),
+        jobs,
+        value_of(args, "--results"),
+        value_of(args, "--checkpoint"),
+        args.iter().any(|a| a == "--resume"),
+        root,
+    )
 }
 
 fn print_help() {
@@ -242,207 +230,9 @@ fn triage_one(exe: &std::path::Path, path: &std::path::Path, timeout_secs: u64) 
     }
 }
 
-fn run_all(
-    filter: Option<&String>,
-    timeout_secs: u64,
-    jobs: usize,
-    results_path: Option<&String>,
-    checkpoint_path: Option<&String>,
-    resume: bool,
-    root: PathBuf,
-) -> ExitCode {
-    let runtime_commit = command_output("git", &["rev-parse", "HEAD"]);
-    let tests_node_commit =
-        command_output("git", &["-C", &root.to_string_lossy(), "rev-parse", "HEAD"]);
-    let mut entries = match quench_node_test::stages::discover_fixtures(&root) {
-        Ok(entries) => entries,
-        Err(error) => {
-            eprintln!("error: fixture discovery: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    entries.retain(|path| {
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.starts_with("test-"))
-            && filter.is_none_or(|needle| {
-                path.file_name()
-                    .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.contains(needle))
-            })
-    });
-    let inventory_hash = inventory_hash(&entries);
-    if resume && checkpoint_path.is_none() {
-        eprintln!("error: --resume requires --checkpoint PATH");
-        return ExitCode::from(2);
-    }
-    let mut observations = (0..entries.len()).map(|_| None).collect::<Vec<_>>();
-    if resume {
-        let path = checkpoint_path.expect("resume requires checkpoint path");
-        match load_checkpoint(path, inventory_hash, &entries) {
-            Ok(restored) => {
-                for (index, observation) in restored {
-                    observations[index] = Some(observation);
-                }
-            }
-            Err(error) => {
-                eprintln!("error: cannot resume {path}: {error}");
-                return ExitCode::from(2);
-            }
-        }
-    }
-    let pending_indices = observations
-        .iter()
-        .enumerate()
-        .filter_map(|(index, observation)| observation.is_none().then_some(index))
-        .collect::<Vec<_>>();
-    let mut checkpoint_writer = match open_checkpoint_writer(checkpoint_path) {
-        Ok(writer) => writer,
-        Err(code) => return code,
-    };
-    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("run-parallel"));
-    let checkpoint_error = observe_pending_fixtures(
-        &entries,
-        &pending_indices,
-        jobs,
-        timeout_secs,
-        &exe,
-        &mut observations,
-        &mut checkpoint_writer,
-        inventory_hash,
-    );
-    cleanup_adopted_children();
-    if let Some(error) = checkpoint_error {
-        eprintln!("error: cannot write checkpoint: {error}");
-        return ExitCode::from(2);
-    }
-    let mut counts = [0usize; RunResult::COUNT];
-    let mut results = Vec::with_capacity(entries.len());
-    for (path, observation) in entries.iter().zip(observations) {
-        let observation =
-            observation.unwrap_or_else(|| Err("fixture worker did not return a result".into()));
-        counts[outcome_of(&observation) as usize] += 1;
-        results.push((path, observation));
-    }
-    let [passed, skipped, failed, timeout, crash, unclassified] = counts;
-    println!(
-        "all: pass={passed} skip={skipped} fail={failed} timeout={timeout} crash={crash} unclassified={unclassified} total={} inventory_hash={inventory_hash:016x}",
-        entries.len()
-    );
-    if let Some(path) = results_path {
-        if let Err(error) = write_results(
-            path,
-            &results,
-            inventory_hash,
-            timeout_secs,
-            jobs,
-            &runtime_commit,
-            &tests_node_commit,
-        ) {
-            eprintln!("error: cannot write {path}: {error}");
-            return ExitCode::from(2);
-        }
-    }
-    gate_exit(passed + skipped, entries.len())
-}
-
-fn open_checkpoint_writer(
-    path: Option<&String>,
-) -> Result<Option<BufWriter<std::fs::File>>, ExitCode> {
-    let Some(path) = path else {
-        return Ok(None);
-    };
-    match std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-    {
-        Ok(file) => Ok(Some(BufWriter::new(file))),
-        Err(error) => {
-            eprintln!("error: cannot open checkpoint {path}: {error}");
-            Err(ExitCode::from(2))
-        }
-    }
-}
-
 fn outcome_of(observation: &Result<CaseObservation, String>) -> RunResult {
     observation
         .as_ref()
         .map(|record| record.outcome())
         .unwrap_or(RunResult::Unclassified)
-}
-
-fn gate_exit(passed: usize, total: usize) -> ExitCode {
-    if total != 0 && passed == total {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(1)
-    }
-}
-
-fn write_results(
-    path: &str,
-    results: &[(&PathBuf, Result<CaseObservation, String>)],
-    inventory_hash: u64,
-    timeout_secs: u64,
-    jobs: usize,
-    runtime_commit: &str,
-    tests_node_commit: &str,
-) -> std::io::Result<()> {
-    let records: Vec<_> = results
-        .iter()
-        .map(|(fixture, observation)| {
-            let result = outcome_of(observation);
-            serde_json::json!({"fixture":fixture,"status":result.label(),"observation":observation})
-        })
-        .collect();
-    let report = serde_json::json!({
-        "schema_version":2,"inventory_hash":format!("{inventory_hash:016x}"),"timeout_secs":timeout_secs,"jobs":jobs,
-        "node_version":node_version_output(),
-        "runtime_commit":runtime_commit,
-        "tests_node_commit":tests_node_commit,
-        "platform":format!("{}-{}",std::env::consts::OS,std::env::consts::ARCH),
-        "results":records,
-    });
-    let bytes = serde_json::to_vec_pretty(&report).map_err(std::io::Error::other)?;
-    std::fs::write(path, bytes)
-}
-
-fn inventory_hash(entries: &[PathBuf]) -> u64 {
-    entries.iter().fold(0xcbf29ce484222325u64, |hash, path| {
-        let hash = path.to_string_lossy().bytes().fold(hash, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
-        });
-        std::fs::read(path)
-            .unwrap_or_default()
-            .into_iter()
-            .fold(hash, |hash, byte| {
-                (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
-            })
-    })
-}
-
-fn command_output(program: &str, args: &[&str]) -> String {
-    std::process::Command::new(program)
-        .args(args)
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
-        .filter(|output| !output.is_empty())
-        .unwrap_or_else(|| "unknown".to_string())
-}
-
-fn node_version_output() -> String {
-    if let Some(executable) = std::env::var_os("QUENCH_NODE_TEST_EXECUTABLE") {
-        return std::process::Command::new(executable)
-            .arg("--version")
-            .output()
-            .ok()
-            .filter(|output| output.status.success())
-            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
-            .filter(|output| !output.is_empty())
-            .unwrap_or_else(|| "unknown".to_string());
-    }
-    command_output("node", &["--version"])
 }

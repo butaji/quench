@@ -42,7 +42,7 @@ impl LaneView {
     fn recurrent(&self, entries: u32) -> bool {
         let history = self.tier().history.get();
         entries >= RECURRENT_ENTRIES
-            && entries % RECURRENT_ENTRIES == 0
+            && entries.is_multiple_of(RECURRENT_ENTRIES)
             && history.lifetimes == 0
             && !history.unpaid
             && warm_clock().wrapping_sub(self.tier().warm_since.get()) >= RECURRENT_TICKS
@@ -54,7 +54,7 @@ impl LaneView {
     /// when it has done twice the work.
     fn attempts_at(&self, entries: u32) -> bool {
         let warmup = self.warmup_entries();
-        entries % warmup == 0 && (entries / warmup).is_power_of_two()
+        entries.is_multiple_of(warmup) && (entries / warmup).is_power_of_two()
     }
 
     /// Whether `entries`, an attempt's count, is the last the warm-up schedule can name: the

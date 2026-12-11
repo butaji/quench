@@ -129,12 +129,12 @@ pub(crate) unsafe fn case_index_in_lane(
     // SAFETY: the original selector's validated run of constants is unchanged.
     let cases = unsafe { (&*(*cx).constants).get_unchecked(start..start + count) };
     let vm = unsafe { vm(cx) };
-    let index = match filter {
+
+    match filter {
         Some(filter) => match vm.heap_reads().string(value) {
             Some(text) => filter.select(vm, value, text, cases),
             None => count as u32,
         },
         None => vm.string_case_index(value, cases),
-    };
-    index
+    }
 }

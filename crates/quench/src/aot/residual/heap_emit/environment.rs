@@ -52,7 +52,9 @@ impl Emitter<'_, '_> {
         if !self.kinds.regions.function {
             return self.arena_object(bytes.next_multiple_of(ALIGN), |word| word == 0);
         }
-        let bumped = self.arena_object(bytes + ALIGN - super::super::heap::FIELD_BYTES, |word| word == 0);
+        let bumped = self.arena_object(bytes + ALIGN - super::super::heap::FIELD_BYTES, |word| {
+            word == 0
+        });
         let machine = code::scalar_machine(self.b);
         let raised = machine.raw_binary_imm(Binary::Add, bumped, code::CLOSURE_TAG_MASK);
         machine.raw_binary_imm(Binary::And, raised, !code::CLOSURE_TAG_MASK)
@@ -145,10 +147,8 @@ impl Emitter<'_, '_> {
         if kind.whole() {
             return Ok(Some(SlotAt::Known));
         }
-        let place = super::super::object_emit::place(
-            (1 + slot) * super::super::heap::FIELD_BYTES,
-            &kind,
-        )?;
+        let place =
+            super::super::object_emit::place((1 + slot) * super::super::heap::FIELD_BYTES, &kind)?;
         let stores = traits.has(Traits::CAPTURE_STORE) || traits.has(Traits::STORES_LOCAL_SLOT);
         let stored = match stores {
             true => kinds::register(state, instruction.register_a())?.held_rank(),

@@ -56,24 +56,34 @@ fn renamed_field(
             (raw <= Operand::PAYLOAD_MASK).then_some(())?;
             register(raw)
         }
-        FieldLayout::Operand | FieldLayout::NumericIndexOperand => {
-            let operand = Operand(raw);
-            match operand.kind()? {
-                OperandKind::Register => Operand::register(register(operand.payload())).0,
-                OperandKind::Constant => raw,
-                OperandKind::Field | OperandKind::Local => return None,
-            }
-        }
-        FieldLayout::FieldBase => {
-            let base = FieldBase(raw);
-            if base == FieldBase::THIS {
-                FieldBase::register(this).0
-            } else {
-                FieldBase::register(register(base.register_index()?)).0
-            }
-        }
+        FieldLayout::Operand | FieldLayout::NumericIndexOperand => renamed_operand(raw, register)?,
+        FieldLayout::FieldBase => renamed_field_base(raw, register, this)?,
         _ => return None,
     })
+}
+
+/// The operand word `raw` with its register renamed; `None` for a field or local operand.
+fn renamed_operand(raw: u16, register: &dyn Fn(Register) -> Register) -> Option<u16> {
+    let operand = Operand(raw);
+    match operand.kind()? {
+        OperandKind::Register => Some(Operand::register(register(operand.payload())).0),
+        OperandKind::Constant => Some(raw),
+        OperandKind::Field | OperandKind::Local => None,
+    }
+}
+
+/// The field base word `raw`, its register renamed, with `this` standing for the frame's receiver.
+fn renamed_field_base(
+    raw: u16,
+    register: &dyn Fn(Register) -> Register,
+    this: Register,
+) -> Option<u16> {
+    let base = FieldBase(raw);
+    if base == FieldBase::THIS {
+        Some(FieldBase::register(this).0)
+    } else {
+        Some(FieldBase::register(register(base.register_index()?)).0)
+    }
 }
 
 /// The immediate of `instruction` with its jump target or call window renamed.

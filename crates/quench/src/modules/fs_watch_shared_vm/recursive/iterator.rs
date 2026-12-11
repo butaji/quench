@@ -62,26 +62,9 @@ pub(crate) fn executor(
     let options = get(context, state, "options")?;
     let signal = get(context, options, "signal")?;
     if !is_nullish(context, signal) {
-        define(context, data, "signal", signal)?;
-        let abort = context.host_function_with_data(
-            crate::host::shared_vm::operation!("fsRecursiveIteratorAbort"),
-            data,
-        )?;
-        define(context, data, "abort", abort)?;
-        let aborted = get(context, signal, "aborted")?;
-        if context.truthy_rooted(aborted)? {
-            let undefined = context.undefined();
-            return context.call_rooted(abort, undefined, &[]);
+        if let Some(aborted) = watch_abort(context, data, signal)? {
+            return Ok(aborted);
         }
-        let add = get(context, signal, "addEventListener")?;
-        let event = context.string_rooted("abort");
-        let shared = node_state(context);
-        let events = shared
-            .borrow()
-            .event_targets_api
-            .ok_or_else(|| RootedError::host("event API missing"))?;
-        let options = get(context, events, "abortListenerOptions")?;
-        context.call_rooted(add, signal, &[event, abort, options])?;
     }
     let callback = context.host_function_with_data(
         crate::host::shared_vm::operation!("fsRecursiveIteratorChange"),
@@ -91,6 +74,35 @@ pub(crate) fn executor(
     let change = context.string_rooted("change");
     context.call_rooted(once, owner, &[change, callback])?;
     Ok(context.undefined())
+}
+/// Listens for the signal's abort; `Some` is the abort's result when the signal already fired.
+fn watch_abort(
+    context: &mut NativeContext<'_>,
+    data: RootId,
+    signal: RootId,
+) -> Result<Option<RootId>, RootedError> {
+    define(context, data, "signal", signal)?;
+    let abort = context.host_function_with_data(
+        crate::host::shared_vm::operation!("fsRecursiveIteratorAbort"),
+        data,
+    )?;
+    define(context, data, "abort", abort)?;
+    let aborted = get(context, signal, "aborted")?;
+    if context.truthy_rooted(aborted)? {
+        let undefined = context.undefined();
+        return context.call_rooted(abort, undefined, &[]).map(Some);
+    }
+    let add = get(context, signal, "addEventListener")?;
+    let event = context.string_rooted("abort");
+    let shared = node_state(context);
+    let events = shared
+        .borrow()
+        .apis
+        .event_targets_api
+        .ok_or_else(|| RootedError::host("event API missing"))?;
+    let options = get(context, events, "abortListenerOptions")?;
+    context.call_rooted(add, signal, &[event, abort, options])?;
+    Ok(None)
 }
 pub(crate) fn change(
     context: &mut NativeContext<'_>,

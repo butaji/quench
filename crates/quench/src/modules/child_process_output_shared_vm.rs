@@ -93,20 +93,7 @@ impl Output {
         let fd = file.as_raw_fd();
         let mut bytes = [0; OUTPUT_CHUNK_BYTES];
         loop {
-            let received = unsafe {
-                libc::recv(
-                    fd,
-                    bytes.as_mut_ptr().cast(),
-                    bytes.len(),
-                    libc::MSG_DONTWAIT,
-                )
-            };
-            let read = if received < 0 {
-                Err(std::io::Error::last_os_error())
-            } else {
-                Ok(received as usize)
-            };
-            match read {
+            match receive(fd, &mut bytes) {
                 Ok(0) => {
                     self.close();
                     return Progress::End;
@@ -125,5 +112,22 @@ impl Output {
                 }
             }
         }
+    }
+}
+
+/// Reads up to one chunk without blocking; the error is the OS error, `Ok(0)` is end of file.
+fn receive(fd: std::os::fd::RawFd, bytes: &mut [u8]) -> std::io::Result<usize> {
+    let received = unsafe {
+        libc::recv(
+            fd,
+            bytes.as_mut_ptr().cast(),
+            bytes.len(),
+            libc::MSG_DONTWAIT,
+        )
+    };
+    if received < 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(received as usize)
     }
 }

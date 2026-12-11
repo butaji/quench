@@ -54,7 +54,8 @@ impl FunctionCompiler<'_, '_> {
 
     /// The close ranges that lie inside the loop body `start..end`, which its handlers skip.
     fn iterator_close_exclusions(&self, start: u32, end: u32) -> Vec<(u32, u32)> {
-        self.iterator_close_ranges
+        self.iterations
+            .close_ranges
             .iter()
             .copied()
             .filter(|(excluded_start, excluded_end)| {
@@ -67,7 +68,7 @@ impl FunctionCompiler<'_, '_> {
     /// original error is the one rethrown.
     fn push_close_error_handler(&mut self, cleanup: u32, close_end: u32, close_error: u32) {
         let ignored_error = self.frame_temporary("for-of-close-error");
-        self.handlers.push(crate::bytecode::Handler {
+        self.records.handlers.push(crate::bytecode::Handler {
             start: cleanup,
             end: close_end,
             target: close_error,
@@ -96,10 +97,10 @@ impl FunctionCompiler<'_, '_> {
         self.close_loop_iterator(iterator, await_values);
         // This loop has closed. Compile the original return through the
         // remaining loop/finally owners, as for an explicit return statement.
-        let closure = self.iterator_closures.pop().expect("loop cleanup owner");
+        let closure = self.iterations.closures.pop().expect("loop cleanup owner");
         let value = self.load_atom(return_atom);
         self.emit_return(value);
-        self.iterator_closures.push(closure);
+        self.iterations.closures.push(closure);
         (Some(return_target), self.local_slot(return_atom))
     }
 }

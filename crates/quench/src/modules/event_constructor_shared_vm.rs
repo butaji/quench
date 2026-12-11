@@ -12,7 +12,7 @@ pub(crate) struct EmitterKeys {
 
 fn emitter_keys(context: &mut NativeContext<'_>, data: RootId) -> Result<EmitterKeys, RootedError> {
     let state = node_state(context);
-    if let Some(keys) = state.borrow().emitter_keys {
+    if let Some(keys) = state.borrow().apis.emitter_keys {
         return Ok(keys);
     }
     let capture = get(context, data, "captureKey")?;
@@ -21,7 +21,7 @@ fn emitter_keys(context: &mut NativeContext<'_>, data: RootId) -> Result<Emitter
         capture: context.retain(capture)?,
         constructor: context.retain(constructor)?,
     };
-    state.borrow_mut().emitter_keys = Some(keys);
+    state.borrow_mut().apis.emitter_keys = Some(keys);
     Ok(keys)
 }
 
@@ -49,6 +49,7 @@ fn validate_boolean(
 pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     let data = node_state(context)
         .borrow()
+        .apis
         .event_targets_api
         .ok_or_else(|| RootedError::host("emitter configuration missing"))?;
     let global = context.global_root()?;
@@ -263,18 +264,39 @@ pub(crate) fn capture_deliver(
     let rejection_key = get(context, data, "rejectionKey")?;
     let rejection = context.get_property_rooted(target, rejection_key)?;
     if context.is_callable_rooted(rejection)? {
-        let rejection = context.get_property_rooted(target, rejection_key)?;
-        let length = get(context, event_args, "length")?;
-        let length = context
-            .rooted_value(length)
-            .and_then(|value| value.as_number())
-            .unwrap_or_default() as usize;
-        let mut arguments = vec![error, event];
-        for index in 0..length {
-            arguments.push(get(context, event_args, &index.to_string())?);
-        }
-        return context.call_rooted(rejection, target, &arguments);
+        return call_rejection(context, target, rejection_key, [error, event], event_args);
     }
+    emit_error_uncaptured(context, data, target, error)
+}
+
+/// Calls the target's rejection listener with the error, the event and its arguments.
+fn call_rejection(
+    context: &mut NativeContext<'_>,
+    target: RootId,
+    rejection_key: RootId,
+    [error, event]: [RootId; 2],
+    event_args: RootId,
+) -> Result<RootId, RootedError> {
+    let rejection = context.get_property_rooted(target, rejection_key)?;
+    let length = get(context, event_args, "length")?;
+    let length = context
+        .rooted_value(length)
+        .and_then(|value| value.as_number())
+        .unwrap_or_default() as usize;
+    let mut arguments = vec![error, event];
+    for index in 0..length {
+        arguments.push(get(context, event_args, &index.to_string())?);
+    }
+    context.call_rooted(rejection, target, &arguments)
+}
+
+/// Emits `error` on the target with its capture flag cleared, restoring the flag afterwards.
+fn emit_error_uncaptured(
+    context: &mut NativeContext<'_>,
+    data: RootId,
+    target: RootId,
+    error: RootId,
+) -> Result<RootId, RootedError> {
     let key = get(context, data, "captureKey")?;
     let previous = context.get_property_rooted(target, key)?;
     let no = context.boolean(false);

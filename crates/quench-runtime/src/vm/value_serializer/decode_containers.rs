@@ -48,7 +48,7 @@ impl Vm {
         let length = valid(input.read_uint32())? as usize;
         let bytes = valid(input.raw(length))?;
         let text = match tag {
-            tag::UTF8_STRING => JsString::from_str(&String::from_utf8_lossy(bytes)),
+            tag::UTF8_STRING => JsString::from_text(&String::from_utf8_lossy(bytes)),
             tag::ONE_BYTE_STRING => {
                 let units: Vec<u16> = bytes.iter().map(|byte| u16::from(*byte)).collect();
                 JsString::from_units(&units)

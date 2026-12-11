@@ -10,8 +10,8 @@ use super::readline_rules;
 mod text;
 use text::text_append;
 pub(super) use text::{
-    quench_strings_equal, quench_strings_order, quench_text_begin, quench_text_bytes, quench_text_end,
-    quench_text_integer, text_string, TEXT,
+    TEXT, quench_strings_equal, quench_strings_order, quench_text_begin, quench_text_bytes,
+    quench_text_end, quench_text_integer, text_string,
 };
 /// The line feed and carriage return as bytes (`readline_rules::line_ending` over bytes).
 const BYTE_LINE_FEED: u8 = b'\n';
@@ -54,7 +54,7 @@ pub unsafe extern "C" fn quench_argument(
     let bytes: &[u8] = match index as usize {
         // SAFETY: the run's one thread owns the path buffer.
         0 => unsafe {
-            let path = &mut *(&raw mut PATH);
+            let path = &mut *core::ptr::addr_of_mut!(PATH);
             let written = super::system::executable_path(path);
             path.get(..written).unwrap_or_default()
         },
@@ -123,7 +123,7 @@ pub unsafe extern "C" fn quench_string_number(text: *const u8, length: usize) ->
 fn line_append(bytes: &[u8]) {
     // SAFETY: the run's one thread owns the line.
     unsafe {
-        let line = &mut *(&raw mut LINE);
+        let line = &mut *core::ptr::addr_of_mut!(LINE);
         if LINE_LENGTH + bytes.len() > LINE_BYTES {
             super::quench_put(1, line.as_ptr(), LINE_LENGTH);
             LINE_LENGTH = 0;
@@ -219,7 +219,9 @@ pub extern "C" fn quench_number_remainder(left: f64, right: f64) -> f64 {
         || right.is_nan()
         || (bits >> FRACTION_BITS) & INFINITE_EXPONENT == INFINITE_EXPONENT
     {
-        return (left * right) / (left * right);
+        // NaN for every case here, as fmod's `(x * y) / (x * y)`.
+        let product = left * right;
+        return core::ops::Div::div(product, product);
     }
     if magnitude(bits) <= magnitude(divisor) {
         return if magnitude(bits) == magnitude(divisor) {
@@ -270,8 +272,6 @@ fn scaled(mut value: u64, mut exponent: i32, sign: u64) -> f64 {
     };
     f64::from_bits(bits | (sign << (u64::BITS - 1)))
 }
-
-/// The longest shortest round-trip decimal of a binary64: 17 significant digits.
 
 /// `Number.prototype.toFixed(digits)` of `value` (`digits` in 0..=100, which the residual proved): the text in the
 /// arena, its length in `length`. A non-finite value or one of magnitude 1e21 or more writes `Number::toString`.

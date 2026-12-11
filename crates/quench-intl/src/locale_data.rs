@@ -139,19 +139,7 @@ pub fn sanitize_datetime_locale(locale: &str) -> String {
             position += 1;
         }
         let value = parts[start..position].join("-");
-        let value = match key {
-            "ca" => {
-                let value = calendar_alias(&value);
-                valid_calendar(&value).then_some(value)
-            }
-            "nu" => {
-                let value = value.to_ascii_lowercase();
-                valid_numbering_system(&value).then_some(value)
-            }
-            "hc" if matches!(value.as_str(), "h11" | "h12" | "h23" | "h24") => Some(value),
-            _ => None,
-        };
-        if let Some(value) = value {
+        if let Some(value) = sanitize_extension_value(key, value) {
             retained.extend([key.to_string(), value]);
         }
     }
@@ -159,5 +147,20 @@ pub fn sanitize_datetime_locale(locale: &str) -> String {
         base.to_string()
     } else {
         format!("{base}-u-{}", retained.join("-"))
+    }
+}
+
+fn sanitize_extension_value(key: &str, value: String) -> Option<String> {
+    match key {
+        "ca" => {
+            let value = calendar_alias(&value);
+            valid_calendar(&value).then_some(value)
+        }
+        "nu" => {
+            let value = value.to_ascii_lowercase();
+            valid_numbering_system(&value).then_some(value)
+        }
+        "hc" if matches!(value.as_str(), "h11" | "h12" | "h23" | "h24") => Some(value),
+        _ => None,
     }
 }

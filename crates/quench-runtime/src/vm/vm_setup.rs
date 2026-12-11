@@ -13,7 +13,7 @@ impl Vm {
         if program.is_module() {
             return Ok(());
         }
-        if program.functions.first().is_none() {
+        if program.functions.is_empty() {
             return Ok(());
         }
         self.check_global_lexical_conflicts(program)?;

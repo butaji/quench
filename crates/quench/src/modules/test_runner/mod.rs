@@ -18,8 +18,8 @@ pub(crate) mod reporters;
 pub(crate) mod run;
 pub(crate) mod wait_for;
 
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{define, get, node_state, Context};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::js::{Context, define, get, node_state};
 use quench_runtime::{HostFunctionId, RootId, RootedError};
 use std::time::Instant;
 
@@ -238,7 +238,7 @@ pub(crate) struct State {
 fn with_state<T>(c: &mut Context<'_>, f: impl FnOnce(&mut State) -> T) -> T {
     let shared = node_state(c);
     let mut shared = shared.borrow_mut();
-    f(&mut shared.node_test)
+    f(&mut shared.modules.node_test)
 }
 
 fn function(

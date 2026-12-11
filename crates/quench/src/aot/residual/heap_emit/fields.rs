@@ -53,9 +53,11 @@ impl Emitter<'_, '_> {
     ) -> Result<(usize, Val), String> {
         let classes: Vec<u32> = match object {
             Val::Union(classes, _) => classes.get().to_vec(),
-            object => vec![object
-                .class()
-                .ok_or_else(|| format!("a field of {object:?}, no object"))?],
+            object => vec![
+                object
+                    .class()
+                    .ok_or_else(|| format!("a field of {object:?}, no object"))?,
+            ],
         };
         // A decline names the field.
         self.module
@@ -130,10 +132,12 @@ impl Emitter<'_, '_> {
     /// The base register of a named step: its register, or a local (a fused local read) past the registers.
     fn base_register(&self, instruction: WideInstruction) -> Option<usize> {
         match super::super::heap::field_lookup_if_role(instruction) {
-            Some(FieldLookup::Atom { base, .. }) => base
-                .register_index()
-                .map(usize::from)
-                .or_else(|| base.local_index().map(|slot| self.registers + usize::from(slot))),
+            Some(FieldLookup::Atom { base, .. }) => {
+                base.register_index().map(usize::from).or_else(|| {
+                    base.local_index()
+                        .map(|slot| self.registers + usize::from(slot))
+                })
+            }
             _ => instruction.field_store_register().map(usize::from),
         }
     }
@@ -149,7 +153,7 @@ impl Emitter<'_, '_> {
         let Some(FieldLookup::Atom { atom, base, .. }) = instruction.field_lookup() else {
             return Err("a field read by site".into());
         };
-        let result = self.after(pc)?[usize::from(instruction.result_register())].clone();
+        let result = self.after(pc)?[usize::from(instruction.result_register())];
         if known_whole(&result) {
             return Ok(FieldAt::Known(None));
         }
@@ -187,7 +191,7 @@ impl Emitter<'_, '_> {
                 .get(slot)
                 .cloned()
                 .ok_or("a field base past the frame")?,
-            None => self.kinds.this.clone(),
+            None => self.kinds.this,
         };
         Ok(NamedRead {
             atom,
@@ -306,7 +310,9 @@ impl Emitter<'_, '_> {
         if let Some(at) = self.lacking_read(read) {
             return Ok(at);
         }
-        if let Some(absent) = self.absent_union_read(&read.kind, read.slot, &read.result, read.atom)? {
+        if let Some(absent) =
+            self.absent_union_read(&read.kind, read.slot, &read.result, read.atom)?
+        {
             return Ok(FieldAt::Known(Some(absent)));
         }
         if let Some(value) = self.singleton_field(&read.kind, &read.result) {
@@ -328,7 +334,13 @@ impl Emitter<'_, '_> {
                 .static_field(record, atom)
                 .is_some()
         };
-        if self.module.analysis.facts.record(&read.kind).is_some_and(replaced) {
+        if self
+            .module
+            .analysis
+            .facts
+            .record(&read.kind)
+            .is_some_and(replaced)
+        {
             return Ok(None);
         }
         let name = self.module.program.atoms.get(atom as usize);

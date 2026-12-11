@@ -19,7 +19,7 @@ fn module_zero_reference() -> wasmparser::ValType {
 }
 
 fn identity_owner(signature: &WasmSignature) -> quench_runtime::WasmModule {
-    let owner = Engine::lower_wasm_module_definition(
+    Engine::lower_wasm_module_definition(
         "function-owner",
         [WasmFunctionBody {
             ty: quench_runtime::WasmCallableType::Embedded(signature.clone()),
@@ -34,8 +34,7 @@ fn identity_owner(signature: &WasmSignature) -> quench_runtime::WasmModule {
             mutable: false,
         }],
     )
-    .unwrap();
-    owner
+    .unwrap()
 }
 
 fn identity_imports(signature: &WasmSignature) -> Vec<WasmFunctionImport> {
@@ -198,11 +197,11 @@ fn identity_reload(importer: quench_runtime::WasmModule) -> quench_runtime::Wasm
     importer.residual().write_binary(&path).unwrap();
     let residual = quench_runtime::ResidualProgram::read_binary(&path).unwrap();
     std::fs::remove_file(path).unwrap();
-    let importer = quench_runtime::WasmModule {
+
+    quench_runtime::WasmModule {
         program: Rc::new(residual),
         ..importer
-    };
-    importer
+    }
 }
 
 fn identity_second(
@@ -212,7 +211,7 @@ fn identity_second(
     handle: quench_runtime::RootId,
 ) -> (quench_runtime::WasmInstance, Value) {
     let second = vm
-        .instantiate_wasm_module_with_imports(&importer, &[handle; 3])
+        .instantiate_wasm_module_with_imports(importer, &[handle; 3])
         .unwrap();
     for index in 0..3 {
         assert_eq!(vm.wasm_function(&second, index).unwrap(), function);
@@ -247,24 +246,24 @@ fn identity_release_and_invoke(
     vm.collect_now(importer.residual());
     assert!(vm.heap.is_live(owner_env));
     assert_eq!(
-        vm.invoke_wasm(&second, 0, &[]).unwrap(),
+        vm.invoke_wasm(second, 0, &[]).unwrap(),
         Some(WasmValue::I64(i64::MAX))
     );
     assert_eq!(
-        vm.invoke_wasm(&second, 3, &[]).unwrap(),
+        vm.invoke_wasm(second, 3, &[]).unwrap(),
         Some(WasmValue::I64(i64::MAX))
     );
     assert_eq!(
-        vm.invoke_wasm(&second, 4, &[]).unwrap(),
+        vm.invoke_wasm(second, 4, &[]).unwrap(),
         Some(WasmValue::FuncRef(function))
     );
     assert_eq!(
-        vm.invoke_wasm(&second, 5, &[WasmValue::FuncRef(function)])
+        vm.invoke_wasm(second, 5, &[WasmValue::FuncRef(function)])
             .unwrap(),
         Some(WasmValue::I64(i64::MAX))
     );
     assert!(
-        vm.invoke_wasm(&second, 5, &[WasmValue::FuncRef(Value::NULL)])
+        vm.invoke_wasm(second, 5, &[WasmValue::FuncRef(Value::NULL)])
             .is_err()
     );
 }
@@ -276,16 +275,16 @@ fn identity_third(
     function: Value,
     local_function: Value,
 ) -> (quench_runtime::WasmInstance, quench_runtime::RootId) {
-    let wrong_signature = vm.wasm_function(&second, 4).unwrap();
+    let wrong_signature = vm.wasm_function(second, 4).unwrap();
     assert!(
-        vm.invoke_wasm(&second, 5, &[WasmValue::FuncRef(wrong_signature)])
+        vm.invoke_wasm(second, 5, &[WasmValue::FuncRef(wrong_signature)])
             .is_err()
     );
     assert_eq!(vm.active.program, ProgramId::MAIN);
-    let reference = vm.wasm_function(&second, 2).unwrap();
+    let reference = vm.wasm_function(second, 2).unwrap();
     let imported_handle = vm.root(reference);
     let third = vm
-        .instantiate_wasm_module_with_imports(&importer, &[imported_handle; 3])
+        .instantiate_wasm_module_with_imports(importer, &[imported_handle; 3])
         .unwrap();
     assert_eq!(vm.wasm_function(&third, 1).unwrap(), function);
     let third_function = vm.wasm_function(&third, 3).unwrap();
@@ -298,7 +297,7 @@ fn identity_third(
 }
 
 fn identity_mismatch() -> quench_runtime::WasmModule {
-    let mismatch = Engine::lower_wasm_module_with_imports::<
+    Engine::lower_wasm_module_with_imports::<
         std::iter::Empty<Result<Operator<'static>, wasmparser::BinaryReaderError>>,
     >(
         "signature-mismatch",
@@ -322,8 +321,7 @@ fn identity_mismatch() -> quench_runtime::WasmModule {
             },
         }],
     )
-    .unwrap();
-    mismatch
+    .unwrap()
 }
 
 fn identity_mismatch_checks(
@@ -343,7 +341,7 @@ fn identity_mismatch_checks(
     assert_eq!(vm.heap.root_count_for_test(), roots);
     assert!(vm.release_root(imported_handle));
     assert!(
-        vm.instantiate_wasm_module_with_imports(&importer, &[imported_handle; 3])
+        vm.instantiate_wasm_module_with_imports(importer, &[imported_handle; 3])
             .err()
             .unwrap()
             .wasm_link_error()

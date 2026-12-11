@@ -305,21 +305,30 @@ fn load_encoded_records_decode_as_records_compiled_again() {
         let ((from_load, load_atoms), (compiled_again, atoms)) =
             (decode(&encoded), decode(&dropped));
         assert_eq!(load_atoms, atoms, "{name}");
-        assert_eq!(from_load.functions.len(), compiled_again.functions.len());
-        for function in 0..from_load.functions.len() {
-            assert_eq!(
-                format!("{:?}", from_load.functions[function].header()),
-                format!("{:?}", compiled_again.functions[function].header()),
-                "{name}: function {function}'s header"
-            );
-            assert_eq!(
-                format!("{:?}", from_load.function(function)),
-                format!("{:?}", compiled_again.function(function)),
-                "{name}: function {function}'s record"
-            );
-        }
+        assert_functions_match(&from_load, &compiled_again, &name);
         // The encoding took the load's records; another compiles them again, as a clone does.
         assert_eq!(decode(&encoded).1, atoms);
+    }
+}
+
+/// Every function of `from_load` has the header and record `compiled_again` compiled.
+fn assert_functions_match(
+    from_load: &ResidualProgram,
+    compiled_again: &ResidualProgram,
+    name: &str,
+) {
+    assert_eq!(from_load.functions.len(), compiled_again.functions.len());
+    for function in 0..from_load.functions.len() {
+        assert_eq!(
+            format!("{:?}", from_load.functions[function].header()),
+            format!("{:?}", compiled_again.functions[function].header()),
+            "{name}: function {function}'s header"
+        );
+        assert_eq!(
+            format!("{:?}", from_load.function(function)),
+            format!("{:?}", compiled_again.function(function)),
+            "{name}: function {function}'s record"
+        );
     }
 }
 
@@ -343,7 +352,7 @@ fn decode_compact_copy(program: &ResidualProgram, source: &str) -> (ResidualProg
 }
 
 fn load_encoded_record_sources() -> impl IntoIterator<Item = &'static str> {
-    let sources = [
+    [
         "function outer(a){ const f = x => x + a; class K { m(){ return f(1); } static s(){ return 2; } get g(){ return 3; } } return new K().m() + K.s(); }\nouter(1);",
         "var ns; (function(ns){ function a(){ return b(); } function b(){ return 1; } ns.a = a; ns.c = { d(){ return a(); }, e: () => ns.a() }; })(ns || (ns = {}));\nns.c.d();",
         "function* gen(){ yield 1; } async function f(){ await 0; return [...gen()].map(v => v * 2); }\nf();",
@@ -352,8 +361,7 @@ fn load_encoded_record_sources() -> impl IntoIterator<Item = &'static str> {
         // The functions around a released one decide whether its names resolve statically.
         "function host(){ function inner(){ return typeof missing; } with ({}) { inner(); } return inner; }\nfunction direct(){ function inner(){ return 1; } return eval('inner()'); }\nfunction plain(){ function inner(){ return free; } return inner; }",
         "function sum(a, b) { let total = 0; for (let i = 0; i < a; i++) { total += i * b; } return total; }\nfunction user(){ return sum(1, 2) + Math.max(1, 2); }",
-    ];
-    sources
+    ]
 }
 
 #[test]
@@ -362,7 +370,7 @@ fn unbounded_deferred_function_is_rejected() {
     let mut program = crate::Engine::specialize(source, "unbounded.js").unwrap();
     program.compile_released();
     let mut unbounded = (*program.functions[1].record().unwrap()).clone();
-    unbounded.code = vec![Instr::new(Op::Nop, 0, 0, 0, 0)].into();
+    unbounded.code = vec![Instr::new(Op::Nop, 0, 0, 0, 0)];
     program.functions[1] = FunctionSlot::compiled(unbounded);
     let (bytes, _) = program.encode_compact();
     let decoded = ResidualProgram::decode_compact(

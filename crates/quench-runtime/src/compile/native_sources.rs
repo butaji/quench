@@ -403,7 +403,7 @@ impl NativeJsCompiler {
         for id in self.atoms.len()..program.atoms.len() {
             let name: Rc<str> = Rc::from(&program.atoms[id]);
             self.atoms
-                .append(crate::vm::wtf16::JsString::from_str(&name));
+                .append(crate::vm::wtf16::JsString::from_text(&name));
             self.index.insert(name, id as Atom);
         }
         program.atoms = AtomTable::shared(self.atoms.clone(), self.atoms.len());

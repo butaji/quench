@@ -61,7 +61,7 @@ impl Vm {
             }
             let key = self.to_property_key(p, key)?;
             self.active.call_roots.push(key);
-            let record = self.to_property_descriptor(p, descriptor)?;
+            let record = self.property_descriptor_fields(p, descriptor)?;
             match kind {
                 PropertyDefinitionKind::Reflect => {
                     let accepted = self.define_own_property_record(p, target, key, record)?;
@@ -349,7 +349,7 @@ impl Vm {
         key: RootId,
         record: &DescriptorFields<RootId>,
     ) -> Result<bool, JsError> {
-        let descriptor = self.from_property_descriptor(record.resolve(&self.heap))?;
+        let descriptor = self.descriptor_object_of(record.resolve(&self.heap))?;
         let descriptor = self.heap.root(descriptor);
         let outcome = (|| {
             let callee = self.heap.root_value(trap).unwrap();

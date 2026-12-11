@@ -1,6 +1,19 @@
 use super::*;
 use crate::{Engine, WasmFunctionBody, WasmGlobal, WasmSignature, WasmType, WasmValue};
-use wasmparser::Operator;
+use wasmparser::{BinaryReaderError, Operator};
+
+/// A function body of `signature` whose code is `operators`.
+pub(super) fn embedded_body(
+    signature: WasmSignature,
+    operators: Vec<Operator<'static>>,
+) -> WasmFunctionBody<impl IntoIterator<Item = Result<Operator<'static>, BinaryReaderError>> + Clone>
+{
+    WasmFunctionBody {
+        ty: crate::WasmCallableType::Embedded(signature),
+        locals: vec![],
+        operators: operators.into_iter().map(Ok),
+    }
+}
 
 #[test]
 fn table_copy_between_tables_uses_exact_ranges_without_changing_overlap() {
@@ -38,21 +51,17 @@ fn table_copy_between_tables_uses_exact_ranges_without_changing_overlap() {
     );
 }
 
-#[test]
-fn table_import_root_transfer_keeps_foreign_capture_then_reclaims_owner_cycle() {
-    let signature = WasmSignature {
-        params: vec![],
-        results: vec![WasmType::I32],
-    };
-    let exporter = Engine::lower_wasm_module_with_tables(
+/// The exporter: its function returns global 0, and its table 0 holds that function.
+fn export_owner_module() -> crate::WasmModule {
+    Engine::lower_wasm_module_with_tables(
         "export-owner",
-        [WasmFunctionBody {
-            ty: crate::WasmCallableType::Embedded(signature.clone()),
-            locals: vec![],
-            operators: [Operator::GlobalGet { global_index: 0 }, Operator::End]
-                .into_iter()
-                .map(Ok),
-        }],
+        [embedded_body(
+            WasmSignature {
+                params: vec![],
+                results: vec![WasmType::I32],
+            },
+            vec![Operator::GlobalGet { global_index: 0 }, Operator::End],
+        )],
         &crate::WasmTypes::from_functions([wasmparser::FuncType::new(
             [],
             [wasmparser::ValType::I32],
@@ -78,23 +87,49 @@ fn table_import_root_transfer_keeps_foreign_capture_then_reclaims_owner_cycle() 
             initializer: crate::WasmReferenceInitializer::Function(0).into(),
         }],
     )
-    .unwrap();
-    let importer = Engine::lower_wasm_module_with_tables(
+    .unwrap()
+}
+
+/// The table of the importer: a funcref table of the exporter's function type, imported as `owner`.
+fn imported_function_table() -> crate::WasmTable {
+    crate::WasmTable {
+        ty: wasmparser::TableType {
+            element_type: wasmparser::RefType::new(
+                true,
+                wasmparser::HeapType::Concrete(wasmparser::UnpackedIndex::Module(1)),
+            )
+            .unwrap(),
+            table64: false,
+            initial: 1,
+            maximum: Some(3),
+            shared: false,
+        },
+        initializer: crate::WasmTableInitializer::Import(crate::WasmImportName {
+            index: 0,
+            module: "owner".into(),
+            name: "table".into(),
+        }),
+    }
+}
+
+/// The importer: its function calls the function at index 0 of its imported table.
+fn import_owner_module() -> crate::WasmModule {
+    Engine::lower_wasm_module_with_tables(
         "import-owner",
-        [WasmFunctionBody {
-            ty: crate::WasmCallableType::Embedded(signature),
-            locals: vec![],
-            operators: [
+        [embedded_body(
+            WasmSignature {
+                params: vec![],
+                results: vec![WasmType::I32],
+            },
+            vec![
                 Operator::I32Const { value: 0 },
                 Operator::CallIndirect {
                     type_index: 1,
                     table_index: 0,
                 },
                 Operator::End,
-            ]
-            .into_iter()
-            .map(Ok),
-        }],
+            ],
+        )],
         &crate::WasmTypes::from_functions([
             wasmparser::FuncType::new([], []),
             wasmparser::FuncType::new([], [wasmparser::ValType::I32]),
@@ -102,26 +137,47 @@ fn table_import_root_transfer_keeps_foreign_capture_then_reclaims_owner_cycle() 
         &[],
         &[],
         &[],
-        &[crate::WasmTable {
-            ty: wasmparser::TableType {
-                element_type: wasmparser::RefType::new(
-                    true,
-                    wasmparser::HeapType::Concrete(wasmparser::UnpackedIndex::Module(1)),
-                )
-                .unwrap(),
-                table64: false,
-                initial: 1,
-                maximum: Some(3),
-                shared: false,
-            },
-            initializer: crate::WasmTableInitializer::Import(crate::WasmImportName {
-                index: 0,
-                module: "owner".into(),
-                name: "table".into(),
-            }),
-        }],
+        &[imported_function_table()],
     )
-    .unwrap();
+    .unwrap()
+}
+
+/// The second importer instance reads global 0 of the exporter: 17, then 23 once the binding
+/// that `environment` holds stores 23.
+fn assert_second_reads_stored_global(
+    vm: &mut Vm,
+    second: &crate::WasmInstance,
+    environment: Value,
+) {
+    assert_eq!(
+        vm.invoke_wasm(second, 0, &[]).unwrap(),
+        Some(WasmValue::I32(17))
+    );
+    let binding = vm.heap.environment_slot(environment, 0).unwrap();
+    vm.wasm_global_store(binding, Value::integer(23)).unwrap();
+    assert_eq!(
+        vm.invoke_wasm(second, 0, &[]).unwrap(),
+        Some(WasmValue::I32(23))
+    );
+}
+
+/// Instantiating `importer` with the import root `handle` fails as a link error, and leaves the
+/// root count unchanged.
+fn assert_relink_is_refused(vm: &mut Vm, importer: &crate::WasmModule, handle: crate::RootId) {
+    let roots = vm.heap.root_count_for_test();
+    let error = vm
+        .instantiate_wasm_module_with_imports(importer, &[handle])
+        .err()
+        .unwrap();
+    assert!(error.wasm_link_error().is_some());
+    assert!(error.wasm_trap().is_none());
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+}
+
+#[test]
+fn table_import_root_transfer_keeps_foreign_capture_then_reclaims_owner_cycle() {
+    let exporter = export_owner_module();
+    let importer = import_owner_module();
     let mut vm = Vm::new(crate::SystemHost);
     let source = vm.instantiate_wasm_module(&exporter).unwrap();
     let environment = vm.root_value(source.environment).unwrap();
@@ -143,24 +199,8 @@ fn table_import_root_transfer_keeps_foreign_capture_then_reclaims_owner_cycle() 
     vm.release_root(second_handle);
     vm.collect_now(importer.residual());
     assert!(vm.heap.is_live(environment));
-    assert_eq!(
-        vm.invoke_wasm(&second, 0, &[]).unwrap(),
-        Some(WasmValue::I32(17))
-    );
-    let binding = vm.heap.environment_slot(environment, 0).unwrap();
-    vm.wasm_global_store(binding, Value::integer(23)).unwrap();
-    assert_eq!(
-        vm.invoke_wasm(&second, 0, &[]).unwrap(),
-        Some(WasmValue::I32(23))
-    );
-    let roots = vm.heap.root_count_for_test();
-    let error = vm
-        .instantiate_wasm_module_with_imports(&importer, &[handle])
-        .err()
-        .unwrap();
-    assert!(error.wasm_link_error().is_some());
-    assert!(error.wasm_trap().is_none());
-    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_second_reads_stored_global(&mut vm, &second, environment);
+    assert_relink_is_refused(&mut vm, &importer, handle);
     vm.release_root(second.environment);
     vm.collect_now(importer.residual());
     for value in [environment, table, function] {
@@ -168,39 +208,41 @@ fn table_import_root_transfer_keeps_foreign_capture_then_reclaims_owner_cycle() 
     }
 }
 
-#[test]
-fn table_function_identity_and_cross_instance_edges_survive_collection_then_release() {
+/// The two function bodies of the table-owner program.
+fn table_owner_bodies() -> [WasmFunctionBody<
+    impl IntoIterator<Item = Result<Operator<'static>, BinaryReaderError>> + Clone,
+>; 2] {
+    [
+        embedded_body(
+            WasmSignature {
+                params: vec![],
+                results: vec![WasmType::FUNCREF],
+            },
+            vec![
+                Operator::I32Const { value: 0 },
+                Operator::RefFunc { function_index: 1 },
+                Operator::TableSet { table: 0 },
+                Operator::I32Const { value: 0 },
+                Operator::TableGet { table: 0 },
+                Operator::End,
+            ],
+        ),
+        embedded_body(
+            WasmSignature {
+                params: vec![],
+                results: vec![WasmType::I32],
+            },
+            vec![Operator::GlobalGet { global_index: 0 }, Operator::End],
+        ),
+    ]
+}
+
+/// The table-owner program: function 0 stores its own reference into table 0 and returns it,
+/// and function 1 returns global 0.
+fn table_owner_module() -> crate::WasmModule {
     let module = Engine::lower_wasm_module_with_tables(
         "table-owner",
-        [
-            WasmFunctionBody {
-                ty: crate::WasmCallableType::Embedded(WasmSignature {
-                    params: vec![],
-                    results: vec![WasmType::FUNCREF],
-                }),
-                locals: vec![],
-                operators: vec![
-                    Operator::I32Const { value: 0 },
-                    Operator::RefFunc { function_index: 1 },
-                    Operator::TableSet { table: 0 },
-                    Operator::I32Const { value: 0 },
-                    Operator::TableGet { table: 0 },
-                    Operator::End,
-                ]
-                .into_iter()
-                .map(Ok),
-            },
-            WasmFunctionBody {
-                ty: crate::WasmCallableType::Embedded(WasmSignature {
-                    params: vec![],
-                    results: vec![WasmType::I32],
-                }),
-                locals: vec![],
-                operators: vec![Operator::GlobalGet { global_index: 0 }, Operator::End]
-                    .into_iter()
-                    .map(Ok),
-            },
-        ],
+        table_owner_bodies(),
         &crate::WasmTypes::default(),
         &[WasmGlobal {
             initial: WasmValue::I32(17).into(),
@@ -226,10 +268,15 @@ fn table_function_identity_and_cross_instance_edges_survive_collection_then_rele
     let program = crate::ResidualProgram::read_binary(&path).unwrap();
     std::fs::remove_file(path).unwrap();
     program.validate().unwrap();
-    let module = crate::WasmModule {
+    crate::WasmModule {
         program: Rc::new(program),
         ..module
-    };
+    }
+}
+
+#[test]
+fn table_function_identity_and_cross_instance_edges_survive_collection_then_release() {
+    let module = table_owner_module();
     let mut vm = Vm::new(crate::SystemHost);
     let first = vm.instantiate_wasm_module(&module).unwrap();
     let second = vm.instantiate_wasm_module(&module).unwrap();
