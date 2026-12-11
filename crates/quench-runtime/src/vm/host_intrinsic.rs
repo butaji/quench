@@ -256,10 +256,9 @@ impl Vm {
                     return None;
                 };
                 out.extend_from_slice(bytes);
-            } else if let Some(exact) = self.as_exact_int64(elem) {
-                let _ = write!(out, "{exact}");
             } else {
-                return None;
+                let exact = self.as_exact_int64(elem)?;
+                let _ = write!(out, "{exact}");
             }
         }
         Some(out)

@@ -42,7 +42,7 @@ impl Vm {
         }
         if p.key_rule == crate::bytecode::KeyRule::TypedValue || self.atom.meta_hooks.atoms.is_some() {
             if let (Some(l), Some(r)) = (self.heap.string(left), self.heap.string(right)) {
-                return Some(Ok(operator.matches(l.order(&r))));
+                return Some(Ok(operator.matches(l.order(r))));
             }
             if let Some(result) = self.try_relational_meta_hook(p, operator, left, right) {
                 return Some(result);
@@ -62,7 +62,7 @@ impl Vm {
         right: Value,
     ) -> Result<bool, JsError> {
         if let (Some(left), Some(right)) = (self.heap.string(left), self.heap.string(right)) {
-            return Ok(operator.matches(left.order(&right)));
+            return Ok(operator.matches(left.order(right)));
         }
         if let Some(ordering) = compare_bigint_string(&self.heap, left, right) {
             return Ok(ordering.is_some_and(|ordering| operator.matches(ordering)));

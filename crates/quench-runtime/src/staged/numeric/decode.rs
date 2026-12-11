@@ -202,8 +202,8 @@ pub fn int32_binary_operation(
             right,
             Domain::Int32,
         )),
-        None => match remainder_mode_for_operator(operator) {
-            Some(mode) => Some(NumberOperation::Remainder(RemainderOperation {
+        None => remainder_mode_for_operator(operator).map(|mode| {
+            NumberOperation::Remainder(RemainderOperation {
                 destination,
                 left,
                 right,
@@ -211,9 +211,8 @@ pub fn int32_binary_operation(
                 zero: NegativeZero::Exit,
                 divisor_nonzero: false,
                 mode,
-            })),
-            None => None,
-        },
+            })
+        }),
     };
     int32.or_else(|| binary_operation(operator, destination, left, right))
 }
