@@ -150,6 +150,7 @@ impl Bodies {
         self.code[function] = spliced.code;
         self.sites[function] = spliced.sites;
         self.registers[function] = spliced.registers;
+        self.allocating[function] = spliced.allocating;
     }
 
     /// Recomputes the object literal sites (`literals`) after a change of code.
