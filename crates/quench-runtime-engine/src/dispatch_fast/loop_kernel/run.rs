@@ -8,6 +8,7 @@ use crate::ext_traits::*;
 use quench_runtime::tier_surface::TypedArrayKind;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
+mod carried;
 mod entry;
 mod ops;
 pub(crate) mod state;
@@ -72,14 +73,19 @@ impl LoopKernel {
         let mut done = 0u64;
         while done < state.limit {
             let len = (state.limit - done).min(state.chunk as u64) as usize;
-            if !self.chunk(state, scratch, done, len) {
-                // A chunk met a value the kernel does not compute: the loop's own records
-                // run from its first iteration, now and at every later entry.
+            let (ran, ok) = if state.carried_scalar {
+                self.carried_chunk(state, done, len)
+            } else if self.chunk(state, scratch, done, len) {
+                (len, true)
+            } else {
+                (0, false)
+            };
+            done += ran as u64;
+            if !ok {
                 // SAFETY: `cx` is the running lane's context, whose base holds `ip`.
                 self.stand_down(unsafe { (*cx).base }, ip);
                 break;
             }
-            done += len as u64;
             if script_below_floor(cx) {
                 break;
             }

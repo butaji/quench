@@ -1,8 +1,8 @@
 //! A run's entry: the facts read from the registers and the VM before its first chunk (the
 //! affine firsts and steps, the trip count, the scalars, the spans, the limit and the chunk length).
-use super::super::shape::{NodeOp, Scalar, Shape, Store};
+use super::super::shape::{NodeOp, Scalar, Shape, Store, StoreValue};
 use super::state::Span;
-use super::trips::{fits, hazard, trip_count};
+use super::trips::{Hazard, fits, hazard, trip_count};
 use super::*;
 use crate::compiled::tier_policy::KERNEL_MIN_TRIP;
 use crate::dispatch_fast::capture_read_value;
@@ -21,6 +21,7 @@ impl LoopKernel {
     ) -> Option<()> {
         let shape = &self.shape;
         state.chunk = CHUNK;
+        state.carried_scalar = false;
         self.affines(r, state)?;
         let int32_trips = self.int32_trips(r)?;
         let start = state.firsts[usize::from(shape.counter)];
@@ -41,14 +42,32 @@ impl LoopKernel {
         for (slot, &(register, _)) in shape.phis.iter().enumerate() {
             state.phis[slot] = r.get(register).as_number()?;
         }
+        self.enter_spans(cx, r, state)?;
+        state.limit = self.limit(state)?;
+        let (chunk, carried) = self.chunk_plan(state)?;
+        state.carried_scalar = carried;
+        state.chunk = chunk;
+        Some(())
+    }
+
+    fn enter_spans(&self, cx: *mut LaneContext, r: Registers, state: &mut State) -> Option<()> {
         // SAFETY: the running VM; the spans stay valid while the run calls and allocates nothing.
         let vm = unsafe { vm(cx) };
-        for (slot, &register) in shape.bases.iter().enumerate() {
+        for (slot, &register) in self.shape.bases.iter().enumerate() {
             state.spans[slot] = span(vm, r.get(register))?;
         }
-        state.limit = self.limit(state)?;
-        state.chunk = self.chunk_length(state)?;
-        Some(())
+        self.immediate_stores_valid(state)
+    }
+
+    fn immediate_stores_valid(&self, state: &State) -> Option<()> {
+        let valid = self.shape.stores.iter().all(|store| match store.value {
+            StoreValue::Immediate(_) => {
+                let s = state.spans[usize::from(store.base)];
+                s.typed.is_none() && !s.double
+            }
+            StoreValue::Number(_) => true,
+        });
+        valid.then_some(())
     }
 
     /// The affine values' first iterations and steps at entry.
@@ -134,18 +153,23 @@ impl LoopKernel {
         (limit >= KERNEL_MIN_TRIP).then_some(limit)
     }
 
-    /// The chunk length that keeps every load of a stored array from reading an element an
-    /// earlier iteration of the chunk (or the same one, earlier in the body) stores.
-    fn chunk_length(&self, state: &State) -> Option<usize> {
+    /// The chunk length and carried-scalar flag across all stores of the loop.
+    fn chunk_plan(&self, state: &State) -> Option<(usize, bool)> {
         let mut chunk = CHUNK;
+        let mut carried = false;
         for (n, store) in self.shape.stores.iter().enumerate() {
-            chunk = chunk.min(self.store_chunk(state, n, store)?);
+            let (next, store_carried) = self.store_chunk(state, n, store)?;
+            chunk = chunk.min(next);
+            carried |= store_carried;
         }
-        Some(chunk)
+        if carried && (!self.shape.phis.is_empty() || !self.shape.temps.is_empty()) {
+            return None;
+        }
+        Some((chunk, carried))
     }
 
     /// The chunk length store `n` of the shape imposes; `None` where it cannot be committed by chunks.
-    fn store_chunk(&self, state: &State, n: usize, store: &Store) -> Option<usize> {
+    fn store_chunk(&self, state: &State, n: usize, store: &Store) -> Option<(usize, bool)> {
         let stored = state.spans[usize::from(store.base)].base;
         // Two stores into one array through two registers would commit out of order.
         // Stores through one register were proved disjoint (`disjoint_stores`).
@@ -158,12 +182,13 @@ impl LoopKernel {
         self.load_chunk(state, store, stored)
     }
 
-    /// The chunk length the loads of a stored array impose: `None` where a load of it strides
-    /// differently from the store.
-    fn load_chunk(&self, state: &State, store: &Store, stored: Value) -> Option<usize> {
+    /// The chunk plan the loads of a stored array impose: `None` where a load strides
+    /// differently or overlaps at zero distance.
+    fn load_chunk(&self, state: &State, store: &Store, stored: Value) -> Option<(usize, bool)> {
         let shape = &self.shape;
         let step = state.steps[usize::from(store.index)];
         let mut chunk = CHUNK;
+        let mut carried = false;
         for &(node, order) in &shape.loads {
             let NodeOp::Load { base, index } = shape.nodes[usize::from(node)].op else {
                 continue;
@@ -176,9 +201,12 @@ impl LoopKernel {
             }
             let distance =
                 state.firsts[usize::from(index)] - state.firsts[usize::from(store.index)];
-            chunk = chunk.min(hazard(distance, step, order < store.order)?);
+            match hazard(distance, step, order < store.order)? {
+                Hazard::Chunk(c) => chunk = chunk.min(c),
+                Hazard::CarriedScalar => carried = true,
+            }
         }
-        Some(chunk)
+        Some((chunk, carried))
     }
 }
 
@@ -233,9 +261,11 @@ fn span(vm: &mut Vm, base: Value) -> Option<Span> {
             writable,
             typed: None,
             double: true,
+            holes_writable: false,
         });
     }
     if let Some((values, readable, writable)) = vm.array_storage_span(base) {
+        let holes_writable = writable > 0 && vm.array_holes_writable(base);
         return Some(Span {
             base,
             values: values.as_ptr(),
@@ -243,6 +273,7 @@ fn span(vm: &mut Vm, base: Value) -> Option<Span> {
             writable,
             typed: None,
             double: false,
+            holes_writable,
         });
     }
     let typed = vm.typed_array_span(base)?;
@@ -254,5 +285,6 @@ fn span(vm: &mut Vm, base: Value) -> Option<Span> {
         writable,
         typed: Some((typed.kind, typed.store)),
         double: false,
+        holes_writable: false,
     })
 }

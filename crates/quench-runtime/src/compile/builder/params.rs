@@ -1,6 +1,5 @@
-//! Promotes uncaptured fixed parameters of `ProgramBuilder` functions into registers
-//! (`Function::local_registers`) so leaf and recursive helpers activate without VM frames
-//! (`CallPlan::registers_only`).
+//! Promotes uncaptured fixed parameters and body locals of `ProgramBuilder` functions into
+//! registers (`Function::local_registers`) before rewrites and numeric lowering.
 
 use super::*;
 use crate::bytecode::{
@@ -10,21 +9,18 @@ use crate::bytecode::{
 
 const ARGUMENTS_ATOM_TEXT: &str = "arguments";
 
-/// Promotes eligible uncaptured fixed parameters across all functions in the program.
-pub(super) fn promote_builder_parameters(
-    functions: &mut [BcFunction],
-    atoms: &CompilerAtoms<'_>,
-) {
+/// Promotes eligible uncaptured locals and fixed parameters across all functions in the program.
+pub(super) fn promote_builder_locals(functions: &mut [BcFunction], atoms: &CompilerAtoms<'_>) {
     for function in functions {
-        promote_function_parameters(function, atoms);
+        promote_function_locals(function, atoms);
     }
 }
 
-fn promote_function_parameters(function: &mut BcFunction, atoms: &CompilerAtoms<'_>) {
+fn promote_function_locals(function: &mut BcFunction, atoms: &CompilerAtoms<'_>) {
     if !function_eligible(function) {
         return;
     }
-    let slots = eligible_param_slots(function, atoms);
+    let slots = eligible_local_slots(function, atoms);
     let Ok(shift) = u16::try_from(slots.len()) else {
         return;
     };
@@ -33,7 +29,7 @@ fn promote_function_parameters(function: &mut BcFunction, atoms: &CompilerAtoms<
     {
         return;
     }
-    let mut slot_to_reg = vec![None; usize::from(function.params)];
+    let mut slot_to_reg = vec![None; usize::from(function.locals)];
     let mut entries = Vec::with_capacity(slots.len());
     for (reg_idx, &slot) in slots.iter().enumerate() {
         let reg = reg_idx as u16;
@@ -50,9 +46,13 @@ fn promote_function_parameters(function: &mut BcFunction, atoms: &CompilerAtoms<
 fn function_eligible(function: &BcFunction) -> bool {
     function.parent.is_some()
         && !function.rest
-        && function.params > 0
+        && function.locals > 0
         && function.simple_parameters
-        && function.binding_sites.is_empty()
+        && function_layout_eligible(function)
+}
+
+fn function_layout_eligible(function: &BcFunction) -> bool {
+    function.binding_sites.is_empty()
         && function.local_registers.is_empty()
         && function.parameter_registers.is_none()
         && !function.derived_constructor
@@ -68,7 +68,7 @@ fn any_makes_closure(function: &BcFunction) -> bool {
         .any(|instruction| instruction.op().makes_closure())
 }
 
-fn eligible_param_slots(function: &BcFunction, atoms: &CompilerAtoms<'_>) -> Vec<u16> {
+fn eligible_local_slots(function: &BcFunction, atoms: &CompilerAtoms<'_>) -> Vec<u16> {
     let mut by_name_atoms: Vec<u32> = function
         .instructions()
         .filter(|inst| inst.op().traits().has(Traits::BY_NAME_ACCESS))
@@ -76,10 +76,13 @@ fn eligible_param_slots(function: &BcFunction, atoms: &CompilerAtoms<'_>) -> Vec
         .collect();
     by_name_atoms.sort_unstable();
     let handler_slots: Vec<u16> = collect_handler_slots(function);
-    (0..function.params)
-        .filter(|&slot| {
-            slot_eligible(function, atoms, slot, &by_name_atoms, &handler_slots)
-        })
+    let limit = if any_makes_closure(function) {
+        function.params
+    } else {
+        function.locals
+    };
+    (0..limit)
+        .filter(|&slot| slot_eligible(function, atoms, slot, &by_name_atoms, &handler_slots))
         .collect()
 }
 
@@ -112,8 +115,10 @@ fn slot_eligible(
         .as_ref()
         .is_some_and(|slots| slots.binary_search(&slot).is_ok());
     let name = atoms.get(atom as usize);
+    let is_param = slot < function.params;
     let safe_name = name.is_some_and(|s| {
-        s != ARGUMENTS_ATOM_TEXT && (!s.starts_with('\0') || s.starts_with(HIDDEN_PARAMETER_PREFIX))
+        s != ARGUMENTS_ATOM_TEXT
+            && (!s.starts_with('\0') || (is_param && s.starts_with(HIDDEN_PARAMETER_PREFIX)))
     });
     !captured
         && safe_name

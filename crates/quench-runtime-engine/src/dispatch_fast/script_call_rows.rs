@@ -27,7 +27,23 @@ pub(super) unsafe fn set_script_calls_in_lane(cx: *mut LaneContext, allowed: boo
 /// the outcome where the target's entry cell body runs instead, or the run refuses the returning call
 /// (`Err`). `None`, before any write, where the call takes the full form: a receiver whose binding
 /// reads the heap, or values past the window.
-#[inline(always)]
+#[inline]
+fn unproven_returning_tail(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    (r, ip): (Registers, Ip),
+    target: &ScriptCallTarget,
+    passed: *const Value,
+    argc: u16,
+    this: Value,
+) -> Resumed {
+    tail_call_plain_in_lane(cx, vm, r, target, passed, argc, this).map_or_else(
+        || Resumed::Exit(exit(ip)),
+        |(registers, base)| Resumed::At(registers, base, Carried::script(cx)),
+    )
+}
+
+#[inline]
 pub(super) fn unproven_binding_in_lane<const ARGC: u16>(
     cx: *mut LaneContext,
     (r, ip): (Registers, Ip),
@@ -40,17 +56,18 @@ pub(super) fn unproven_binding_in_lane<const ARGC: u16>(
     if argc > FIXED_ARGUMENT_COPIES || !admits_window_in_lane(vm, target, argc) {
         return None;
     }
-    // A `with` scope refuses every cached target (`LaneStack::refuse_cached_calls`), and only an admitted one reaches here.
     debug_assert!(!vm.scope.with_entered);
     let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    if returns && !returning_call_admitted(cx) {
-        return Some(Err(Resumed::Exit(exit(ip))));
-    }
     // SAFETY: the record's window of `r` holds its values.
     let passed = unsafe {
         r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm())))
             .cast_const()
     };
+    if returns && !returning_call_admitted(cx) {
+        return Some(Err(unproven_returning_tail(
+            cx, vm, (r, ip), target, passed, argc, this,
+        )));
+    }
     if let Some(resumed) =
         enter_entry_body_in_lane(cx, vm, r, ip, target, passed, argc, this, returns)
     {

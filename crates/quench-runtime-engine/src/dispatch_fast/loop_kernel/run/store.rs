@@ -1,26 +1,43 @@
 //! A chunk's stores: the elements each stored array receives as `ArrayStorageProofs::replace`
 //! makes them, and the proof that every element a chunk replaces is present.
-use super::super::shape::{Arg, Store};
+use super::super::shape::{Arg, NodeOp, Store, StoreValue};
 use super::*;
 use quench_runtime::staged::elements::{concrete_replace_elements, concrete_replace_run};
 
 impl LoopKernel {
-    /// Whether every element the chunk's stores replace is present.
+    /// Whether every element the chunk's stores replace is present (or safely hole-writable).
     pub(super) fn stores_present(&self, state: &State, done: u64, len: usize) -> bool {
-        self.shape.stores.iter().all(|store| {
-            let span = state.spans[usize::from(store.base)];
-            if span.typed.is_some() {
-                return true;
-            }
-            let first = self.index(state, store.index, done);
-            let step = state.steps[usize::from(store.index)];
-            // SAFETY: `limit` keeps every index below the span's writable length.
-            if span.double {
-                return unsafe {
-                    quench_runtime::double_stores_present(span.values.cast(), (first, step), len)
-                };
-            }
-            unsafe { quench_runtime::word_stores_present(span.values, (first, step), len) }
+        self.shape
+            .stores
+            .iter()
+            .all(|store| self.store_present(state, store, done, len))
+    }
+
+    fn store_present(&self, state: &State, store: &Store, done: u64, len: usize) -> bool {
+        let span = state.spans[usize::from(store.base)];
+        if span.typed.is_some() {
+            return true;
+        }
+        if span.holes_writable && !self.loads_base(state, span.base) {
+            return true;
+        }
+        let first = self.index(state, store.index, done);
+        let step = state.steps[usize::from(store.index)];
+        // SAFETY: `limit` keeps every index below the span's writable length.
+        if span.double {
+            return unsafe {
+                quench_runtime::double_stores_present(span.values.cast(), (first, step), len)
+            };
+        }
+        unsafe { quench_runtime::word_stores_present(span.values, (first, step), len) }
+    }
+
+    fn loads_base(&self, state: &State, base: Value) -> bool {
+        self.shape.loads.iter().any(|&(node, _)| {
+            matches!(
+                self.shape.nodes[usize::from(node)].op,
+                NodeOp::Load { base: load_base, .. } if state.spans[usize::from(load_base)].base == base
+            )
         })
     }
 
@@ -37,7 +54,16 @@ impl LoopKernel {
         let values = span.values;
         let first = self.index(state, store.index, done) as isize;
         let step = state.steps[usize::from(store.index)] as isize;
-        let number = |k: usize| self.value(state, scratch, store.value, k, done);
+        if let StoreValue::Immediate(bits) = store.value {
+            // SAFETY: `limit` keeps every index below the span's writable length, and `enter`
+            // verified that immediate stores target tagged record arrays only.
+            unsafe { write_immediate(values, (first, step), len, Value::from_bits(bits)) };
+            return;
+        }
+        let StoreValue::Number(arg) = store.value else {
+            unreachable!("non-number store handled above")
+        };
+        let number = |k: usize| self.value(state, scratch, arg, k, done);
         if let Some((kind, _)) = span.typed {
             // SAFETY: `limit` keeps every index below the span's writable length.
             unsafe { typed::store(kind, values.cast(), first, step, (0..len).map(&number)) };
@@ -55,13 +81,33 @@ impl LoopKernel {
             };
             return;
         }
-        let column = match store.value {
+        let column = match arg {
             Arg::Col(node) => Some(&scratch[usize::from(node) * CHUNK..][..len]),
             _ => None,
         };
         // SAFETY: as in `stores_present`; a Number needs no write barrier.
         unsafe { replace_words(values, (first, step), len, column, number) };
     }
+}
+
+/// Writes `len` copies of immediate `word` from `first` by `step`.
+///
+/// # Safety
+///
+/// As `concrete_replace_elements`.
+unsafe fn write_immediate(
+    values: *mut Value,
+    (first, step): (isize, isize),
+    len: usize,
+    word: Value,
+) {
+    if step == 1 {
+        // SAFETY: `values + first .. + len` is inside the unique element slice.
+        let target = unsafe { std::slice::from_raw_parts_mut(values.offset(first), len) };
+        target.fill(word);
+        return;
+    }
+    unsafe { concrete_replace_elements(values, first, step, std::iter::repeat_n(word, len)) };
 }
 
 /// Replaces `len` elements of a record array, from `first` by `step`, with the Numbers of `column`

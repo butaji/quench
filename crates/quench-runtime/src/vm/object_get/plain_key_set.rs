@@ -8,11 +8,26 @@ use super::super::{Atom, Object, PropertyKey, Value, Vm};
 enum PlainWriteTarget {
     /// The receiver's own writable data property at `slot`, holding `old`.
     Own { slot: usize, old: Value },
-    /// An add to the receiver: no data property on the chain, or a writable inherited one.
+    /// An add to the receiver: the receiver itself holds no slot for the key.
+    Create,
+    /// Fallback add through `set_shape_property` if an own slot held a hole.
     Add,
 }
 
 impl Vm {
+    fn plain_write_object(&self, object: Value, key: PropertyKey) -> Option<&Object> {
+        if let Some(data) = self.heap.ordinary_object(object) {
+            return Some(data);
+        }
+        if let PropertyKey::String(atom) = key
+            && self.plain_named_key(atom)
+            && self.heap.array(object).is_some()
+        {
+            return self.heap.object(object);
+        }
+        None
+    }
+
     /// The chain walk of `set_plain_named_property` for a key the caller admitted: `None` for
     /// a global, exotic, namespace or non-extensible object on the chain, a side-table
     /// descriptor of the key, or an accessor or read-only property deciding the write.
@@ -23,7 +38,7 @@ impl Vm {
         }
         let mut current = object;
         loop {
-            let data = self.heap.ordinary_object(current)?;
+            let data = self.plain_write_object(current, key)?;
             if self.plain_write_refused(current, data, key) {
                 return None;
             }
@@ -32,20 +47,18 @@ impl Vm {
                 if attributes.accessor || !attributes.writable {
                     return None;
                 }
-                return Some(
-                    match self
-                        .heap
-                        .property_get(data, slot)
-                        .filter(|_| current == object)
-                    {
+                return Some(if current == object {
+                    match self.heap.property_get(data, slot) {
                         Some(old) => PlainWriteTarget::Own { slot, old },
                         None => PlainWriteTarget::Add,
-                    },
-                );
+                    }
+                } else {
+                    PlainWriteTarget::Create
+                });
             }
             current = data.proto();
             if current.is_null() {
-                return Some(PlainWriteTarget::Add);
+                return Some(PlainWriteTarget::Create);
             }
         }
     }
@@ -75,6 +88,15 @@ impl Vm {
         }
     }
 
+    fn object_has_lookup_index(&self, object: Value) -> bool {
+        self.object_data(object).is_some_and(|data| {
+            self.shapes[data.shape() as usize]
+                .lookup_index
+                .get()
+                .is_some()
+        })
+    }
+
     /// The store of `set_plain_named_property` for a key the caller admitted. `record_add`
     /// remembers an add for `keyed_add_hit` to replay.
     pub fn set_plain_key_property(
@@ -85,14 +107,22 @@ impl Vm {
         record_add: bool,
     ) -> Option<()> {
         let key = PropertyKey::string(atom);
-        if let PlainWriteTarget::Own { slot, old } = self.plain_write_target(object, key)? {
-            self.write_shape_slot(object, key, slot, Some(old), value);
-            return Some(());
-        }
+        let create = match self.plain_write_target(object, key)? {
+            PlainWriteTarget::Own { slot, old } => {
+                self.write_shape_slot(object, key, slot, Some(old), value);
+                return Some(());
+            }
+            PlainWriteTarget::Create => true,
+            PlainWriteTarget::Add => false,
+        };
         let guard = record_add
             .then(|| self.keyed_add_guard(object, atom))
             .flatten();
-        self.set_shape_property(object, key, value).ok()?;
+        if create {
+            self.create_shape_property(object, key, value).ok()?;
+        } else {
+            self.set_shape_property(object, key, value).ok()?;
+        }
         if let Some((shape, guard)) = guard {
             self.record_keyed_add(object, atom, shape, guard);
         }
@@ -109,10 +139,10 @@ impl Vm {
         if !self.plain_named_key(atom) {
             return false;
         }
-        // An add a keyed store made before replays from its entry (`keyed_add_hit`).
-        self.keyed_add_hit(object, atom, value)
+        let indexed = self.object_has_lookup_index(object);
+        (!indexed && self.keyed_add_hit(object, atom, value))
             || self
-                .set_plain_key_property(object, atom, value, true)
+                .set_plain_key_property(object, atom, value, !indexed)
                 .is_some()
     }
 

@@ -95,9 +95,13 @@ impl Vm {
         // with ordinary objects and rely on the dictionary transition below to keep their own
         // cache entries apart. Node gives every new Buffer its prototype this way
         // (`FastBuffer`), and its classes their parent constructors (`Readable` from `Stream`).
+        // An ordinary object answers every property from its shape; an array's own exotic
+        // keys (integer indices and virtual `length`) are excluded from shape-keyed caches by
+        // `shape_property_lookup` and `OWN_FIELD_REGISTER`, and `set_proto` re-interns `layout_id`.
         self.object_data(target)
             .is_some_and(|data| !data.was_used_as_prototype())
             && (self.heap.ordinary_object(target).is_some()
+                || self.heap.array(target).is_some()
                 || self.heap.function(target).is_some()
                 || matches!(self.heap.get(target), Some(Cell::TypedArray { .. })))
     }
@@ -175,6 +179,9 @@ impl Vm {
             self.mark_object_dictionary(target, DictionaryTrigger::PrototypeUse);
             self.invalidate_field_caches();
             self.invalidate_method_caches();
+        }
+        if !keeps_shape || self.heap.array(target).is_some() {
+            crate::heap::retire_array_storage_proofs();
         }
     }
 }

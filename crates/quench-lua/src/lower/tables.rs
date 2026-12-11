@@ -2,7 +2,7 @@
 
 use super::{FnCx, expr::strip_parens, lua_bytes_to_string};
 use crate::ast::{Expr, Field};
-use quench_runtime::Reg;
+use quench_runtime::{IrConst, Reg};
 
 const MAX_LITERAL_ARRAY_LEN: usize = 8;
 
@@ -40,6 +40,10 @@ impl<'a, 'p> FnCx<'a, 'p> {
     }
 
     fn lower_dense_literal_array(&mut self, fields: &'a [Field], dst: Reg) {
+        if let Some(consts) = extract_const_positional(fields) {
+            self.fb.make_const_array(dst, &consts);
+            return;
+        }
         let mark = self.fb.reg_mark();
         let mut vals = Vec::with_capacity(fields.len());
         for field in fields {
@@ -126,6 +130,29 @@ impl<'a, 'p> FnCx<'a, 'p> {
             _ => {}
         }
     }
+}
+
+fn extract_const_positional(fields: &[Field]) -> Option<Vec<IrConst>> {
+    let mut out = Vec::with_capacity(fields.len() + 1);
+    out.push(IrConst::Undefined);
+    for field in fields {
+        let Field::Positional(expr) = field else {
+            return None;
+        };
+        out.push(expr_to_ir_const(expr)?);
+    }
+    Some(out)
+}
+
+fn expr_to_ir_const(expr: &Expr) -> Option<IrConst> {
+    Some(match strip_parens(expr) {
+        Expr::Nil => IrConst::Undefined,
+        Expr::True => IrConst::Bool(true),
+        Expr::False => IrConst::Bool(false),
+        Expr::Num(n) => IrConst::Number(*n),
+        Expr::Str(bytes) => IrConst::Str(lua_bytes_to_string(bytes)),
+        _ => return None,
+    })
 }
 
 fn literal_field_name(expr: &Expr) -> Option<String> {

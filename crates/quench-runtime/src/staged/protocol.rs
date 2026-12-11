@@ -35,9 +35,9 @@ pub use super::native_frame::{
 
 #[path = "protocol/plain_frames.rs"]
 mod plain_frames;
-#[cfg(test)]
-pub(crate) use plain_frames::plain_packed;
-pub use plain_frames::{PlainCaller, PlainHeader, pop_plain, push_plain_at};
+pub use plain_frames::{
+    PlainCaller, PlainHeader, plain_packed, pop_plain, push_plain_at, replace_plain_tail,
+};
 
 /// Push a plain activation whose window starts at `window`: its header below the window, then
 /// the plain activations' words at `plain` (`frame::PLAIN_*_AT`) count it and name its window

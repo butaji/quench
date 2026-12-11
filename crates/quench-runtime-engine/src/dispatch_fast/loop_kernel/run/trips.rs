@@ -77,21 +77,34 @@ pub(super) fn fits(first: i64, step: i64, length: usize) -> u64 {
 /// The most a trip-count estimate may reach: past it the estimate is the bound.
 const TRIP_ESTIMATE_LIMIT: f64 = 1e15;
 
-/// The longest chunk for a load whose index is `distance` past a store's, both stepping by
-/// `step`, the load first in the body when `load_first`; `None` where no chunk is long
-/// enough to repay one.
-pub(super) fn hazard(distance: i64, step: i64, load_first: bool) -> Option<usize> {
+/// How a load-after-store dependence restricts chunking: either a maximum chunk size or
+/// per-iteration carried-scalar execution (`1 <= behind < MIN_CHUNK`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Hazard {
+    Chunk(usize),
+    CarriedScalar,
+}
+
+/// The chunking strategy for a load whose index is `distance` past a store's, both stepping by
+/// `step`, the load first in the body when `load_first`; `None` on zero-distance hazards.
+pub(super) fn hazard(distance: i64, step: i64, load_first: bool) -> Option<Hazard> {
     if step == 0 {
-        return (distance != 0).then_some(CHUNK);
+        return (distance != 0).then_some(Hazard::Chunk(CHUNK));
     }
     if distance % step != 0 {
-        return Some(CHUNK);
+        return Some(Hazard::Chunk(CHUNK));
     }
     // The load at iteration k reads what iteration k + distance / step stores.
     let ahead = distance / step;
     if ahead > 0 || (ahead == 0 && load_first) {
-        return Some(CHUNK);
+        return Some(Hazard::Chunk(CHUNK));
     }
     let behind = usize::try_from(-ahead).ok()?;
-    (behind >= MIN_CHUNK).then_some(behind.min(CHUNK))
+    if behind >= MIN_CHUNK {
+        Some(Hazard::Chunk(behind.min(CHUNK)))
+    } else if behind > 0 {
+        Some(Hazard::CarriedScalar)
+    } else {
+        None
+    }
 }

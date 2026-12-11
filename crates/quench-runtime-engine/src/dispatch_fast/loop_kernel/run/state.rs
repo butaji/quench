@@ -13,6 +13,8 @@ pub(crate) struct Span {
     pub typed: Option<(TypedArrayKind, (usize, usize))>,
     /// An array's double backing: its words are f64 bits, a hole `Value::DELETED`'s word.
     pub double: bool,
+    /// Whether this tagged array admits direct unlogged immediate writes into holes.
+    pub holes_writable: bool,
 }
 
 const NO_SPAN: Span = Span {
@@ -22,6 +24,7 @@ const NO_SPAN: Span = Span {
     writable: 0,
     typed: None,
     double: false,
+    holes_writable: false,
 };
 
 /// A run's state: the entry facts and the recurrences' current values.
@@ -38,6 +41,7 @@ pub(crate) struct State {
     pub trip: u64,
     pub limit: u64,
     pub chunk: usize,
+    pub carried_scalar: bool,
 }
 
 #[quench_macros::ext(StateOps1)]
@@ -52,5 +56,6 @@ impl State {
         trip: 0,
         limit: 0,
         chunk: CHUNK,
+        carried_scalar: false,
     };
 }

@@ -77,7 +77,7 @@ impl Facts {
             assigned_globals: Vec::new(),
             modes: Modes::default(),
         };
-        flows.function(chunk);
+        flows.function(chunk, true);
         Facts {
             reassigned: flows.reassigned,
             numeric: fixpoint(&flows.sources, numeric_under, |_, _, _| true),
@@ -174,9 +174,10 @@ impl<'a> Flows<'a> {
         }
     }
 
-    fn function(&mut self, function: &'a Function) {
-        // A body that can fall off its end returns no values.
-        self.multi |= function.body.ret.is_none();
+    fn function(&mut self, function: &'a Function, is_root: bool) {
+        if !is_root {
+            self.multi |= !block_always_returns(&function.body);
+        }
         for param in &function.params {
             self.flow(param, Source::Unknown);
         }
@@ -215,7 +216,7 @@ impl<'a> Flows<'a> {
             }
             Stat::LocalFunction(var, function) => {
                 self.flow(var, Source::Unknown);
-                self.function(function);
+                self.function(function, false);
             }
             _ => self.control(stat),
         }
@@ -256,7 +257,7 @@ impl<'a> Flows<'a> {
     fn expr(&mut self, expr: &'a Expr) {
         match expr {
             Expr::Global(_) | Expr::Str(_) => self.name(expr),
-            Expr::Function(function) => self.function(function),
+            Expr::Function(function) => self.function(function, false),
             Expr::Index(object, key) => {
                 self.expr(object);
                 self.multi |= multi_key(key);
@@ -311,4 +312,18 @@ impl Flows<'_> {
 /// Whether a string key names a library member that returns several values.
 fn multi_key(key: &Expr) -> bool {
     matches!(key, Expr::Str(bytes) if MULTI_RESULT_NAMES.iter().any(|n| n.as_bytes() == bytes.as_slice()))
+}
+
+fn block_always_returns(block: &Block) -> bool {
+    if block.ret.is_some() {
+        return true;
+    }
+    match block.stats.last() {
+        Some(Stat::Do(inner)) => block_always_returns(inner),
+        Some(Stat::If(branches, Some(else_body))) => {
+            block_always_returns(else_body)
+                && branches.iter().all(|(_, b)| block_always_returns(b))
+        }
+        _ => false,
+    }
 }

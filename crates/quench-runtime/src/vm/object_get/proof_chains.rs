@@ -106,6 +106,17 @@ impl Vm {
         })
     }
 
+    #[inline]
+    fn indexed_own_read(&self, data: &Object, key: PropertyKey) -> Option<Value> {
+        let shape = data.shape();
+        let index = self.shapes[shape as usize].lookup_index.get()?;
+        if data.has_side_descriptors() || self.shape_may_have_accessors(shape) {
+            return None;
+        }
+        let slot = index.slot(key)?;
+        self.heap.property_get(data, slot as usize)
+    }
+
     /// `plain_property_get` of a symbol key or a key `plain_named_key` admits, answered by
     /// the proof of where the walk from a receiver of the same shape found it
     /// (`symbol_load_proofs`), or by `prove_symbol_load`.
@@ -127,6 +138,9 @@ impl Vm {
             // SAFETY: the proof recorded this slot for an own data property of this layout's shape.
             return Some(unsafe { self.heap.property_get_unchecked(data, word.slot()) });
         }
+        if let Some(value) = self.indexed_own_read(data, key) {
+            return Some(value);
+        }
         self.plain_proved_get_past_own(object, key, probed)
     }
 
@@ -141,6 +155,9 @@ impl Vm {
         probed: Option<(u32, Option<super::super::symbol_load_proof::FactWord>)>,
     ) -> Option<Value> {
         let data = self.proved_read_receiver(object, key)?;
+        if let Some(value) = self.indexed_own_read(data, key) {
+            return Some(value);
+        }
         if let Some(key32) = key.key32() {
             let word = match probed {
                 Some((layout, word)) if layout == data.layout_id() => word,

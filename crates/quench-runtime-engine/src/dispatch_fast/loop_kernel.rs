@@ -73,11 +73,10 @@ pub(crate) struct LoopKernel {
     pub state: std::cell::UnsafeCell<Option<Box<State>>>,
 }
 
-/// The recurrence pass that runs the loop of `shape`, where the kernel is that loop's tier. A pass
-/// that interprets its recurrences per iteration is not under `--b-jit`: the loop's stencils run
-/// it faster (crc), while a fold or chain runs faster than they do (sum, dot).
-fn pass(shape: &Shape) -> Option<recur::Recurrence> {
-    recur::Recurrence::of(shape).filter(|recurrence| !recurrence.interprets())
+/// The recurrence pass that runs the loop of `shape`: `Machine` (interpreted scalar pass) is
+/// admitted only when JIT tiers do not run (`allow_machine`).
+fn pass(shape: &Shape, allow_machine: bool) -> Option<recur::Recurrence> {
+    recur::Recurrence::of(shape).filter(|recurrence| allow_machine || !recurrence.interprets())
 }
 
 /// Drops the temps (registers the body writes before it reads them) dead where the loop exits:
@@ -167,7 +166,8 @@ impl LoopKernel {
         span: (usize, usize),
         live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
     ) -> Option<recur::Recurrence> {
-        Self::shaped(decoded, constants, function, span, live).map(|(_, recurrence)| recurrence)
+        Self::shaped(decoded, constants, function, span, live, false)
+            .map(|(_, recurrence)| recurrence)
     }
     fn shaped(
         decoded: &[WideInstruction],
@@ -175,6 +175,7 @@ impl LoopKernel {
         function: &Function,
         (header, backedge): (usize, usize),
         live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+        allow_machine: bool,
     ) -> Option<(Shape, recur::Recurrence)> {
         let mut shape = Shape::of(
             decoded,
@@ -185,7 +186,7 @@ impl LoopKernel {
         )?;
         (drop_dead_temps(&mut shape, decoded, header, backedge, live)
             && never_number_scalar(&shape, decoded, constants).is_none())
-        .then(|| pass(&shape).map(|recurrence| (shape, recurrence)))
+        .then(|| pass(&shape, allow_machine).map(|recurrence| (shape, recurrence)))
         .flatten()
     }
     /// Whether the kernel runs the loop in fewer instructions than a tier's rows (`Recurrence::beats_rows`); a word fold over a non-integer constant (`k * 0.5`) declines its every chunk.
@@ -196,7 +197,7 @@ impl LoopKernel {
         span: (usize, usize),
         live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
     ) -> bool {
-        Self::shaped(decoded, constants, function, span, live).is_some_and(|(shape, recurrence)| recurrence.beats_rows() && !(recurrence.word_fold() && shape.scalars.iter().any(|scalar| matches!(scalar, shape::Scalar::Const(constant) if constant.fract() != 0.0))))
+        Self::shaped(decoded, constants, function, span, live, false).is_some_and(|(shape, recurrence)| recurrence.beats_rows() && !(recurrence.word_fold() && shape.scalars.iter().any(|scalar| matches!(scalar, shape::Scalar::Const(constant) if constant.fract() != 0.0))))
     }
 
     /// The registered kernel of the loop `header..=backedge`, if it has one.
@@ -207,9 +208,11 @@ impl LoopKernel {
         (header, backedge): (usize, usize),
         original: LaneRow,
         live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+        allow_machine: bool,
     ) -> Option<Box<Self>> {
         // The tiers judge the same shape and pass (`shaped`, `beats_rows`).
-        let (shape, recurrence) = Self::shaped(decoded, constants, function, (header, backedge), live)?;
+        let (shape, recurrence) =
+            Self::shaped(decoded, constants, function, (header, backedge), live, allow_machine)?;
         let mut kernel = Box::new(LoopKernel {
             shape,
             recurrence,
@@ -271,6 +274,7 @@ pub(crate) fn install_loop_kernels(
     exits: &BitSet,
     (records, loops): (&mut [RecordDraft], &[LoopSite]),
     live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+    allow_machine: bool,
 ) -> Box<[Box<LoopKernel>]> {
     let mut kernels = Vec::new();
     for backedge in 0..decoded.len() {
@@ -284,6 +288,7 @@ pub(crate) fn install_loop_kernels(
             (header, backedge),
             records[header].row(),
             live,
+            allow_machine,
         ) else {
             continue;
         };

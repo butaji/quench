@@ -9,7 +9,7 @@ use quench_runtime::vm::operations::{NumberArithmetic, NumberRelation};
 use symbolic::{Sym, SymOp, flipped, identity, recurrence_starts};
 
 /// Most operations a kernel keeps (columns of scratch).
-const MAX_NODES: usize = 96;
+pub(crate) const MAX_NODES: usize = 96;
 /// Most recurrences, scalars and affine values a kernel keeps.
 const MAX_SLOTS: usize = 32;
 /// The largest integer constant an affine value steps by (`i + 4`, `i - 65536`).
@@ -124,11 +124,18 @@ pub(crate) struct Node {
     pub(crate) dead: bool,
 }
 
+/// The value written by a kernel's store: a numeric operand or a non-heap immediate constant's bits.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum StoreValue {
+    Number(Arg),
+    Immediate(u64),
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Store {
     pub(crate) base: u8,
     pub(crate) index: u8,
-    pub(crate) value: Arg,
+    pub(crate) value: StoreValue,
     /// Its position among the body's accesses.
     pub(crate) order: u16,
 }
@@ -378,7 +385,7 @@ impl<'a> Lowering<'a> {
             Sym::Affine(register, offset) => Arg::Affine(self.affine((register, offset))?),
             Sym::Capture(imm) => self.scalar(Scalar::Capture(imm))?,
             Sym::Field(register, atom) => self.scalar(Scalar::Length { register, atom })?,
-            Sym::Strided(..) | Sym::Poison => return None,
+            Sym::Strided(..) | Sym::Poison | Sym::ConstBits(_) => return None,
         })
     }
 

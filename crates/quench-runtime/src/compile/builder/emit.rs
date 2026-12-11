@@ -198,6 +198,17 @@ impl<'p> FunctionBuilder<'p> {
         self.emit_raw(Op::MakeArray, dst, 0, 0, len);
     }
 
+    /// Allocates an array initialized from a constant slice into `dst`.
+    pub fn make_const_array(&mut self, dst: Reg, values: &[IrConst]) {
+        if values.is_empty() {
+            self.make_array(dst, 0);
+            return;
+        }
+        debug_assert!(values.len() <= usize::from(u16::MAX));
+        let start = self.program.constant_run(values);
+        self.emit_raw(Op::MakeConstArray, dst, values.len() as u16, 0, start);
+    }
+
     /// Defines dense element `index` of `arr` to `val`.
     pub fn define_array_element(&mut self, arr: Reg, val: Reg, index: u32) {
         self.emit_raw(Op::DefineArrayElement, val, arr, 0, index);

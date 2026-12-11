@@ -43,6 +43,11 @@ fn index_read(
     key: Value,
     typed: TypedRead,
 ) -> Option<Value> {
+    if key.is_heap()
+        && let Some(value) = named_key_element(vm, base, key)
+    {
+        return Some(value);
+    }
     if let Some(value) = vm.site_keyed_own_read(ip.addr(), base, key) {
         return Some(value);
     }
@@ -51,7 +56,6 @@ fn index_read(
     // element too, which allocates), and a string every index inside its length, so their reads
     // come before the ordinary array probes, which would only decline them.
     vm.dense_array_element(base, key)
-        .or_else(|| named_key_element(vm, base, key))
         .or_else(|| allocated_element_in_lane(vm, base, key, Vm::bigint_typed_element))
         .or_else(|| typed(cx, ip, vm, base, key))
         .or_else(|| allocated_element_in_lane(vm, base, key, Vm::string_element))
@@ -140,6 +144,10 @@ pub(super) fn requicken_typed(cx: *mut LaneContext, ip: Ip, read: bool, kind: Op
 /// the record at `ip`: a hole, a symbol, a dense replacement or append, a typed array's number,
 /// a plain string key or an index property; `false` stores nothing, which the general step takes.
 fn index_write(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, object: Value, key: Value, value: Value) -> bool {
+    if key.is_heap() && vm.try_plain_string_key_set(object, key, value) {
+        note_allocation(vm);
+        return true;
+    }
     if !symbol_or_element_store(cx, vm, ip, object, key, value)
         && !index_or_key_store(vm, object, key, value)
     {

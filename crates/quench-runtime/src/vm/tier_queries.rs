@@ -292,6 +292,14 @@ impl Vm {
     ) -> Option<(std::ptr::NonNull<Value>, usize, usize)> {
         self.heap.array_storage_span(base)
     }
+    /// Whether `base` is an ordinary-elements array whose prototype chain holds no index,
+    /// permitting direct unlogged writes of immediate values into holes.
+    #[inline]
+    pub fn array_holes_writable(&self, base: Value) -> bool {
+        self.heap.record_array(base).is_some_and(|object| {
+            object.holds_ordinary_elements() && self.link_chain_holds_no_index(object.proto_link())
+        })
+    }
     /// The raw double words of the array `base` (`Heap::array_double_span`), which a loop kernel
     /// reads and writes as f64 elements.
     #[inline(always)]

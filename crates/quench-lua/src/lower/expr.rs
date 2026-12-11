@@ -67,6 +67,16 @@ impl<'a, 'p> FnCx<'a, 'p> {
             Expr::Nil | Expr::False => self.fb.jump(target),
             Expr::True | Expr::Num(_) | Expr::Str(_) | Expr::Function(_) | Expr::Table(_) => {}
             Expr::Unary(UnOp::Not, inner) => self.branch_if_true(inner, target),
+            Expr::Binary(BinOp::And, lhs, rhs) => {
+                self.branch_if_false(lhs, target);
+                self.branch_if_false(rhs, target);
+            }
+            Expr::Binary(BinOp::Or, lhs, rhs) => {
+                let pass = self.fb.new_label();
+                self.branch_if_true(lhs, pass);
+                self.branch_if_false(rhs, target);
+                self.fb.bind_label(pass);
+            }
             Expr::Binary(op, lhs, rhs) if comparison_op(*op).is_some() => {
                 self.branch_compare_false(comparison_op(*op).expect("checked"), lhs, rhs, target);
             }
@@ -82,6 +92,16 @@ impl<'a, 'p> FnCx<'a, 'p> {
             }
             Expr::Nil | Expr::False => {}
             Expr::Unary(UnOp::Not, inner) => self.branch_if_false(inner, target),
+            Expr::Binary(BinOp::Or, lhs, rhs) => {
+                self.branch_if_true(lhs, target);
+                self.branch_if_true(rhs, target);
+            }
+            Expr::Binary(BinOp::And, lhs, rhs) => {
+                let skip = self.fb.new_label();
+                self.branch_if_false(lhs, skip);
+                self.branch_if_true(rhs, target);
+                self.fb.bind_label(skip);
+            }
             _ => {
                 let skip = self.fb.new_label();
                 self.branch_if_false(expr, skip);

@@ -58,10 +58,13 @@ script_handler! {
             sibling!(form.dispatch(), r, ip, Carried::script_in(cx, view))
         }
         let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-        if returns && !returning_call_admitted(cx) {
-            return exit(ip);
-        }
         let argc = call_argument_count::<ARGC>(i);
+        if returns && !returning_call_admitted(cx) {
+            let Some((registers, base)) = try_plain_tail_call(cx, r, i, target, argc) else {
+                return exit(ip);
+            };
+            next!(cx, registers, base, Carried::script(cx))
+        }
         if argc > FIXED_ARGUMENT_COPIES || !quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(argc)) {
             sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
         }
@@ -94,6 +97,22 @@ script_handler! {
 
 /// The `script_call_prove_miss` argument count of a record its view did not resolve.
 pub(super) const ANY_ARGC: u16 = u16::MAX;
+
+#[inline]
+fn try_plain_tail_call(
+    cx: *mut LaneContext,
+    r: Registers,
+    i: &LaneInstruction,
+    target: &ScriptCallTarget,
+    argc: u16,
+) -> Option<(Registers, Ip)> {
+    let vm = unsafe { vm(cx) };
+    let this = direct_call_this_in_lane(vm, target, r.get(i.c))?;
+    let arguments = ImmediateLayout::call_window_base(i.imm());
+    // SAFETY: the call's window of `r` holds `argc` arguments.
+    let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
+    tail_call_plain_in_lane(cx, vm, r, target, passed, argc, this)
+}
 
 script_handler! {
     /// The out-of-line form of a call row, so the plain call keeps its registers: a receiver
@@ -157,6 +176,12 @@ script_handler! {
             // An activation keeping values past the parameters, a full lane stack or another
             // program's target takes the general form (`activate_in_lane`). A callee that drops
             // the values past its parameters is passed those alone, as `activate_in_lane` passes them.
+            if returns
+                && !returning_call_admitted(cx)
+                && let Some((registers, base)) = try_plain_tail_call(cx, r, i, target, argc)
+            {
+                next!(cx, registers, base, Carried::script(cx))
+            }
             if (argc > target.params && !target.drops_extra_arguments())
                 || !activation_room_in_lane(vm, target)
                 || (returns && !returning_call_admitted(cx))

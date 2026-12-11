@@ -241,6 +241,14 @@ script_handler! {
                     general_handler(i.b)
                 })
             }
+            FieldSiteTier::Holder if (unsafe { vm(cx) }).field_site_has_inherited(i.c) => {
+                Some(single_base_handler(
+                    i.b,
+                    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CACHED_FIELD_THIS),
+                    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CACHED_FIELD_REGISTER),
+                    general_handler(i.b),
+                ))
+            }
             FieldSiteTier::Holder => Some(single_base_handler(
                 i.b,
                 lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_THIS),

@@ -69,7 +69,7 @@ impl Vm {
     /// `chain_holds_no_index` of the prototype `link` names, matched undecoded against the
     /// held proof's links.
     #[inline(always)]
-    pub(super) fn link_chain_holds_no_index(&self, link: crate::heap::ProtoLink) -> bool {
+    pub(in crate::vm) fn link_chain_holds_no_index(&self, link: crate::heap::ProtoLink) -> bool {
         self.heap
             .dependencies()
             .index_free_chain()
@@ -149,6 +149,9 @@ impl Vm {
         index: usize,
         value: Value,
     ) -> bool {
+        if self.append_in_room(this, index, value) {
+            return true;
+        }
         if self.dense_array_length(this) != Some(index)
             || index >= MAX_ARRAY_LENGTH
             || !self.inherited_index_unclaimed(this, index)
@@ -166,6 +169,18 @@ impl Vm {
             unreachable!("matched an array above");
         }
         true
+    }
+
+    fn append_in_room(&mut self, this: Value, index: usize, value: Value) -> bool {
+        let Some(object) = self.heap.record_array(this) else {
+            return false;
+        };
+        let room = object.elements().capacity();
+        object.elements().len() == index
+            && index < MAX_ARRAY_LENGTH
+            && object.holds_ordinary_elements()
+            && self.link_chain_holds_no_index(object.proto_link())
+            && self.push_in_room(this, value, room).is_some()
     }
 
     /// `define_array_literal_element` into a literal's dense storage: the hole `MakeArray`

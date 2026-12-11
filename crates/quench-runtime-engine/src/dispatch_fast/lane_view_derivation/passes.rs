@@ -175,6 +175,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 &self.scanned.exits,
                 (&mut *self.scanned.records, &*self.spec.loops),
                 masks,
+                !self.facts.loop_tier,
             )
         };
     }

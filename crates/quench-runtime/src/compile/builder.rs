@@ -181,13 +181,14 @@ pub struct FunctionBuilder<'p> {
 }
 
 static EMPTY_ATOM_PREFIX: NoAtomPrefix = NoAtomPrefix;
+const INITIAL_ATOM_CAPACITY: usize = 64;
 
 impl ProgramBuilder {
     /// Starts building a specialized [`ResidualProgram`] named `source_name`.
     pub fn new(source_name: impl Into<String>) -> Self {
         let mut builder = Self {
             source_name: source_name.into(),
-            atoms: CompilerAtoms::new(&EMPTY_ATOM_PREFIX, 64),
+            atoms: CompilerAtoms::new(&EMPTY_ATOM_PREFIX, INITIAL_ATOM_CAPACITY),
             constants: Vec::new(),
             const_index: FxHashMap::default(),
             functions: Vec::new(),
@@ -224,6 +225,14 @@ impl ProgramBuilder {
         self.constants.push(to_runtime_constant(value));
         self.const_index.insert(key, idx);
         idx
+    }
+
+    /// Appends a contiguous slice of constants into the pool and returns the start index.
+    pub(super) fn constant_run(&mut self, values: &[IrConst]) -> u32 {
+        let start = self.constants.len() as u32;
+        self.constants
+            .extend(values.iter().cloned().map(to_runtime_constant));
+        start
     }
 
     /// Reserves a function slot ahead of constructing its body.

@@ -247,7 +247,10 @@ impl<'a> Graph<'a> {
         key: Register,
         file: &[Sym],
     ) -> Option<()> {
-        let value = self.arith_operand(*file.get(usize::from(stored))?)?;
+        let value = match *file.get(usize::from(stored))? {
+            Sym::ConstBits(bits) => Sym::ConstBits(bits),
+            sym => self.arith_operand(sym)?,
+        };
         let base = self.base(*file.get(usize::from(base))?)?;
         let index = Self::index(*file.get(usize::from(key))?)?;
         let order = self.access();

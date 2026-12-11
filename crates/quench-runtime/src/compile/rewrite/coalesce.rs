@@ -157,6 +157,9 @@ fn finish_coalescing(
 /// The parameters' promoted storage, which legacy `f.arguments` reflection reads; no other
 /// promoted local is observable between a producer and its move.
 pub(super) fn parameter_storage(function: &BcFunction) -> RegisterSet {
+    if function.strict && function.arguments_slot.is_none() {
+        return RegisterSet::default();
+    }
     function
         .local_registers
         .iter()

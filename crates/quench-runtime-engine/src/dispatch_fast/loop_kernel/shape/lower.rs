@@ -60,10 +60,14 @@ impl Lowering<'_> {
             .stores
             .iter()
             .map(|&(base, index, value, order)| {
+                let value = match value {
+                    Sym::ConstBits(bits) => StoreValue::Immediate(bits),
+                    other => StoreValue::Number(self.arg(other)?),
+                };
                 Some(Store {
                     base: self.base(base)?,
                     index: self.affine(index)?,
-                    value: self.arg(value)?,
+                    value,
                     order,
                 })
             })
@@ -102,7 +106,7 @@ impl Lowering<'_> {
                 && !self.induction.contains(index)
                 && !self.phis.contains(&register)
             {
-                if file[index] == Sym::Poison {
+                if matches!(file[index], Sym::Poison | Sym::ConstBits(_)) {
                     guarded.push(register);
                 } else {
                     temps.push((register, self.arg(file[index])?));
@@ -126,7 +130,10 @@ fn mark_dead(nodes: &mut [Node], phis: &[(u16, Arg)], temps: &[(u16, Arg)], stor
         .iter()
         .chain(temps)
         .map(|&(_, arg)| arg)
-        .chain(stores.iter().map(|store| store.value))
+        .chain(stores.iter().filter_map(|store| match store.value {
+            StoreValue::Number(arg) => Some(arg),
+            StoreValue::Immediate(_) => None,
+        }))
         .filter_map(|arg| if let Arg::Col(n) = arg { Some(n) } else { None })
         .collect();
     while let Some(n) = work.pop() {

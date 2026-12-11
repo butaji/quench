@@ -148,15 +148,19 @@ impl Vm {
     ) -> Option<Value> {
         debug_assert!(self.specialized_operations_enabled(p));
         // SAFETY: as for `cached_inherited_field_value`.
-        let index = unsafe {
+        let mut index = unsafe {
             self.field
                 .inherited_indices
                 .get_unchecked(self.field_cache_index(site))
         };
-        if index == NO_INHERITED_FIELD {
-            return None;
+        while index != NO_INHERITED_FIELD {
+            if let Some(value) = self.proved_inherited_entry_value(index, object) {
+                return Some(value);
+            }
+            // SAFETY: each entry's `next` link stays valid in dependencies (`record_inherited_field`).
+            index = unsafe { self.heap.dependencies().inherited_unchecked(index) }.next;
         }
-        self.proved_inherited_entry_value(index, object)
+        None
     }
 
     /// The operands of inherited hint `index` for a read of `atom` (`IcOp::Held`): the layout id
@@ -268,13 +272,22 @@ impl Vm {
         index: u32,
         (proved_holder, slot): (Value, u16),
     ) -> Option<Value> {
-        let holder = self.heap.object_record(proved_holder)?;
+        let holder = self.heap.object(proved_holder)?;
         // SAFETY: the proof keeps the holder and its recorded shape.
         let value = unsafe { self.heap.property_get_shaped(holder, usize::from(slot)) }?;
         let watch = crate::heap::watch_prototype_values(holder.exact_shape());
         let cache = self.heap.dependencies_mut().inherited_mut(index);
         (cache.constant, cache.constant_watch) = (value, watch);
         Some(value)
+    }
+
+    /// Whether the site has at least one cached inherited entry.
+    #[inline]
+    pub fn field_site_has_inherited(&self, site: u16) -> bool {
+        self.field
+            .inherited_indices
+            .get(self.field_cache_index(site))
+            != NO_INHERITED_FIELD
     }
 
     /// The entry tier of a single-read site, tested in order: an accessor, the megamorphic

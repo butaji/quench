@@ -7,7 +7,10 @@ use quench_runtime::bitset::BitSet;
 /// Whether node `id`'s whole column is read: by a store or a side node.
 pub(super) fn read_as_column(shape: &Shape, side: &[u16], id: u16) -> bool {
     let read = Arg::Col(id);
-    shape.stores.iter().any(|store| store.value == read)
+    shape
+        .stores
+        .iter()
+        .any(|store| matches!(store.value, super::super::shape::StoreValue::Number(arg) if arg == read))
         || side.iter().any(|&n| {
             shape.nodes[usize::from(n)].a == read || shape.nodes[usize::from(n)].b == read
         })

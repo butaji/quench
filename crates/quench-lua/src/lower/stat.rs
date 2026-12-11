@@ -10,6 +10,7 @@ const FOR_STATE_REGS: usize = 3;
 const FOR_STATE_INDEX: usize = 1;
 const FOR_CTRL_INDEX: usize = 2;
 const FOR_STEP_ARGC: u16 = 2;
+const MAX_IPAIRS_VARS: usize = 2;
 
 impl<'a, 'p> FnCx<'a, 'p> {
     /// Lowers a sequence of statements and an optional trailing `return`.
@@ -191,7 +192,11 @@ impl<'a, 'p> FnCx<'a, 'p> {
         let exit = self.fb.new_label();
         self.break_labels.push(exit);
         self.fb.bind_label(head);
-        self.emit_for_guard(local, limit_reg, static_step, step_reg, exit);
+        let guard_step = static_step.or_else(|| {
+            step.filter(|e| self.facts.is_non_negative(e))
+                .map(|_| ZERO)
+        });
+        self.emit_for_guard(local, limit_reg, guard_step, step_reg, exit);
         self.lower_block(body);
         self.emit_for_step(local, static_step, step_reg);
         self.fb.jump(head);
@@ -250,6 +255,14 @@ impl<'a, 'p> FnCx<'a, 'p> {
     }
 
     fn lower_generic_for(&mut self, vars: &[Var], exprs: &'a [Expr], body: &'a Block) {
+        if let Some(tbl_expr) = (!self.facts.global_assigned("ipairs")
+            && (1..=MAX_IPAIRS_VARS).contains(&vars.len()))
+        .then(|| ipairs_target(exprs))
+        .flatten()
+        {
+            self.lower_ipairs_for(vars, tbl_expr, body);
+            return;
+        }
         let locals: Vec<Local> = vars.iter().map(|v| self.declare_var(v)).collect();
         let mark = self.fb.reg_mark();
         let init = self.eval_rhs_list(FOR_STATE_REGS, exprs);
@@ -270,15 +283,47 @@ impl<'a, 'p> FnCx<'a, 'p> {
         self.fb.jump_compare_false(IrBinOp::StrictNe, first_val, self.undef_reg, exit);
         self.fb.store_local(locals[0], first_val, true);
         self.fb.mov(var_reg, first_val);
-        let idx_reg = self.fb.alloc_reg();
-        for (i, local) in locals.iter().skip(1).enumerate() {
-            let v = self.fb.alloc_reg();
-            self.fb.load_const(idx_reg, IrConst::Number(i as f64));
-            self.call_helper("$mget", &[idx_reg], v);
-            self.fb.store_local(*local, v, true);
-        }
+        self.store_generic_for_extra(&locals[1..]);
         self.fb.free_regs_to(call_mark);
         self.lower_block(body);
+        self.fb.jump(head);
+        self.fb.bind_label(exit);
+        self.break_labels.pop();
+        self.fb.free_regs_to(mark);
+    }
+
+    fn store_generic_for_extra(&mut self, extra: &[Local]) {
+        if extra.is_empty() {
+            return;
+        }
+        let idx_reg = self.fb.alloc_reg();
+        let val_reg = self.fb.alloc_reg();
+        for (i, &local) in extra.iter().enumerate() {
+            self.fb.load_const(idx_reg, IrConst::Number(i as f64));
+            self.call_helper("$mget", &[idx_reg], val_reg);
+            self.fb.store_local(local, val_reg, true);
+        }
+    }
+
+    fn lower_ipairs_for(&mut self, vars: &[Var], tbl_expr: &'a Expr, body: &'a Block) {
+        let locals: Vec<Local> = vars.iter().map(|v| self.declare_var(v)).collect();
+        let mark = self.fb.reg_mark();
+        let tbl = self.eval_expr(tbl_expr);
+        let idx = self.fb.alloc_reg();
+        let val = self.fb.alloc_reg();
+        self.fb.load_const(idx, IrConst::Number(ONE));
+        let head = self.fb.new_label();
+        let exit = self.fb.new_label();
+        self.break_labels.push(exit);
+        self.fb.bind_label(head);
+        self.fb.get_index(val, tbl, idx);
+        self.fb.jump_compare_false(IrBinOp::StrictNe, val, self.undef_reg, exit);
+        self.fb.store_local(locals[0], idx, true);
+        if let Some(&val_local) = locals.get(1) {
+            self.fb.store_local(val_local, val, true);
+        }
+        self.lower_block(body);
+        self.fb.inc_dec(idx, idx, false);
         self.fb.jump(head);
         self.fb.bind_label(exit);
         self.break_labels.pop();
@@ -314,6 +359,22 @@ impl<'a, 'p> FnCx<'a, 'p> {
         self.fb.call(ignored, helper, self.undef_reg, base + 1, extra);
         self.fb.ret(base);
         self.fb.free_regs_to(mark);
+    }
+}
+
+fn ipairs_target(exprs: &[Expr]) -> Option<&Expr> {
+    let [expr] = exprs else {
+        return None;
+    };
+    let Expr::Call(callee, args) = strip_parens(expr) else {
+        return None;
+    };
+    let [arg] = args.as_slice() else {
+        return None;
+    };
+    match strip_parens(callee) {
+        Expr::Global(name) if name == "ipairs" && !arg.is_multi() => Some(arg),
+        _ => None,
     }
 }
 

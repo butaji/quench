@@ -55,7 +55,7 @@ pub struct PlainCaller<W> {
 /// The header's packed word: `function`, the plain flag and `flags` (`frame::BODY_FLAG`,
 /// `frame::NATIVE_FLAG`), and `argc`.
 #[inline(always)]
-pub(crate) const fn plain_packed(function: u32, argc: u16, flags: u64) -> u64 {
+pub const fn plain_packed(function: u32, argc: u16, flags: u64) -> u64 {
     function as u64 | frame::PLAIN_FLAG | flags | ((argc as u64) << frame::ARGC_SHIFT)
 }
 
@@ -97,6 +97,20 @@ pub fn push_plain_at<S: Stage>(
     stage.store_u64(words, plain, frame::PLAIN_DEPTH_AT as i32, depth);
     stage.store_u64(words, plain, frame::PLAIN_REGISTERS_AT as i32, window);
     stage.store_u32(words, plain, frame::PLAIN_PROGRAM_AT as i32, program);
+}
+
+/// Replaces the running plain activation's packed header and callee in place for a proper tail
+/// call while preserving its caller linkage and `PlainFrames` state.
+#[inline(always)]
+pub fn replace_plain_tail<S: Stage>(
+    stage: &mut S,
+    window: S::Word,
+    packed: S::Word,
+    callee: S::Word,
+) {
+    let at = Region::Frame.mutable();
+    stage.store_u64(at, window, context_at(frame::CONTEXT_PACKED), packed);
+    stage.store_u64(at, window, context_at(frame::CONTEXT_CALLEE), callee);
 }
 
 /// Pop the innermost plain activation, whose window is `window`: the plain activations' words

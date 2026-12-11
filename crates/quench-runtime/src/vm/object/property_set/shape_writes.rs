@@ -29,7 +29,7 @@ impl Vm {
 
     /// Create a shape-backed property after proving its absence.
     #[inline]
-    pub(super) fn create_shape_property(
+    pub(in crate::vm) fn create_shape_property(
         &mut self,
         object: Value,
         key: PropertyKey,
