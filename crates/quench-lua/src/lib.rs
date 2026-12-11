@@ -6,7 +6,11 @@ mod ast;
 mod bitset;
 mod emit;
 mod facts;
+#[cfg(feature = "runtime")]
+pub mod host;
 mod lex;
+#[cfg(feature = "runtime")]
+pub mod lower;
 mod modes;
 mod number;
 mod parse;
@@ -14,6 +18,10 @@ mod resolve;
 #[cfg(target_arch = "wasm32")]
 mod wasm_api;
 
+#[cfg(feature = "runtime")]
+pub use host::LuaHost;
+#[cfg(feature = "runtime")]
+pub use lower::compile_lua;
 use std::path::{Path, PathBuf};
 
 pub use modes::{Modes, Options};

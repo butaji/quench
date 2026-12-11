@@ -46,6 +46,13 @@ impl<'a> NativeContext<'a> {
         Ok(roots)
     }
 
+    /// Returns the dense/own array length when `root` is an Array object.
+    pub fn array_len_rooted(&self, root: RootId) -> Option<usize> {
+        let value = self.vm.embedding_value(root).ok()?;
+        let len = self.vm.array_length_value(value)?.as_number()?;
+        (len >= 0.0).then_some(len as usize)
+    }
+
     /// `Array.prototype.includes` as the intrinsic runs it (the `ArrayPrototypeIncludes`
     /// primordial Node's loader calls): SameValueZero over the elements of `array`, read as
     /// guest code reads them, with the dense walk where the array is dense.

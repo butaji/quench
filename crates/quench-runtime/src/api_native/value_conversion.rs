@@ -401,6 +401,33 @@ impl<'a> NativeContext<'a> {
         self.completion(result)
     }
 
+    /// Look up an inline-fast `Math` native function (`sqrt`, `floor`, etc.) scoped to this context.
+    pub fn math_native_rooted(&mut self, name: &str) -> Option<RootId> {
+        const MATH_NATIVES: &[(&str, crate::heap::Native)] = &[
+            ("abs", crate::heap::Native::MathAbs),
+            ("acos", crate::heap::Native::MathAcos),
+            ("asin", crate::heap::Native::MathAsin),
+            ("atan", crate::heap::Native::MathAtan),
+            ("atan2", crate::heap::Native::MathAtan2),
+            ("ceil", crate::heap::Native::MathCeil),
+            ("cos", crate::heap::Native::MathCos),
+            ("exp", crate::heap::Native::MathExp),
+            ("floor", crate::heap::Native::MathFloor),
+            ("log", crate::heap::Native::MathLog),
+            ("log10", crate::heap::Native::MathLog10),
+            ("max", crate::heap::Native::MathMax),
+            ("min", crate::heap::Native::MathMin),
+            ("pow", crate::heap::Native::MathPow),
+            ("random", crate::heap::Native::MathRandom),
+            ("sin", crate::heap::Native::MathSin),
+            ("sqrt", crate::heap::Native::MathSqrt),
+            ("tan", crate::heap::Native::MathTan),
+        ];
+        let (_, kind) = MATH_NATIVES.iter().find(|(entry, _)| *entry == name)?;
+        let value = self.vm.native_value(*kind);
+        Some(self.scoped_value(value))
+    }
+
     pub(crate) fn finish_error(&self, mut error: RootedError) -> JsError {
         match error.exception {
             Some(root) => match self.vm.embedding_value(root) {

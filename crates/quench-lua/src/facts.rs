@@ -106,6 +106,11 @@ impl Facts {
     pub fn is_ordered(&self, expr: &Expr) -> bool {
         self.classes.is_ordered(expr)
     }
+
+    /// Whether `expr` is provably a nonnegative number (`>= 0`).
+    pub fn is_non_negative(&self, expr: &Expr) -> bool {
+        self.classes.is_non_negative(expr)
+    }
 }
 
 /// Start from "every assigned slot holds" and clear slots with a source that does not hold,

@@ -39,6 +39,10 @@ impl Classes {
         let (own, inner) = self.0.split_last().expect("every class is analyzed");
         holds(Class::Ordered, inner, own, expr)
     }
+
+    pub(super) fn is_non_negative(&self, expr: &Expr) -> bool {
+        holds(Class::NonNegative, &self.0[..1], &self.0[1], expr)
+    }
 }
 
 /// A numeric `for` counter is never NaN; it is positive or nonnegative when its start and

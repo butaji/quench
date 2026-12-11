@@ -239,6 +239,16 @@ impl<H: Host> Runtime<H> {
         self.execute_value(program).map(drop)
     }
 
+    /// Execute in a minimal core realm without installing full JavaScript built-ins.
+    pub fn execute_core(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+        program
+            .validate_unless_proven()
+            .map_err(JsError::validation)?;
+        self.vm
+            .execute_with_scope(program, crate::vm::builtins::RealmScope::Core)
+            .map(drop)
+    }
+
     /// Stage thread-local native artifacts without moving code ownership into
     /// the host. Missing keys defer to Host::kept_native_program; errors do not.
     #[cfg(feature = "native-execution")]

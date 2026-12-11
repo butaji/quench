@@ -2220,6 +2220,10 @@ dependencies = [
 [[package]]
 name = "quench-lua"
 version = "0.1.0"
+dependencies = [
+ "quench-layers",
+ "quench-runtime",
+]
 
 [[package]]
 name = "quench-macros"

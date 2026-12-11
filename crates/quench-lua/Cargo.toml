@@ -10,7 +10,13 @@ doctest = false
 # `cdylib` is the WebAssembly build the Lua library's `load` instantiates (`wasm_api`).
 crate-type = ["rlib", "cdylib"]
 
+[features]
+default = ["runtime"]
+runtime = ["dep:quench-runtime", "dep:quench-layers"]
+
 [dependencies]
+quench-runtime = { path = "../quench-runtime", default-features = false, features = ["jit", "native-execution"], optional = true }
+quench-layers = { path = "../quench-layers", default-features = false, features = ["jit", "native-execution"], optional = true }
 
 [lints]
 workspace = true

@@ -152,6 +152,9 @@ pub use bytecode::{
 };
 /// Lets this binary compile source after load (`compile::source_routes`).
 pub use compile::source_routes::enable as enable_dynamic_source;
+pub use compile::builder::{
+    FuncId, FunctionBuilder, IrBinOp, IrConst, IrUnOp, Label, Local, ProgramBuilder, Reg,
+};
 pub use compile::{CheckedParameters, ParameterSite};
 pub use compile::{CompilePhase, Diagnostic, Engine, set_compile_phase_boundary};
 pub use heap::layouts::fixed_table_range as fixed_layout_table_range;
