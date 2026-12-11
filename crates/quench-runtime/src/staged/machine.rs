@@ -410,6 +410,12 @@ impl<W: Copy> CallTarget<W> {
     pub fn word(self) -> W {
         self.0
     }
+
+    /// The same declared target, named by the word `f` makes of its word (a product stage's inner half).
+    #[inline]
+    pub(crate) fn map<V: Copy>(self, f: impl FnOnce(W) -> V) -> CallTarget<V> {
+        CallTarget(f(self.0))
+    }
 }
 
 /// The seal of `SlowPath` and `EntrySource`: implemented by the inventories alone.

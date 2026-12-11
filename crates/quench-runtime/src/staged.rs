@@ -33,6 +33,8 @@ pub mod abstract_program;
 pub mod abstract_stage;
 #[cfg(not(stencil_build))]
 pub mod abstract_word;
+#[cfg(not(stencil_build))]
+pub mod guided;
 mod concrete;
 pub mod numeric;
 pub mod proof;
