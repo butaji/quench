@@ -34,10 +34,6 @@ impl FieldStub {
     };
 }
 
-/// The profile tier a polymorphic site's hit counts in (`Profile::field_cache_hit`), which a
-/// hit here, answering in its place, counts in too.
-pub(super) const POLYMORPHIC_HIT_TIER: usize = 2;
-
 const _: () = assert!(std::mem::size_of::<FieldStub>() == 20);
 
 /// The table (`Vm::field_stubs`): empty until its first entry, and `written` while any entry
@@ -145,7 +141,6 @@ impl Vm {
                 self.heap
                     .property_get_flat(receiver, usize::from(entry.slot))
             };
-            self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
             return Some((value, PolymorphicHit::own(receiver, entry.slot)));
         }
         let holder = self.heap.record_prototype(receiver)?;
@@ -159,7 +154,6 @@ impl Vm {
             self.heap
                 .holder_property_get_flat(holder, usize::from(entry.slot))
         };
-        self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 1);
         Some((value, PolymorphicHit::Holder(entry)))
     }
 }

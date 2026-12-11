@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""bench-board.py QUENCH [--base LABEL=QUENCH2] [--benches richards,deltablue] [--runs 3] [--work DIR] [--allow-fallback]
+"""bench-board.py QUENCH [--base LABEL=QUENCH2] [--benches richards,deltablue] [--runs 3] [--work DIR]
 
 --base puts a second Quench build beside the first in every section (each with its own target
 row), so a regression and its closing show side by side.
@@ -12,8 +12,8 @@ the pinned base.js + bench + the stock reporting runner; peak RSS is the engine'
 analogue's timed iterations. AOT rows also compare compile time: `quench compile` vs `cc -O2` wall, the median of RUNS cold builds each: no warm-up build, fresh empty cache.
 Every Quench run starts cold: a fresh empty XDG_CACHE_HOME and, for images, a fresh copy of the image, with QUENCH_STARTUP_SNAPSHOT=off.
 AOT must be a pure residual image (typed Jones optimality): each AOT table opens with a pure-residual row,
-read from the compile report (`--report`). `quench compile` builds a program that is not pure as its engine image,
-with the reason in the report; such a row FAILS and its timed runs are skipped unless --allow-fallback times them.
+read from the compile report (`--report`). `quench compile` refuses a program that is not pure: it writes no image and
+reports `"status": "refused"` with the reason; such a row FAILS with that reason and has no timed runs.
 Prints each bench's table as soon as it is done, and a Markdown table, with the build and run count, and writes it to WORK/board.md.
 """
 import argparse, json, os, re, shutil, statistics, subprocess, sys, tempfile, time
@@ -26,7 +26,7 @@ RUNNER = ('var r=[];BenchmarkSuite.RunSuites({NotifyResult:function(n,s){r.push(
           'console.log(r.join("\\n"))')
 CLEAN_ENV = {k: v for k, v in os.environ.items() if k not in ("BUN_OPTIONS", "NODE_OPTIONS", "QUENCH_TRACE")}
 V8_V7 = ["richards", "deltablue", "crypto", "raytrace", "earley-boyer", "regexp", "splay", "navier-stokes"]
-REASON_CHARS = 120  # longest decline reason printed in a note row
+REASON_CHARS = 120  # longest refusal reason printed in a note row
 WORK = None  # the run's work dir, set by main; fresh caches and image copies are made under it
 
 
@@ -117,17 +117,12 @@ def fresh_copy(image):
     return copy
 
 
-# The cargo profile quench compile builds support with: the measured binary's own (experiment); the default
-# (release) starts a fat-LTO build this host's memory cannot hold.
-COMPILE_PROFILE = "experiment"
-PURE_REPLAY = "replay"
 def compile_image(q, program, image, env):
     """Compiles `program` with `q` into `image`: (compiled, compile seconds, residual instructions, reason).
-    reason is None only for a pure image (execution_mode replay, or residual with no hand lowerings);
-    otherwise it is the refusal or the engine fallback's decline reason, cut to REASON_CHARS.
-    A program that is not pure builds its engine image, which runs the residual `quench` would run first."""
+    reason is None only for a pure image (a residual image: every instruction a staged row or a static fold);
+    otherwise it is the refusal's reason, cut to REASON_CHARS. A refused program writes no image."""
     report_path = image + ".report.json"
-    command = [q, "compile", program, "-o", image, "--report", report_path, "--profile", COMPILE_PROFILE]
+    command = [q, "compile", program, "-o", image, "--report", report_path]
     began = time.perf_counter()
     proc = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     seconds = time.perf_counter() - began
@@ -141,23 +136,16 @@ def compile_image(q, program, image, env):
     if report.get("status") == "refused":
         return False, None, instructions, report.get("reason", "refused")[:REASON_CHARS]
     compiled = proc.returncode == 0
-    # A program the build evaluates whole (console.log(1)) is its output replayed: no engine, nothing left to lower.
-    if report.get("execution_mode") == PURE_REPLAY:
-        return compiled, seconds, instructions, None
     if report.get("execution_mode") != "residual" or residual.get("status") != "image":
-        declined = (report.get("engine_fallback") or {}).get("declined", "not pure")
-        return compiled, seconds, instructions, f"engine fallback: {declined}"[:REASON_CHARS]
-    hand = (instructions or {}).get("hand") or {}
-    reason = "hand lowerings: " + ", ".join(f"{op}:{n}" for op, n in sorted(hand.items())) if hand else None
-    return compiled, seconds, instructions, reason
+        return compiled, seconds, instructions, "not a pure residual image"
+    return compiled, seconds, instructions, None
 
 
 def shape_cell(instructions):
-    """The pure-residual row's shape: residual row, folded and hand counts of the compile report."""
+    """The pure-residual row's shape: residual row and folded counts of the compile report."""
     if not instructions:
         return "-"
-    hand = sum((instructions.get("hand") or {}).values())
-    return f"residual, row {instructions.get('row', '-')} / folded {instructions.get('folded', '-')} / hand {hand}"
+    return f"residual, row {instructions.get('row', '-')} / folded {instructions.get('folded', '-')}"
 
 
 def measure(argv, score_of, env, runs, fresh_cache=False, fresh_copy_of=None):
@@ -210,8 +198,6 @@ def main():
     ap.add_argument("--no-aot", action="store_true", help="skip the AOT vs C rows (no image links)")
     ap.add_argument("--aot-only", action="store_true", help="only the AOT vs C tables (skip no-jit and JIT)")
     ap.add_argument("--base", default=None, help="LABEL=PATH of a second Quench build shown beside the first")
-    ap.add_argument("--allow-fallback", action="store_true",
-                    help="time engine images too, still marked FAIL")
     a = ap.parse_args()
     if a.aot_only and a.no_aot:
         ap.error("--aot-only and --no-aot are exclusive")
@@ -243,7 +229,7 @@ def main():
     for i, (label, q) in enumerate(builds if not a.no_aot else []):
         empty_image = os.path.join(work, f"empty{i}.aot")
         compiled, _, _, reason = compile_image(q, empty, empty_image, fresh_env(env))
-        timed = compiled and (reason is None or a.allow_fallback)
+        timed = compiled and reason is None
         start_q[label] = measure([empty_image], None, env, max(a.runs, 5), fresh_cache=True, fresh_copy_of=empty_image)[2] if timed else None
     start_c = measure([hello], None, None, max(a.runs, 5))[2]
     for bench in benches:
@@ -281,7 +267,7 @@ def main():
             compiles = [compile_image(q, program, image, fresh_env(env)) for _ in range(a.runs)]
             compiled, _, instructions, reason = compiles[-1]
             compile_q = statistics.median(c[1] for c in compiles) if all(c[0] for c in compiles) else None
-            timed = compiled and (reason is None or a.allow_fallback)
+            timed = compiled and reason is None
             qa = measure([image], js_score, env, a.runs, fresh_cache=True, fresh_copy_of=image) if timed else (None, None, None, "")
             size_q = os.path.getsize(image) if compiled else None
             sq = start_q[label]

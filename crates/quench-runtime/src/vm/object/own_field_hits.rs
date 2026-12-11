@@ -63,8 +63,6 @@ impl Vm {
         }
         let index = self.field_cache_index(site);
         if let Some(hit) = self.cached_field_value(index, receiver) {
-            self.profile
-                .field_cache_hit(usize::from(hit.tier), hit.depth);
             return FieldCacheProbe::Hit(hit.value);
         }
         // A namespace answers by its bindings and a proxy by its handler: no tier below
@@ -75,8 +73,6 @@ impl Vm {
             return FieldCacheProbe::Ineligible;
         }
         if let Some(hit) = self.cached_ordinary_holder_field_value(index, receiver) {
-            self.profile
-                .field_cache_hit(usize::from(hit.tier), hit.depth);
             return FieldCacheProbe::Hit(hit.value);
         }
         self.cell_or_inherited_field_probe(p, object, site)

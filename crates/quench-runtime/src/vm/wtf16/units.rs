@@ -125,11 +125,6 @@ impl<'a> Units<'a> {
             Self::Wide(units) => output.extend_from_slice(units),
         }
     }
-
-    #[inline]
-    pub(crate) fn starts_with(self, prefix: Units<'_>) -> bool {
-        prefix.len() <= self.len() && self.slice(0..prefix.len()) == prefix
-    }
 }
 
 impl PartialEq for Units<'_> {

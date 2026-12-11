@@ -27,14 +27,6 @@ pub const CLONE_ENV_ROW: u16 = Op::CloneEnv as u16;
 /// The opcode whose row reads a capture (`Operation::LoadCapture`), which a tier names to find the
 /// captures a loop reads.
 pub const LOAD_CAPTURE_ROW: u16 = Op::LoadCapture as u16;
-/// The opcode whose row suspends a promise job on its awaited value (`Operation::Await`), which a lane
-/// frame answers and a plan leaves to its suspend exit.
-pub(crate) const AWAIT_ROW: u16 = Op::Await as u16;
-/// The opcode whose row yields from the running generator (`Operation::Yield`), which a lane frame
-/// answers in place and otherwise leaves to its miss.
-pub(crate) const YIELD_ROW: u16 = Op::Yield as u16;
-/// The opcode whose row delegates to an iterable from the running generator (`Operation::YieldStar`).
-pub(crate) const YIELD_STAR_ROW: u16 = Op::YieldStar as u16;
 /// The opcode whose row answers a string-case selector (`Operation::StringCaseIndex`), which a tier
 /// names to instantiate the row of a selector it filtered (`string_case_filter::specialize`).
 pub const STRING_CASE_INDEX_ROW: u16 = Op::StringCaseIndex as u16;

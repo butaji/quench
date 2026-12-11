@@ -157,7 +157,6 @@ fn run(frame: &mut Probe, operation: Operation<u64, ()>) -> Option<Value> {
 }
 
 #[test]
-#[cfg(not(feature = "profile-aggregate"))]
 fn a_read_takes_a_present_element_and_the_host_for_a_hole_or_an_index_past_the_backing() {
     let mut heap = Heap::new();
     let array = array_of(
@@ -181,7 +180,6 @@ fn a_read_takes_a_present_element_and_the_host_for_a_hole_or_an_index_past_the_b
 }
 
 #[test]
-#[cfg(not(feature = "profile-aggregate"))]
 fn a_read_leaves_for_a_base_that_is_no_array_and_a_key_that_is_no_int32() {
     let mut heap = Heap::new();
     let array = array_of(&mut heap, &[Value::integer(5)]);
@@ -204,7 +202,6 @@ fn a_read_leaves_for_a_base_that_is_no_array_and_a_key_that_is_no_int32() {
 }
 
 #[test]
-#[cfg(not(feature = "profile-aggregate"))]
 fn a_store_replaces_a_present_element_in_place_and_leaves_the_rest_to_the_host() {
     let mut heap = Heap::new();
     let array = array_of(&mut heap, &[Value::integer(5), Value::DELETED]);
@@ -243,7 +240,6 @@ fn assert_no_array_element(records: *const ArrayObject) {
 }
 
 #[test]
-#[cfg(not(feature = "profile-aggregate"))]
 fn the_frameless_arms_are_the_rows_dense_arms() {
     let mut heap = Heap::new();
     let array = array_of(&mut heap, &[Value::integer(5), Value::DELETED]);

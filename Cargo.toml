@@ -7,7 +7,6 @@ exclude = ["vendor/oxc-parser", "vendor/oxc-regular-expression", "vendor/iana-ti
 members = [
     "quench-bench",
     "crates/quench-gate",
-    "crates/quench-js-check",
     "crates/quench-lint",
     "crates/quench-macros",
     "crates/quench",

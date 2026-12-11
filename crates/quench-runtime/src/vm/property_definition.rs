@@ -298,9 +298,7 @@ impl Vm {
         let Some((target, handler)) = self.proxy_parts(proxy) else {
             unreachable!("proxy definition dispatch")
         };
-        if handler.is_null() {
-            return Err(self.type_error(p, "cannot access a revoked proxy".into()));
-        }
+        self.require_live_proxy(p, handler)?;
         let target = self.heap.root(target);
         let handler = self.heap.root(handler);
         let outcome = self.call_proxy_define_trap(p, target, handler, key, record);

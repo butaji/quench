@@ -50,7 +50,7 @@ impl Vm {
         program: &ResidualProgram,
         receiver: Value,
     ) -> Result<(JsString, JsString), JsError> {
-        let name_atom = self.intern_atom("name");
+        let name_atom = self.atom.runtime.name;
         let message_atom = self.intern_atom("message");
         let name = self.get_property(program, receiver, name_atom)?;
         let name = if name.is_undefined() {
@@ -78,7 +78,7 @@ impl Vm {
         if display != "[object Object]" {
             return display;
         }
-        let name_atom = self.intern_atom("name");
+        let name_atom = self.atom.runtime.name;
         let message_atom = self.intern_atom("message");
         let name = self
             .get_property(program, value, name_atom)

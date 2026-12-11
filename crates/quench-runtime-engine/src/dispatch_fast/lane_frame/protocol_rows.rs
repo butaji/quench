@@ -75,28 +75,30 @@ pub(super) const fn later_protocol_miss(miss: u16) -> Handler {
 }
 
 /// Whether opcode `op`'s protocol row (`protocol_row`) completes no record: its decoder is none of the
-/// ones `row_decode!` decodes (a call's, a named read's, or no staged decoder at all), so the row
-/// decodes to nothing and leaves at its miss on every record. Keep this list in step with `row_decode!`.  // AUDIT(TOD-2539 #22) open work order (do it, then delete this comment; never delete it unfixed): Property and Call are absent from this list; confirm intent, then derive the list from the staged Decoder table.
+/// ones `row_step!(decode ...)` decodes in a site-less protocol row, so the row leaves at its miss on
+/// every record. `Property` protocol records run with no site plan, `Call` uses its own call decoder
+/// when `call_form(MISS).is_some()`, and `WasmJump` is dispatched by `jumps.rs`.
 pub(crate) const fn protocol_row_declines(op: Op) -> bool {
-    !matches!(
-        op.staged(),
+    use quench_runtime::bytecode::Decoder as D;
+    match op.staged() {
         Some(
-            quench_runtime::bytecode::Decoder::Flow
-                | quench_runtime::bytecode::Decoder::Local
-                | quench_runtime::bytecode::Decoder::Value
-                | quench_runtime::bytecode::Decoder::Generic
-                | quench_runtime::bytecode::Decoder::WasmInt
-                | quench_runtime::bytecode::Decoder::Names
-                | quench_runtime::bytecode::Decoder::Element
-                | quench_runtime::bytecode::Decoder::WasmFloat
-                | quench_runtime::bytecode::Decoder::WasmState
-                | quench_runtime::bytecode::Decoder::WasmMemory
-                | quench_runtime::bytecode::Decoder::WasmVector
-                | quench_runtime::bytecode::Decoder::Literal
-                | quench_runtime::bytecode::Decoder::Lane
-                | quench_runtime::bytecode::Decoder::Proved
-        )
-    )
+            D::Flow
+            | D::Local
+            | D::Value
+            | D::Generic
+            | D::WasmInt
+            | D::Names
+            | D::Element
+            | D::WasmFloat
+            | D::WasmState
+            | D::WasmMemory
+            | D::WasmVector
+            | D::Literal
+            | D::Lane
+            | D::Proved,
+        ) => false,
+        Some(D::Property | D::Call | D::WasmJump) | None => true,
+    }
 }
 
 /// The handler a protocol record of opcode `OP` at miss `MISS` is installed with: `protocol_row`, or, where
@@ -123,7 +125,7 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
     pub(crate) fn protocol_row<OP: u16, ACC: u8, MISS: u16>(cx, r, ip, i, view) {
         let cx: *mut LaneContext = row_context::<OP>(cx);
         // A plain or leaf script call's row (`call_form`) decodes by the call decoder, which the
-        // generic decode (`row_decode!`) leaves out, and steps over a frame whose call hooks make the
+        // generic decode (`row_step!(decode ...)`) leaves out, and steps over a frame whose call hooks make the
         // proved call (`call_frame`, `CallFrame::call_hand_over`).
         if const { call_form(MISS).is_some() } {
             // A call row's records are JavaScript, whose view carries its context (`script_handler!`).
@@ -164,12 +166,12 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
             sibling!(const { protocol_miss(MISS) }, r, ip, view)
         }
         let fields = LaneFields::<OP>(i);
-        let Some(operation) = row_decode!(OP, FLAG_UNREAD, fields) else {
+        let Some(operation) = row_step!(decode OP, FLAG_UNREAD, fields) else {
             sibling!(const { protocol_miss(MISS) }, r, ip, view)
         };
         let step = if const { literal_row(LaneFields::<OP>::OPCODE) } {
             literal_step::<OP, ACC, FLAG_UNREAD>(cx, r, ip, view, operation)
-        } else if const { element_read_row(LaneFields::<OP>::OPCODE) } {
+        } else if const { element_row(LaneFields::<OP>::OPCODE) } {
             operator_frame::<OP, ACC>(cx, r, ip, view, false).step_element(operation)
         } else {
             let mut frame = row_frame::<OP, ACC, FLAG_UNREAD>(cx, r, ip, i, view);

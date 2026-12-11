@@ -95,8 +95,6 @@ impl Vm {
         if let Some(proof) = proof {
             self.prove_inherited_chain(proof);
         }
-        self.profile
-            .field_cache_hit(usize::from(hit.tier), hit.depth);
         hit.value
     }
 

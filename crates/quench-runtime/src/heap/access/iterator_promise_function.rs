@@ -88,10 +88,7 @@ impl Heap {
     pub fn iterator_mut(&mut self, value: Value) -> Option<&mut IteratorRecord> {
         let record_id = value.direct_iterator_index()?;
         // SAFETY: direct-iterator Values name live records; `&mut self` is exclusive.
-        Some(unsafe {
-            self.iterator_records
-                .get_live_mut(record_id, &self.properties)
-        })
+        Some(unsafe { self.iterator_records.get_live_mut(record_id) })
     }
 
     /// Stores `position` as iterator `value`'s position (`IteratorExt::store_position`) past
@@ -151,7 +148,7 @@ impl Heap {
     pub(crate) fn await_state_mut(&mut self, value: Value) -> Option<&mut AwaitState> {
         if let Some(record_id) = value.direct_await_index() {
             // SAFETY: direct-await Values name live records; `&mut self` is exclusive.
-            return Some(unsafe { self.await_records.get_live_mut(record_id, &self.properties) });
+            return Some(unsafe { self.await_records.get_live_mut(record_id) });
         }
         match self.get_mut(value)? {
             Cell::AwaitState(state) => Some(state),
@@ -183,10 +180,7 @@ impl Heap {
     pub(crate) fn promise_mut(&mut self, value: Value) -> Option<&mut PromiseCell> {
         if let Some(record_id) = value.direct_promise_index() {
             // SAFETY: direct-promise Values name live records; `&mut self` is exclusive.
-            return Some(unsafe {
-                self.promise_records
-                    .get_live_mut(record_id, &self.properties)
-            });
+            return Some(unsafe { self.promise_records.get_live_mut(record_id) });
         }
         match self.get_mut(value)? {
             Cell::Promise(promise) => Some(promise),
@@ -206,10 +200,7 @@ impl Heap {
     pub(crate) fn function_mut(&mut self, value: Value) -> Option<&mut FunctionRecord> {
         let record_id = value.direct_function_index()?;
         // SAFETY: direct-function Values name live records; `&mut self` is exclusive.
-        Some(unsafe {
-            self.function_records
-                .get_live_mut(record_id, &self.properties)
-        })
+        Some(unsafe { self.function_records.get_live_mut(record_id) })
     }
 
     #[inline(always)]

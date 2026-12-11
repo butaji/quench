@@ -26,7 +26,9 @@ use crate::Value;
 use crate::bytecode::Register;
 use crate::codes::{DOUBLE_PINS, LAST_INT_PIN, MEM, PIN, PINF};
 use crate::heap_rows::{payload, set_context_word, word_at};
-use crate::layout::call_record::{CallRecord, LaneStatus, PLACED_ARGUMENTS, REGISTER_BYTES};
+use crate::layout::call_record::{
+    BodyStatus, CallRecord, LaneStatus, PLACED_ARGUMENTS, REGISTER_BYTES,
+};
 use crate::layout::{
     CELL_BODY_AT, CELL_COUNTERS_AT, CELL_ENTRY_AT, CELL_NUMBERS_AT, CELL_PROVEN_AT,
     CELL_RECOVERY_AT, CELL_ROWS_AT, CELL_USES_THIS_AT, CONTEXT_BODY, CONTEXT_CAPTURE, CONTEXT_ENV,

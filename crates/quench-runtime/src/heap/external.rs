@@ -26,7 +26,7 @@ pub(super) fn array_payload_bytes(array: &super::ArrayObject) -> usize {
 impl Heap {
     /// Allocation, collection, peak and threshold counts, for the tests.
     #[quench_macros::test_visible]
-    #[cfg(any(test, feature = "test-support", feature = "profile-aggregate"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn stats(&self) -> (u64, u64, usize, usize, usize, usize) {
         (
             self.allocated as u64,

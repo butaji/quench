@@ -83,15 +83,11 @@ unsafe fn proved_span(
 ///
 /// The proofs alone decide soundness, whatever control flow does: a base the loop
 /// redefines through a definition `defined_register` does not report only misses its
-/// proof, and its record takes the generic one. Aggregate profiles count each generic
-/// store, so they keep the generic records.
+/// proof, and its record takes the generic one.
 pub(crate) fn specialize_proved_arrays(
     decoded: &[WideInstruction],
     records: &mut [LaneInstruction],
 ) {
-    if cfg!(feature = "profile-aggregate") {
-        return;
-    }
     let loops = loop_ranges(decoded);
     let candidates = proved_candidates(decoded, records, &loops);
     for &(pc, proved, base, index) in &candidates {

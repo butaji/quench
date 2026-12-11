@@ -309,7 +309,6 @@ pub enum Operation<W, P> {
         key: Register,
     },
     /// The VM field-store helper for `object.atom = value` through cache `site`.
-    #[cfg_attr(not(test), allow(dead_code))] // no tier builds it until the call-out rows land
     FieldStoreMiss {
         object: W,
         atom: u32,
@@ -366,7 +365,6 @@ pub enum Operation<W, P> {
     /// The VM's read of `atom` of `object`, a value no register names, through `site` (`PropertyFrame::field_probe`).
     FieldGetHost { object: W, atom: u32, site: u16 },
     /// The VM's adding store of `value` to `atom` of `object` (`PropertyFrame::field_add`).
-    #[cfg_attr(not(test), allow(dead_code))]
     FieldAdd {
         object: W,
         atom: u32,
@@ -382,7 +380,6 @@ pub enum Operation<W, P> {
         strict: bool,
     },
     /// `base[key]` past the dense and typed element reads (`PropertyFrame::index_get_host`).
-    #[cfg_attr(not(test), allow(dead_code))]
     IndexGetHost { base: W, key: W },
     /// A step of the call protocol: admission, `this` binding, the callee's window, completion (`protocol`).
     Call(CallOperation<W>),

@@ -97,12 +97,9 @@ pub struct LaneExit {
 }
 
 /// Where a general loop resumes its entry frame other than at its PC: after a lane run
-/// (`LaneExit`), or with the transition its linked native body already made there
-/// (`Vm::complete_pushed_call`), which the loop consumes as if its own entry had made it.
+/// (`LaneExit`).
 pub(super) enum GeneralResume {
     Lane(LaneExit),
-    #[cfg(feature = "native-execution")]
-    Native(crate::vm::engine_types::JsNativeStep),
 }
 
 /// The general loop's executing program: its id and the residual keeping it alive (`None`
@@ -184,12 +181,8 @@ impl GeneralCodeCursor {
 
 impl Vm {
     /// Whether a frame entry may run the lane: execution-only support runs it only for a program
-    /// with a loaded AOT image (`Vm::may_run_in_lane`), and instruction profiling must observe every PC.
-    const FRAME_ENTRY_LANE_RUNS: bool = crate::DYNAMIC_EXECUTION_ENABLED
-        && !cfg!(any(
-            feature = "profile-aggregate",
-            feature = "profile-memory"
-        ));
+    /// with a loaded AOT image (`Vm::may_run_in_lane`).
+    const FRAME_ENTRY_LANE_RUNS: bool = crate::DYNAMIC_EXECUTION_ENABLED;
 
     /// The general dispatch loop of `run_frame_general_until`, whose caller restores the active
     /// program and realm around it; from a `resume`, it continues where that left.

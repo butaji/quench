@@ -239,8 +239,6 @@ pub(crate) mod on_demand_metadata;
 #[cfg(test)]
 pub(crate) mod update_fusion_tests;
 use on_demand_metadata::{completes_return_in_lane, record_late_call};
-#[cfg(all(test, feature = "profile-field-primitives"))]
-pub(crate) mod field_pair_census_tests;
 #[cfg(test)]
 pub(crate) mod getter_site_tests;
 #[cfg(test)]

@@ -95,11 +95,9 @@ impl ParsedProgramShape<'_> {
     }
 
     /// Whether a direct eval's source is stubbed: an unreplayable eval at or past
-    /// `DIRECT_EVAL_STUB_BYTES`, or any eval when the `DirectEvalStubs` trace is on.
+    /// `DIRECT_EVAL_STUB_BYTES`.
     fn direct_eval_stubbed(self, replayable: bool, source_bytes: usize) -> bool {
-        matches!(self, Self::Eval(..))
-            && !replayable
-            && (source_bytes >= DIRECT_EVAL_STUB_BYTES || crate::trace::Dev::DirectEvalStubs.on())
+        matches!(self, Self::Eval(..)) && !replayable && source_bytes >= DIRECT_EVAL_STUB_BYTES
     }
 
     /// Where in the source lazily parsed bodies begin (`lazy_bodies::parse`): past a chunk's

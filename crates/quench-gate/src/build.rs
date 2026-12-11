@@ -23,14 +23,14 @@ pub const BINARIES: [&str; 5] = [LINT, NODE, TEST262_SUITE, TEST262_CASE, WASM_S
 /// The directory, under the target directory, the AOT-enabled binaries are built into.
 pub const AOT_TARGET: &str = "aot";
 
-/// `cargo build` of `packages` with the `aot` feature, into the AOT target directory.
+/// `cargo build` of `packages` into the AOT target directory.
 fn aot_build(config: &Config, packages: &[&str], bins: &[&str]) -> Command {
     let mut command = config.cargo("build");
     for package in packages {
         command.args(["-p", *package]);
     }
     command
-        .args(["--features", "aot", "--target-dir"])
+        .arg("--target-dir")
         .arg(config.target.join(AOT_TARGET));
     for bin in bins {
         command.args(["--bin", *bin]);

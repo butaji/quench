@@ -407,8 +407,6 @@ impl NodeHost {
 
     /// A host that links exactly `capabilities`.
     pub fn with_capabilities(argv: Vec<String>, capabilities: HostCapabilities) -> Self {
-        #[cfg(feature = "profile-memory")]
-        crate::shared_run::profile_startup_boundary("node_host_begin");
         create_test_runner_tmp_parent();
         let shared = startup_shared_state(argv);
         Self {
@@ -466,14 +464,8 @@ fn startup_shared_state(argv: Vec<String>) -> SharedNodeState {
     let fs = crate::modules::fs_state::FsState::new();
     let argv = crate::modules::process_state::ProcessArgs::new(argv);
     let async_identity = crate::modules::async_hooks_state::AsyncIdentity::new();
-    #[cfg(feature = "profile-memory")]
-    crate::shared_run::profile_startup_boundary("node_host_arguments_ready");
     let process_control = crate::modules::process_state::ProcessControl::new();
-    #[cfg(feature = "profile-memory")]
-    crate::shared_run::profile_startup_boundary("node_host_process_control_ready");
     let cwd = crate::modules::process_state::ProcessCwd::from_current_directory();
-    #[cfg(feature = "profile-memory")]
-    crate::shared_run::profile_startup_boundary("node_host_cwd_ready");
     SharedNodeState::new(fs, cwd, argv, process_control, async_identity)
 }
 

@@ -20,13 +20,7 @@ impl ArrayElements {
     }
 
     pub(crate) fn holes_one_based(len: usize) -> Self {
-        if len == 0 {
-            return Self::new_one_based();
-        }
-        let elements = Self::filled(len, Value::DELETED);
-        // SAFETY: fresh allocation owned alone.
-        unsafe { (*elements.header.as_ptr()).head.len |= ORIGIN_ONE_LEN };
-        elements
+        Self::from_fn_one_based(len, |_| Value::DELETED)
     }
 
     pub(crate) fn from_fn_one_based(len: usize, value: impl FnMut(usize) -> Value) -> Self {
@@ -88,20 +82,6 @@ impl ArrayElements {
             // SAFETY: the new allocation holds `len` slots after the header.
             unsafe { elements.values().add(slot).write(written) };
         }
-        elements.make_mut().set_others(counted);
-        elements
-    }
-
-    /// `from_fn` of a constant: `len` copies of `value` in one allocation, filled as a slice,
-    /// whose count of others is `len` when `value` is no int32 and none otherwise.
-    pub(crate) fn filled(len: usize, value: Value) -> Self {
-        if len == 0 {
-            return Self::new();
-        }
-        let mut elements = Self::allocate(len, len);
-        // SAFETY: the new allocation holds `len` slots after the header.
-        unsafe { std::slice::from_raw_parts_mut(elements.values(), len) }.fill(value);
-        let counted = if other(value) == 0 { 0 } else { len as u32 };
         elements.make_mut().set_others(counted);
         elements
     }

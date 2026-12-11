@@ -13,7 +13,7 @@ use crate::staged::value::TypeofKind;
 use crate::staged::{Allocation, Concrete, Constant, Edge, GlobalName, LocalStep, Operation, Protocol, Step};
 use crate::vm::call_out::{CallSite, Loaded};
 use crate::vm::var_owner::VarOwner;
-use crate::vm::{ProgramId, StepResult, Suspended, Vm};
+use crate::vm::{ProgramId, StepResult, Vm};
 use crate::{JsError, Value};
 
 mod allocation;
@@ -87,7 +87,7 @@ impl<'a> InterpreterFrame<'a> {
         if let Some(pushed) = interpreted.pushed.take() {
             return RowRun::Stop(Ok(pushed));
         }
-        interpreted.run_of(vm, instruction, step)
+        interpreted.run_of(vm, step)
     }
 }
 

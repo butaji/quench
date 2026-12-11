@@ -15,9 +15,6 @@ pub(super) const FLOOR: Tiers = Tiers {
         compile_poll_interval: 0,
         ..MEASURED.lane_body
     },
-    js_function: JsFunction {
-        promotion_looks: [(1, 1), (2, 2), (3, 3), (4, 4)],
-    },
     wasm: Wasm {
         promotion_entries: 1,
         backedges_per_entry: 2,
@@ -53,9 +50,6 @@ pub(super) const MEASURED: Tiers = Tiers {
         late_call_calls: 4096,
         max_inlined_instructions: 96,
         compile_poll_interval: 64,
-    },
-    js_function: JsFunction {
-        promotion_looks: [(32, 31), (64, 59), (128, 113), (255, 219)],
     },
     wasm: Wasm {
         promotion_entries: 32,

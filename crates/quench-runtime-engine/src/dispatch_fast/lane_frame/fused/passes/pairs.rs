@@ -7,23 +7,23 @@ use crate::ext_traits::*;
 
 use super::raw::{jump_targets, raw_out_link};
 
-/// The handler of `Binary` then the truth jump `jump` with the fixed equality `code` (`equality_fusion`).
-fn equality_handler(jump: u16, code: u8) -> Option<Handler> {
+/// The handler of `Binary` then the truth jump `jump` with fixed equality `code` (`equality_fusion`).
+fn equality_handler(jump: u16, code: ComparisonCode) -> Option<Handler> {
     let table = quench_runtime::staged::EQUALITY_JUMP_ROWS
         .iter()
         .position(|row| *row == jump)?;
-    Some(EQUALITY_JUMPS[table][usize::from(code) - 1])
+    Some(EQUALITY_JUMPS[table][usize::from(code.equality_code()) - 1])
 }
 
 /// The fixed equality of the pair `a` then `b` (`plain_equality`): a `Binary` `a` whose operator and right operand
-/// are fixed here, then a truth jump `b`. Returns the `CMP` code (`equality_code`) and the record's `mode` word, which
-/// holds an int32 right constant from `EQUALITY_IMMEDIATE_SHIFT`. `None` for any other pair, including a `Binary` a
+/// are fixed here, then a truth jump `b`. Returns the `ComparisonCode` and the record's `mode` word, which
+/// holds an int32 right constant from `EQUALITY_IMMEDIATE_SHIFT`. `None` for any other pair, including a `Binary`
 /// flagged result or a left constant, which the generic pair keeps.
 fn equality_fusion(
     a: quench_runtime::bytecode::WideInstruction,
     b: quench_runtime::bytecode::WideInstruction,
     constants: &[Value],
-) -> Option<(u8, u64)> {
+) -> Option<(ComparisonCode, u64)> {
     use quench_runtime::bytecode::OperandKind::{Constant, Register};
     if a.op() as u16 != quench_runtime::staged::BINARY_ROW
         || a.result_flags() != 0
@@ -31,41 +31,39 @@ fn equality_fusion(
     {
         return None;
     }
-    let index = EQUALITY_OPERATORS
-        .iter()
-        .position(|operator| *operator == a.binary_operator())?;
     if a.operand_b().kind() != Some(Register) {
         return None;
     }
     let right = a.operand_c();
     let (form, word) = match right.kind()? {
-        Register => (0, 0),
+        Register => (RightForm::Register, 0),
         Constant => match constants.get(usize::from(right.payload()))?.as_int() {
-            Some(int) => (1, u64::from(int as u32) << EQUALITY_IMMEDIATE_SHIFT),
-            None => (EQUALITY_CONSTANT_FORM, 0),
+            Some(int) => (
+                RightForm::Int32,
+                u64::from(int as u32) << EQUALITY_IMMEDIATE_SHIFT,
+            ),
+            None => (RightForm::Constant, 0),
         },
         _ => return None,
     };
-    Some((equality_code(index as u8, form), word))
+    Some((ComparisonCode::equality(a.binary_operator(), form)?, word))
 }
 
-// Pair `$pair`'s record handlers for its step family, indexed by the direction (`fused_row`). Its table
-// mode is no instance: `fuse_rows` writes it as the record's settings bits, so one family instance serves
-// every mode of the pair.
+// Pair entries' record handlers for their step family, expanded from `staged::with_fused_rows!`.
 macro_rules! pairs {
-    ($($pair:literal),*) => {
+    ($(($a:path, $b:path, $mode:path)),* $(,)?) => {
         [$((
-            (|handler| plain_row::<{ quench_runtime::staged::FUSED_ROWS[fused_index($pair)].0 }>(handler)) as fn(*const ()) -> bool,
-            (|handler| plain_row::<{ quench_runtime::staged::FUSED_ROWS[fused_index($pair)].1 }>(handler)) as fn(*const ()) -> bool,
-            jump_row_backward::<{ quench_runtime::staged::FUSED_ROWS[fused_index($pair)].1 }> as fn(*const ()) -> bool,
-            quench_runtime::staged::FUSED_ROWS[fused_index($pair)].2,
+            (|handler| plain_row::<{ $a as u16 }>(handler)) as fn(*const ()) -> bool,
+            (|handler| plain_row::<{ $b as u16 }>(handler)) as fn(*const ()) -> bool,
+            jump_row_backward::<{ $b as u16 }> as fn(*const ()) -> bool,
+            $mode,
             // Both rows are Number operators: a raw `A` result is then only a Number's operand.
-            const { quench_runtime::staged::number_operator(LaneFields::<{ quench_runtime::staged::FUSED_ROWS[fused_index($pair)].0 }>::OPCODE)
-                && quench_runtime::staged::number_operator(LaneFields::<{ quench_runtime::staged::FUSED_ROWS[fused_index($pair)].1 }>::OPCODE) },
+            const { quench_runtime::staged::number_operator($a)
+                && quench_runtime::staged::number_operator($b) },
             // `B` is a Number operator, so its result may be a raw-out (`MODE_RAW_OUT`) producer.
-            const { quench_runtime::staged::number_operator(LaneFields::<{ quench_runtime::staged::FUSED_ROWS[fused_index($pair)].1 }>::OPCODE) },
-            [fused_row::<{ quench_runtime::staged::FUSED_ROWS[fused_index($pair)].0 }, { quench_runtime::staged::FUSED_ROWS[fused_index($pair)].1 }, { quench_runtime::staged::FUSED_PLAIN }>(false),
-                fused_row::<{ quench_runtime::staged::FUSED_ROWS[fused_index($pair)].0 }, { quench_runtime::staged::FUSED_ROWS[fused_index($pair)].1 }, { quench_runtime::staged::FUSED_PLAIN }>(true)],
+            const { quench_runtime::staged::number_operator($b) },
+            [fused_row::<{ $a as u16 }, { $b as u16 }, { $mode }>(false),
+                fused_row::<{ $a as u16 }, { $b as u16 }, { $mode }>(true)],
         )),*]
     };
 }
@@ -74,11 +72,11 @@ macro_rules! pairs {
 macro_rules! window_pairs {
     ($($pair:expr),*) => {
         [$((
-            (|handler| is_window_row::<{ quench_runtime::staged::FUSED_ROWS[fused_index($pair)].0 }>(handler)) as fn(*const ()) -> bool,
-            (|handler| plain_row::<{ quench_runtime::staged::FUSED_ROWS[fused_index($pair)].1 }>(handler)) as fn(*const ()) -> bool,
-            jump_row_backward::<{ quench_runtime::staged::FUSED_ROWS[fused_index($pair)].1 }> as fn(*const ()) -> bool,
-            [fused_row::<{ quench_runtime::staged::FUSED_ROWS[fused_index($pair)].0 }, { quench_runtime::staged::FUSED_ROWS[fused_index($pair)].1 }, { quench_runtime::staged::FUSED_WINDOW }>(false),
-                fused_row::<{ quench_runtime::staged::FUSED_ROWS[fused_index($pair)].0 }, { quench_runtime::staged::FUSED_ROWS[fused_index($pair)].1 }, { quench_runtime::staged::FUSED_WINDOW }>(true)],
+            (|handler| is_window_row::<{ quench_runtime::staged::FUSED_ROWS[$pair].0 }>(handler)) as fn(*const ()) -> bool,
+            (|handler| plain_row::<{ quench_runtime::staged::FUSED_ROWS[$pair].1 }>(handler)) as fn(*const ()) -> bool,
+            jump_row_backward::<{ quench_runtime::staged::FUSED_ROWS[$pair].1 }> as fn(*const ()) -> bool,
+            [fused_row::<{ quench_runtime::staged::FUSED_ROWS[$pair].0 }, { quench_runtime::staged::FUSED_ROWS[$pair].1 }, { quench_runtime::staged::FUSED_WINDOW }>(false),
+                fused_row::<{ quench_runtime::staged::FUSED_ROWS[$pair].0 }, { quench_runtime::staged::FUSED_ROWS[$pair].1 }, { quench_runtime::staged::FUSED_WINDOW }>(true)],
         )),*]
     };
 }
@@ -98,7 +96,7 @@ const WINDOW_PAIR_BITS: u128 = {
 };
 
 /// The window pairs' install table (`window_pairs!`).
-fn window_pair_table() -> [WindowPair; 4] {
+fn window_pair_table() -> [WindowPair; WINDOW_PAIRS.len()] {
     window_pairs!(
         WINDOW_PAIRS[0],
         WINDOW_PAIRS[1],
@@ -107,22 +105,9 @@ fn window_pair_table() -> [WindowPair; 4] {
     )
 }
 
-/// The fused pairs' install table: one entry per `FUSED_ROWS` index.  // AUDIT(TOD-2539 #59) open work order (do it, then delete this comment; never delete it unfixed): Size this table from the staged FUSED_ROWS length, not the literal 128, and build it from FUSED_ROWS only.
-fn fused_pair_table() -> [FusedPair; 128] {
-    const {
-        assert!(
-            quench_runtime::staged::FUSED_ROWS.len() <= 128,
-            "`pairs!` covers 128 fused pairs; add indices"
-        )
-    };
-    pairs!(
-        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-        25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
-        48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70,
-        71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93,
-        94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112,
-        113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127
-    )
+/// The fused pairs' install table: derived directly from `staged::with_fused_rows!`.
+fn fused_pair_table() -> [FusedPair; quench_runtime::staged::FUSED_ROWS.len()] {
+    quench_runtime::with_fused_rows!(pairs)
 }
 
 /// The fixed-equality record of the pair at `pc` and its `mode` word (`equality_fusion`, `equality_handler`), where the
@@ -246,6 +231,30 @@ pub(super) fn table_bits(mut bits: u128) -> impl Iterator<Item = usize> {
     })
 }
 
+/// Computes `(raw_first, raw_out)` bits for a pair whose table `mode` admits raw doubles.
+fn pair_raw_bits(
+    records: &[LaneInstruction],
+    install: &PairInstall<'_>,
+    pc: usize,
+    mode: u8,
+    (numbers, number_b): (bool, bool),
+) -> (bool, bool) {
+    let raw = install.raw_results
+        && mode == quench_runtime::staged::FUSED_RAW
+        && numbers
+        && raw_pair_reads(records, install.live, pc);
+    let out = install.raw_results
+        && number_b
+        && raw_out_link(
+            records,
+            install.decoded,
+            install.live,
+            install.targets.as_ref(),
+            pc + 1,
+        );
+    (raw, out)
+}
+
 /// The fused record and its settings for the pair at `pc`, `pc + 1` with table entry `pair`, or `None` where the
 /// pair stays unfused.
 fn pair_settings(
@@ -257,27 +266,18 @@ fn pair_settings(
     let &(_, _, backward, mode, numbers, number_b, fused) = pair;
     let (first, second) = (records[pc].handler, records[pc + 1].handler);
     let direction = usize::from(backward(second));
-    if pair_stays_unfused(install.decoded, pc, first, direction, install.osr_loop) {
+    if pair_stays_unfused(
+        records,
+        install.decoded,
+        pc,
+        first,
+        direction,
+        install.osr_loop,
+    ) {
         return None;
     }
-    // The dead-first form is only sound when `B` never reads `A`'s register, and nothing
-    // after the pair reads it. `B`'s `a` is a read when `B` is a jump, so it counts as a read
-    // here too; a value `B` that overwrites `a` is simply not claimed dead (conservative).
-    // A jump `B`'s target is not checked, so `FUSED_DEAD_FIRST` names value rows only.
     let dead_first = dead_first_pair(records, install.live, pc);
-    // A `FUSED_RAW` pair keeps `A`'s double result raw only where both rows are Number operators
-    // (`numbers`), `B` reads `A`'s register as an operand, and nothing after the pair reads it
-    // (`B` may write it instead). Its raw bits are then only ever a Number operand. A function with
-    // a handler never does (`raw_results`): a catch may read any register.
-    let raw = install.raw_results
-        && mode == quench_runtime::staged::FUSED_RAW
-        && numbers
-        && raw_pair_reads(records, install.live, pc);
-    // `B`'s raw-out: its double result feeds the next record as a raw Number (`raw_out_link`).
-    let out = install.raw_results
-        && number_b
-        && raw_out_link(records, install.live, install.targets.as_ref(), pc + 1);
-    // A `Binary` equality then a truth jump takes its fixed-equality record and the int32 constant in `mode` (`equality_fusion`).
+    let (raw, out) = pair_raw_bits(records, install, pc, mode, (numbers, number_b));
     let (fused, immediate) = match equality_record(install.decoded, install.constants, pc, mode) {
         Some((handler, word)) => ([handler, handler], word),
         None => (fused, 0),
@@ -286,11 +286,11 @@ fn pair_settings(
     Some((fused[direction], word))
 }
 
-/// Whether the pair at `pc` stays unfused, given its first record `first` and its second's `direction`: an arithmetic
-/// `Binary`, which runs its own operator row (`specialize_plain_operators`), whose operator is a parameter of the
-/// instantiation (a pair would decode and dispatch on it at run time instead); or a move or an add of a constant at a
-/// hot OSR latch, which stays its own record, as `install_loop_sites` reads the latch (`derive_lane_view`'s `then_fuses`).
+/// Whether the pair at `pc` stays unfused: a plain `Binary` or fixed `Unary` record runs its own
+/// dedicated operator row later, or a move/add of a constant at a hot OSR latch stays its own record
+/// (`install_loop_sites` reads the latch).
 fn pair_stays_unfused(
+    records: &[LaneInstruction],
     decoded: &[quench_runtime::bytecode::WideInstruction],
     pc: usize,
     first: *const (),
@@ -299,7 +299,7 @@ fn pair_stays_unfused(
 ) -> bool {
     [pc, pc + 1]
         .into_iter()
-        .any(|at| super::super::super::arithmetic_binary(decoded[at]))
+        .any(|at| super::super::super::uses_plain_operator_row(records[at].handler, decoded[at]))
         || (osr_loop
             && direction == 1
             && (plain_row::<{ quench_runtime::staged::MOVE_ROW }>(first)

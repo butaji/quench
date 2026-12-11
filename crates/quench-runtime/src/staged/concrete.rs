@@ -292,12 +292,8 @@ impl Stage for Concrete {
     }
     #[inline(always)]
     fn immediate_store_open(&mut self) -> bool {
-        if self.heap.is_null() {
-            // A stage that holds no heap (the interpreter's rows) reads whether any heap counts.
-            return !crate::heap::rc::COUNTS_SEEN.load(core::sync::atomic::Ordering::Relaxed);
-        }
-        // SAFETY: a stage that stores holds its live heap.
-        unsafe { (*self.heap).immediate_store_unlogged() }
+        // An immediate store needs no barrier log: old records keep no counts to update.
+        true
     }
     #[inline(always)]
     fn assumption(&mut self, watch: u64) -> bool {

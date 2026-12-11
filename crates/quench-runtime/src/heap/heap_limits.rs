@@ -53,7 +53,7 @@ pub(super) const PARALLEL_MARK_MAX_THREADS: usize = 4;
 /// The deepest a marker's stack grows before it offers half to an idle worker. A pointer-deep
 /// graph keeps its stack shallow (V8-v7 Splay's tree and payload trees), so at 256 helpers
 /// starved: Splay's full mark took 345 ms on one marker and 245 ms on four, 140 ms at 16
-/// (4-vCPU Linux x86_64, `profile-gc-time` experiment build, five runs each; 32 gave 147 ms,
+/// (4-vCPU Linux x86_64, experiment build, five runs each; 32 gave 147 ms,
 /// 8 gave 139-179 ms).
 pub(super) const PARALLEL_MARK_SPLIT_THRESHOLD: usize = 16;
 pub(super) const PARALLEL_MARK_STACK_SIZE_BYTES: usize = 256 * 1024;

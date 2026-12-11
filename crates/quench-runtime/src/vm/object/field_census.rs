@@ -64,6 +64,7 @@ pub(super) fn holder_layout_id(holder: &Object, shape: u32) -> u32 {
 impl Vm {
     /// The shape table as the heap registers it (`Heap::track_slot_representations`).
     #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(in crate::vm) fn shape_layouts(&self) -> Vec<(usize, Option<(u32, usize)>)> {
         crate::vm::shape_record::shape_layouts(&self.shapes)
     }

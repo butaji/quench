@@ -97,7 +97,7 @@ impl Vm {
             let text = self.to_string(p, value)?;
             return Ok(self.heap.alloc_string(text.into()));
         }
-        let to_string = self.intern_atom("toString");
+        let to_string = self.atom.runtime.to_string;
         let method = self.get_property(p, this, to_string)?;
         if !self.is_function(method) {
             return Err(self.type_error(p, "toString is not callable".into()));

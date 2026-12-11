@@ -208,19 +208,6 @@ impl Vm {
         self.module.functions.contains(program, id)
     }
 
-    /// Whether the make-closure row of function `id` in frame `frame` is a module's hoisted
-    /// declaration, which the frame's instance made at instantiation.
-    pub(super) fn is_module_root_hoisted(
-        &self,
-        p: &ResidualProgram,
-        frame: usize,
-        id: u32,
-    ) -> bool {
-        p.is_module()
-            && self.frames[frame].function == crate::vm::ROOT_FUNCTION_ID
-            && self.is_module_function(self.frames[frame].program, id)
-    }
-
     /// Records `function`, the hoisted function `id` that module instance `program` made.
     pub(super) fn record_module_function(&mut self, program: ProgramId, id: u32, function: Value) {
         let handle = self

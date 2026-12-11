@@ -692,7 +692,7 @@ impl Emitter<'_, '_> {
             return self.jump(pc, pc + 1);
         };
         let after = self.after(pc)?;
-        self.convert(&after, at)?;
+        self.convert(&after, Some(pc), at)?;
         self.at = at;
         self.vars.at = at;
         let state = self.state(at)?;
@@ -700,12 +700,7 @@ impl Emitter<'_, '_> {
         match self.decided(at, branch) {
             Some(only) => self.jump(at, only)?,
             None if self.step(at, &state, branch, false)? => {}
-            None => {
-                return Err(format!(
-                    "a conditional at {at} of function {} that no row runs",
-                    self.index
-                ));
-            }
+            None => return Err(format!("a conditional at {at} of function {} that no row runs", self.index)),
         }
         if meaning::is_jump(self.code[pc + 1]) && self.blocks[pc + 1].is_none() {
             self.skipped = Some(pc + 1);

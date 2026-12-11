@@ -1,8 +1,7 @@
 //! Support variants: the program's demands pick the support archive an image links against
 //! (`NativeImageSupport`: the full archive keeps the interpreter and JIT for dynamic source,
 //! the static one drops them; both keep the Wasm frontend and the Node host), and a demand the
-//! chosen support cannot serve is refused. A strict compile (`aot::strict`) links none when the
-//! program folds, and one of these when it reads a dynamic input.
+//! chosen support cannot serve is refused.
 
 use super::{DependencyGraph, GraphRequirement};
 use quench_runtime::{NativeImageSupport, SourceKind};

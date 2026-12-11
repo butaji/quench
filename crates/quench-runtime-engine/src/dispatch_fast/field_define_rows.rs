@@ -2,29 +2,91 @@
 
 use super::*;
 
+struct LaneLocalFieldMiss<'a> {
+    cx: *mut LaneContext,
+    ip: Ip,
+    i: &'a LaneInstruction,
+    tier: FieldSiteTier,
+}
+
+impl quench_runtime::staged::property::LocalFieldMiss for LaneLocalFieldMiss<'_> {
+    type Value = Value;
+
+    #[inline]
+    fn target_object(&self) -> Option<Value> {
+        let slot = quench_runtime::bytecode::FieldBase(self.i.b).local_index()?;
+        plain_local_operand(self.cx, slot)
+    }
+
+    #[inline]
+    fn site_tier(&self) -> quench_runtime::staged::property::LocalFieldTier {
+        use quench_runtime::staged::property::LocalFieldTier;
+        match self.tier {
+            FieldSiteTier::Own => LocalFieldTier::Own,
+            FieldSiteTier::Holder => LocalFieldTier::Holder,
+            FieldSiteTier::Inherited => LocalFieldTier::Inherited,
+            FieldSiteTier::Nested
+            | FieldSiteTier::General
+            | FieldSiteTier::Getter
+            | FieldSiteTier::Polymorphic => LocalFieldTier::Other,
+        }
+    }
+
+    #[inline]
+    fn hit_own(&mut self, object: Value) -> Option<Value> {
+        // SAFETY: `self.cx` and its program outlive the lane run.
+        returning_field_hit::<RETURNING_FIELD_OWN>(
+            unsafe { vm(self.cx) },
+            unsafe { &*(*self.cx).code },
+            object,
+            self.i.c,
+        )
+    }
+
+    #[inline]
+    fn hit_holder(&mut self, object: Value) -> Option<Value> {
+        // SAFETY: `self.cx` and its program outlive the lane run.
+        returning_field_hit::<RETURNING_FIELD_HOLDER>(
+            unsafe { vm(self.cx) },
+            unsafe { &*(*self.cx).code },
+            object,
+            self.i.c,
+        )
+    }
+
+    #[inline]
+    fn hit_inherited(&mut self, object: Value) -> Option<Value> {
+        // SAFETY: `self.cx` and its program outlive the lane run.
+        returning_field_hit::<RETURNING_FIELD_INHERITED>(
+            unsafe { vm(self.cx) },
+            unsafe { &*(*self.cx).code },
+            object,
+            self.i.c,
+        )
+    }
+
+    #[inline]
+    fn bind_own(&mut self, object: Value) {
+        local_fields::bind_local_field_hint(self.cx, self.ip, object, self.i.c);
+    }
+
+    #[inline]
+    fn plain(&mut self, object: Value) -> Option<Value> {
+        // SAFETY: `self.cx` is the running lane's context.
+        plain_field_in_lane(unsafe { vm(self.cx) }, object, self.i.imm())
+    }
+}
+
 script_handler! {
-    /// The miss arm of a `GetField` of a local slot's row (`local_field_handler`): the cached read of
-    /// the site's tier of the plain local, which binds the record's own-field hint at the primary
-    /// own entry so the row reads it next time. Any other read goes through `row_get_field_miss`,
-    /// which may move the record to a fitting handler and makes the general read.
+    /// The miss arm of a `GetField` of a local slot's row (`local_field_handler`), resolved via
+    /// `staged::property::step_local_field_miss_of`. Any other read goes through
+    /// `row_get_field_miss`, which may move the record to a fitting handler and makes the general read.
     pub(crate) fn local_field_miss<>(cx, r, ip, i, view) {
         // SAFETY: the context's program outlives the lane run.
         let code = unsafe { &*(*cx).code };
         let tier = field_site_tier_in_lane(unsafe { vm(cx) }, code, i);
-        let object = quench_runtime::bytecode::FieldBase(i.b).local_index().and_then(|slot| plain_local_operand(cx, slot));
-        let value = object.and_then(|object| match tier {
-            FieldSiteTier::Own => returning_field_hit::<RETURNING_FIELD_OWN>(unsafe { vm(cx) }, code, object, i.c),
-            FieldSiteTier::Holder => returning_field_hit::<RETURNING_FIELD_HOLDER>(unsafe { vm(cx) }, code, object, i.c),
-            FieldSiteTier::Inherited => returning_field_hit::<RETURNING_FIELD_INHERITED>(unsafe { vm(cx) }, code, object, i.c),
-            FieldSiteTier::Nested | FieldSiteTier::General | FieldSiteTier::Getter | FieldSiteTier::Polymorphic => None,
-        });
-        // An own hit binds the row's hint, which reads it from now on.
-        if let (Some(_), FieldSiteTier::Own, Some(object)) = (value, tier, object) {
-            local_fields::bind_local_field_hint(cx, ip, object, i.c);
-        }
-        // A read the site's tier does not hold (another shape, an array's length) that runs no guest code.
-        let plain = || object.and_then(|object| plain_field_in_lane(unsafe { vm(cx) }, object, i.imm()));
-        let Some(value) = value.or_else(plain) else {
+        let mut stage = LaneLocalFieldMiss { cx, ip, i, tier };
+        let Some(value) = quench_runtime::staged::property::step_local_field_miss_of(&mut stage) else {
             sibling!(row_get_field_miss, r, ip, Carried::script(cx))
         };
         r.set(i.a, value);

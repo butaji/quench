@@ -227,9 +227,6 @@ impl Vm {
             unreachable!()
         };
         let elements = array_object.elements_mut();
-        #[cfg(feature = "profile-aggregate")]
-        self.profile
-            .array_write_ownership(elements.owner_count() != 1);
         set_dense_element(elements, slot, stored);
         self.sync_mapped_argument(object, index, stored);
     }
@@ -255,13 +252,6 @@ impl Vm {
                 && array_object.try_store_inline(slot, value)
             {
                 return;
-            }
-            #[cfg(feature = "profile-aggregate")]
-            if let Some(array_object) = self.heap.array(object)
-                && let Some(elements) = array_object.elements_if_backed()
-            {
-                self.profile
-                    .array_write_ownership(elements.owner_count() != 1);
             }
             self.heap.grow_array_elements(object, |elements| {
                 elements.resize(slot + 1, Value::DELETED);

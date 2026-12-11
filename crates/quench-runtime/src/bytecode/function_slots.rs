@@ -164,15 +164,6 @@ impl UnlowerCell {
         self.0.take()
     }
 
-    #[inline]
-    pub(super) fn is_none(&self) -> bool {
-        self.with(|unlowered| unlowered.is_none())
-    }
-
-    #[inline]
-    pub(super) fn get_mut(&mut self) -> &mut Option<Unlowered> {
-        self.0.get_mut()
-    }
 }
 
 impl Clone for UnlowerCell {

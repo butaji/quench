@@ -76,18 +76,39 @@ pub(crate) enum Code {
 #[quench_macros::ext(CodeOps1)]
 impl Code {
     pub(crate) fn of(op: NodeOp, left: bool) -> Self {
+        use quench_runtime::staged::BinaryClass;
         match (op, left) {
-            (NodeOp::Arith(NumberArithmetic::Add), _) => Self::Add,
-            (NodeOp::Arith(NumberArithmetic::Multiply), _) => Self::Multiply,
-            (NodeOp::Arith(NumberArithmetic::Subtract), true) => Self::Subtract,
-            (NodeOp::Arith(NumberArithmetic::Subtract), false) => Self::SubtractFrom,
-            (NodeOp::Arith(NumberArithmetic::Divide), true) => Self::Divide,
-            (NodeOp::Arith(NumberArithmetic::Divide), false) => Self::DivideInto,
-            (NodeOp::Bits(op), left) => Self::Bits {
+            (NodeOp::Number(BinaryClass::Arithmetic(NumberArithmetic::Add)), _) => Self::Add,
+            (NodeOp::Number(BinaryClass::Arithmetic(NumberArithmetic::Multiply)), _) => {
+                Self::Multiply
+            }
+            (NodeOp::Number(BinaryClass::Arithmetic(NumberArithmetic::Subtract)), true) => {
+                Self::Subtract
+            }
+            (NodeOp::Number(BinaryClass::Arithmetic(NumberArithmetic::Subtract)), false) => {
+                Self::SubtractFrom
+            }
+            (NodeOp::Number(BinaryClass::Arithmetic(NumberArithmetic::Divide)), true) => {
+                Self::Divide
+            }
+            (NodeOp::Number(BinaryClass::Arithmetic(NumberArithmetic::Divide)), false) => {
+                Self::DivideInto
+            }
+            (NodeOp::Number(BinaryClass::Bitwise(op)), left) => Self::Bits {
                 op,
                 reversed: !left,
             },
-            (NodeOp::Load(_) | NodeOp::Iota(_) | NodeOp::Cmp(_), _) => {
+            (
+                NodeOp::Load { .. }
+                | NodeOp::Iota { .. }
+                | NodeOp::Number(
+                    BinaryClass::Relation(_)
+                    | BinaryClass::Remainder
+                    | BinaryClass::ExactArithmetic(_)
+                    | BinaryClass::Other,
+                ),
+                _,
+            ) => {
                 unreachable!("a recurrence's nodes are arithmetic or bitwise")
             }
         }
@@ -95,6 +116,7 @@ impl Code {
 
     #[inline(always)]
     pub(crate) fn apply(self, v: f64, x: f64) -> f64 {
+        use quench_runtime::staged::BinaryClass;
         match self {
             Self::Add => v + x,
             Self::Multiply => v * x,
@@ -105,8 +127,10 @@ impl Code {
             Self::Bits {
                 op,
                 reversed: false,
-            } => apply(NodeOp::Bits(op), v, x),
-            Self::Bits { op, reversed: true } => apply(NodeOp::Bits(op), x, v),
+            } => apply(NodeOp::Number(BinaryClass::Bitwise(op)), v, x),
+            Self::Bits { op, reversed: true } => {
+                apply(NodeOp::Number(BinaryClass::Bitwise(op)), x, v)
+            }
         }
     }
 }
@@ -135,11 +159,12 @@ impl Recurrence {
             });
         }
         // A branch whose condition reads a recurrence has no pass (`if (s < k) s++`).
-        if shape
-            .seq
-            .iter()
-            .any(|&n| matches!(shape.nodes[usize::from(n)].op, NodeOp::Cmp(_)))
-        {
+        if shape.seq.iter().any(|&n| {
+            matches!(
+                shape.nodes[usize::from(n)].op,
+                NodeOp::Number(quench_runtime::staged::BinaryClass::Relation(_))
+            )
+        }) {
             return None;
         }
         Self::single(shape)
@@ -175,19 +200,6 @@ impl Recurrence {
         }
     }
 
-    /// The pass's name, for the kernel trace.
-    pub(crate) fn name(&self) -> &'static str {
-        match &self.pass {
-            Pass::None => "kernel (no recurrence)",
-            Pass::Fold(fold) if fold.int32 => "kernel (int32 fold)",
-            Pass::Fold(_) => "kernel (fold)",
-            Pass::Chain(chain) if chain.masks => "kernel (mask chain)",
-            Pass::Chain(chain) if chain.int32 => "kernel (int32 chain)",
-            Pass::Chain(chain) if chain.wrap => "kernel (integer chain)",
-            Pass::Chain(_) => "kernel (chain)",
-            Pass::Machine(_) => "kernel (machine)",
-        }
-    }
     /// Whether the pass interprets its recurrences per iteration (`Machine`) rather than
     /// running them as fused or chained loops.
     pub(crate) fn interprets(&self) -> bool {
@@ -242,7 +254,7 @@ impl Recurrence {
     fn fold(shape: &Shape, cycle: &[u16], side: &[u16]) -> Option<Fold> {
         let (&first, &last) = (cycle.first()?, cycle.last()?);
         let node = shape.nodes[usize::from(first)];
-        let NodeOp::Arith(op) = node.op else {
+        let NodeOp::Number(quench_runtime::staged::BinaryClass::Arithmetic(op)) = node.op else {
             return None;
         };
         let (left, operand) = if node.a == Arg::Phi(0) {
@@ -383,7 +395,7 @@ fn run_chain(
 /// The affine slot and node of a fold's operand `n` when it is an induction no other node but the
 /// fold reads (`Fold::words`): the fold then runs on the induction's words.
 fn induction_words(shape: &Shape, side: &[u16], first: u16, n: u16) -> Option<(u8, u16)> {
-    let NodeOp::Iota(index) = shape.nodes[usize::from(n)].op else {
+    let NodeOp::Iota { index } = shape.nodes[usize::from(n)].op else {
         return None;
     };
     let read_elsewhere = read_later(shape, side, n)
@@ -441,7 +453,12 @@ fn is_int32_truncation(shape: &Shape, first: u16, last: u16) -> bool {
             NumericStage::to_int32(&mut stage, value.to_bits(), ()) == Some(0)
         }))
     };
-    matches!(node.op, NodeOp::Bits(NumberBitwise::Or))
+    matches!(
+        node.op,
+        NodeOp::Number(quench_runtime::staged::BinaryClass::Bitwise(
+            NumberBitwise::Or
+        ))
+    )
         && ((node.a == Arg::Col(first) && zero(node.b))
             || (node.b == Arg::Col(first) && zero(node.a)))
 }

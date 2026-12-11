@@ -70,7 +70,7 @@ impl Vm {
     ) -> Option<bool> {
         match probe {
             RelationProbe::Numbers => {
-                number_relation(operator, left, right).map(|(holds, _)| holds)
+                number_relation(operator, left, right)
             }
             RelationProbe::LooseUnconverted => {
                 let negated = equality_operator(operator)?.1;

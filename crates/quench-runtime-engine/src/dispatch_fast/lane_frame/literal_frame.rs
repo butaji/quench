@@ -18,7 +18,10 @@ struct LiteralFrame<const ACC: u8, const FLAG: u8> {
 
 /// Whether opcode `op`'s row is a literal row, which steps over its own frame (`literal_step`).
 pub(crate) const fn literal_row(op: Op) -> bool {
-    matches!(quench_runtime::staged::row_step(op), quench_runtime::staged::RowStep::Literal)
+    matches!(
+        quench_runtime::staged::row_step(op),
+        quench_runtime::staged::RowStep::Literal
+    )
 }
 
 /// The step of opcode `OP`'s literal row (`RowStep::Literal`) at the record `ip`, over its own frame.
@@ -38,7 +41,11 @@ pub(crate) fn literal_step<const OP: u16, const ACC: u8, const FLAG: u8>(
         cx,
         ip,
     };
-    quench_runtime::staged::step_literal(&mut Concrete::new(std::ptr::null()), &mut frame, operation)
+    quench_runtime::staged::step_literal(
+        &mut Concrete::new(std::ptr::null()),
+        &mut frame,
+        operation,
+    )
 }
 
 impl<const ACC: u8, const FLAG: u8> Frame<Concrete> for LiteralFrame<ACC, FLAG> {
@@ -109,11 +116,30 @@ impl<const ACC: u8, const FLAG: u8> AllocationFrame<Concrete> for LiteralFrame<A
         _proof: (),
     ) -> Option<u64> {
         // SAFETY: the record and the lane context are the running row's.
-        let value = match (scope_reads::<FLAG>(self.cx, self.ip, unsafe { &*self.ip }), &allocation) {
+        let value = match (
+            scope_reads::<FLAG>(self.cx, self.ip, unsafe { &*self.ip }),
+            &allocation,
+        ) {
             (Some(scope), Allocation::Closure { .. }) => unsafe {
-                (scope.closure)(scope.context, self.registers, scope.ip, scope.function, scope.window)
+                if scope.window_closure {
+                    crate::dispatch_fast::window_closure_into(
+                        scope.context,
+                        self.registers,
+                        scope.ip,
+                        scope.function,
+                        scope.window,
+                    )
+                } else {
+                    crate::dispatch_fast::scoped_names::scoped_closure_into(
+                        scope.context,
+                        self.registers,
+                        scope.ip,
+                        scope.function,
+                        scope.window,
+                    )
+                }
             },
-            _ => unsafe { allocation_in_lane(self.cx.cast(), self.registers, allocation) },
+            _ => unsafe { allocation_in_lane(self.cx, self.registers, allocation) },
         }?;
         self.registers.set(destination, value);
         Some(value.to_bits())
@@ -121,7 +147,13 @@ impl<const ACC: u8, const FLAG: u8> AllocationFrame<Concrete> for LiteralFrame<A
 
     /// The VM's definition into the literal's fresh hole (`define_element_in_lane`).
     #[inline(always)]
-    fn define_element(&mut self, _stage: &mut Concrete, array: u64, index: u32, value: u64) -> Option<()> {
+    fn define_element(
+        &mut self,
+        _stage: &mut Concrete,
+        array: u64,
+        index: u32,
+        value: u64,
+    ) -> Option<()> {
         // SAFETY: the lane context is the running row's.
         unsafe { define_element_in_lane(self.cx, array, index, value) }.then_some(())
     }

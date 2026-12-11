@@ -132,7 +132,7 @@ impl MethodCacheTable {
 
     /// Every recorded site's ways, in no particular order (sites emptied by a reclaimed program
     /// read as empty ways).
-    #[cfg(any(test, feature = "test-support", feature = "profile-aggregate"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub(in crate::vm) fn recorded(&self) -> impl Iterator<Item = &MethodWays> {
         self.entries.iter()
     }
@@ -140,12 +140,6 @@ impl MethodCacheTable {
     /// `recorded`, mutably.
     pub(in crate::vm) fn recorded_mut(&mut self) -> impl Iterator<Item = &mut MethodWays> {
         self.entries.iter_mut()
-    }
-
-    /// Every recorded site with its ways.
-    #[cfg(feature = "profile-aggregate")]
-    pub(in crate::vm) fn sites(&self) -> impl Iterator<Item = (usize, &MethodWays)> {
-        (0..self.len()).filter_map(|site| Some((site, self.ways(site)?)))
     }
 
     /// Empties every site, keeping the site count.
@@ -180,14 +174,6 @@ impl MethodCacheTable {
         self.entry_sites.clear();
         self.entry_sets.clear();
         self.free.clear();
-    }
-
-    /// Bytes held: the index mapping (resident or not) and the recorded ways.
-    pub(in crate::vm) fn capacity_bytes(&self) -> usize {
-        self.slots.capacity_bytes()
-            + self.entries.capacity() * size_of::<MethodWays>()
-            + (self.free.capacity() + self.entry_sites.capacity() + self.entry_sets.capacity())
-                * size_of::<u32>()
     }
 
     /// Appends one site holding `ways`.

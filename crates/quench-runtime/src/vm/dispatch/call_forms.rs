@@ -45,10 +45,8 @@ impl Vm {
         f: usize,
         i: WideInstruction,
         value: Value,
-        terminal: TerminalCall,
     ) -> StepResult {
         if i.returns_from_frame() {
-            self.profile.terminal_call(terminal);
             return StepResult::Return(value);
         }
         self.write(f, i.result_register(), value);
@@ -64,7 +62,6 @@ impl Vm {
         pc: usize,
         allow_inline_calls: bool,
     ) -> Result<StepResult, JsError> {
-        self.profile.call_source(CallSource::Method);
         let this = self.read(f, i.register_b());
         self.finish_method_site_call(
             p,
@@ -73,7 +70,6 @@ impl Vm {
             pc,
             i.method_site_index(),
             this,
-            TerminalCall::Method,
             allow_inline_calls,
         )
     }
@@ -87,7 +83,6 @@ impl Vm {
         pc: usize,
         allow_inline_calls: bool,
     ) -> Result<StepResult, JsError> {
-        self.profile.call_source(CallSource::ThisMethod);
         let method_site = i.method_site_index();
         let path = p.method_sites[method_site].receiver_path.get();
         let this = if let Some((atom, cache)) = path {
@@ -102,7 +97,6 @@ impl Vm {
             pc,
             method_site,
             this,
-            TerminalCall::ThisMethod,
             allow_inline_calls,
         )
     }
@@ -116,7 +110,6 @@ impl Vm {
         pc: usize,
         site: usize,
         this: Value,
-        terminal: TerminalCall,
         allow_inline_calls: bool,
     ) -> Result<StepResult, JsError> {
         self.frames[f].pc = pc;
@@ -141,10 +134,10 @@ impl Vm {
                 arguments.as_slice(),
                 target,
             )?;
-            return Ok(self.call_completion(f, i, value, terminal));
+            return Ok(self.call_completion(f, i, value));
         }
         let value = self.call_method_site_safe(p, f, site, this)?;
-        Ok(self.call_completion(f, i, value, terminal))
+        Ok(self.call_completion(f, i, value))
     }
 
     /// A construction: a plain one with its arguments in registers or an array, which a plain user function
@@ -157,7 +150,6 @@ impl Vm {
         pc: usize,
         allow_inline_calls: bool,
     ) -> Result<StepResult, JsError> {
-        self.profile.call_source(CallSource::Construct);
         // A returned construction is pushed too; its caller returns it (`PendingGeneralCall::returns`).
         if allow_inline_calls && let Some(step) = self.try_inline_construct(p, f, i, pc) {
             return step;

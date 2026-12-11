@@ -145,7 +145,7 @@ impl LoopKernel {
         let shape = &self.shape;
         let mut limit = state.trip;
         for node in &shape.nodes {
-            if let NodeOp::Load((base, index)) = node.op {
+            if let NodeOp::Load { base, index } = node.op {
                 let span = state.spans[usize::from(base)];
                 let step = state.steps[usize::from(index)];
                 limit = limit.min(fits(
@@ -198,7 +198,7 @@ impl LoopKernel {
         let step = state.steps[usize::from(store.index)];
         let mut chunk = CHUNK;
         for &(node, order) in &shape.loads {
-            let NodeOp::Load((base, index)) = shape.nodes[usize::from(node)].op else {
+            let NodeOp::Load { base, index } = shape.nodes[usize::from(node)].op else {
                 continue;
             };
             if state.spans[usize::from(base)].base != stored {
@@ -331,8 +331,8 @@ fn node_floats_mask(
             continue;
         }
         let is_float = match node.op {
-            NodeOp::Load((base, _)) => state.spans[usize::from(base)].double,
-            NodeOp::Iota(_) => false,
+            NodeOp::Load { base, .. } => state.spans[usize::from(base)].double,
+            NodeOp::Iota { .. } => false,
             op => exact_node_op_float(
                 op,
                 exact_arg_is_float(node.a, scalar_floats, phi_floats, node_floats),
@@ -348,12 +348,13 @@ fn node_floats_mask(
 
 #[inline(always)]
 fn exact_node_op_float(op: NodeOp, left: bool, right: bool) -> Option<bool> {
+    use quench_runtime::staged::BinaryClass;
     use quench_runtime::vm::operations::NumberArithmetic;
     match op {
-        NodeOp::Arith(NumberArithmetic::Divide) => Some(true),
-        NodeOp::Arith(
+        NodeOp::Number(BinaryClass::Arithmetic(NumberArithmetic::Divide)) => Some(true),
+        NodeOp::Number(BinaryClass::Arithmetic(
             NumberArithmetic::Add | NumberArithmetic::Subtract | NumberArithmetic::Multiply,
-        ) => (left || right).then_some(true),
+        )) => (left || right).then_some(true),
         _ => None,
     }
 }

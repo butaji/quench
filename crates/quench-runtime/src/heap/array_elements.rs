@@ -164,14 +164,12 @@ static EMPTY_ONE_BASED: Header = Header {
     },
 };
 
-/// Whether backings may take the double kind (`DOUBLE_LEN`): in production unless
-/// `QUENCH_DEV=no-double-elements`; in a test only where it asks (`TEST_DOUBLES`), as tests
-/// slice backings as wide values.
+/// Whether backings may take the double kind (`DOUBLE_LEN`): in production always; in a test
+/// only where it asks (`TEST_DOUBLES`), as tests slice backings as wide values.
 #[cfg(not(any(test, feature = "test-support")))]
 #[inline(always)]
 fn double_elements() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| !crate::trace::Dev::NoDoubleElements.on())
+    true
 }
 
 /// `double_elements` in a test (the engine's too, through `test-support`).
@@ -286,11 +284,6 @@ impl ArrayElements {
     #[inline]
     pub(crate) fn is_one_based(&self) -> bool {
         self.header().len & ORIGIN_ONE_LEN != 0
-    }
-
-    #[inline]
-    pub(crate) fn origin(&self) -> usize {
-        usize::from(self.is_one_based())
     }
 
     #[inline(always)]

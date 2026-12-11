@@ -50,7 +50,7 @@ pub(super) unsafe fn binary_values_classified(
     right: Value,
     pair: quench_runtime::value::NumericPair,
 ) -> Option<Value> {
-    match unsafe { vm(cx) }.number_binary_classified(operator, left, right, pair) {
+    match unsafe { vm(cx) }.number_binary_classified(operator, pair) {
         Some(value) => Some(value),
         None => unsafe { binary_values_declined(cx, operator, left, right) },
     }
@@ -195,8 +195,7 @@ pub(super) fn return_value_other_in_lane(cx: *mut LaneContext, ip: Ip, value: Va
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-pub(super) unsafe fn running_callee(cx: *mut ()) -> Option<Value> {
-    let cx = cx.cast::<LaneContext>();
+pub(super) unsafe fn running_callee(cx: *mut LaneContext) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     match vm.lane_stack.top_frame().map(|frame| frame.kind()) {
         // A windowed activation names the owner of its frame, which is the record's.

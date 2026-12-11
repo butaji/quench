@@ -19,11 +19,6 @@ impl Op {
         self.traits().has(Traits::LEAF_BINARY)
     }
 
-    /// A by-name operation, the set the frame-entry diagnostics list.
-    pub(crate) const fn is_name_operation(self) -> bool {
-        self.traits().has(Traits::NAME_OPERATION)
-    }
-
     /// A record that makes a closure.
     pub(crate) const fn makes_closure(self) -> bool {
         self.traits().has(Traits::MAKES_CLOSURE)

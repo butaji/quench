@@ -177,9 +177,7 @@ fn parse_hooked<'a>(
     // A direct eval's chunk skims the bodies inside it and checks none (`FreeNameCheck::checks`);
     // any other parse checks them, recognized where it can be, and skips the known ones unread.
     let checks = names.borrow().as_ref().is_none_or(FreeNameCheck::checks);
-    let skips = skip.filter(|_| {
-        checks && lazy_from.is_some() && crate::trace::Dev::Recognize.value() != Some("noskip")
-    });
+    let skips = skip.filter(|_| checks && lazy_from.is_some());
     // SAFETY: `skip` lives through the parse, which alone calls it.
     let skips = skips.map(|skip| unsafe { oxc_parser::LazyBodySkip::new(skip) });
     // SAFETY: `check` and `skim` live through the parse, which alone calls them.

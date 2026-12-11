@@ -145,7 +145,7 @@ const fn plain_activation(argc: u16) -> CallActivation {
 /// entry cell (`entered_body_of` enters a published body first), and `this` the receiver it binds.
 #[inline(always)]
 pub(super) unsafe fn plain_call_activation<const ARGC: u16>(
-    context: *mut (),
+    cx: *mut LaneContext,
     r: Registers,
     ip: Ip,
     record: *const LaneInstruction,
@@ -153,7 +153,6 @@ pub(super) unsafe fn plain_call_activation<const ARGC: u16>(
     mut depth: usize,
     this: Value,
 ) -> Resumed {
-    let cx = context.cast::<LaneContext>();
     // SAFETY: the function's contract.
     let (vm, i, target) = unsafe { (vm(cx), &*record, &*target) };
     debug_plain_target(target);
@@ -254,7 +253,7 @@ fn declined_body_depth(vm: &mut Vm) -> usize {
 /// values.
 #[inline(always)]
 pub(super) unsafe fn leaf_call_activation<const LEAF: u8, const ARGC: u16>(
-    context: *mut (),
+    cx: *mut LaneContext,
     r: Registers,
     ip: Ip,
     record: *const LaneInstruction,
@@ -264,17 +263,9 @@ pub(super) unsafe fn leaf_call_activation<const LEAF: u8, const ARGC: u16>(
 ) -> Resumed {
     // SAFETY: the function's contract.
     let (registers, base) = unsafe {
-        super::super::leaf_calls::lane_run_leaf::<LEAF>(
-            context.cast(),
-            r,
-            ip,
-            &*record,
-            &*target,
-            this,
-            ARGC,
-        )
+        super::super::leaf_calls::lane_run_leaf::<LEAF>(cx, r, ip, &*record, &*target, this, ARGC)
     };
-    Resumed::At(registers, base, Carried::script(context.cast()))
+    Resumed::At(registers, base, Carried::script(cx))
 }
 
 /// The frame a call row of `MISS` steps over (`protocol_row`): the register file and the carried view,
@@ -293,7 +284,7 @@ pub(super) fn call_frame<const OP: u16, const ACC: u8, const MISS: u16>(
         // SAFETY: the running lane's context; the addresses are taken, nothing is read.
         let vm = unsafe { vm(cx) };
         frame.call = Some(LaneCall {
-            context: cx.cast(),
+            context: cx,
             stack: &raw const *vm.lane_stack,
             globals: &raw const vm.realm.globals,
             record: std::ptr::from_ref(i),
@@ -322,7 +313,7 @@ pub(crate) fn getter_frame(
     let vm = unsafe { vm(cx) };
     let mut frame = LaneFrame::<ACC_NONE>::new(r, Carried::script(cx));
     frame.call = Some(LaneCall {
-        context: cx.cast(),
+        context: cx,
         stack: &raw const *vm.lane_stack,
         globals: &raw const vm.realm.globals,
         record: ip,

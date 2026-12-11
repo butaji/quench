@@ -7,10 +7,11 @@ use quench_runtime::bytecode::{ImmediateRole, Traits, WideInstruction};
 
 /// Marks each function that owns the objects it and its callees allocate: one that constructs,
 /// whose parameters, `this` and return carry no object, so nothing it allocates is reachable
-/// once it returns.
+/// once it returns; then the loops whose iterations own theirs (`iteration_regions`).
 // Why: scans for the Construct opcode to mark a function region, deciding the region shape by hand.
 // Delete by: a constructs query on the staged row (staged/call_construct.rs) should answer, and the region mark follows from it.
 pub(super) fn mark_regions(
+    program: &quench_runtime::ResidualProgram,
     bodies: &super::bodies::Bodies,
     functions: &mut [Option<FunctionKinds>],
     facts: &Facts,
@@ -25,7 +26,7 @@ pub(super) fn mark_regions(
             .iter()
             .chain([&kinds.this, &kinds.returns])
             .any(|kind| kind.is_pointer() || kind.held_bytes());
-        kinds.region = constructs && !carries;
+        kinds.regions.function = constructs && !carries;
     }
     // A function that pushes, formats a Number or keeps an environment record, or calls one that may, owns nothing:
     // the push edge allocates the values of an array that outlives the function, a format edge its text, and a record outlives it in its closures (an
@@ -33,9 +34,11 @@ pub(super) fn mark_regions(
     let pushes = pushing(bodies, functions, facts);
     for (kinds, pushes) in functions.iter_mut().zip(pushes) {
         if let Some(kinds) = kinds {
-            kinds.region &= !pushes;
+            kinds.regions.function &= !pushes;
+            kinds.regions.dies_at_return = kinds.regions.function;
         }
     }
+    super::iteration_regions::mark_iterations(program, bodies, functions);
 }
 
 /// Whether `instruction` makes arena memory that outlives the activation, which an arena release at the return
@@ -102,7 +105,7 @@ fn reaches_outside(
 }
 
 /// Whether a value is arena memory: an object's pointer or a string's bytes.
-fn holds_object(value: &Val) -> bool {
+pub(super) fn holds_object(value: &Val) -> bool {
     value.is_pointer() || value.held_bytes()
 }
 

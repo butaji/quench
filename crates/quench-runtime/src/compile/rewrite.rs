@@ -26,8 +26,7 @@ const MOVE: Op = the_op(Traits::REGISTER_COPY);
 const RETURN: Op = the_op(Traits::RETURN_VALUE);
 pub(super) const JUMP: Op = the_op(Traits::UNCONDITIONAL_JUMP);
 const JUMP_BINARY_FALSE: Op = the_op(Traits::FUSED_BINARY_JUMP);
-const SUPER_CONST_ARRAY_OBJECT2: Op = the_op(Traits::FUSED_CONST_ARRAY_OBJECT2);
-/// The `[MakeConstArray, Binary, Binary, MakeObject2]` window `SUPER_CONST_ARRAY_OBJECT2` fuses,
+/// The `[MakeConstArray, Binary, Binary, MakeObject2]` window the fused op `FUSED_CONST_ARRAY_OBJECT2` fuses,
 /// in order, each element named by its trait.
 pub(super) const CONST_ARRAY_OBJECT2: [Op; 4] = [
     the_op(Traits::CONST_ARRAY_OBJECT2_HEAD),
@@ -172,16 +171,12 @@ pub(super) fn apply(
     superinstructions: &mut SiteTable<'_, Superinstruction>,
     scratch: &mut CompileScratch,
 ) {
-    let input = function.code.len();
     thread_jumps(function);
     invert_branches_over_jumps(function);
-    let mut changed_passes = 0;
-    while rewrite_super_window(function, superinstructions) {
-        changed_passes += 1;
-    }
+    while rewrite_super_window(function, superinstructions) {}
     // Each pass hands the liveness of the code it leaves unchanged to the next.
     let mut liveness = None;
-    changed_passes += run_later_passes(
+    run_later_passes(
         function,
         methods,
         field_sites,
@@ -192,11 +187,9 @@ pub(super) fn apply(
     if let Some(facts) = liveness {
         facts.recycle(scratch);
     }
-    trace_rewrite(input, function, changed_passes);
 }
 
-/// The three passes after the window rewrite, each handing its liveness to the next; returns how
-/// many of them changed the code.
+/// The three passes after the window rewrite, each handing its liveness to the next.
 fn run_later_passes(
     function: &mut BcFunction,
     methods: &(impl liveness::MethodArguments + ?Sized),
@@ -204,44 +197,31 @@ fn run_later_passes(
     superinstructions: &mut SiteTable<'_, Superinstruction>,
     liveness: &mut Option<CodeFacts>,
     scratch: &mut CompileScratch,
-) -> usize {
-    let mut changed = 0;
-    changed += usize::from(coalesce_distant_producer_moves(
+) {
+    coalesce_distant_producer_moves(
         function,
         methods,
         field_sites.as_slice(),
         superinstructions.as_slice(),
         liveness,
         scratch,
-    ));
-    changed += usize::from(forward_move_sources(
+    );
+    forward_move_sources(
         function,
         methods,
         field_sites.as_slice(),
         superinstructions.as_slice(),
         liveness,
         scratch,
-    ));
-    changed += usize::from(rewrite_once(
+    );
+    rewrite_once(
         function,
         methods,
         field_sites,
         superinstructions.as_slice(),
         liveness,
         scratch,
-    ));
-    changed
-}
-
-/// The rewrite's trace record of `input` instructions in and `function` out, when that channel is on.
-fn trace_rewrite(input: usize, function: &BcFunction, changed_passes: usize) {
-    if crate::trace::Channel::Rewrite.on() {
-        eprintln!(
-            "{{\"kind\":\"quench-rewrite\",\"input\":{input},\"output\":{},\"changed_passes\":{changed_passes},\"scans\":{}}}",
-            function.code.len(),
-            changed_passes + 1
-        );
-    }
+    );
 }
 
 /// Coalesces the copies frame-register promotion leaves: each promoted load or store of a

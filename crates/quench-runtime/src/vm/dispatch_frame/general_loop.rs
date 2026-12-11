@@ -33,8 +33,8 @@ pub(super) struct GeneralLoop<'a> {
     /// The last step followed a lane run a due collection stopped, or a lane exit
     /// (`Vm::enters_in_lane`).
     pub(super) after_lane_exit: bool,
-    /// The transition the entry frame's linked native body already made
-    /// (`GeneralResume::Native`), consumed by the first iteration.
+    /// The transition the entry frame's linked native body already made, consumed by the
+    /// first iteration.
     #[cfg_attr(not(feature = "native-execution"), allow(dead_code))]
     pub(super) entered: Option<crate::vm::engine_types::JsNativeStep>,
     /// Whether the frames the loop enters may run the lane.
@@ -129,8 +129,6 @@ impl Vm {
             Some(GeneralResume::Lane(LaneExit { executing, raised })) => {
                 (executing, Some(raised), None)
             }
-            #[cfg(feature = "native-execution")]
-            Some(GeneralResume::Native(step)) => (entry, None, Some(step)),
             None => (entry, None, None),
         }
     }

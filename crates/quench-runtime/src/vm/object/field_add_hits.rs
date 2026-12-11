@@ -56,7 +56,6 @@ impl Vm {
             },
         };
         self.add_by_transition(object, record_id, transition, value);
-        self.profile.field_cache_hit(0, 0);
         true
     }
 
@@ -306,7 +305,6 @@ impl Vm {
         {
             self.heap
                 .property_set(object, usize::from(overwrite.slot), value);
-            self.profile.field_cache_hit(0, 0);
             return true;
         }
         self.proved_add_hit(object, record_id, atom, value, site, (shape, layout))
@@ -351,7 +349,6 @@ impl Vm {
             );
         }
         self.add_by_transition(object, record_id, transition, value);
-        self.profile.field_cache_hit(0, 0);
         true
     }
 

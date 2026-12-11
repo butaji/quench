@@ -43,15 +43,8 @@ impl Heap {
         self.resident_at_full_start = 0;
         self.resident_after_full = 0;
     }
-    /// Clears the reference-count sets and restarts the generation and layout state.
+    /// Restarts the generation and layout state.
     pub(super) fn reset_generations(&mut self) {
-        self.rc_zero.clear();
-        self.rc_candidates.clear();
-        self.rc_suspects.clear();
-        // The fresh record spaces keep counts as the old ones did.
-        if self.rc_active {
-            self.set_rc(true);
-        }
         self.weight_between_fulls = 0;
         self.old_live = 0;
         self.collections = 0;
@@ -80,13 +73,5 @@ impl Heap {
     }
     /// Restarts the GC and memory profiles when their features are on.
     pub(super) fn reset_profiles(&mut self) {
-        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        {
-            self.gc_profile = GcProfile::default();
-        }
-        #[cfg(feature = "profile-memory")]
-        {
-            self.memory_profile = memory_profile::MemoryProfile::default();
-        }
     }
 }

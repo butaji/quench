@@ -30,12 +30,8 @@ impl Vm {
             .or_else(|| self.intern_dynamic_concat(left, right))
             .or_else(|| self.short_ascii_concat(left, right))
         {
-            #[cfg(feature = "profile-aggregate")]
-            self.profile.string_concat(true);
             return Ok(value);
         }
-        #[cfg(feature = "profile-aggregate")]
-        self.profile.string_concat(false);
         // Not interned: hashing the result would read every unit of a growing `out += n`.
         let text = self
             .coerce_js_string(p, left)?

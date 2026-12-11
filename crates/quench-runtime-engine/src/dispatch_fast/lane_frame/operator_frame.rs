@@ -29,17 +29,17 @@ pub(super) struct OperatorFrame<const ACC: u8> {
 /// arithmetic step runs.
 pub(crate) const fn operator_frame_row(op: Op) -> bool {
     use quench_runtime::staged::RowStep as R;
-    matches!(quench_runtime::staged::row_step(op), R::Arith | R::Number) || quench_runtime::staged::compare_jump(op)
+    matches!(quench_runtime::staged::row_step(op), R::Arith | R::Number)
+        || quench_runtime::staged::compare_jump(op)
 }
 
-/// Whether opcode `op`'s row is an element read (`Decoder::Element` into a result register), which steps over the
-/// operator frame (`OperatorFrame::step_element`): its host read is its miss sibling (`get_index_miss`).
-pub(crate) const fn element_read_row(op: Op) -> bool {
-    matches!(op.staged(), Some(quench_runtime::bytecode::Decoder::Element))
-        && matches!(
-            op.field_layout(quench_runtime::bytecode::InstructionField::A),
-            quench_runtime::bytecode::FieldLayout::ResultRegister
-        )
+/// Whether opcode `op`'s row is an element row (`Decoder::Element`), which steps over the operator frame
+/// (`OperatorFrame::step_element`): its host fallback is its miss sibling (`get_index_miss` / `set_index_miss`).
+pub(crate) const fn element_row(op: Op) -> bool {
+    matches!(
+        op.staged(),
+        Some(quench_runtime::bytecode::Decoder::Element)
+    )
 }
 
 /// The frame of opcode `OP`'s operator row at the record `ip`: its operands unproved, noting operand
@@ -69,7 +69,12 @@ pub(super) fn operator_frame<const OP: u16, const ACC: u8>(
 /// `IncDec`, `ToNumeric`), whose operands are registers, as the lane frame's value rows read them.
 #[inline(always)]
 fn operand_reads<const OP: u16>(cx: *mut LaneContext) -> Reads {
-    if const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Value)) } {
+    if const {
+        matches!(
+            LaneFields::<OP>::OPCODE.staged(),
+            Some(quench_runtime::bytecode::Decoder::Value)
+        )
+    } {
         Reads::NONE
     } else {
         Reads::of_jump(cx, None)
@@ -79,10 +84,18 @@ fn operand_reads<const OP: u16>(cx: *mut LaneContext) -> Reads {
 impl<const ACC: u8> OperatorFrame<ACC> {
     /// Opcode `OP`'s operator row stepped over this frame: `step_number` for a number row, else `step_arith`.
     #[inline(always)]
-    pub(super) fn step<const OP: u16>(&mut self, operation: Operation<u64, ()>) -> Step<u64, LaneControl> {
+    pub(super) fn step<const OP: u16>(
+        &mut self,
+        operation: Operation<u64, ()>,
+    ) -> Step<u64, LaneControl> {
         use quench_runtime::staged::RowStep as R;
         let stage = &mut Concrete::new(std::ptr::null());
-        if const { matches!(quench_runtime::staged::row_step(LaneFields::<OP>::OPCODE), R::Number) } {
+        if const {
+            matches!(
+                quench_runtime::staged::row_step(LaneFields::<OP>::OPCODE),
+                R::Number
+            )
+        } {
             quench_runtime::staged::step_number(stage, self, operation)
         } else {
             quench_runtime::staged::step_arith(stage, self, operation)
@@ -184,22 +197,27 @@ impl<const ACC: u8> Frame<Concrete> for OperatorFrame<ACC> {
 
     /// The `typeof` kind of the heap value `word` (`type_of_in_lane`).
     #[inline(always)]
-    fn type_of(&mut self, _stage: &mut Concrete, word: u64) -> Option<quench_runtime::staged::value::TypeofKind> {
+    fn type_of(
+        &mut self,
+        _stage: &mut Concrete,
+        word: u64,
+    ) -> Option<quench_runtime::staged::value::TypeofKind> {
         // SAFETY: the running lane's context, live for the row's step.
-        unsafe { type_of_in_lane(self.cx.cast(), Value::from_bits(word)) }
+        unsafe { type_of_in_lane(self.cx, Value::from_bits(word)) }
     }
 
     /// The interned `typeof` result string of the name index `name` (`typeof_string_in_lane`).
     #[inline(always)]
     fn typeof_string(&mut self, _stage: &mut Concrete, name: u64) -> Option<(u64, Boxing)> {
         // SAFETY: as `type_of`.
-        unsafe { typeof_string_in_lane(self.cx.cast(), name) }.map(|text| (text.to_bits(), Boxing::Value))
+        unsafe { typeof_string_in_lane(self.cx, name) }.map(|text| (text.to_bits(), Boxing::Value))
     }
 
     /// `value instanceof constructor` by the steady decision (`Decisions::instance`).
     #[inline(always)]
     fn instance_of(&mut self, _stage: &mut Concrete, value: u64, constructor: u64) -> Option<bool> {
-        self.decisions()?.instance(Value::from_bits(value), Value::from_bits(constructor))
+        self.decisions()?
+            .instance(Value::from_bits(value), Value::from_bits(constructor))
     }
 
     /// The live object record table an `instanceof` walk addresses.
@@ -224,7 +242,8 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for Operator
     }
 }
 
-/// An element read addresses the lane heap's array records and reads every backing in place, as values.
+/// An element row addresses the lane heap's array records, gates stores through its heap, and
+/// reads every backing in place, as values.
 impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for OperatorFrame<ACC> {
     /// The live array record table of the lane's heap.
     #[inline(always)]
@@ -241,5 +260,21 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for OperatorF
     #[inline(always)]
     fn typed_values(&self) -> bool {
         true
+    }
+
+    /// The array's write barrier admits `value` unlogged (`Heap::array_store_unlogged`).
+    #[inline(always)]
+    fn array_store_gate(
+        &mut self,
+        _stage: &mut Concrete,
+        base: u64,
+        value: u64,
+        _miss: (),
+    ) -> Option<()> {
+        // SAFETY: as `array_records`.
+        unsafe { vm(self.cx) }
+            .heap_reads()
+            .array_store_unlogged(Value::from_bits(base), Value::from_bits(value))
+            .then_some(())
     }
 }

@@ -42,7 +42,6 @@ impl Vm {
         {
             return result;
         }
-        self.profile.call_source(CallSource::Dynamic);
         let call = self.prepare_window_call(p, f, form, i, pc)?;
         if let Some(step) = self.tail_window_call(p, &call)? {
             return Ok(step);
@@ -76,7 +75,7 @@ impl Vm {
             return result;
         }
         let value = self.run_window_callee(p, call, discarded_wasm_frame)?;
-        Ok(self.call_completion(f, i, value, TerminalCall::Function))
+        Ok(self.call_completion(f, i, value))
     }
 
     /// Runs a prepared window call's callee: from the caller's frame, or by `call_value` where the caller's Wasm
@@ -278,7 +277,6 @@ impl Vm {
         );
         self.restore_eval_flags(call.previous_eval);
         result?;
-        self.profile.terminal_call(TerminalCall::Function);
         Ok(Some(StepResult::TailCall))
     }
 
@@ -332,7 +330,6 @@ impl Vm {
         );
         self.restore_eval_flags(call.previous_eval);
         result?;
-        self.profile.terminal_call(TerminalCall::Function);
         Ok(Some(StepResult::TailCall))
     }
 

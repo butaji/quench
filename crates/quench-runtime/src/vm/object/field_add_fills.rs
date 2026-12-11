@@ -198,10 +198,10 @@ impl Vm {
         site: usize,
     ) -> bool {
         let cache = self.field.caches.get(site);
-        let (cache, kind) = if cache.receiver == shape && cache.holder == NO_FIELD_HOLDER {
-            (cache, 0)
+        let cache = if cache.receiver == shape && cache.holder == NO_FIELD_HOLDER {
+            cache
         } else if let Some(cache) = self.megamorphic_field_cache(site, shape, NO_FIELD_HOLDER) {
-            (cache, POLYMORPHIC_HIT_TIER)
+            cache
         } else {
             return false;
         };
@@ -216,11 +216,6 @@ impl Vm {
         if invalidates_method {
             self.invalidate_method_caches_for_atom(atom);
         }
-        #[cfg(feature = "profile-field-primitives")]
-        self.profile
-            .field_primitives
-            .hit(crate::profile::field_primitives::Path::GeneralStore);
-        self.profile.field_cache_hit(kind, 0);
         true
     }
 }

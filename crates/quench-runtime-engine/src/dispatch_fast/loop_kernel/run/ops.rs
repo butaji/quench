@@ -29,7 +29,8 @@ fn map2(out: &mut [f64], a: Column, b: Column, f: impl Fn(f64, f64) -> f64) {
 
 /// `op` over two column operands, one loop per operator.
 pub(super) fn operate(op: NodeOp, out: &mut [f64], a: Column, b: Column) {
-    if let NodeOp::Bits(operation) = op {
+    use quench_runtime::staged::BinaryClass;
+    if let NodeOp::Number(BinaryClass::Bitwise(operation)) = op {
         if bits_column(operation, out, a, b) {
             return;
         }
@@ -37,9 +38,9 @@ pub(super) fn operate(op: NodeOp, out: &mut [f64], a: Column, b: Column) {
     macro_rules! each {
         ($($kind:ident :: $operation:ident => $f:ident),*) => {
             match op {
-                $(NodeOp::$kind($kind::$operation) => map2(out, a, b, |x, y| $f($kind::$operation, x, y)),)*
+                $(NodeOp::Number(BinaryClass::$kind($kind::$operation)) => map2(out, a, b, |x, y| $f($kind::$operation, x, y)),)*
                 // One loop per relation, its test folded into the loop.
-                NodeOp::Cmp(relation) => match relation {
+                NodeOp::Number(BinaryClass::Relation(relation)) => match relation {
                     NumberRelation::LessThan => map2(out, a, b, |x, y| compare(NumberRelation::LessThan, x, y)),
                     NumberRelation::LessEqual => map2(out, a, b, |x, y| compare(NumberRelation::LessEqual, x, y)),
                     NumberRelation::GreaterThan => map2(out, a, b, |x, y| compare(NumberRelation::GreaterThan, x, y)),
@@ -47,16 +48,20 @@ pub(super) fn operate(op: NodeOp, out: &mut [f64], a: Column, b: Column) {
                     NumberRelation::Equal => map2(out, a, b, |x, y| compare(NumberRelation::Equal, x, y)),
                     NumberRelation::NotEqual => map2(out, a, b, |x, y| compare(NumberRelation::NotEqual, x, y)),
                 },
-                NodeOp::Load(_) | NodeOp::Iota(_) => unreachable!("not an operator"),
+                NodeOp::Number(
+                    BinaryClass::Remainder | BinaryClass::ExactArithmetic(_) | BinaryClass::Other,
+                )
+                | NodeOp::Load { .. }
+                | NodeOp::Iota { .. } => unreachable!("not an operator"),
             }
         };
     }
-    type Arith = NumberArithmetic;
-    type Bits = NumberBitwise;
+    type Arithmetic = NumberArithmetic;
+    type Bitwise = NumberBitwise;
     each!(
-        Arith::Add => arith, Arith::Subtract => arith, Arith::Multiply => arith, Arith::Divide => arith,
-        Bits::And => bits, Bits::Or => bits, Bits::Xor => bits,
-        Bits::ShiftLeft => bits, Bits::ShiftRight => bits, Bits::ShiftRightUnsigned => bits
+        Arithmetic::Add => arith, Arithmetic::Subtract => arith, Arithmetic::Multiply => arith, Arithmetic::Divide => arith,
+        Bitwise::And => bits, Bitwise::Or => bits, Bitwise::Xor => bits,
+        Bitwise::ShiftLeft => bits, Bitwise::ShiftRight => bits, Bitwise::ShiftRightUnsigned => bits
     )
 }
 
@@ -180,11 +185,16 @@ fn compare(relation: NumberRelation, a: f64, b: f64) -> f64 {
 
 #[inline(always)]
 pub(crate) fn apply(op: NodeOp, a: f64, b: f64) -> f64 {
+    use quench_runtime::staged::BinaryClass;
     match op {
-        NodeOp::Arith(operation) => arith(operation, a, b),
-        NodeOp::Bits(operation) => bits(operation, a, b),
-        NodeOp::Cmp(relation) => compare(relation, a, b),
-        NodeOp::Load(_) | NodeOp::Iota(_) => {
+        NodeOp::Number(BinaryClass::Arithmetic(operation)) => arith(operation, a, b),
+        NodeOp::Number(BinaryClass::Bitwise(operation)) => bits(operation, a, b),
+        NodeOp::Number(BinaryClass::Relation(relation)) => compare(relation, a, b),
+        NodeOp::Number(
+            BinaryClass::Remainder | BinaryClass::ExactArithmetic(_) | BinaryClass::Other,
+        )
+        | NodeOp::Load { .. }
+        | NodeOp::Iota { .. } => {
             unreachable!("loads and iotas are column operations")
         }
     }

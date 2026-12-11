@@ -38,7 +38,7 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
     /// `FUSED_TARGET` (a backward `B` whose target run holds: `PREFIX` (or none) then the test `TEST`):
     /// the back edge's fuel check and the target run in this record (`target_run`), which continues at
     /// the test's taken or fall-through edge. Any other family ignores `PREFIX` and `TEST`. `CMP`, where
-    /// not 0, fixes the test's comparison and operand form at install (`target_comparison`), so the
+    /// not 0, fixes the test's comparison and operand form at install (`ComparisonCode::target`), so the
     /// back edge runs that one test with no switch on the record's operator. A `FUSED_PLAIN` pair's
     /// `CMP` may instead fix a `Binary` equality (`plain_equality`, `equality_fusion`): its operator and
     /// operand form are the record's, so `A` runs its Number relation with no decode.
@@ -69,23 +69,23 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
             // record's own operands: the operator and form are constants, so nothing is decoded. An int32 right constant
             // is answered by the record's `mode` (`EQUALITY_IMMEDIATE_SHIFT`), as the formed compare jumps answer theirs.
             let fixed = if const { plain_equality(FAMILY, CMP).is_some() } {
-                if const { fixed_equality(FAMILY, CMP).1 == 1 } {
+                if const { matches!(fixed_equality(FAMILY, CMP).form, RightForm::Int32) } {
                     frame.reads = frame.reads.with_immediate(Value::integer((mode >> EQUALITY_IMMEDIATE_SHIFT) as u32 as i32));
                 }
                 // The operand form is fixed too (`equality_fusion`): a register left, and a register, the record's int32
                 // constant (`mode`) or a pool constant right, stated so the step decodes no operand kind.
                 let left = Operand::register(i.b & Operand::PAYLOAD_MASK);
-                let right = match const { fixed_equality(FAMILY, CMP).1 } {
-                    0 => Operand::register(i.c & Operand::PAYLOAD_MASK),
-                    1 => Operand::constant(0).expect("constant index 0 fits an operand"),
-                    _ => Operand(i.c),
+                let right = match const { fixed_equality(FAMILY, CMP).form } {
+                    RightForm::Register => Operand::register(i.c & Operand::PAYLOAD_MASK),
+                    RightForm::Int32 => Operand::constant(0).expect("constant index 0 fits an operand"),
+                    RightForm::Constant => Operand(i.c),
                 };
-                let Some(number) = quench_runtime::staged::numeric::binary_operation(const { fixed_equality(FAMILY, CMP).0 }, i.a, left, right)
+                let Some(number) = quench_runtime::staged::numeric::binary_operation(const { fixed_equality(FAMILY, CMP).operator }, i.a, left, right)
                     else { unreachable!("a fixed equality is a Number relation") };
                 // An int32 constant compares int32s: any other left operand leaves at the miss.
                 let number = match number {
                     quench_runtime::staged::NumberOperation::RelationValue(relation)
-                        if const { fixed_equality(FAMILY, CMP).1 == 1 } =>
+                        if const { matches!(fixed_equality(FAMILY, CMP).form, RightForm::Int32) } =>
                         quench_runtime::staged::NumberOperation::RelationValue(RelationValueOperation {
                             domain: quench_runtime::staged::Domain::Int32, ..relation }),
                     other => other,
@@ -99,7 +99,7 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
             let step = match fixed {
                 Step::Unresolved => {
                     let fields = LaneFields::<A, { $flag }>(i);
-                    let Some(operation) = row_decode!(A, { $flag }, fields) else { sibling!(general_step_in_lane, r, ip, view) };
+                    let Some(operation) = row_step!(decode A, { $flag }, fields) else { sibling!(general_step_in_lane, r, ip, view) };
                     if const { plain_equality(FAMILY, CMP).is_some() } { frame.reads = Reads::of_jump(cx, None); }
                     row_step!(LaneFields::<A>::OPCODE, &mut stage, &mut frame, operation)
                 }
@@ -130,16 +130,7 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
         let i = unsafe { &*ip };
         let fields = LaneFields::<B>(i);
         if const { jumps_by_row(LaneFields::<B>::OPCODE) } {
-            let decoded = if const { matches!(LaneFields::<B>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Names)) } {
-                Operation::decode_names(quench_runtime::staged::Fields::wide(fields))
-            } else if const { matches!(LaneFields::<B>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Generic)) } {
-                Operation::decode_generic(quench_runtime::staged::Fields::wide(fields))
-            } else if const { matches!(LaneFields::<B>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::WasmJump)) } {
-                Operation::decode_wasm_jump(quench_runtime::staged::Fields::wide(fields))
-            } else {
-                Operation::decode_flow(fields, quench_runtime::staged::DecodeContext::EMPTY)
-            };
-            let Some(operation) = decoded else { sibling!(general_step_in_lane, r, ip, view) };
+            let Some(operation) = row_step!(decode B, FLAG_UNREAD, fields) else { sibling!(general_step_in_lane, r, ip, view) };
             let mut stage = Concrete::new(std::ptr::null());
             let carried = if const { LaneFields::<B>::RESULT_A } { Carried::past_result(view) } else { view };
             // The jump's direction: a branch table's is its `BACKWARD` (entry edges); any other jump's is the record's `MODE_BACKWARD`.
@@ -150,7 +141,7 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
                     if const { FAMILY == quench_runtime::staged::FUSED_TARGET } {
                         if proven {
                             // A register-constant test's int32 constant rides above the counter (`proven_step_word`).
-                            let held = if const { target_comparison_of(CMP & !PROVEN_STEP).1 } {
+                            let held = if const { ComparisonCode::from_target_code(CMP & !PROVEN_STEP).is_constant() } {
                                 (held & u64::from(u32::MAX)) | (mode & !u64::from(u32::MAX))
                             } else { held };
                             target_run!(cx, r, ip, carried, PREFIX, NO_COPY, TEST, CMP & !PROVEN_STEP, held)
@@ -174,7 +165,7 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
         }
         macro_rules! step_b { ($flag:expr) => {{
             let fields = LaneFields::<B, { $flag }>(i);
-            let Some(operation) = row_decode!(B, { $flag }, fields) else { sibling!(general_step_in_lane, r, ip, view) };
+            let Some(operation) = row_step!(decode B, { $flag }, fields) else { sibling!(general_step_in_lane, r, ip, view) };
             let property_values = if const { matches!(LaneFields::<B>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Names)) } {
                 unsafe { vm(cx) }.heap_reads().arena_values_base()
             } else { std::ptr::null() };
@@ -229,7 +220,7 @@ sharded_handler! { view_handler, chain_rows_shards, chain_rows_handler, [L0, L1,
         // Link `$k` at flag `$flag`; its double result is raw where `mode`'s raw mask has bit `$k`.
         macro_rules! link_flag { ($ip:ident, $i:ident, $L:ident, $k:literal, $flag:expr) => {{
             let fields = LaneFields::<$L, { $flag }>($i);
-            let Some(operation) = row_decode!($L, { $flag }, fields) else { sibling!(general_step_in_lane, r, $ip, view) };
+            let Some(operation) = row_step!(decode $L, { $flag }, fields) else { sibling!(general_step_in_lane, r, $ip, view) };
             let property_values = if const { matches!(LaneFields::<$L>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Names)) } {
                 unsafe { vm(cx) }.heap_reads().arena_values_base()
             } else { std::ptr::null() };
@@ -255,7 +246,7 @@ sharded_handler! { view_handler, chain_rows_shards, chain_rows_handler, [L0, L1,
         }; }
         macro_rules! last_flag { ($ip:ident, $i:ident, $L:ident, $flag:expr) => {{
             let fields = LaneFields::<$L, { $flag }>($i);
-            let Some(operation) = row_decode!($L, { $flag }, fields) else { sibling!(general_step_in_lane, r, $ip, view) };
+            let Some(operation) = row_step!(decode $L, { $flag }, fields) else { sibling!(general_step_in_lane, r, $ip, view) };
             let property_values = if const { matches!(LaneFields::<$L>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Names)) } {
                 unsafe { vm(cx) }.heap_reads().arena_values_base()
             } else { std::ptr::null() };
@@ -282,16 +273,7 @@ sharded_handler! { view_handler, chain_rows_shards, chain_rows_handler, [L0, L1,
         macro_rules! last_link { ($ip:ident, $i:ident, $L:ident) => {{
         let fields = LaneFields::<$L>($i);
             if const { jumps_by_row(LaneFields::<$L>::OPCODE) } {
-                let decoded = if const { matches!(LaneFields::<$L>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Names)) } {
-                    Operation::decode_names(quench_runtime::staged::Fields::wide(fields))
-                } else if const { matches!(LaneFields::<$L>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Generic)) } {
-                    Operation::decode_generic(quench_runtime::staged::Fields::wide(fields))
-                } else if const { matches!(LaneFields::<$L>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::WasmJump)) } {
-                    Operation::decode_wasm_jump(quench_runtime::staged::Fields::wide(fields))
-                } else {
-                    Operation::decode_flow(fields, quench_runtime::staged::DecodeContext::EMPTY)
-                };
-                let Some(operation) = decoded else { sibling!(general_step_in_lane, r, $ip, view) };
+                let Some(operation) = row_step!(decode $L, FLAG_UNREAD, fields) else { sibling!(general_step_in_lane, r, $ip, view) };
                 let mut stage = Concrete::new(std::ptr::null());
                 // A chain's last link is never a branch table, so its direction is the record's `MODE_BACKWARD`.
                 let backward = mode & quench_runtime::staged::MODE_BACKWARD != 0;
@@ -392,21 +374,11 @@ pub(crate) fn fused_row<const A: u16, const B: u16, const FAMILY: u8>(backward: 
     }
 }
 
-/// `pairs!` index `pair` within `staged::FUSED_ROWS`: indices past its end repeat entry 0, so
-/// the table grows without touching the macro (a repeated entry never matches first).
-const fn fused_index(pair: usize) -> usize {
-    if pair < quench_runtime::staged::FUSED_ROWS.len() {
-        pair
-    } else {
-        0
-    }
-}
-
-/// The fixed equality `CMP` names in family `FAMILY` (`equality_fixed`): only a `FUSED_PLAIN` pair's `CMP` is one;
-/// a target run's `CMP` is its comparison (`target_comparison`).
-const fn plain_equality(family: u8, cmp: u8) -> Option<(u32, u8)> {
+/// The fixed equality `CMP` names in family `FAMILY` (`ComparisonCode::from_equality_code`): only a `FUSED_PLAIN` pair's `CMP` is one;
+/// a target run's `CMP` is its comparison (`ComparisonCode::target`).
+const fn plain_equality(family: u8, cmp: u8) -> Option<ComparisonCode> {
     if family == quench_runtime::staged::FUSED_PLAIN {
-        equality_fixed(cmp)
+        ComparisonCode::from_equality_code(cmp)
     } else {
         None
     }
@@ -414,10 +386,13 @@ const fn plain_equality(family: u8, cmp: u8) -> Option<(u32, u8)> {
 
 /// `plain_equality` where it names one, read in the arm that only such an instance runs: every instance
 /// evaluates the arm's constants, so any other gives a placeholder no run reads.
-const fn fixed_equality(family: u8, cmp: u8) -> (u32, u8) {
+const fn fixed_equality(family: u8, cmp: u8) -> ComparisonCode {
     match plain_equality(family, cmp) {
         Some(fixed) => fixed,
-        None => (0, 0),
+        None => ComparisonCode {
+            operator: 0,
+            form: RightForm::Register,
+        },
     }
 }
 

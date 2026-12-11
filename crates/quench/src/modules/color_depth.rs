@@ -1,7 +1,5 @@
-//! `getColorDepth(env)` and `shouldColorize(stream)` (internal/tty.js, internal/util/colors.js)
-//! on a Unix platform, over any environment. It uses `core` alone: the runtime's `tty` module
-//! reads a JavaScript object through it, and a strict image (`aot::strict`) links the same
-//! source to answer, as it starts, the color question its build-time run asked.
+//! `getColorDepth(env)` (internal/tty.js) on a Unix platform, over any environment. It uses
+//! `core` alone: the runtime's `tty` module reads a JavaScript object through it.
 
 /// The color depths `getColorDepth` reports: bits per color.
 pub(crate) const COLORS_2: f64 = 1.0;
@@ -251,14 +249,4 @@ fn teamcity_supports_color(version: &[u8]) -> bool {
     let zeros = minor.iter().take_while(|byte| **byte == b'0').count();
     let (significant, rest) = after_digits(minor.get(zeros..).unwrap_or_default());
     significant > 0 && rest.first() == Some(&b'.')
-}
-
-/// `shouldColorize(stream)` (internal/util/colors.js) for a Node stream over a descriptor
-/// that is a terminal or not (`terminal`), whose `getColorDepth` is `WriteStream`'s: a set
-/// `FORCE_COLOR` decides alone; otherwise a terminal with more than two colors.
-pub(crate) fn should_colorize(env: &impl Environment, terminal: bool) -> bool {
-    if let Some(force) = env.variable("FORCE_COLOR") {
-        return matches!(force.as_ref(), b"" | b"1" | b"true" | b"2" | b"3");
-    }
-    terminal && color_depth(env) > COLORS_2
 }

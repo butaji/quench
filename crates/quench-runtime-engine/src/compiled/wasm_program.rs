@@ -325,7 +325,7 @@ impl Vm {
         if base_only {
             return Some(None);
         }
-        let opt_level = jit_root_opt_level(root, root_only).ok()?;
+        let opt_level = jit_root_opt_level(root, root_only);
         if diagnostics_enabled {
             eprintln!("QUENCH_WASM_JIT_OPT_LEVEL {opt_level}");
         }

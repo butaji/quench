@@ -24,7 +24,7 @@ pub use backing::{
     plain_array_of, record_backing, writable_backing,
 };
 pub(crate) use backing::{any_backing_element, resizable_backing};
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(test)]
 pub(crate) use concrete::concrete_replace_element;
 pub(crate) use concrete::{
     concrete_append_in_room, concrete_array_length, concrete_other, concrete_record_element,

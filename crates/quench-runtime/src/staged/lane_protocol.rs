@@ -57,7 +57,7 @@ pub enum LaneCall {
 
 /// A body's or a native run's status word (the `u32` a lane body or entry returns with).
 #[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)] // AUDIT(TOD-2542 #24) open work order (do it, then delete this comment; never delete it unfixed): decode a stop's status once into one enum with payloads (Returned{pc,value}, Threw{pc}, Stopped, NotEntered, Terminated); callers match it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LaneStatus {
     /// The body of a stop with a result word naming where (`NATIVE_JS_STOPPED`); also the status
     /// of a callee's leave, whose word is `CALLEE_EXIT`-tagged.
@@ -94,6 +94,38 @@ impl LaneStatus {
             LANE_BODY_NOT_ENTERED => Some(Self::NotEntered),
             LANE_BODY_THREW => Some(Self::Threw),
             _ => None,
+        }
+    }
+}
+
+/// The decoded boundary outcome of a lane body or native run (`BodyStatus::decode`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BodyStatus {
+    Returned { pc: u32, value: u64 },
+    Threw { pc: u32 },
+    Stopped { word: u64 },
+    NotEntered,
+    Terminated,
+    ReturnAt { pc: u32 },
+}
+
+impl BodyStatus {
+    /// Decodes a native run's raw `(status, word)` boundary into its payload enum;
+    /// `returned_pc` is evaluated only for `Returned` / `Threw`.
+    #[inline]
+    pub fn decode(status: u32, word: u64, returned_pc: impl FnOnce() -> u32) -> Self {
+        match LaneStatus::of(status) {
+            Some(LaneStatus::Terminated) => Self::Terminated,
+            Some(LaneStatus::Returned) => Self::Returned {
+                pc: returned_pc(),
+                value: word,
+            },
+            Some(LaneStatus::Threw) => Self::Threw { pc: returned_pc() },
+            Some(LaneStatus::NativeJsStopped) => Self::Stopped { word },
+            Some(LaneStatus::NotEntered) => Self::NotEntered,
+            None => Self::ReturnAt {
+                pc: return_status_pc(status).unwrap_or(0),
+            },
         }
     }
 }

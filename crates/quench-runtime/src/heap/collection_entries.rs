@@ -290,10 +290,6 @@ impl<T: CollectionEntry> CollectionEntries<T> {
         self.live as usize
     }
 
-    pub(crate) fn capacity(&self) -> usize {
-        self.table.capacity()
-    }
-
     /// The entry storage this collection owns, which allocation and live weight charge
     /// (`Cell::payload_bytes`).
     pub(crate) fn payload_bytes(&self) -> usize {

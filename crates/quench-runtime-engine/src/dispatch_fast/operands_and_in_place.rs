@@ -121,12 +121,11 @@ pub(crate) fn integer_increment<const DECREMENT: bool>(value: Value) -> Option<i
 /// # Safety
 /// `cx` is the running lane's context and `r` its register file.
 pub(super) unsafe fn clone_environment_of(
-    cx: *mut (),
+    cx: *mut LaneContext,
     r: Registers,
     window: u16,
     plan: u32,
 ) -> bool {
-    let cx = cx.cast::<LaneContext>();
     let vm = unsafe { vm(cx) };
     let env_set = !unsafe { (*cx).registers }.env().is_deleted();
     if window == 0 || !env_set {

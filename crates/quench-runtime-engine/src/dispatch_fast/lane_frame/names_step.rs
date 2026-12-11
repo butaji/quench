@@ -13,18 +13,18 @@ use quench_runtime::staged::protocol_literals::LiteralStep;
 /// in the inlined frame `row_frame` builds, so the call inlines.
 #[inline(always)]
 pub(super) unsafe fn fast_protocol_step(
-    cx: *mut (),
+    cx: *mut LaneContext,
     step: Protocol,
     [first, second]: [Option<Value>; 2],
 ) -> Option<Value> {
-    let vm = unsafe { vm(cx.cast::<LaneContext>()) };
+    let vm = unsafe { vm(cx) };
     fast_protocol_arm(cx, vm, step, first, second)
 }
 
 /// The fast arm of a protocol step over the operands `first` and `second`.
 #[inline]
 fn fast_protocol_arm(
-    cx: *mut (),
+    cx: *mut LaneContext,
     vm: &mut Vm,
     step: Protocol,
     first: Option<Value>,
@@ -66,7 +66,7 @@ fn fast_protocol_arm(
 /// data properties.
 #[inline(always)]
 fn fast_literal_step(
-    cx: *mut (),
+    cx: *mut LaneContext,
     vm: &mut Vm,
     step: LiteralStep,
     first: Option<Value>,
@@ -146,9 +146,9 @@ fn fast_for_in_start(vm: &mut Vm, source: Option<Value>) -> Option<Value> {
 
 /// The running frame a template object is cached in, where the lane has no frames of its own.
 #[inline(always)]
-fn template_frame(cx: *mut (), vm: &Vm) -> Option<usize> {
+fn template_frame(cx: *mut LaneContext, vm: &Vm) -> Option<usize> {
     // SAFETY: the context is the running lane's, live for the row's step.
-    let frame = unsafe { (*cx.cast::<LaneContext>()).frame() };
+    let frame = unsafe { (*cx).frame() };
     (!vm.lane_stack.has_frames() && frame < vm.frames.len()).then_some(frame)
 }
 
@@ -159,7 +159,7 @@ fn template_frame(cx: *mut (), vm: &Vm) -> Option<usize> {
 /// leave to the general step too.
 #[inline(always)]
 fn fast_define_computed_field(
-    cx: *mut (),
+    cx: *mut LaneContext,
     vm: &mut Vm,
     key_register: Register,
     first: Option<Value>,
@@ -173,10 +173,7 @@ fn fast_define_computed_field(
         return None;
     }
     // SAFETY: the context's program outlives the lane run, and its registers are the running frame's.
-    let (program, source) = unsafe {
-        let context = cx.cast::<LaneContext>();
-        (&*(*context).code, (*context).registers.get(key_register))
-    };
+    let (program, source) = unsafe { (&*(*cx).code, (*cx).registers.get(key_register)) };
     if vm.is_object_like(source) {
         return None;
     }
@@ -197,9 +194,9 @@ fn fast_define_computed_field(
 /// too: its immediates and the running function name everything the define reads, so no frame
 /// materializes for it (each class field a constructor defined left the lane, ~7K instructions).
 /// A proxy's define runs its trap, and a define that throws leaves, both to the general step.
-#[inline]
+#[inline(always)]
 fn fast_define_field(
-    cx: *mut (),
+    cx: *mut LaneContext,
     vm: &mut Vm,
     (atom, site): (u32, u16),
     first: Option<Value>,
@@ -209,10 +206,9 @@ fn fast_define_field(
     if vm.proxy_parts(object).is_some() {
         return None;
     }
-    let context = cx.cast::<LaneContext>();
-    let function = super::super::running_function_in_lane(context);
+    let function = super::super::running_function_in_lane(cx);
     // SAFETY: the context's program outlives the lane run.
-    let program = unsafe { &*(*context).code };
+    let program = unsafe { &*(*cx).code };
     vm.define_field_cached(program, object, atom, value, site, function).ok()?;
     note_allocation(vm);
     Some(Value::UNDEFINED)
@@ -221,7 +217,7 @@ fn fast_define_field(
 /// `CopyDataProperties` of `source` into `target`, except the keys of the `exclusions` register.
 #[inline(always)]
 fn fast_copy_data_properties(
-    cx: *mut (),
+    cx: *mut LaneContext,
     vm: &mut Vm,
     exclusions: Register,
     first: Option<Value>,
@@ -232,7 +228,7 @@ fn fast_copy_data_properties(
     }
     let (target, source) = (first?, second?);
     // SAFETY: as for `fast_define_computed_field`.
-    let exclusions = unsafe { (*cx.cast::<LaneContext>()).registers }.get(exclusions);
+    let exclusions = unsafe { (*cx).registers }.get(exclusions);
     if !vm.copy_plain_data_properties(target, source, exclusions) {
         return None;
     }
@@ -246,8 +242,8 @@ fn fast_copy_data_properties(
 /// # Safety
 /// `cx` is the running lane's context.
 #[inline]
-pub(super) unsafe fn listed_for_in_next(cx: *mut (), state: Value) -> Option<Value> {
-    let vm = unsafe { vm(cx.cast::<LaneContext>()) };
+pub(super) unsafe fn listed_for_in_next(cx: *mut LaneContext, state: Value) -> Option<Value> {
+    let vm = unsafe { vm(cx) };
     vm.for_in_step_listed(state)
         .map(|key| key.unwrap_or(Value::DELETED))
 }
@@ -258,13 +254,13 @@ pub(super) unsafe fn listed_for_in_next(cx: *mut (), state: Value) -> Option<Val
 /// # Safety
 /// `cx` is the running lane's context.
 #[inline]
-pub(super) unsafe fn primitive_property_key(cx: *mut (), source: Value) -> Option<Value> {
-    let vm = unsafe { vm(cx.cast::<LaneContext>()) };
+pub(super) unsafe fn primitive_property_key(cx: *mut LaneContext, source: Value) -> Option<Value> {
+    let vm = unsafe { vm(cx) };
     if vm.is_object_like(source) {
         return None;
     }
     // SAFETY: the context's program outlives the lane run.
-    let program = unsafe { &*(*cx.cast::<LaneContext>()).code };
+    let program = unsafe { &*(*cx).code };
     let key = vm.to_property_key(program, source).ok()?;
     note_allocation(vm);
     Some(key)

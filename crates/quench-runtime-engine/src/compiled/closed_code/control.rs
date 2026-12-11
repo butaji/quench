@@ -58,6 +58,17 @@ pub fn jump(builder: &mut FunctionBuilder<'_>, block: ir::Block, arguments: &[ir
     builder.ins().jump(block, &arguments);
 }
 
+/// Goes to `then` with `arguments` where `test` is not zero, else to `otherwise`: a loop's back edge.
+pub fn branch_with(
+    builder: &mut FunctionBuilder<'_>,
+    test: ir::Value,
+    (then, arguments): (ir::Block, &[ir::Value]),
+    otherwise: ir::Block,
+) {
+    let arguments: Vec<ir::BlockArg> = arguments.iter().copied().map(ir::BlockArg::Value).collect();
+    builder.ins().brif(test, then, &arguments, otherwise, &[]);
+}
+
 /// Goes to `then` where `test` is not zero, else to `otherwise`.
 pub fn branch(
     builder: &mut FunctionBuilder<'_>,

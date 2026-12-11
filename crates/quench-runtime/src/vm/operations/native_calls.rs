@@ -15,25 +15,6 @@ fn weak_constructor_name(native: Native) -> &'static str {
 }
 
 impl Vm {
-    #[inline(always)]
-    pub(in crate::vm) fn record_binary_value_path(
-        &mut self,
-        operator: u32,
-        left: Value,
-        right: Value,
-        path: crate::profile::BinaryValuePath,
-    ) {
-        #[cfg(feature = "profile-aggregate")]
-        self.profile.binary_value_path(
-            operator as usize,
-            left.profile_kind(),
-            right.profile_kind(),
-            path,
-        );
-        #[cfg(not(feature = "profile-aggregate"))]
-        let _ = (operator, left, right, path);
-    }
-
     /// `native` called with `this` and `args`, rooting both for the native's run: the entry
     /// for callers whose arguments nothing else holds (the embedding API, host callbacks,
     /// natives calling natives, tests).

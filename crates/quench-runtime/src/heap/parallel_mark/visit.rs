@@ -57,25 +57,19 @@ impl<'heap> ParallelMarkView<'heap> {
         let Some(reference) = value.heap_reference() else {
             return;
         };
-        let kind = match reference {
+        match reference {
             HeapReference::ObjectRecord(id) => self.mark_object(value, id, visit),
             HeapReference::ArrayRecord(id) => self.mark_array(value, id, visit),
             HeapReference::FunctionRecord(id) => self.mark_function(value, id, visit),
             HeapReference::StringRecord(id) => self.mark_string(id, visit.work),
-            _ => {
-                self.mark_rare_value(value, reference, visit);
-                return;
-            }
-        };
-        if let Some(kind) = kind {
-            visit.batch.count_marked(kind);
+            _ => self.mark_rare_value(value, reference, visit),
         }
     }
 
     /// The object kind of `mark_value`: marked if new, with its children and roots.
-    fn mark_object(&self, value: Value, id: RecordId, visit: &mut Visit<'_>) -> Option<CellKind> {
+    fn mark_object(&self, value: Value, id: RecordId, visit: &mut Visit<'_>) {
         if !self.objects.mark_if_new(id) {
-            return None;
+            return;
         }
         // SAFETY: this view just marked the occupied record.
         let object = unsafe { self.objects.get(id) };
@@ -107,14 +101,13 @@ impl<'heap> ParallelMarkView<'heap> {
             );
         }
         self.note_marked_key(value, visit.batch);
-        Some(CellKind::Object)
     }
 
     /// The array kind of `mark_value`: marked if new, with its children, sparse elements and
     /// roots.
-    fn mark_array(&self, value: Value, id: RecordId, visit: &mut Visit<'_>) -> Option<CellKind> {
+    fn mark_array(&self, value: Value, id: RecordId, visit: &mut Visit<'_>) {
         if !self.arrays.mark_if_new(id) {
-            return None;
+            return;
         }
         // SAFETY: this view just marked the occupied record.
         let array = unsafe { self.arrays.get(id) };
@@ -135,14 +128,13 @@ impl<'heap> ParallelMarkView<'heap> {
         }
         self.sparse_elements(value, visit.work);
         self.note_marked_key(value, visit.batch);
-        Some(CellKind::Array)
     }
 
     /// The function kind of `mark_value`: marked if new, with its children, and its closure
     /// environment followed by the round or by the collector.
-    fn mark_function(&self, value: Value, id: RecordId, visit: &mut Visit<'_>) -> Option<CellKind> {
+    fn mark_function(&self, value: Value, id: RecordId, visit: &mut Visit<'_>) {
         if !self.functions.mark_if_new(id) {
-            return None;
+            return;
         }
         // SAFETY: this view just marked the occupied record.
         let function = unsafe { self.functions.get(id) };
@@ -165,23 +157,21 @@ impl<'heap> ParallelMarkView<'heap> {
             visit.work.push(function.env);
         }
         self.note_marked_key(value, visit.batch);
-        Some(CellKind::Function)
     }
 
     /// The string kind of `mark_value`. A string holds no edges but its parts': marking it and
     /// tracing them is the visit.
-    fn mark_string(&self, id: RecordId, work: &mut Vec<Value>) -> Option<CellKind> {
+    fn mark_string(&self, id: RecordId, work: &mut Vec<Value>) {
         if let Some(local) = small_strings::small_string_local(id) {
             if !self.small_strings.mark_if_new(local) {
-                return None;
+                return;
             }
             small_strings::trace_small_if_new(&self.small_strings, &self.strings, local, work);
         } else {
             if !self.strings.mark_if_new(id) {
-                return None;
+                return;
             }
             string_parts::trace_parts_if_new(&self.strings, id, work);
         }
-        Some(CellKind::String)
     }
 }

@@ -12,8 +12,6 @@ impl Vm {
         args: &[Value],
         context: CallContext,
     ) -> Result<Value, JsError> {
-        self.profile
-            .function(self.active.program.raw(), id as usize);
         let function = &p.function(id as usize);
         let mut frame =
             self.generator_activation_frame(p, id, parent, this, args, context, function)?;

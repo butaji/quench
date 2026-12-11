@@ -1,4 +1,4 @@
-//! Runs one entry on its shared-VM host: starts or restores its runtime, executes its program,
+//! Runs one entry on its shared-VM host: starts its runtime, executes its program,
 //! and finishes it through Node's job, exit and error lifecycle.
 
 use super::entry::{entry_point, EntryPoint};
@@ -35,13 +35,6 @@ struct PreparedEntry {
     kind: SourceKind,
 }
 
-/// How a run's program begins: resuming a saved wait, or running the deferred jobs of a freshly
-/// compiled program.
-enum Entering {
-    Resume,
-    Fresh,
-}
-
 /// The settings every runtime of one entry boots with.
 struct Boot<'a> {
     seed: &'a HostSeed,
@@ -56,7 +49,6 @@ pub(super) fn execute_shared_on_worker(
     worker: Option<crate::modules::worker_shared_vm::WorkerContext>,
     mode: quench_runtime::ExecutionMode,
     teardown: Teardown,
-    rest: Option<Vec<u8>>,
     capabilities: crate::host::HostCapabilities,
 ) -> Result<SharedCompletion, String> {
     let PreparedEntry {
@@ -77,15 +69,12 @@ pub(super) fn execute_shared_on_worker(
         mode,
         memory_policy: select_memory_policy(),
     };
-    let (mut runtime, program, entering) = boot.start(worker, rest, teardown)?;
+    let (mut runtime, program) = boot.start(worker, teardown)?;
     let shared_state = runtime.host_mut().shared_state();
     if let Some(worker) = &shared_state.borrow().messaging.context {
         worker.control.set_online();
     }
-    let execution = match entering {
-        Entering::Resume => runtime.resume_restored(),
-        Entering::Fresh => runtime.execute_deferred_jobs(&program),
-    };
+    let execution = runtime.execute_deferred_jobs(&program);
     finish_shared_execution(&mut runtime, &program, execution)
 }
 
@@ -194,30 +183,16 @@ fn enable_hot_replacement(shared_state: &RefCell<crate::host::SharedNodeState>, 
 }
 
 impl Boot<'_> {
-    /// Boots the entry: its host and runtime, then the program that runs in it, which resumes
-    /// `rest` (a saved wait) where given.
+    /// Boots the entry: its host and runtime, then the program that runs in it.
     fn start(
         &self,
         worker: Option<crate::modules::worker_shared_vm::WorkerContext>,
-        rest: Option<Vec<u8>>,
         teardown: Teardown,
-    ) -> Result<(Box<EntryRuntime>, quench_runtime::ResidualProgram, Entering), String> {
+    ) -> Result<(Box<EntryRuntime>, quench_runtime::ResidualProgram), String> {
         let host = entry_host(self.seed, worker)?;
-        #[cfg(feature = "profile-memory")]
-        profile_startup_boundary("node_host_ready");
         let mut runtime = self.configured_runtime(host, teardown);
         let program = self.compile(&mut runtime)?;
-        #[cfg(feature = "profile-memory")]
-        profile_startup_boundary("node_entry_compiled");
-        let Some(rest) = rest else {
-            return Ok((runtime, program, Entering::Fresh));
-        };
-        let program = runtime
-            .restore_snapshot(std::rc::Rc::new(rest), &program, |host, reader| {
-                host.read_snapshot(reader)
-            })
-            .map_err(|error| format!("resuming the saved wait for input: {error}"))?;
-        Ok((runtime, program, Entering::Resume))
+        Ok((runtime, program))
     }
 
     /// The runtime an entry boots, configured for this run.
@@ -227,8 +202,6 @@ impl Boot<'_> {
         crate::host::resident_pages::release_read_only_pages();
         let mut runtime = Box::new(EntryRuntime::new(Runtime::new(host), teardown));
         self.configure(&mut runtime);
-        #[cfg(feature = "profile-memory")]
-        profile_startup_boundary("node_vm_allocated");
         crate::host::resident_pages::release_read_only_pages();
         runtime
     }
@@ -236,7 +209,6 @@ impl Boot<'_> {
     fn configure(&self, runtime: &mut EntryRuntime) {
         runtime.set_execution_mode(self.mode);
         runtime.set_memory_policy(self.memory_policy);
-        crate::qimg::install(runtime);
     }
 
     fn compile(

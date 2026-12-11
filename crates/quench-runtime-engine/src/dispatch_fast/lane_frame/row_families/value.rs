@@ -44,31 +44,14 @@ pub(super) fn value_frame<const OP: u16, const ACC: u8>(
     );
     Some(LaneFrame::<ACC> {
         this: r.this(),
-        frame_this: Some((cx.cast(), this_reader())),
+        frame_this: Some(cx),
         capture_slots,
         captures,
-        callee: callee_of::<OP>(cx),
+        callee: (const { OP == quench_runtime::staged::LOAD_CALLEE_ROW }).then_some(cx),
         reads: captured_reads_of::<OP>(cx),
         operators: operators_of::<OP>(cx),
         ..LaneFrame::<ACC>::hosted(r, view, cx)
     })
-}
-
-/// The reader of `this` a value row holds: the lane context's word, else the frame's fixed `this`. A
-/// frame's `this` not yet fixed (a lexical binding not yet resolved, a derived constructor before
-/// `super()`) is the general step's, which fixes it (`Vm::checked_this_binding`): the row makes no
-/// call, so it keeps no stack frame.
-#[inline(always)]
-fn this_reader() -> unsafe fn(*mut ()) -> Option<Value> {
-    |context| {
-        let cx = context.cast::<LaneContext>();
-        let this = unsafe { (*cx).registers }.this();
-        if !this.is_deleted() {
-            return Some(this);
-        }
-        let frame = unsafe { &vm(cx).frames[(*cx).frame()] };
-        frame.fixed_this.then_some(frame.this)
-    }
 }
 
 /// A `LoadCapture` past the running function's own scope reads through the lane's remembered walks
@@ -79,19 +62,6 @@ fn captured_reads_of<const OP: u16>(cx: *mut LaneContext) -> Reads {
         Reads::of_captures(cx)
     } else {
         Reads::NONE
-    }
-}
-
-/// A `LoadCallee` row reads the running function (`running_callee`).
-#[inline(always)]
-fn callee_of<const OP: u16>(
-    cx: *mut LaneContext,
-) -> Option<(*mut (), unsafe fn(*mut ()) -> Option<Value>)> {
-    if const { OP == quench_runtime::staged::LOAD_CALLEE_ROW } {
-        let read: unsafe fn(*mut ()) -> Option<Value> = crate::dispatch_fast::running_callee;
-        Some((cx.cast(), read))
-    } else {
-        None
     }
 }
 
@@ -119,19 +89,18 @@ pub(super) fn generic_frame<const OP: u16, const ACC: u8>(
     }) {
         return None;
     }
-    let names: NamesStep = fast_protocol_step;
     Some(LaneFrame::<ACC> {
         operators: Some(cx),
         decisions: Some(Decisions(cx)),
         reads: Reads::of_jump(cx, None),
-        names: Some((cx.cast(), names)),
+        names: Some(cx),
         ..LaneFrame::<ACC>::new(r, view)
     })
 }
 
 /// A superinstruction pair runs the whole of `step` (its `Binary` parts beside its allocations), whose
-/// allocations are made in the lane context (`LaneHost::allocate`). Every other literal row steps over its own
-/// frame (`literal_step`).
+/// allocations are made in the lane context (`allocation_in_lane`, or window scope closure). Every other
+/// literal row steps over its own frame (`literal_step`).
 #[inline]
 pub(super) fn super_pair_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
@@ -162,14 +131,9 @@ pub(super) fn wasm_memory_frame<const OP: u16, const ACC: u8>(
     }
     // SAFETY: the view resolved this memory in the current lane run (`MemoryView::extent`).
     let memory = unsafe { view.memory.extent() };
-    let memories = WasmMemories {
-        context: cx.cast(),
-        resolve: wasm_memory_of,
-        page_bits: wasm_memory_page_bits_of,
-    };
     Some(LaneFrame::<ACC> {
         memory: Some(memory),
-        memories: Some(memories),
+        memories: Some(WasmMemories { context: cx }),
         ..LaneFrame::<ACC>::new(r, view)
     })
 }
@@ -207,13 +171,8 @@ pub(super) fn wasm_vector_frame<const OP: u16, const ACC: u8>(
     }) {
         return None;
     }
-    let vectors = WasmVectors {
-        context: cx.cast(),
-        read: crate::dispatch_fast::wasm_instance::wasm_vector_read,
-        alloc: crate::dispatch_fast::wasm_instance::wasm_vector_alloc,
-    };
     Some(LaneFrame::<ACC> {
-        vectors: Some(vectors),
+        vectors: Some(WasmVectors { context: cx }),
         ..LaneFrame::<ACC>::new(r, view)
     })
 }
@@ -288,14 +247,8 @@ fn kept_arguments_frame<const ACC: u8, const FLAG: u8>(
     r: Registers,
     view: Carried,
 ) -> LaneFrame<ACC> {
-    let binding: unsafe fn(*mut (), Registers, u16) -> Option<Value> =
-        if const { FLAG == FLAG_KEPT_OBJECT } {
-            crate::dispatch_fast::kept_arguments_binding::<true>
-        } else {
-            crate::dispatch_fast::kept_arguments_binding::<false>
-        };
     LaneFrame::<ACC> {
-        kept_binding: Some((cx.cast(), binding)),
+        kept_binding: Some((cx, FLAG == FLAG_KEPT_OBJECT)),
         ..LaneFrame::<ACC>::new(r, view)
     }
 }

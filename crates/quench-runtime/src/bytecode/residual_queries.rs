@@ -200,6 +200,7 @@ impl ResidualProgram {
     /// This program as an application entry's cached form: its own atom ids, its source and a
     /// checksum (`binary::encode_trusted_program`). Every released record compiles first.
     #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn encode_trusted(&self) -> Vec<u8> {
         binary::encode_trusted_program(self)
     }
@@ -216,6 +217,7 @@ impl ResidualProgram {
     }
 
     #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn decode_trusted(bytes: KeptBytes) -> Result<Self, String> {
         let program = binary::decode_trusted_program(bytes)?;
         program.validated.establish();

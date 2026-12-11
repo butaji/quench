@@ -253,25 +253,6 @@ impl Vm {
             .is_some_and(|entry| entry.cell.holds())
     }
 
-    /// Whether `shape` is a chain of default data adds of string keys from the root, so the i-th
-    /// key owns slot i and the shape has no other slot. A fact of the shape alone.
-    fn plain_add_chain(&self, shape: u32) -> bool {
-        let mut adds = 0usize;
-        let mut current = shape;
-        while let Some(parent) = self.shapes[current as usize].parent() {
-            match self.shapes[current as usize].transition {
-                ShapeTransition::Add {
-                    key: PropertyKey::String(_),
-                    attributes,
-                    ..
-                } if attributes == DEFAULT_DATA_ATTRIBUTES => adds += 1,
-                _ => return false,
-            }
-            current = parent;
-        }
-        self.shapes[shape as usize].storage_len() == adds
-    }
-
     /// Whether no key of `source`'s shape meets `__proto__`, or an accessor or a read-only data
     /// property on the chain from `prototype`: the walk of `adopt_source_shape_for_set`. Reads
     /// only. `false` where a link is a Proxy, exotic or frozen object, or the source's keys are

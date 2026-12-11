@@ -11,8 +11,6 @@ macro_rules! cell_kinds {
         }
         impl CellKind {
             pub(crate) const COUNT: usize = [$(stringify!($kind)),*].len();
-            #[cfg(feature = "profile-memory")]
-            pub(crate) const NAMES: [&'static str; Self::COUNT] = [$($name,)*];
         }
     };
 }
@@ -29,7 +27,7 @@ cell_kinds! {
     Function = "function",
     Environment = "environment",
     /// String records; only the allocation profile counts them by kind.
-    #[cfg_attr(not(feature = "profile-aggregate"), allow(dead_code))]
+    #[allow(dead_code)]
     String = "string",
     BigInt = "bigint",
     ExactInt64 = "exact_int64",

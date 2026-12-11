@@ -132,7 +132,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let atom = self.intern_atom("next");
+        let atom = self.atom.runtime.next;
         let method = self.get_property(p, this, atom)?;
         if !self.is_function(method) {
             return Err(self.type_error(p, "iterator next method is not callable".into()));
@@ -304,7 +304,7 @@ impl Vm {
             let matched_atom = self.intern_atom("0");
             let matched = self.get_property(p, result, matched_atom)?;
             if self.coerce_js_string(p, matched)?.units().is_empty() {
-                let last_index_atom = self.intern_atom("lastIndex");
+                let last_index_atom = self.atom.runtime.last_index;
                 let last_index = self.get_property(p, source, last_index_atom)?;
                 let index = self.regexp_to_length_value(p, last_index)?;
                 let units = self

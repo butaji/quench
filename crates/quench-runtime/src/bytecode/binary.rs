@@ -17,7 +17,7 @@ mod writer;
 
 use super::rest_alias::{REST_ALIAS_BIT, UNALIASED_ARGUMENTS_BIT};
 use super::{
-    AtomTable, BindingSite, Constant, DeferredRecord, DerivedFact, DispatchClass, EvalBinding,
+    AtomTable, BindingSite, Constant, DeferredRecord, DispatchClass, EvalBinding,
     EvalBindingDeclaration, EvalBindingLocation, FactTables, FieldBase, FieldSite, Function,
     FunctionSlot, Handler, InitialRegister, Instr, LexicalBindingKind, LiteralStep, LocalRegister,
     MethodSite, ModuleImportBinding, ModuleImportName, ModuleImportNameKind, ModuleLinkPlan,
@@ -39,8 +39,7 @@ use module::{
 pub(super) use reader::BinaryReader;
 use reader::field_source_word;
 use record::{
-    LOAD_RECORDS_UNLOWERED, RecordRanges, StaticNames, append_to, enclosing_names_static, settle_static_name_scope,
-    write_deferred_entry, write_record,
+    RecordRanges, StaticNames, append_to, enclosing_names_static, write_deferred_entry, write_record,
 };
 pub(super) use writer::BinaryWriter;
 use writer::{AtomEncoding, CompactAtoms};
@@ -146,6 +145,7 @@ pub(super) fn encode_compact_program(program: &super::ResidualProgram) -> (Vec<u
 
 /// An entry program's cached form (`ResidualProgram::encode_trusted`): the lossless encoding
 /// under the program's own atom ids, which seed the VM's, followed by its checksum.
+#[cfg(any(test, feature = "test-support"))]
 pub(super) fn encode_trusted_program(program: &super::ResidualProgram) -> Vec<u8> {
     // Call sites stay as they are: frozen here, they cost every run that writes its program a
     // second parse (with tokens, a parser of its own that no other path runs: P1 int_loop, cold
@@ -177,6 +177,7 @@ pub(super) fn region_start(encoding: &[u8]) -> Result<usize, String> {
 
 /// `encode_trusted_program`'s bytes, decoded once their checksum holds; the caller proves the
 /// program valid, as this build's compiler output.
+#[cfg(any(test, feature = "test-support"))]
 pub(super) fn decode_trusted_program(
     bytes: super::KeptBytes,
 ) -> Result<super::ResidualProgram, String> {
@@ -333,9 +334,6 @@ fn kept_residual_text(encoded: &super::KeptBytes, text: &str) -> Result<super::S
 /// Where `write_function` writes a record's inferred name: after its parent and its name,
 /// one u32 each.
 const RECORD_INFERRED_NAME_AT: usize = 2 * size_of::<u32>();
-
-/// The size of the derived facts `write_function` ends a record with.
-const RECORD_DERIVED_FACTS_SIZE: usize = size_of::<u32>();
 
 const CONSTANT_FIELD_UNDEFINED: u8 = 0; // AUDIT(TOD-2540 #28) open work order (do it, then delete this comment; never delete it unfixed): Replace the CONSTANT_FIELD_* u8 constants with one binary_tags! enum and delete these hand constants.
 const CONSTANT_FIELD_NULL: u8 = 1;

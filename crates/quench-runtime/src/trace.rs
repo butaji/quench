@@ -77,62 +77,18 @@ macro_rules! setting {
 setting! {
     /// One diagnostic report, named in `QUENCH_TRACE`.
     "QUENCH_TRACE", Channel {
-        Memory = "memory",
-        MemoryPeak = "memory-peak",
-        Allocator = "allocator",
-        Gc = "gc",
-        GcTime = "gc-time",
-        /// At each full collection, the live values per container and how many have a narrow
-        /// form: what 4-byte storage could save (`Heap::trace_storage_census`).
-        StorageCensus = "storage-census",
-        Shapes = "shapes",
-        Rewrite = "rewrite",
         /// Every loaded program's finished bytecode, printed at exit; `bytecode=lanes` prints
         /// each function's lane view instead (`Vm::report_lane_plan`): which handler each record runs.
         Bytecode = "bytecode",
         JsJit = "js-jit",
-        /// BaseJIT region exits by instruction, most frequent first (printed at exit).
-        BjitLeave = "bjit-leave",
         WasmJit = "wasm-jit",
-        OsrReject = "osr-reject",
-        JitPeak = "jit-peak",
         JitDump = "jit-dump",
-        /// Keep a failed `compile`'s build directory (objects, linker command) and name it, so a
-        /// relocation or link defect can be inspected after the failure.
-        BuildDir = "build-dir",
         /// Per-loop residual counts of each compiled hot loop (`quench-bench --residuals`).
         Residuals = "residuals",
         PerfMap = "perf-map",
-        NameAtoms = "name-atoms",
-        FieldPrimitives = "field-primitives",
-        FunctionUse = "function-use",
-        AllPrograms = "all-programs",
-        Census = "census",
-        ProfileTrace = "profile-trace",
-        LazyFacts = "lazy-facts",
-        LazyBodies = "lazy-bodies",
-        Replay = "replay",
-        RssPhases = "rss-phases",
-        CodeResidency = "code-residency",
-        /// Compiled code's share of CPU time, sampled (`jit_coverage`).
-        JitCoverage = "jit-coverage",
-        /// Whether a startup snapshot was restored, and why not.
-        StartupSnapshot = "startup-snapshot",
-        /// No-JIT loop kernels: each loop's kernel or the reason it has none.
-        LoopKernel = "loop-kernel",
-        /// Every run of a lane body that ends anywhere but its completion: function and exit.
-        BodyLeave = "body-leave",
         /// The Jones census of each compiled region and body: residual computations whose every
         /// input is Static (`static_loops::static_rows`), which `tools/ir-gate.sh` holds shrink-only.
         Jones = "jones",
-        /// Each AOT image compile: how many functions got a lane body, and why each other did not.
-        AotLanes = "aot-lanes",
-        /// Each residual loop's element-access summary (`loop_access`), or none: its counter, and its accesses by array.
-        AotLoops = "aot-loops",
-        /// The residual check that restarted the run as the engine's (`fallback::quench_restart`): its function and pc.
-        AotRestart = "aot-restart",
-        /// Each residual function's Cranelift IR as the image defines it, under its symbol name.
-        AotIr = "aot-ir",
     }
 }
 
@@ -141,79 +97,20 @@ setting! {
     "QUENCH_DEV", Dev {
         /// The memory-first heap policy in place of the default.
         MemoryFirst = "memory-first",
-        /// `memory-mix=young+full+aging+external+pages+alloc+trim`: memory-first's named
-        /// components on top of the throughput policy (`heap::pacing::memory_mix_has`).
-        MemoryMix = "memory-mix",
-        /// Freed JIT code is filled with traps and never reused (`CodeMemory::drop`), so a run
-        /// that reaches freed code stops where it reached it.
-        PoisonFreedCode = "poison-freed-code",
-        /// Array backings never take the double element kind (`heap::array_elements::DOUBLE_LEN`),
-        /// which they otherwise take on their first Number that is no int32.
-        NoDoubleElements = "no-double-elements",
         /// A requested compile runs on the requesting thread and installs at once, as in tests:
         /// instruction counts then see the code a run installs.
         SyncCompile = "sync-compile",
-        /// Every tier controller reads the floor rows (`tier_policy::TierRows::Floor`), as the
-        /// tier oracle's tests do, so a failure they show reproduces in a process.
-        FloorRows = "floor-rows",
-        /// Every JavaScript JIT compile at `CompileLevel::Quick` (no mid-end optimization,
-        /// one-pass register allocation), to measure the level's cost and code quality.
-        QuickCompile = "quick-compile",
-        /// An ahead image installs its base body for every function, or with `aot-lanes=a-b` a lane
-        /// body only for the functions numbered `a` through `b`: a lane body's bisection.
-        AotLanes = "aot-lanes",
-        /// With `aot-bodies=a-b`, an ahead image installs a body (lane or base) only for the
-        /// functions numbered `a` through `b`; the others run in the interpreter.
-        AotBodies = "aot-bodies",
-        /// With `unit-bisect=a-b`, only the units numbered `a` through `b`, in the order the one
-        /// specializer clears them (`compiled::admission::specialize`), compile; the others are
-        /// declined and run where a declined unit runs. Bare `unit-bisect` numbers each cleared
-        /// unit on stderr. A miscompile's bisection under `sync-compile`.
-        UnitBisect = "unit-bisect",
-        /// An image lane body's leaves continue in its base body at the same PC (`AheadLeaves`);
-        /// off because the join's store layout gives the base body the previous activation's
-        /// values (`fbits9`), so leaves return their exit word and the lane runs the record.
-        AheadJoins = "ahead-joins",
-        /// An ahead image's lane bodies install on a VM whose runtime lane-body compiles are off
-        /// (AArch64). Off: with them raytrace runs 7524 ms against 7260, deltablue 4470 against
-        /// 4379, richards 6097 against 6089 (image bodies, 2026-11-22).
-        AheadBodies = "ahead-bodies",
-        /// Number loop regions build from BaseJIT stencils (`quench-bjit`) where every
-        /// instruction has a row, instead of Cranelift IR.
-        Bjit = "bjit",
         /// Selective Wasm hot-root tiering (`wasm-selective`).
         WasmSelective = "wasm-selective",
         /// A bounded root compilation of the residual Wasm function `wasm-root=N`.
         WasmRoot = "wasm-root",
-        /// The Cranelift opt level of that root (`wasm-root-opt-level=none|speed|speed_and_size`).
-        WasmRootOptLevel = "wasm-root-opt-level",
         /// Only the selected root compiles; hot callees stay interpreted.
         WasmRootOnly = "wasm-root-only",
         /// Tiering starts at the selected root and promotes hot fallback callees.
         WasmRootFirst = "wasm-root-first",
-        /// Functions of a direct eval's source compile on first call.
-        DirectEvalStubs = "direct-eval-stubs",
-        /// Old records keep reference counts, and minor collections free the records whose
-        /// count drops to zero (`heap::rc`).
-        RcGc = "rc-gc",
-        /// Under `rc-gc`, checks before each minor sweep that nothing live names a record it
-        /// frees, and reports what does (`Heap::rc_verify_frees`).
-        RcVerify = "rc-verify",
         /// JavaScript-visible clocks and `Math.random` are deterministic (`crate::clock`):
         /// instruction counts stop depending on host speed. Printed scores are then meaningless.
         VirtualClock = "virtual-clock",
-        /// Each lazily parsed body is checked both by the parse's verdict and by the semantic
-        /// analysis, and differences are printed (`lazy_bodies::verify_early`); `=stat` also
-        /// prints each body's verdict.
-        EarlyVerify = "early-verify",
-        /// Every loop-free function that never suspends runs its unlowered record for good
-        /// (`bytecode::tier0`), the differential that checks tier 0's semantics.
-        Tier0Always = "tier0-always",
-        /// No function runs unlowered: each lowers at its first read.
-        Tier0Off = "tier0-off",
-        /// Lazily parsed bodies are recognized without their trees (`ParseOptions::lazy_recognize`):
-        /// `=off` builds them, `=verify` builds them as well and prints where the verdicts differ.
-        Recognize = "recognize",
         /// `process.__irMark()` exists and calls `quench_ir_mark`, where callgrind splits its
         /// counts (`--dump-before=quench_ir_mark`): the per-primitive instruction budget
         /// (`quench-gate`'s `ir-budget` step) measures each primitive between two marks.
@@ -223,10 +120,6 @@ setting! {
         /// `=report` lists them all at exit instead, `=deopt+helper-call` stops at those kinds
         /// only (`crate::fallback`). Not an experiment: the development check that keeps them out.
         StrictFallback = "strict-fallback",
-        /// At exit, how often each fact cell was retired, with its ladder (`crate::fact_stats`).
-        FactStats = "fact-stats",
-        /// At exit, the bytes of each category with its role, truth or cache (`Vm::report_byte_census`).
-        ByteCensus = "byte-census",
     }
 }
 

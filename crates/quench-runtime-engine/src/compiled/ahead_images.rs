@@ -1,12 +1,10 @@
 //! The ahead-of-time image of a program as a loadable file. `AheadImages` holds the program's
 //! lowered `AotImage` (`aot_image::lower`), links it into the VM that loads it
-//! (`aot_image::live::install`), and reads and writes the file (`aot_image::file`). A recording
-//! bundles the images of one run into one file.
+//! (`aot_image::live::install`), and reads and writes the file (`aot_image::file`).
 use super::lane_unit::Origin;
 use super::*;
 use crate::aot_image::{
     self, AotImage,
-    file::Words,
     live::{self, LiveImage},
 };
 #[allow(unused_imports)]
@@ -95,45 +93,14 @@ fn closed_targets(
 /// The unit of `function`'s lane body under the closed world's call targets (`lane_unit::unit`, its
 /// default budget); `None` where a frame it inlines would leave by making the callee's activation.
 fn unit_of(program: &ResidualProgram, function: u32, facts: &AotFacts) -> Option<lane_unit::Unit> {
-    unit_or_refusal(program, function, facts).ok()
-}
-
-/// `unit_of`, or why there is none.
-fn unit_or_refusal(
-    program: &ResidualProgram,
-    function: u32,
-    facts: &AotFacts,
-) -> Result<lane_unit::Unit, &'static str> {
-    let body = program
-        .function_get(function as usize)
-        .ok_or("no such function")?;
-    let unit = lane_unit::unit(
+    let body = program.function_get(function as usize)?;
+    lane_unit::unit(
         program,
         function,
         body,
         &|caller, pc| closed_targets(program, facts, (caller, pc)),
         &|callee| program.function_get(callee as usize),
     )
-    .ok_or("no lane unit")?;
-    if quench_runtime::trace::Channel::AotLanes.on() {
-        let targets: Vec<_> = (0..body.code.len() as u32)
-            .filter_map(|pc| {
-                facts
-                    .function_facts(function)
-                    .call_target(pc)
-                    .map(|target| (pc, target))
-            })
-            .collect();
-        let frames: Vec<_> = unit
-            .frames
-            .iter()
-            .map(|frame| (frame.target.function, frame.call))
-            .collect();
-        eprintln!(
-            "aot-lanes: unit of function {function}: closed targets {targets:?}, inlined frames (function, call) {frames:?}"
-        );
-    }
-    Ok(unit)
 }
 
 #[path = "ahead_images/call_sites.rs"]
@@ -278,8 +245,6 @@ pub(crate) fn ahead_quick_ir(
     usize::try_from(bytecodes.saturating_mul(tiers.loops.ir_per_bytecode)).unwrap_or(usize::MAX)
 }
 
-use quench_runtime::vm::engine_types::recorded;
-
 #[quench_macros::ext(AheadImagesOps1)]
 impl AheadImages {
     /// How many functions the image has.
@@ -308,55 +273,6 @@ impl AheadImages {
     pub fn from_bytes(file: &[u8]) -> Result<Self, String> {
         Ok(Self::of(aot_image::file::from_bytes(file)?))
     }
-
-    /// Starts collecting the images of every program this thread stores (`finish_recording`).
-    #[cfg(feature = "jit")]
-    pub fn start_recording() {
-        *recorded() = Some(quench_runtime::vm::engine_types::Recording {
-            lower: |program| AheadImages::compile(program),
-            lower_wasm: |vm, id, program, bindings| {
-                AheadImages::compile_wasm(vm, id, program, bindings)
-            },
-            images: Vec::new(),
-        });
-    }
-
-    /// An execution-only build records no images (it carries no lowering).
-    #[cfg(not(feature = "jit"))]
-    pub fn start_recording() {}
-
-    /// What was recorded since `start_recording`, which stops.
-    pub fn finish_recording() -> Vec<AheadImages> {
-        recorded()
-            .take()
-            .map(|recording| recording.images)
-            .unwrap_or_default()
-            .into_iter()
-            .map(Self::of)
-            .collect()
-    }
-
-    /// A file of several programs' images: each as `to_bytes` wrote it, after its length.
-    pub fn bundle(all: &[AheadImages]) -> Vec<u8> {
-        let mut out = (all.len() as u32).to_le_bytes().to_vec();
-        for images in all {
-            let bytes = images.to_bytes();
-            out.extend((bytes.len() as u32).to_le_bytes());
-            out.extend(bytes);
-        }
-        out
-    }
-
-    /// The images `bundle` wrote.
-    pub fn unbundle(file: &[u8]) -> Result<Vec<AheadImages>, String> {
-        let mut words = Words(file);
-        (0..words.half()?)
-            .map(|_| {
-                let length = words.half()? as usize;
-                Self::from_bytes(words.bytes(length)?)
-            })
-            .collect()
-    }
 }
 
 /// Whether `direct`, a closure of function `callee`, is what a proven site's row was planned for: it
@@ -382,13 +298,6 @@ fn plain_cell(callee: &DirectCallee, registers: u16) -> bool {
     facts.registers == registers
         && facts.room == registers
         && u64::from(facts.entry) == quench_runtime::staged::call::ENTRY_ACTIVATES
-}
-
-/// The `QUENCH_TRACE=aot-lanes` diagnostic for a lane body the image has but this VM cannot publish.
-fn refuse_lane(function: u32, why: &str) {
-    if quench_runtime::trace::Channel::AotLanes.on() {
-        eprintln!("aot-lanes: install function {function}: image lane refused, {why}");
-    }
 }
 
 #[path = "ahead_images/lanes.rs"]

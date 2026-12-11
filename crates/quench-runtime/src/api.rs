@@ -429,12 +429,12 @@ impl<H: Host> Runtime<H> {
         }
     }
 
-    /// Finish profiling and execution reporting after deferred host work.
+    /// Finish execution reporting after deferred host work.
     pub fn finish_deferred_execution(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         program
             .validate_unless_proven()
             .map_err(JsError::validation)?;
-        self.vm.finish_deferred_execution(program);
+        self.vm.finish_deferred_execution();
         Ok(())
     }
 

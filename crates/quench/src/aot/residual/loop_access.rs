@@ -4,7 +4,7 @@
 //! accesses they cover need no per-access check. A call may grow any array, and a store whose key is no such form may grow
 //! its own, so either makes the loop have no summary.
 use super::kinds::{Context, Val};
-use super::loop_counter::{self, Bound, Counter, DOWN, UP};
+use super::loop_counter::{self, Counter, DOWN, UP};
 use super::loop_forms::{self, Body, Form, Forms};
 use quench_runtime::bytecode::{ControlFlowLayout, Function, Register, Traits, WideInstruction};
 use quench_runtime::staged::meaning;
@@ -44,52 +44,6 @@ pub(super) struct Guard {
     pub(super) high: i64,
 }
 
-impl Summary {
-    /// The summary as the `aot-loops` channel prints it: the counter, each access, and each guard.
-    fn trace(&self) -> String {
-        let counter = self.counter;
-        let bound = match counter.bound {
-            Bound::Register(register) => format!("r{register}"),
-            Bound::Constant(value) => value.to_string(),
-        };
-        let accesses: Vec<String> = self
-            .accesses
-            .iter()
-            .map(|access| {
-                let kind = if access.store { "store" } else { "load" };
-                format!(
-                    "{kind}@{} r{}[r{}{:+} stride {}]",
-                    access.pc, access.array, access.base, access.delta, access.stride
-                )
-            })
-            .collect();
-        let guards: Vec<String> = self
-            .guards()
-            .iter()
-            .map(|guard| {
-                format!(
-                    "r{}[r{} in {:+}..={:+}, stride {}]",
-                    guard.array, guard.base, guard.low, guard.high, guard.stride
-                )
-            })
-            .collect();
-        format!(
-            "counter r{}{:+} step {:+} to {bound}{:+}; accesses {}; guards {}",
-            counter.register,
-            counter.delta,
-            counter.step,
-            counter.adjust,
-            accesses.join(", "),
-            guards.join(", ")
-        )
-    }
-
-    /// The guards of the accesses: one per array and key base, over the deltas those accesses use.
-    pub(super) fn guards(&self) -> Vec<Guard> {
-        guards_of(&self.accesses)
-    }
-}
-
 /// The guards of `accesses`: one per array and key base, over the deltas those accesses use.
 pub(super) fn guards_of(accesses: &[Access]) -> Vec<Guard> {
     let mut guards: Vec<Guard> = Vec::new();
@@ -124,15 +78,6 @@ pub(super) fn summarize(
     let mut table: Table = vec![None; code.len()];
     for (head, latch) in loops(code) {
         table[head] = summary(cx, function, code, states, (head, latch));
-        if quench_runtime::trace::Channel::AotLoops.on() {
-            let summary = table[head]
-                .as_ref()
-                .map_or_else(|| "none".into(), Summary::trace);
-            eprintln!(
-                "QUENCH_TRACE aot-loops: function {} loop {head}..={latch}: {summary}",
-                cx.function
-            );
-        }
     }
     table
 }
@@ -213,7 +158,7 @@ fn calls((head, latch): (usize, usize), code: &[WideInstruction]) -> bool {
 
 /// Whether the span `head..=latch` is entered only at its head: no instruction outside it jumps into it past the head,
 /// no instruction in it jumps before the head, and no handler resumes in it or at the head.
-fn enters_at_head(
+pub(super) fn enters_at_head(
     function: &Function,
     code: &[WideInstruction],
     (head, latch): (usize, usize),

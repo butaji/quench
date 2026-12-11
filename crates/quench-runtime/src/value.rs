@@ -24,11 +24,6 @@ static NARROW_UPPER_WORD_TABLE: [u64; NARROW_LOOKUP_CODES] = NARROW_UPPER_WORDS;
 /// The narrow-value facts compiled code decodes an inline property slot with (`NarrowLayout`'s
 /// constants live in `staged::value_encoding`): the runtime's own table reads.
 impl NarrowLayout {
-    /// Only codes selected by the decoder belong in a native image.
-    pub(crate) fn decode_words() -> &'static [u64] {
-        &NARROW_UPPER_WORD_TABLE[..=Self::CODE_MASK as usize]
-    }
-
     /// The address of the upper words by code, which lives as long as the process.
     #[inline(always)]
     pub fn upper_words() -> *const u64 {
@@ -124,25 +119,6 @@ pub(crate) enum HeapReference {
     CollectionRecord(u32),
     /// A Wasm GC struct or array (`Heap::alloc_wasm_gc`), whose head holds its payload.
     WasmGcRecord(u32),
-}
-
-#[cfg(feature = "profile-aggregate")]
-#[derive(Clone, Copy)]
-#[repr(usize)]
-pub(crate) enum ProfileKind {
-    Undefined,
-    Null,
-    Boolean,
-    Integer,
-    Double,
-    Heap,
-}
-
-#[cfg(feature = "profile-aggregate")]
-impl ProfileKind {
-    pub(crate) const COUNT: usize = Self::Heap as usize + 1;
-    pub(crate) const NAMES: [&'static str; Self::COUNT] =
-        ["undefined", "null", "boolean", "integer", "double", "heap"];
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -387,22 +363,6 @@ impl Value {
             <= ((LAST_TAG - FIRST_TAG) >> TAG_SHIFT) as u32
     }
 
-    #[cfg(feature = "profile-aggregate")]
-    pub(crate) fn profile_kind(self) -> ProfileKind {
-        if self.is_undefined() {
-            ProfileKind::Undefined
-        } else if self.is_null() {
-            ProfileKind::Null
-        } else if self.as_bool().is_some() {
-            ProfileKind::Boolean
-        } else if self.as_int().is_some() {
-            ProfileKind::Integer
-        } else if self.as_number().is_some() {
-            ProfileKind::Double
-        } else {
-            ProfileKind::Heap
-        }
-    }
 }
 
 impl fmt::Debug for Value {

@@ -1,15 +1,13 @@
-//! The Typed-Jones gate: the one decision whether `quench compile` writes an executable. A
-//! program is pure when its build-time evaluation is the whole program (a replay image), or when
-//! its residual lowers every opcode without a hand lowering (a residual image). Every other
-//! program is refused, and the reason names what the compiler could not lower.
-use super::{residual, strict, DependencyGraph, GraphRequirement};
+//! The Typed-Jones gate: the one decision whether `quench compile` writes an executable. A program
+//! is pure when its residual lowers every instruction by a staged row or a static fold (a residual
+//! image). Every other program is refused, and the reason names what the compiler could not lower.
+use super::{DependencyGraph, GraphRequirement, residual};
 use quench_runtime::NativeTarget;
-use serde_json::{json, Value};
-use std::{any::Any, panic::AssertUnwindSafe, path::Path};
+use serde_json::{Value, json};
+use std::{any::Any, path::Path};
 
 /// The gate's decision: the image it accepts, or why it refuses the program.
 pub(super) enum Verdict {
-    Replay,
     Residual,
     Refused(String),
 }
@@ -27,24 +25,17 @@ pub(super) fn decide(
     if let Some(reason) = refused_before_running(graph, target) {
         return Ok(Verdict::Refused(reason));
     }
-    // The residual object is pure in the program: it is built on a thread of its own while the build-time evaluation
-    // runs, for the verdict that sends a program to the residual (no run waits on standard input alone), and built
-    // again for the one verdict that differs. A replay image leaves the thread to the process's exit.
+    // The residual object is pure in the program: it is built on a thread of its own, joined here.
     let speculated = (graph.files.len() == 1)
         .then(|| speculate(entry, target))
         .transpose()?;
-    let stdin_alone = match strict::compile(entry, staged, work, target, report)? {
-        strict::Outcome::Image => return Ok(replay(report)),
-        strict::Outcome::Waits(alone) => alone,
-        strict::Outcome::Dynamic => false,
-    };
     let Some(speculated) = speculated else {
         return Ok(Verdict::Refused(format!(
             "{} source files: a residual image compiles one entry file",
             graph.files.len()
         )));
     };
-    residual_verdict(built(entry, target, speculated, stdin_alone), staged, work, report)
+    residual_verdict(speculated.join(), staged, work, report)
 }
 
 /// Why `decide` refuses before anything runs: a program with an unresolved requirement never executes, and a pure
@@ -54,34 +45,14 @@ fn refused_before_running(graph: &DependencyGraph, target: &NativeTarget) -> Opt
         return Some(unresolved(requirement));
     }
     (!target.on_host_triple()).then(|| {
-        format!("target {}: a pure image links the support object of this compiler's own triple", target.triple)
+        format!(
+            "target {}: a pure image links the support object of this compiler's own triple",
+            target.triple
+        )
     })
 }
 
-/// The verdict of a replay image, which `report` records.
-fn replay(report: &mut Value) -> Verdict {
-    report["execution_mode"] = json!("replay");
-    report["support_variant"] = json!("strict");
-    Verdict::Replay
-}
-
-/// The residual object `decide` links: the `speculated` one, unless every run waited on standard input alone.
-fn built(
-    entry: &Path,
-    target: &NativeTarget,
-    speculated: std::thread::JoinHandle<residual::Built>,
-    stdin_alone: bool,
-) -> std::thread::Result<residual::Built> {
-    match stdin_alone {
-        false => speculated.join(),
-        true => {
-            std::panic::catch_unwind(AssertUnwindSafe(|| residual::program_object(entry, target, true)))
-        }
-    }
-}
-
-/// Builds the residual object of `entry` for a run that waits on no standard input alone, on a thread with the
-/// compile's stack (`decide`).
+/// Builds the residual object of `entry` on a thread with the compile's stack (`decide`).
 fn speculate(
     entry: &Path,
     target: &NativeTarget,
@@ -117,16 +88,9 @@ fn residual_verdict(
             text(&report["residual"]["reason"])
         )));
     }
-    match hand_lowerings(&report["residual"]["instructions"]["hand"]) {
-        Some(hand) => Ok(Verdict::Refused(format!(
-            "residual lowers opcodes by hand: {hand}"
-        ))),
-        None => {
-            report["execution_mode"] = json!("residual");
-            report["support_variant"] = json!("residual");
-            Ok(Verdict::Residual)
-        }
-    }
+    report["execution_mode"] = json!("residual");
+    report["support_variant"] = json!("residual");
+    Ok(Verdict::Residual)
 }
 
 /// The message a panic carried, or a placeholder when it carried none as text.
@@ -143,18 +107,6 @@ fn unresolved(requirement: &GraphRequirement) -> String {
     format!(
         "unresolved requirement: {}",
         text(&requirement.report()["kind"])
-    )
-}
-
-/// The hand-lowered opcodes with their counts, `op:n, ...`, or `None` when there are none.
-fn hand_lowerings(hand: &Value) -> Option<String> {
-    let counts = hand.as_object().filter(|counts| !counts.is_empty())?;
-    Some(
-        counts
-            .iter()
-            .map(|(op, count)| format!("{op}:{}", count.as_u64().unwrap_or_default()))
-            .collect::<Vec<_>>()
-            .join(", "),
     )
 }
 

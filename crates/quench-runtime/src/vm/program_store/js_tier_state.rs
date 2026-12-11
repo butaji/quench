@@ -40,15 +40,6 @@ impl ProgramStore {
         self.js_jit_lane_methods_enabled
     }
 
-    /// Takes the next warming-entry tick (`body_tier_in_lane`): one per entry a warming body
-    /// counts, which a function entered rarely but for long reads to specialize early.
-    #[inline]
-    pub(in crate::vm) fn warming_tick(&self) -> u32 {
-        let tick = self.warming_ticks.get().wrapping_add(1);
-        self.warming_ticks.set(tick);
-        tick
-    }
-
     #[inline]
     pub fn tiers(&self) -> &'static Tiers {
         self.tiers
@@ -118,6 +109,7 @@ impl ProgramStore {
     }
 
     #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(in crate::vm) fn jit_mapped_bytes(&self) -> usize {
         self.jit_code_cache.mapped_bytes + self.jit_code_cache.baseline_mapped_bytes
     }

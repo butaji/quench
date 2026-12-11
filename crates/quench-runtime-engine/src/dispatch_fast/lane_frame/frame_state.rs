@@ -42,7 +42,6 @@ macro_rules! vacant_frame {
             window: None,
             plan: None,
             local_object: None,
-            elements: None,
             geometry: None,
             stores: None,
             stored: None,
@@ -76,14 +75,8 @@ impl<const ACC: u8> LaneFrame<ACC> {
         registers: Registers,
         view: Carried,
     ) -> Self {
-        let globals = WasmGlobals {
-            context: cx.cast(),
-            load: crate::dispatch_fast::wasm_instance::wasm_global_load,
-            store: crate::dispatch_fast::wasm_instance::wasm_global_store,
-            instance_slot: crate::dispatch_fast::wasm_instance::wasm_instance_slot,
-        };
         Self {
-            globals: Some(globals),
+            globals: Some(WasmGlobals { context: cx }),
             ..Self::new(registers, view)
         }
     }
@@ -91,22 +84,8 @@ impl<const ACC: u8> LaneFrame<ACC> {
     /// A frame whose allocation and deletion rows make their values in the lane context `cx`.
     #[inline(always)]
     pub(super) fn hosted(registers: Registers, view: Carried, cx: *mut LaneContext) -> Self {
-        let host = LaneHost {
-            cx: cx.cast(),
-            allocate: allocation_in_lane,
-            delete: delete_value_in_lane,
-            read_name: name_value_in_lane,
-            type_of: type_of_in_lane,
-            typeof_name: typeof_string_in_lane,
-            set_name: set_function_name_in_lane,
-            kept_values: kept_values,
-            name: None,
-            object_like: object_like_in_lane,
-            awaits: AwaitSource::of(),
-            constant_fields: constant_fields_value,
-        };
         Self {
-            host: Some(host),
+            host: Some(LaneHost { cx, name: None }),
             ..Self::new(registers, view)
         }
     }

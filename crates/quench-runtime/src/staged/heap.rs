@@ -238,16 +238,6 @@ fn field_store_miss_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
     }
 }
 
-/// `helper_step_of` for any operation.
-#[inline(always)]
-fn helper_step<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    helper_step_of::<{ op_kind::ANY }, S, F>(stage, frame, operation)
-}
-
 /// A dense element write over a frame's view proof.
 #[inline(always)]
 fn index_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
@@ -275,14 +265,4 @@ fn index_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             }
         }
     }
-}
-
-/// `index_step_of` for any operation.
-#[inline(always)]
-fn index_step<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    index_step_of::<{ op_kind::ANY }, S, F>(stage, frame, operation)
 }

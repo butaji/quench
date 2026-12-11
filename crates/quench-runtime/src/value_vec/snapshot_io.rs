@@ -37,7 +37,6 @@ impl ValueArena {
             free_dictionaries: _,
             next_dictionary: _,
             nursery: _,
-            narrowed_words: _,
             settled_values: _,
             widened_shapes: _,
             reservations: _,

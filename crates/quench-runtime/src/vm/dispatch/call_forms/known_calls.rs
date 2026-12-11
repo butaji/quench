@@ -19,7 +19,6 @@ impl Vm {
         {
             return self.call_known_wasm_frame(p, f, i, pc);
         }
-        self.profile.call_source(CallSource::Known);
         if let Some(value) = self.known_jit_call(p, f, i) {
             self.write(f, i.result_register(), value);
             return Ok(StepResult::Continue);
@@ -42,7 +41,6 @@ impl Vm {
         let parent = self
             .owner_capture_env(VarOwner::Frame(f), 0)
             .unwrap_or(self.frames[f].env);
-        self.profile.call_target(1, usize::from(window.count));
         self.frames[f].pc = pc;
         self.frames[f].pc_is_resume = true;
         let proper_tail = self.known_call_is_proper_tail(p, f, i, pc);
@@ -80,7 +78,7 @@ impl Vm {
         }
         let value =
             self.call_user_maybe_async(p, function, parent, Value::UNDEFINED, args, CallContext::Internal)?;
-        Ok(self.call_completion(f, i, value, TerminalCall::Function))
+        Ok(self.call_completion(f, i, value))
     }
 
     /// The proper tail call of a known function: the callee's frame replaces the caller's (`prepare_user_tail`).
@@ -101,7 +99,6 @@ impl Vm {
             args,
             CallContext::Internal,
         )?;
-        self.profile.terminal_call(TerminalCall::Function);
         Ok(StepResult::TailCall)
     }
 
@@ -129,7 +126,6 @@ impl Vm {
             i.returns_from_frame(),
             unsafe { &*call_arguments },
         )?;
-        self.profile.call_target(1, usize::from(window.count));
         Some(value)
     }
 

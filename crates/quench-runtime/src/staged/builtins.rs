@@ -316,13 +316,6 @@ pub fn is_integral<S: NumericStage>(stage: &mut S, domain: Domain, number: S::Wo
     }
 }
 
-/// The interpreter's `Number.isInteger` of `value` (`call_native::step_number_native_of`): false for any value
-/// that is no Number.
-#[inline(always)]
-pub(crate) fn concrete_is_integral(value: Value) -> bool {
-    concrete_number_predicate(super::call_native::NumberNative::IsInteger, value)
-}
-
 /// The interpreter's `Number.isInteger`, `isSafeInteger`, `isNaN` or `isFinite` of `value`
 /// (`call_native::step_number_native_of`): false for any value that is no Number.
 #[inline(always)]

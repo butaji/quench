@@ -157,7 +157,9 @@ impl Emitter<'_, '_> {
             },
             _ => (self.int32_register(state, window.base)?, ir::types::I32),
         };
-        self.restart_unless_ascii(word, lane);
+        if !ascii_unit_kind(&kind) {
+            self.restart_unless_ascii(word, lane);
+        }
         let unit = match lane == ir::types::I64 {
             true => code::count(self.b, word),
             false => word,
@@ -219,4 +221,10 @@ impl Emitter<'_, '_> {
         let (bytes, length) = closed::suffix(self.b, (bytes, length), start.min);
         Ok(Held::Bytes(bytes, length))
     }
+}
+
+/// Whether `kind` is an int32 whose range proves it an ASCII unit, a fact `String.fromCharCode` needs no check of.
+pub(super) fn ascii_unit_kind(kind: &Val) -> bool {
+    kind.rank() == Some(super::kinds::RANK_INT32)
+        && kind.range().is_some_and(|range| range.min >= 0 && range.max <= i64::from(ASCII_MAX))
 }

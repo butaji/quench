@@ -7,50 +7,11 @@ use crate::ext_traits::*;
 mod call_plan;
 use call_plan::{admits_call, cached_target, direct_plan, frame_plan, getter_entry, proved_form};
 
-/// What the staged `await` conversion (`staged::await_source`) asks the lane context, erased of
-/// its host so the frame names no `H`: whether a value is an object, and PromiseResolve where it
-/// observes nothing (`Vm::intrinsic_promise_resolve`).
-#[derive(Clone, Copy)]
-pub(crate) struct AwaitSource {
-    object_like: fn(*mut (), Value) -> bool,
-    resolve: fn(*mut (), Value) -> Option<Value>,
-}
-
-impl AwaitSource {
-    /// The conversion of a lane context of host `H`.
-    #[inline(always)]
-    pub(crate) fn of() -> Self {
-        Self {
-            object_like: |context, value| {
-                unsafe { vm(context.cast::<LaneContext>()) }.is_object_like(value)
-            },
-            resolve: |context, value| {
-                let cx = context.cast::<LaneContext>();
-                let vm = unsafe { vm(cx) };
-                // SAFETY: the context's program outlives the lane run.
-                vm.intrinsic_promise_resolve(unsafe { &*(*cx).code }, value)
-            },
-        }
-    }
-}
-
-/// The activation entries of the running lane context, erased of its host so the frame names no `H`
-/// (`PrologueFrame`): the tier prologue and the body entry the prologue records run
-/// (`tier_prologue_resumed`, `body_calls::enter_published_body`), each answering where the lane resumes. `ip` is the
-/// body entry's record.
+/// The activation entries of the running lane context (`PrologueFrame`): `ip` is the body entry's record.
 #[derive(Clone, Copy)]
 pub(crate) struct EntryHost {
-    pub(crate) cx: *mut (),
+    pub(crate) cx: *mut LaneContext,
     pub(crate) ip: super::super::Ip,
-    pub(crate) tier: unsafe fn(*mut (), Registers, Carried, u32, usize) -> super::super::Resumed,
-    pub(crate) body: unsafe fn(
-        *mut (),
-        super::super::Ip,
-        Registers,
-        Carried,
-        u32,
-        bool,
-    ) -> super::super::Resumed,
 }
 
 impl<const ACC: u8> quench_runtime::staged::PrologueFrame<Concrete> for LaneFrame<ACC> {
@@ -63,16 +24,13 @@ impl<const ACC: u8> quench_runtime::staged::PrologueFrame<Concrete> for LaneFram
         parameters: u16,
     ) -> Option<LaneControl> {
         let entry = self.entry?;
-        // SAFETY: the row runs in the lane context `entry` names, whose views outlive the run.
-        let resumed = unsafe {
-            (entry.tier)(
-                entry.cx,
-                self.registers,
-                self.view,
-                function,
-                usize::from(parameters),
-            )
-        };
+        let resumed = tier_prologue_resumed(
+            entry.cx,
+            self.registers,
+            self.view,
+            function,
+            usize::from(parameters),
+        );
         Some(LaneControl::Resumed(resumed))
     }
 
@@ -85,17 +43,14 @@ impl<const ACC: u8> quench_runtime::staged::PrologueFrame<Concrete> for LaneFram
         binds_this: bool,
     ) -> Option<LaneControl> {
         let entry = self.entry?;
-        // SAFETY: as `tier_prologue`; `entry.ip` is the prologue record the row runs at.
-        let resumed = unsafe {
-            (entry.body)(
-                entry.cx,
-                entry.ip,
-                self.registers,
-                self.view,
-                function,
-                binds_this,
-            )
-        };
+        let resumed = body_calls::enter_published_body(
+            entry.cx,
+            entry.ip,
+            self.registers,
+            self.view,
+            function,
+            binds_this,
+        );
         Some(LaneControl::Resumed(resumed))
     }
 }
@@ -127,14 +82,16 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
             return Some(false);
         }
         let host = self.host?;
-        Some((host.awaits.object_like)(host.cx, Value::from_bits(value)))
+        Some(unsafe { vm(host.cx) }.is_object_like(Value::from_bits(value)))
     }
 
     /// PromiseResolve(%Promise%, `value`) where it observes nothing; `None` leaves a resolution
     /// that could run guest code, or throw into the frame's handlers, to the general path.
     fn promise_resolve(&mut self, _stage: &mut Concrete, value: u64) -> Option<u64> {
         let host = self.host?;
-        (host.awaits.resolve)(host.cx, Value::from_bits(value)).map(Value::to_bits)
+        let vm = unsafe { vm(host.cx) };
+        vm.intrinsic_promise_resolve(unsafe { &*(*host.cx).code }, Value::from_bits(value))
+            .map(Value::to_bits)
     }
 
     /// Whether the activation that suspends in place is async; `None` on a frame that suspends nothing.
@@ -314,7 +271,7 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
         // SAFETY: the running lane's context; the entry `call_entry` admitted.
         if !call.form.frame {
             unsafe {
-                note_lane_this(vm(call.context.cast()), Value::from_bits(this), || {
+                note_lane_this(vm(call.context), Value::from_bits(this), || {
                     (*(*call.target.get()).view).this_rows
                 })
             };

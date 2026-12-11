@@ -86,8 +86,7 @@ pub(super) fn audit(
 }
 
 /// Refuse an execution-only image that still names the compiler or the interpreter. The
-/// mechanism's first line names its retention root; `QUENCH_AUDIT_WARN` publishes the image
-/// anyway, so its footprint can be measured while the roots are being cut.
+/// mechanism's first line names its retention root.
 fn audit_retained_execution(symbols: &str, support: NativeImageSupport) -> Result<(), String> {
     if support.allows_dynamic_source() {
         return Ok(());
@@ -103,13 +102,9 @@ fn audit_retained_execution(symbols: &str, support: NativeImageSupport) -> Resul
         .map(|(mechanism, line)| format!("{mechanism}: {line}"))
         .collect::<Vec<_>>()
         .join("\n");
-    if !crate::vm::switches::audit_warn() {
-        return Err(format!(
-            "native image retained compilation or interpretation support:\n{examples}"
-        ));
-    }
-    eprintln!("warning: native image retained compilation or interpretation support:\n{examples}");
-    Ok(())
+    Err(format!(
+        "native image retained compilation or interpretation support:\n{examples}"
+    ))
 }
 
 /// The exported semantic operations must be exactly the object's imports.

@@ -13,9 +13,7 @@ impl Vm {
         handler: Value,
         proto: Value,
     ) -> Result<bool, JsError> {
-        if handler.is_null() {
-            return Err(self.type_error(p, "cannot access a revoked proxy".into()));
-        }
+        self.require_live_proxy(p, handler)?;
         let proxy = self.heap.root(proxy);
         let underlying = self.heap.root(underlying);
         let handler = self.heap.root(handler);

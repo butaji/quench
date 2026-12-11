@@ -73,7 +73,6 @@ impl Vm {
             return Some(result);
         }
         let this = self.read(f, i.register_c());
-        self.profile.call_target(1, arguments.len());
         self.push_user_call(
             p, f, pc, target, callee, this, arguments, i.result_register(), array_arguments.is_some(),
         )

@@ -36,25 +36,6 @@ pub(crate) fn require_iterator_result<S: Stage, F: Frame<S>>(
     }
 }
 
-/// `destination` defined with register `source`'s word where it is a direct string, which is
-/// its own property key; any other value leaves at `miss`, where an integer, a symbol or an
-/// object takes the full conversion.
-#[inline(always)]
-pub(crate) fn to_property_key<S: Stage, F: Frame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    destination: Register,
-    source: Register,
-    miss: S::Miss,
-) -> Step<S::Word, F::Control> {
-    let word = frame.tagged(stage, source);
-    let string = value::is_direct_string(stage, word);
-    match stage.guard(string, miss) {
-        Some(()) => Step::Value(frame.move_register(stage, destination, source)),
-        None => Step::Unresolved,
-    }
-}
-
 /// The elements of a for-in state (`Vm::for_in_state`), a private array the loop steps: the object
 /// whose keys were listed, the snapshot array of those keys and the cursor, the int index of the
 /// key the next step reads; last, the array of each snapshot key's slot in the listed shape (an

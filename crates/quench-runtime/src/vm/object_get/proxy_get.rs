@@ -73,9 +73,7 @@ impl Vm {
         key: Value,
         property: Option<PropertyKey>,
     ) -> Result<Value, JsError> {
-        if handler.is_null() {
-            return Err(self.type_error(p, "cannot access a revoked proxy".into()));
-        }
+        self.require_live_proxy(p, handler)?;
         self.with_call_roots([target, handler, receiver, key], |vm| {
             let trap = vm.proxy_trap(p, handler, vm.atom.runtime.get)?;
             if trap.is_null() || trap.is_undefined() {

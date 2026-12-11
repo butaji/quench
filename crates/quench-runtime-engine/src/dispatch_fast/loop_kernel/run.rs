@@ -48,12 +48,6 @@ impl LoopKernel {
             if state.chunk != DECLINE_COUNTED {
                 self.declines.set(self.declines.get() + 1);
             }
-            if quench_runtime::trace::Channel::LoopKernel.on() {
-                eprintln!(
-                    "loop-kernel: entry declined ({} declines)",
-                    self.declines.get()
-                );
-            }
             return false;
         };
         // SAFETY: the kernel's scratch, used by one run at a time.
@@ -82,11 +76,6 @@ impl LoopKernel {
             if !self.chunk(state, scratch, done, len) {
                 // A chunk met a value the kernel does not compute: the loop's own records
                 // run from its first iteration, now and at every later entry.
-                if quench_runtime::trace::Channel::LoopKernel.on() {
-                    eprintln!(
-                        "loop-kernel: a chunk met a value the kernel does not compute; standing down"
-                    );
-                }
                 self.stand_down(ip);
                 break;
             }
@@ -145,16 +134,16 @@ impl LoopKernel {
         let mut numbers = true;
         for (id, node) in self.shape.nodes.iter().enumerate() {
             match node.op {
-                NodeOp::Load((base, index)) => {
+                NodeOp::Load { base, index } => {
                     numbers &=
                         self.load(state, &mut scratch[id * CHUNK..][..len], base, index, done);
                 }
-                NodeOp::Iota(_) if node.dead || self.recurrence.unread_column(id) => {}
-                NodeOp::Iota(index) => scratch[id * CHUNK..][..len]
+                NodeOp::Iota { .. } if node.dead || self.recurrence.unread_column(id) => {}
+                NodeOp::Iota { index } => scratch[id * CHUNK..][..len]
                     .iter_mut()
                     .enumerate()
                     .for_each(|(k, o)| *o = self.index(state, index, done + k as u64) as f64),
-                NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_) => {}
+                NodeOp::Number(_) => {}
             }
         }
         self.operators(state, scratch, len);

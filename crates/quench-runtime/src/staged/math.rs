@@ -7,6 +7,7 @@ use crate::float_layout::{BINARY16, BINARY64, power_of_two};
 use crate::vm::operations::{NumberArithmetic, NumberRelation};
 
 /// The mask that clears a float's sign bit (`abs`).
+#[cfg(stencil_build)]
 const ABS_SIGN_CLEAR_MASK: u64 = !(1 << 63);
 // The fdlibm and libm bodies of `atan`, `atan2` and `cbrt`; the stencil build has no libm.
 #[cfg(not(stencil_build))]

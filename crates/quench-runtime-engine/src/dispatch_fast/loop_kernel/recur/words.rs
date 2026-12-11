@@ -3,6 +3,8 @@
 use super::*;
 use quench_runtime::bitset::BitSet;
 
+use quench_runtime::staged::BinaryClass;
+
 /// The most nodes a fold's word DAG computes (`Words`).
 const MAX_WORDS: usize = 16;
 
@@ -54,11 +56,13 @@ fn member_set(shape: &Shape, side: &[u16], root: u16) -> Option<BitSet> {
             continue;
         }
         match shape.nodes[usize::from(m)].op {
-            NodeOp::Iota(_) => {}
-            NodeOp::Bits(_)
-            | NodeOp::Cmp(_)
-            | NodeOp::Arith(
-                NumberArithmetic::Add | NumberArithmetic::Subtract | NumberArithmetic::Multiply,
+            NodeOp::Iota { .. } => {}
+            NodeOp::Number(
+                BinaryClass::Bitwise(_)
+                | BinaryClass::Relation(_)
+                | BinaryClass::Arithmetic(
+                    NumberArithmetic::Add | NumberArithmetic::Subtract | NumberArithmetic::Multiply,
+                ),
             ) => {
                 let node = shape.nodes[usize::from(m)];
                 for arg in [node.a, node.b] {
@@ -136,15 +140,16 @@ fn word_nodes(shape: &Shape, set: &BitSet) -> Vec<WordNode> {
             Arg::Scalar(slot) => Source::Scalar(slot),
             Arg::Phi(_) | Arg::Affine(_) => unreachable!("a word node reads columns and scalars"),
         };
-        let op = node.op;
-        let (a, b) = match op {
-            NodeOp::Iota(_) => (Source::Scalar(0), Source::Scalar(0)),
-            NodeOp::Bits(_) | NodeOp::Cmp(_) | NodeOp::Arith(_) => (source(node.a), source(node.b)),
-            NodeOp::Load(_) => unreachable!("not a word node"),
+        if matches!(node.op, NodeOp::Load { .. }) {
+            unreachable!("not a word node");
+        }
+        let (a, b) = match node.op {
+            NodeOp::Iota { .. } => (Source::Scalar(0), Source::Scalar(0)),
+            _ => (source(node.a), source(node.b)),
         };
         nodes.push(WordNode {
             id: id as u16,
-            op,
+            op: node.op,
             a,
             b,
             args: (node.a, node.b),
@@ -175,16 +180,16 @@ impl Words {
     /// The root's affine slot, where the root is an iota.
     fn root_iota(&self) -> Option<u8> {
         match self.nodes.last()?.op {
-            NodeOp::Iota(slot) => Some(slot),
+            NodeOp::Iota { index } => Some(index),
             _ => None,
         }
     }
 
     /// Whether the root's word is a zero-fill shift's (its Number is the unsigned word).
     fn root_unsigned(&self) -> bool {
-        self.nodes
-            .last()
-            .is_some_and(|word| word.op == NodeOp::Bits(NumberBitwise::ShiftRightUnsigned))
+        self.nodes.last().is_some_and(|word| {
+            word.op == NodeOp::Number(BinaryClass::Bitwise(NumberBitwise::ShiftRightUnsigned))
+        })
     }
 
     /// The words of every node over the chunk into `store`; `false` where the chunk's ranges do not
@@ -243,12 +248,12 @@ impl Words {
         for (at, word) in self.nodes.iter().enumerate() {
             let (earlier, rest) = store.split_at_mut(at * CHUNK);
             let target = &mut rest[..len];
-            if let NodeOp::Iota(slot) = word.op {
+            if let NodeOp::Iota { index: slot } = word.op {
                 ranges[at] = iota_column(iotas, slot, len, target);
                 continue;
             }
             // A relational or arithmetic node reads exact int32s; a bitwise node their ToInt32.
-            let exact = !matches!(word.op, NodeOp::Bits(_));
+            let exact = !matches!(word.op, NodeOp::Number(BinaryClass::Bitwise(_)));
             let (left, right) = converted.split_at_mut(CHUNK);
             let earlier: &[i32] = earlier;
             let a = lane(word.a, exact, scalars, scratch, earlier, &ranges, len, left);
@@ -272,7 +277,7 @@ impl Words {
     fn materialize(&self, scalars: &[f64], scratch: &mut [f64], len: usize, iotas: Iotas) {
         for word in &self.nodes {
             let n = usize::from(word.id);
-            if let NodeOp::Iota(slot) = word.op {
+            if let NodeOp::Iota { index: slot } = word.op {
                 let (first, step) = (
                     iotas.firsts[usize::from(slot)],
                     iotas.steps[usize::from(slot)],
@@ -282,7 +287,6 @@ impl Words {
                 }
                 continue;
             }
-            let op = word.op;
             for k in 0..len {
                 let value = |arg: Arg| match arg {
                     Arg::Col(m) => scratch[usize::from(m) * CHUNK + k],
@@ -291,7 +295,7 @@ impl Words {
                         unreachable!("a word node reads columns and scalars")
                     }
                 };
-                let result = apply(op, value(word.args.0), value(word.args.1));
+                let result = apply(word.op, value(word.args.0), value(word.args.1));
                 scratch[n * CHUNK + k] = result;
             }
         }
@@ -303,10 +307,16 @@ impl Words {
 /// that might be -0).
 fn word_range(op: NodeOp, a: Range, b: Range) -> Option<Range> {
     Some(match op {
-        NodeOp::Load(_) | NodeOp::Iota(_) => unreachable!("not a word operator"),
-        NodeOp::Cmp(_) => (0, 1),
-        NodeOp::Bits(op) => bitwise_range(op, a, b),
-        NodeOp::Arith(op) => arith_range(op, a, b)?,
+        NodeOp::Number(BinaryClass::Relation(_)) => (0, 1),
+        NodeOp::Number(BinaryClass::Bitwise(op)) => bitwise_range(op, a, b),
+        NodeOp::Number(BinaryClass::Arithmetic(op)) => arith_range(op, a, b)?,
+        NodeOp::Iota { .. }
+        | NodeOp::Load { .. }
+        | NodeOp::Number(
+            BinaryClass::Remainder | BinaryClass::ExactArithmetic(_) | BinaryClass::Other,
+        ) => {
+            unreachable!("not a word operator")
+        }
     })
 }
 

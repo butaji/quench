@@ -9,8 +9,8 @@
 # usage: tools/image-link-order.sh [BINARY]   (default: target/experiment/quench)
 #
 # Corpus: tools/image-layout-corpus, each program compiled as `quench compile` compiles it (a
-# program that waits for input resumes its saved wait; one that reads another dynamic input
-# falls back to full support) with its symbols kept, run once with a line of input. The scored engine suites are never run. Requires
+# program that reads a dynamic input falls back to full support) with its symbols kept, run once
+# with a line of input. The scored engine suites are never run. Requires
 # valgrind; takes about a minute. Rebuild afterwards (the order is a link input).
 set -euo pipefail
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

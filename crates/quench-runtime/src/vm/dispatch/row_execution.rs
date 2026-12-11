@@ -210,10 +210,6 @@ impl Vm {
             if let Some(kept) = kept {
                 self.write(f, local, kept);
             }
-            self.profile.virtual_opcode(
-                self.frames[f].program.raw(),
-                crate::staged::STORE_LOCAL_PLAIN_ROW as usize,
-            );
         }
         run
     }

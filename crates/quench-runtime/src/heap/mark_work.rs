@@ -12,9 +12,7 @@ impl Heap {
         full: bool,
     ) -> Vec<(Value, Value)> {
         let full = self.start_collection(full);
-        // `QUENCH_TRACE=gc` reports the mark, sweep, and record-sweep times.
-        let trace_started = crate::trace::Channel::Gc.on().then(std::time::Instant::now);
-        let mut cycle = self.open_collection(full, trace_started);
+        let mut cycle = self.open_collection(full);
         self.seed_roots(&mut cycle, roots);
         if !full {
             self.carry_remembered(&mut cycle);
@@ -32,7 +30,6 @@ impl Heap {
         );
         #[cfg(debug_assertions)]
         self.verify_marks(&cycle, &mut object_roots, closure_reads, environment_reads);
-        self.rc_verify_marks(&mut cycle, &mut object_roots, &mut environments);
         let finalization_jobs = self.finish_marking(&mut cycle, environments);
         let swept = self.sweep_marked(&mut cycle);
         self.finish_sweep(&cycle, swept, closure_reads.is_some());
@@ -40,7 +37,6 @@ impl Heap {
     }
 
     #[cfg(debug_assertions)]
-
     #[inline]
     pub(super) fn snapshot_record_marks(&self) -> Vec<Vec<u64>> {
         self.record_families()
@@ -141,16 +137,7 @@ impl Heap {
                 self.trace_environment_edges(ctx.environments, ctx.work);
                 continue;
             };
-            #[cfg(feature = "profile-aggregate")]
-            {
-                self.gc_profile.work_items += 1;
-            }
             self.mark_value(value, ctx);
-            #[cfg(feature = "profile-aggregate")]
-            {
-                self.gc_profile.max_worklist =
-                    self.gc_profile.max_worklist.max(ctx.work.len() as u64);
-            }
         }
     }
 }

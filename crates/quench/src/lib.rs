@@ -10,7 +10,6 @@ pub mod esm_imports;
 pub mod host;
 mod io_transient;
 pub mod modules;
-pub mod qimg;
 pub mod shared_run;
 
 pub use host::{NodeHost, NodeOutputSink};

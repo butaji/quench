@@ -131,13 +131,3 @@ fn register_safepoint_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<
         }
     }
 }
-
-/// `register_step_of` for any operation.
-#[inline(always)]
-fn register_step<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    register_step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
-}

@@ -70,7 +70,7 @@ struct FactFlow<'t, 'a, 's> {
     rounds: Vec<Cell<u8>>,
     /// The blocks a backward edge reaches, each marked as its edge is taken.
     headers: Vec<Cell<bool>>,
-    reached: quench_runtime::dataflow::BitSet,
+    reached: quench_runtime::bitset::BitSet,
     /// Join of the entry's backedge inputs, without the unknown external input.
     backedge: smallvec::SmallVec<[Type; INLINE_ANALYSIS_ITEMS]>,
     /// The edges the last `transfer` took: their target blocks, and each one's state and whether
@@ -237,7 +237,7 @@ impl quench_runtime::dataflow::Dataflow for FactFlow<'_, '_, '_> {
         let mut raised = std::mem::take(&mut self.raised);
         let reached = &mut self.reached;
         let ended = run_block(&mut point, text, seeds, self.heads[block], |pc, state| {
-            reached.insert(pc);
+            reached.insert_growing(pc);
             let first = text.raises.partition_point(|raise| raise.0 < pc);
             for &(_, target, bound) in text.raises[first..]
                 .iter()
@@ -289,7 +289,7 @@ pub(crate) fn analyze_text(text: &Text<'_>, initial: &[Type], seeds: Seeds<'_>) 
         entry: (text.entry < length).then(|| Point::entering(initial, seeds)),
         rounds: (0..blocks).map(|_| Cell::new(0)).collect(),
         headers: (0..blocks).map(|_| Cell::new(false)).collect(),
-        reached: quench_runtime::dataflow::BitSet::with_capacity(length),
+        reached: quench_runtime::bitset::BitSet::new(length),
         backedge: smallvec::SmallVec::new(),
         targets: Vec::new(),
         sends: RefCell::new(Vec::new()),

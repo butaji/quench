@@ -27,9 +27,6 @@ pub struct Heap {
     pub(super) symbol_records: SymbolRecordSpace,
     /// Wasm GC objects (`alloc_wasm_gc`): records whose head holds the payload's address and length.
     pub(super) wasm_gc_records: WasmGcRecordSpace,
-    /// Allocations per cell variant (`Cell::profile_variant_name`), finer than `CellKind`.
-    #[cfg(feature = "profile-aggregate")]
-    pub(super) allocated_variants: std::collections::BTreeMap<&'static str, u64>,
     pub(super) marks: Vec<AtomicU64>,
     /// The young cells that survived one minor collection (`PromotionAge::Second`), a bit per
     /// slot as in `marks`: unmarked, in `young`, freed or promoted by the next minor one. Empty
@@ -150,10 +147,6 @@ pub struct Heap {
     pub(super) sparse_arrays: Option<Box<FxHashMap<Value, SparseElements>>>,
     /// The typed arrays' view records by slot (`Heap::typed_view_directory`); declared after `slots`, whose cells' records drop first.
     pub(super) typed_views: TypedViewTable,
-    #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-    pub(super) gc_profile: GcProfile,
-    #[cfg(feature = "profile-memory")]
-    pub(super) memory_profile: memory_profile::MemoryProfile,
     /// Whether plain objects' property runs take the narrow form (`value_vec::NARROW_FORM`) at
     /// promotion and compaction: only the interpreter reads one in place, so only a run without
     /// native tiers (`Heap::set_narrow_runs`) makes them.
@@ -167,33 +160,10 @@ pub struct Heap {
     /// eight fulls went by. The low, not the pass's own length, so that an arena that shrank
     /// and grows again narrows on the way back up.
     pub(super) narrow_pass: (usize, u32),
-    /// Whether old records keep reference counts (`rc`, `QUENCH_DEV=rc-gc`).
-    pub(super) rc_active: bool, // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
-    /// Whether any store gate input is on: a concurrent cycle's snapshot barrier, reference
-    /// counts, or the arena's slot observation (`Heap::refresh_store_watch`). Off, a store of a
+    /// Whether any store gate input is on: a concurrent cycle's snapshot barrier or the arena's
+    /// slot observation (`Heap::refresh_store_watch`). Off, a store of a
     /// value naming no heap record passes the gate on this byte and the value's tag alone.
     pub(super) store_watched: bool, // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
-    /// Old records whose count is 0, to try freeing at the next minor collection, and the
-    /// ones this minor collection made candidates (`Heap::rc_pre_mark`).
-    pub(super) rc_zero: Vec<Value>,
-    pub(super) rc_candidates: Vec<Value>,
-    /// Whether the running mark is a minor collection's under counts: the aged object and
-    /// array records it marks count their children as it pushes them (`Heap::mark_value`),
-    /// and are counted in `rc_counted`.
-    pub(super) rc_marking: bool, // AUDIT(TOD-2542 #71d) open work order (do it, then delete this comment; never delete it unfixed): replace this hidden bool with a MarkMode {Plain, RcCounting} parameter threaded through the mark loop.
-    pub(super) rc_counted: usize,
-    /// The records old as the running full collection started, per family
-    /// (`Heap::rc_full_start`).
-    pub(super) rc_old: Vec<Vec<u64>>,
-    /// Under `QUENCH_DEV=rc-verify`, the candidates counts would have freed, kept instead
-    /// until a full collection's trace checks that none is reachable.
-    pub(super) rc_suspects: Vec<Value>,
-    /// The last minor collection's counting (`QUENCH_TRACE=gc`): the microseconds before
-    /// and after its mark, its candidates, the zero-count records it carried, its young
-    /// survivors, and the candidates it freed.
-    pub(super) rc_trace: [u64; 9],
-    /// Bumped when counts restart (`set_rc`), which drops every pin (`rc_pin`).
-    pub(super) rc_pin_epoch: u64,
     /// Marks on the parallel pool whatever the heap's size (`Heap::parallel_mark`), so unit
     /// tests reach the parallel path with small heaps.
     #[cfg(test)]

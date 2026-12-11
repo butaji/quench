@@ -391,15 +391,6 @@ pub fn step<S: NumericStage, F: NumericFrame<S>>(
     step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
 }
 
-/// The control a frame answers (`Frame::raise`), or `Unresolved` where it answers none.
-#[inline(always)]
-fn suspended<W, C>(control: Option<C>) -> Step<W, C> {
-    match control {
-        Some(control) => Step::Control(control),
-        None => Step::Unresolved,
-    }
-}
-
 /// A delete or an element access: the keyed operations (`step`).
 #[inline(always)]
 pub(super) fn keyed_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
@@ -428,16 +419,6 @@ pub(super) fn keyed_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
             }
         }
     }
-}
-
-/// `keyed_step_of` for any operation.
-#[inline(always)]
-fn keyed_step<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    keyed_step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
 }
 
 /// `Throw` of register `source`: the frame's raise as its control, where the frame raises it; a frame

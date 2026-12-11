@@ -12,7 +12,7 @@ use super::wasm_tests::Probe;
 use crate::bytecode::{InstructionField, Op, WideInstruction};
 use crate::wasm::V128_BYTES;
 use crate::wasm::memory::{MemoryLoad, MemoryStore};
-use crate::wasm::simd::{SimdKernel, SimdOperator, bits_of, shuffle, value_of};
+use crate::wasm::simd::{SimdKernel, SimdOperator, bits_of, value_of};
 
 const VECTORS: [u128; 7] = [
     0,
@@ -109,15 +109,6 @@ fn an_operator_with_a_row_is_native_and_any_other_runs_its_kernel() {
             "native Native { op: And, lanes: Bits }".to_owned(),
             format!("kernel {swizzle}")
         ]
-    );
-}
-
-#[test]
-fn the_shuffle_is_the_interpreters() {
-    let indices: [u8; V128_BYTES] = std::array::from_fn(|byte| (byte as u8 * 7) % 32);
-    assert_eq!(
-        ConcreteSimd.vector_shuffle(indices, VECTORS[3], VECTORS[5]),
-        shuffle(VECTORS[3], VECTORS[5], indices)
     );
 }
 

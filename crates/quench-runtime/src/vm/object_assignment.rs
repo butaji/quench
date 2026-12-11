@@ -5,7 +5,7 @@ use crate::vm::private_slots::refusals::PrivateAccess;
 
 impl Vm {
     pub(super) fn diagnostic_object_receiver(&mut self, object: Value) -> String {
-        let to_string = self.intern_atom("toString");
+        let to_string = self.atom.runtime.to_string;
         let method = self.diagnostic_data_property(object, PropertyKey::string(to_string));
         if method.is_some_and(|method| {
             matches!(

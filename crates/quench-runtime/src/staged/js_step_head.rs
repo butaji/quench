@@ -37,9 +37,8 @@ pub struct JsStepHead<V> {
     pub method_cache_atom_words: usize,
     pub stores_specialized: usize,
     /// What watches a store (`Heap::store_watch_word`): bit `STORE_WATCH_TRACKS` while the property
-    /// arena records its slots' value classes, bit `STORE_WATCH_COUNTS` while old records keep
-    /// reference counts. The store gate requires it zero; an immediate store, which no other test
-    /// stops, requires its counts bit clear (`Stage::immediate_store_open`).
+    /// arena records its slots' value classes. The store gate requires it zero; an immediate store,
+    /// which no other test stops, requires its counts bit clear (`Stage::immediate_store_open`).
     pub store_watch: usize,
     /// A lane body's VM and running residual, which its semantic helpers take.
     pub vm: usize,

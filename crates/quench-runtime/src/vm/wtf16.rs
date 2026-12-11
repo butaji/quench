@@ -83,15 +83,19 @@ const DEFERRED_DECODE_MIN_BYTES: usize = 64 << 10;
 /// The most UTF-16 units one character encodes to.
 const MAX_UNITS_PER_CHARACTER: usize = 2;
 /// The units of a surrogate pair, which one character takes in UTF-16.
+#[cfg(test)]
 const UNITS_PER_PAIR: usize = 2;
 /// The first UTF-8 byte that is not a continuation byte, and the first lead byte of a four-byte
 /// character.
 const UTF8_LEAD_MIN: u8 = 0xC0;
 const UTF8_FOUR_BYTE_LEAD_MIN: u8 = 0xF0;
 /// The first unit whose UTF-8 encoding takes two bytes, and three bytes.
+#[cfg(test)]
 const TWO_BYTE_UTF8_MIN: u16 = 0x80;
+#[cfg(test)]
 const THREE_BYTE_UTF8_MIN: u16 = 0x800;
 /// The bits that tell a surrogate unit from the other units.
+#[cfg(test)]
 const SURROGATE_CLASS_MASK: u16 = 0xF800;
 
 /// The `length` UTF-16 units of `text`, written straight into their shared allocation.
@@ -165,6 +169,7 @@ fn utf16_len(text: &str) -> usize {
 /// of a character of its size (a surrogate as three, which a lone one's replacement character
 /// is), and a high surrogate followed by a low one is a four-byte character, not two of three.
 /// Both sums vectorize (a bundle's source: 31 Ir per unit through `decode_utf16`).
+#[cfg(test)]
 fn wide_utf8_len(units: &[u16]) -> usize {
     // Summed per block in 16-bit lanes, which vectorize, with surrogates only noted: the pair
     // scan runs only for text that has any (a 5.6 MB bundle: 99.7M Ir as one scalar pass

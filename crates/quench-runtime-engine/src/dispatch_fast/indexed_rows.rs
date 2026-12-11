@@ -30,20 +30,6 @@ pub(super) fn allocated_element_in_lane(
     Some(value)
 }
 
-/// The element row's host read (`ElementFrame`'s `index_get_host`) at site `ip` of `base[key]`
-/// past the row's dense arm (`index_read`), a typed element switching the site to its typed row
-/// (`row_typed_element`). Out of line, as `row_index_write`.
-#[inline(never)]
-pub(super) fn row_index_read(context: *mut (), ip: Ip, base: Value, key: Value) -> Option<Value> {
-    index_read(
-        unsafe { vm(context.cast::<LaneContext>()) },
-        ip,
-        base,
-        key,
-        row_typed_element,
-    )
-}
-
 /// `base[key]` at site `ip` past the element row's dense arm, where no lookup runs guest code: a
 /// symbol-keyed read this site made of the same shape and key reads its own slot; else a dense or
 /// absent array element, a keyed read this site recorded, a typed array's element (`typed`) or a
@@ -87,18 +73,34 @@ fn operand_typed_element(_: Ip, vm: &mut Vm, base: Value, key: Value) -> Option<
     vm.plain_typed_element(base, key)
 }
 
+/// Reads `base[key]` via `index_read`, choosing `row_typed_element` only when both operands are registers.
+pub(super) fn read_indexed_element(
+    vm: &mut Vm,
+    ip: Ip,
+    i: &LaneInstruction,
+    base: Value,
+    key: Value,
+) -> Option<Value> {
+    let registers =
+        [i.b, i.c].iter().all(|&field| field <= quench_runtime::bytecode::REGISTER_MASK);
+    let typed: TypedRead = if registers {
+        row_typed_element
+    } else {
+        operand_typed_element
+    };
+    index_read(vm, ip, base, key, typed)
+}
+
 script_handler! {
     /// `GetIndex` past the element row's dense arm (`protocol_misses::element::GET_INDEX`): the site's
-    /// host read (`index_read`), which runs no guest code. A read it refuses (a getter, a proxy, a key to
+    /// host read (`read_indexed_element`), which runs no guest code. A read it refuses (a getter, a proxy, a key to
     /// convert, a nullish base) takes the general step; the row keeps no host call so its dense read
     /// makes none.
     pub(crate) fn get_index_miss<>(cx, r, ip, i, view) {
         let (Some(base), Some(key)) = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c)) else {
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         };
-        let registers = [i.b, i.c].iter().all(|&field| field <= quench_runtime::bytecode::REGISTER_MASK);
-        let typed: TypedRead = if registers { row_typed_element } else { operand_typed_element };
-        let Some(value) = index_read(unsafe { vm(cx) }, ip, base, key, typed) else {
+        let Some(value) = read_indexed_element(unsafe { vm(cx) }, ip, i, base, key) else {
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         };
         r.set(i.a, value);
@@ -131,20 +133,10 @@ pub(super) fn requicken_typed(ip: Ip, read: bool, kind: Option<TypedArrayKind>) 
     requicken(ip, handler);
 }
 
-/// The element row's host store (`ElementFrame::index_set_host`) of `value` at `object[key]` for
+/// The element row's host store (`set_index_miss`) of `value` at `object[key]` for
 /// the record at `ip`: a hole, a symbol, a dense replacement or append, a typed array's number,
-/// a plain string key or an index property; `false` stores nothing, which the row's miss takes.
-/// Out of line, as every store a lane handler makes through calls whose stack temporaries
-/// escape: the handler's frame then holds none.
-#[inline(never)]
-pub(super) fn row_index_write(
-    context: *mut (),
-    ip: Ip,
-    object: Value,
-    key: Value,
-    value: Value,
-) -> bool {
-    let vm = unsafe { vm(context.cast::<LaneContext>()) };
+/// a plain string key or an index property; `false` stores nothing, which the general step takes.
+fn index_write(vm: &mut Vm, ip: Ip, object: Value, key: Value, value: Value) -> bool {
     if !symbol_or_element_store(vm, ip, object, key, value)
         && !index_or_key_store(vm, object, key, value)
     {
@@ -155,7 +147,19 @@ pub(super) fn row_index_write(
     true
 }
 
-/// The stores of `row_index_write` that the record's hole, symbol, dense and typed paths serve, in
+script_handler! {
+    /// `SetIndex` past the element row's dense arm (`protocol_misses::element::SET_INDEX`): the site's
+    /// host store (`index_write`), which runs no guest code. A store it refuses takes the general step;
+    /// the row keeps no host call so its dense store makes none.
+    pub(crate) fn set_index_miss<>(cx, r, ip, i, view) {
+        if !index_write(unsafe { vm(cx) }, ip, r.get(i.b), r.get(i.c), r.get(i.a)) {
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+        }
+        next!(cx, r, following(ip), Carried::script_in(cx, view))
+    }
+}
+
+/// The stores of `index_write` that the record's hole, symbol, dense and typed paths serve, in
 /// the order they are tried.
 fn symbol_or_element_store(vm: &mut Vm, ip: Ip, object: Value, key: Value, value: Value) -> bool {
     vm.try_fill_record_hole(object, key, value)
@@ -168,7 +172,7 @@ fn symbol_or_element_store(vm: &mut Vm, ip: Ip, object: Value, key: Value, value
         || row_typed_store(ip, vm, object, key, value)
 }
 
-/// The stores of `row_index_write` that remain after `symbol_or_element_store`: a typed array's
+/// The stores of `index_write` that remain after `symbol_or_element_store`: a typed array's
 /// bigint, a plain string key, and an index property.
 fn index_or_key_store(vm: &mut Vm, object: Value, key: Value, value: Value) -> bool {
     vm.array_index_key(key)

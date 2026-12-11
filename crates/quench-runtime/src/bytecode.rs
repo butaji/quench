@@ -158,8 +158,6 @@ pub(crate) const NO_REALM_BINDING: u16 = u16::MAX;
 pub(crate) const INLINE_OBJECT_SITE_ATOMS: usize = 2;
 pub use crate::units::MAX_ARRAY_LENGTH;
 
-pub(crate) use crate::typed_ir::BindingTime;
-
 mod denotation;
 mod op_catalog;
 mod op_roles;
@@ -185,7 +183,6 @@ macro_rules! opcodes {
         pub mod index {
             $(pub const $name: u16 = super::Op::$name as u16;)+
         }
-
 
         #[allow(dead_code)]
         impl Op {
@@ -232,6 +229,11 @@ macro_rules! opcodes {
 
             #[inline(always)] pub(crate) const fn effect(self) -> Effect {
                 Self::EFFECTS[self as usize]
+            }
+
+            /// Whether the opcode's row may write a record of the heap (its effect class).
+            #[inline(always)] pub const fn writes_heap(self) -> bool {
+                self.effect().contains(Effect::WRITES_HEAP)
             }
 
             #[inline(always)] pub const fn immediate_layout(self) -> ImmediateLayout {

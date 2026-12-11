@@ -12,10 +12,7 @@ impl Heap {
     ) -> Option<&mut ArrayObject> {
         let record_id = value.direct_array_index()?;
         // SAFETY: direct-array Values name live records; `&mut self` is exclusive.
-        Some(unsafe {
-            self.array_records
-                .get_live_mut_storing(record_id, stored, &self.properties)
-        })
+        Some(unsafe { self.array_records.get_live_mut_storing(record_id, stored) })
     }
 
     /// `record_array_store_mut` for a store the write barrier passes without logging, else
@@ -174,7 +171,7 @@ impl Heap {
     pub(crate) fn record_array_mut(&mut self, value: Value) -> Option<&mut ArrayObject> {
         let record_id = value.direct_array_index()?;
         // SAFETY: direct-array Values name live records; `&mut self` is exclusive.
-        Some(unsafe { self.array_records.get_live_mut(record_id, &self.properties) })
+        Some(unsafe { self.array_records.get_live_mut(record_id) })
     }
 
     /// An array, mutably, in its array record.

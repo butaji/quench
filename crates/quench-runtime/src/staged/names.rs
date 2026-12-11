@@ -342,16 +342,6 @@ fn cleanup_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     }
 }
 
-/// `step_of` for any operation.
-#[inline(always)]
-pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    step_of::<{ op_kind::ANY }, S, F>(stage, frame, operation)
-}
-
 /// The spread, super and capture operations, which have modules of their own.
 #[inline(always)]
 fn delegated_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
@@ -383,16 +373,6 @@ fn delegated_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             }
         }
     }
-}
-
-/// `delegated_step_of` for any operation.
-#[inline(always)]
-fn delegated_step<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    delegated_step_of::<{ op_kind::ANY }, S, F>(stage, frame, operation)
 }
 
 /// Define `destination` with a callout's word and fact.

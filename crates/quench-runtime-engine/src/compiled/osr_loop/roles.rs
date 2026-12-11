@@ -98,7 +98,6 @@ impl<'a, 'c> RolesPass<'a, 'c> {
         )
         .is_none()
         {
-            self.trace_reject(offset, instruction);
             return Err(RegionAnalysisFailure::at(
                 RegionRejection::UnsupportedInstruction(instruction.op() as u16),
                 self.header,
@@ -278,28 +277,6 @@ impl<'a, 'c> RolesPass<'a, 'c> {
             }
         }
         Ok(())
-    }
-
-    /// Traces the instruction the roles pass rejects (`QUENCH_JS_JIT_OSR_REJECT`).
-    pub(crate) fn trace_reject(&self, offset: usize, instruction: WideInstruction) {
-        if quench_runtime::trace::Channel::OsrReject.on() {
-            let constant = (quench_runtime::staged::loads_constant(instruction.op()))
-                .then(|| self.constants.get(instruction.constant_index()).copied());
-            let result = instruction.defined_register();
-            eprintln!(
-                "QUENCH_JS_JIT_OSR_REJECT header={header} offset={offset} op={:?} a={} b={} c={} imm={} constants_len={} result={result:?} tagged_result={} result_role={:?} constant={:?}",
-                instruction.op(),
-                instruction.a(),
-                instruction.b(),
-                instruction.c(),
-                instruction.imm(),
-                self.constants.len(),
-                result.is_some_and(|register| self.tagged.contains(&register)),
-                result.and_then(|register| self.admission.roles.get(&register)),
-                constant.flatten(),
-                header = self.header,
-            );
-        }
     }
 }
 

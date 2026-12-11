@@ -259,17 +259,9 @@ impl Vm {
         if self.proto.main_realm.is_null() {
             self.proto.main_realm = self.realm.globals;
         }
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("vm_shell");
         self.materialize_program_constants(ProgramId::MAIN, program);
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("program_constants");
         self.install_builtins(program, scope)?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_builtins");
         self.initialize_host()?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("host_bootstrap");
         Ok(())
     }
 

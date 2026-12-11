@@ -76,6 +76,7 @@ impl AotFacts {
             .map_or(&[], |fields| fields.as_slice())
     }
 
+    #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.call_targets.is_empty()
             && self.call_candidates.is_empty()
@@ -91,18 +92,6 @@ impl AotFacts {
             .get(&atom)
             .copied()
             .unwrap_or(crate::typed_ir::Type::ANY)
-    }
-
-    /// The Any ratchet: how many field names the program stores whose type is `any`, and how many
-    /// field names it stores at all (`field_types`). A proof that sharpens a field's type lowers the
-    /// first count, so it can only fall as the solve and the lowerings sharpen the types.
-    pub fn any_fields(&self) -> (usize, usize) {
-        let any = self
-            .field_types
-            .values()
-            .filter(|ty| **ty == crate::typed_ir::Type::ANY)
-            .count();
-        (any, self.field_types.len())
     }
 
     /// The facts of function `function`, for its lowering.
@@ -196,7 +185,6 @@ pub fn analyze_as(program: &ResidualProgram, world: World) -> AotFacts {
     let census = census_of(&flows, world);
     let mut facts = structural_facts(&flows, &census);
     let (found, settled) = solve_types(program, &scope, &resolved, &flows, &facts, &census);
-    trace_solve(program, &found, settled);
     // A method read off a value whose class the solve found (`value::Class`, a field holding instances of one
     // class) resolves per class (`Origin::MemberOn`, a guess): the calls the passes above found no target for
     // take it from a flow over the settled types.
@@ -209,7 +197,6 @@ pub fn analyze_as(program: &ResidualProgram, world: World) -> AotFacts {
             .map(|(atom, &ty)| (atom, settled_field_type(ty)))
             .collect();
     }
-    trace_facts(program, world, &facts);
     facts
 }
 
@@ -398,83 +385,3 @@ fn settled_field_type(ty: crate::typed_ir::Type) -> crate::typed_ir::Type {
     }
 }
 
-/// The solve's trace on `AotLanes`: whether the types settled, and the parameter types and classes found.
-fn trace_solve(program: &ResidualProgram, found: &types::Types, settled: bool) {
-    if crate::trace::Channel::AotLanes.on() {
-        trace_parameters(program, found, settled);
-        trace_classes(program, found);
-    }
-}
-
-fn trace_parameters(program: &ResidualProgram, found: &types::Types, settled: bool) {
-    let name = |id: u32| {
-        program
-            .with_record(id as usize, |function| function.name)
-            .and_then(|atom| program.atoms.get(atom as usize))
-            .map_or("?", |name| name.as_ref())
-    };
-    eprintln!(
-        "aot-lanes: types settled {settled}; parameters {:?}",
-        found
-            .parameter_types()
-            .iter()
-            .filter(|(_, types)| !types.is_empty())
-            .map(|(id, types)| (name(id), types))
-            .collect::<Vec<_>>()
-    );
-}
-
-fn trace_classes(program: &ResidualProgram, found: &types::Types) {
-    let named = |atom: u32| {
-        program
-            .atoms
-            .get(atom as usize)
-            .map_or("?", |name| name.as_ref())
-            .to_string()
-    };
-    eprintln!(
-        "aot-lanes: classes {:?}",
-        found
-            .class_trace()
-            .into_iter()
-            .map(|(key, class)| (
-                match key {
-                    value::Key::Member(atom) => named(atom),
-                    other => format!("{other:?}"),
-                },
-                class
-            ))
-            .collect::<Vec<_>>()
-    );
-}
-
-/// The settled facts' trace on `AotLanes`: the field types, the any-type ratchet and the counts of each fact.
-fn trace_facts(program: &ResidualProgram, world: World, facts: &AotFacts) {
-    if crate::trace::Channel::AotLanes.on() {
-        let named = |atom: u32| {
-            program
-                .atoms
-                .get(atom as usize)
-                .map_or("?", |name| name.as_ref())
-        };
-        eprintln!(
-            "aot-lanes: field types {:?}",
-            facts
-                .field_types
-                .iter()
-                .map(|(atom, ty)| (named(atom), *ty))
-                .collect::<Vec<_>>()
-        );
-        let (any, total) = facts.any_fields();
-        eprintln!("aot-lanes: any fields {any} of {total}");
-        eprintln!(
-            "aot-lanes: closed world {world:?}: {} call targets ({} guessed), {} closed sets, {} constructions, {} field owners, {} this classes",
-            facts.call_targets.len(),
-            facts.guessed_calls.len(),
-            facts.call_candidates.len(),
-            facts.construct_targets.len(),
-            facts.field_owners.len(),
-            facts.this_classes.len()
-        );
-    }
-}

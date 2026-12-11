@@ -442,16 +442,6 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: ElementFrame<S>>(
     }
 }
 
-/// `step_of` for any operation.
-#[inline(always)]
-pub(super) fn step<S: NumericStage, F: ElementFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
-}
-
 /// The interpreter's replacement of the present element `index` of a direct array among the array
 /// records at `records` with `value`, which the caller's gate proved needs no barrier log: the
 /// row's store arm without a frame; `false` for any other base, a backing or array that is not

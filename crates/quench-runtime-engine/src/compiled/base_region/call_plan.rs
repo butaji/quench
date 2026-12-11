@@ -312,22 +312,6 @@ pub(crate) fn plan_step(
     Ok(parts)
 }
 
-/// Traces a call whose site has a direct callee facts but no direct row chosen for it (`AotLanes` channel).
-fn trace_declined_direct(plan: &CallPlan, choices: &[(Choice, &DirectFacts)]) {
-    if quench_runtime::trace::Channel::AotLanes.on()
-        && !plan.direct.is_empty()
-        && !choices.iter().any(|(choice, _)| *choice == Choice::Direct)
-    {
-        eprintln!(
-            "aot-lanes: call at {} declines its direct row: {:?} (form {:?}, method {})",
-            plan.shape.call_pc,
-            choices.first().map(|(choice, _)| *choice),
-            plan.shape.form,
-            plan.shape.method.is_some()
-        );
-    }
-}
-
 /// The choice of the call's chain: a direct row where one is chosen, else the first candidate's (or the lone choice).
 fn chosen_choice(plan: &CallPlan, choices: &[(Choice, &DirectFacts)]) -> Choice {
     choices
@@ -412,7 +396,6 @@ pub(crate) fn plan_call(plan: &CallPlan) -> Result<CallChain, String> {
         .iter()
         .map(|facts| (choose(&plan.shape, Some(facts)), facts))
         .collect();
-    trace_declined_direct(plan, &choices);
     let choice = chosen_choice(plan, &choices);
     let arguments = argument_places(plan);
     let directs = direct_parts(plan, choices, arguments)?;

@@ -94,50 +94,14 @@ pub(crate) fn tagged_or_reject(
         constants,
         &objects.iter().chain(paths.keys()).copied().collect(),
         dynamic_arrays,
-        header,
     ) {
         Ok(tagged) => Ok(tagged),
         Err(failure_offset) => {
-            trace_tagged_compares(instructions, constants, header);
             Err(RegionAnalysisFailure::at(
                 RegionRejection::UnsupportedInstruction(instructions[failure_offset].op() as u16),
                 header,
                 failure_offset,
             ))
-        }
-    }
-}
-
-/// Traces the compare jumps of a region whose tagged registers fail (`QUENCH_JS_JIT_OSR_TAGGED_REJECT`).
-pub(crate) fn trace_tagged_compares(
-    instructions: &[WideInstruction],
-    constants: &[Value],
-    header: u32,
-) {
-    if quench_runtime::trace::Channel::OsrReject.on() {
-        for (offset, instruction) in instructions
-            .iter()
-            .copied()
-            .enumerate()
-            .filter(|(_, instruction)| quench_runtime::staged::compare_jump(instruction.op()))
-        {
-            let operand = |operand: Operand| {
-                let constant = (operand.kind() == Some(OperandKind::Constant))
-                    .then(|| constants.get(usize::from(operand.payload())).copied());
-                (operand.kind(), operand.payload(), constant.flatten())
-            };
-            eprintln!(
-                "QUENCH_JS_JIT_OSR_TAGGED_REJECT header={header} offset={offset} binary_operator={} equality={:?} number_relation={:?} operand_b={:?} operand_c={:?}",
-                instruction.binary_operator_field(),
-                quench_runtime::vm::operations::equality_operator(
-                    instruction.binary_operator_field()
-                ),
-                quench_runtime::vm::operations::NumberRelation::from_operator(
-                    instruction.binary_operator_field()
-                ),
-                operand(instruction.operand_b()),
-                operand(instruction.operand_c()),
-            );
         }
     }
 }
@@ -233,16 +197,9 @@ pub(crate) fn check_read_receivers(
     dynamic_field_reads: &[Option<usize>],
     header: u32,
 ) -> Result<(), RegionAnalysisFailure> {
-    if let Some((index, write_offset)) =
+    if let Some(write_offset) =
         redefined_read_receiver(admission, instructions, field_reads, dynamic_field_reads)
     {
-        let field = &admission.fields[index];
-        if quench_runtime::trace::Channel::OsrReject.on() {
-            eprintln!(
-                "QUENCH_JS_JIT_OSR_FIELD_REJECT header={header} reason=read_receiver_redefined atom={} receiver={:?} write_offset={write_offset}",
-                field.atom, field.receiver,
-            );
-        }
         return Err(RegionAnalysisFailure::at(
             RegionRejection::FieldMutation,
             header,
@@ -253,13 +210,13 @@ pub(crate) fn check_read_receivers(
 }
 
 /// The first field whose receiver the region writes before a read of it that the region does not
-/// keep dynamic: its index and the PC of the write.
+/// keep dynamic: the PC of its write.
 fn redefined_read_receiver(
     admission: &Admission<'_>,
     instructions: &[WideInstruction],
     field_reads: &[Option<usize>],
     dynamic_field_reads: &[Option<usize>],
-) -> Option<(usize, usize)> {
+) -> Option<usize> {
     admission
         .fields
         .iter()
@@ -273,7 +230,7 @@ fn redefined_read_receiver(
                 .position(|instruction| instruction.defined_register() == Some(register))?;
             table_entries(field_reads)
                 .any(|(offset, used)| *used == index && dynamic_field_reads[offset].is_none())
-                .then_some((index, write_offset))
+                .then_some(write_offset)
         })
 }
 

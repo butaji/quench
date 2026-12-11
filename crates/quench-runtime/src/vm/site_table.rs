@@ -174,12 +174,6 @@ impl<T: SiteEntry> CacheSiteTable<T> {
         self.len
     }
 
-    /// Entries the table holds before it next moves.
-    #[cfg(feature = "profile-memory")]
-    pub(super) fn capacity(&self) -> usize {
-        self.capacity
-    }
-
     /// Mapped bytes, resident or not.
     pub(super) fn capacity_bytes(&self) -> usize {
         self.capacity * Self::ENTRY_BYTES
@@ -285,7 +279,7 @@ impl<T: SiteEntry> CacheSiteTable<T> {
     }
 
     #[quench_macros::test_visible]
-    #[cfg(any(test, feature = "test-support", feature = "profile-memory"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn iter(&self) -> impl Iterator<Item = T> + '_ {
         (0..self.len).map(|index| self.get(index))
     }

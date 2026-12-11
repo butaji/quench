@@ -108,31 +108,11 @@ pub(in crate::vm) const EMPTY_CALL_TARGET: InLoopCallTarget = InLoopCallTarget {
     construct: ConstructKind::No,
 };
 
-/// A user function `new` may push in place, cached beside the call targets (`Vm::in_loop_constructor`),
-/// with the same lifetime: its program, function and environment, and which in-place [[Construct]]
-/// its body admits (`CONSTRUCT_BASE`, `CONSTRUCT_DERIVED`).
+/// A user function `new` may push in place, cached beside the call targets (`Vm::in_loop_constructor`).
 #[derive(Clone, Copy)]
-pub(in crate::vm) struct ConstructTarget {
-    pub(in crate::vm) callee: Value,
-    pub(in crate::vm) program: ProgramId,
-    pub(in crate::vm) function: u32,
-    pub(in crate::vm) env: Value,
-    pub(in crate::vm) admits: u8,
-}
+pub(in crate::vm) struct ConstructTarget;
 
-/// A base constructor body (`Vm::inline_constructible`).
-pub(in crate::vm) const CONSTRUCT_BASE: u8 = 1;
-
-/// A derived constructor body (`Vm::inline_derived_constructible`).
-pub(in crate::vm) const CONSTRUCT_DERIVED: u8 = 2;
-
-pub(in crate::vm) const EMPTY_CONSTRUCT_TARGET: ConstructTarget = ConstructTarget {
-    callee: Value::UNDEFINED,
-    program: ProgramId::MAIN,
-    function: 0,
-    env: Value::UNDEFINED,
-    admits: 0,
-};
+pub(in crate::vm) const EMPTY_CONSTRUCT_TARGET: ConstructTarget = ConstructTarget;
 
 /// A table of empty targets, which no binding matches: its function is the root, never a callee.
 pub static NO_CALL_TARGETS: [InLoopCallTarget; CALL_TARGET_CACHE_SIZE] =

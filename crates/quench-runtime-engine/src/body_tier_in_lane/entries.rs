@@ -70,25 +70,4 @@ impl LaneView {
         let history = self.tier().history.get();
         history.lifetimes <= self.tiers.lane_body.max_lifetimes
     }
-
-    /// Its tier state and history, for `QUENCH_TRACE=body-leave`.
-    pub(crate) fn tier_note(&self) -> String {
-        let h = self.tier().history.get();
-        // SAFETY: as `lane_body`; read only.
-        let state = match unsafe { &*self.tier().tier_lane.get() } {
-            LaneBody::Unspecialized { entries, .. } => format!("unspecialized:{entries}"),
-            LaneBody::Specialized { .. } => "specialized".into(),
-            LaneBody::Declined => "declined".into(),
-            #[allow(unreachable_patterns)]
-            _ => "other".into(),
-        };
-        format!(
-            "{state} short={} unpaid={} demanded={} lifetimes={} declined={:?}",
-            h.short,
-            h.unpaid,
-            h.demanded,
-            h.lifetimes,
-            self.tier().body_stats.declined.get()
-        )
-    }
 }

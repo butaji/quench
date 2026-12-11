@@ -91,13 +91,6 @@ pub unsafe fn concrete_add_property(
         (),
     )
     .is_some();
-    #[cfg(feature = "profile-memory")]
-    if added {
-        heap.note_object_slots(
-            crate::Value::direct_object(record_id),
-            usize::from(transition.slot) + 1,
-        );
-    }
     added
 }
 

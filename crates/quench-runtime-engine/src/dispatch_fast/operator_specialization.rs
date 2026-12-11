@@ -27,9 +27,8 @@ pub(super) fn specialize_returning_binaries(
     }
 }
 
-/// Whether `instruction` is a plain `Binary` of an arithmetic operator (`arithmetic_operators!`), which
-/// `specialize_plain_operators` gives its operator's row.
-pub(super) fn arithmetic_binary(instruction: WideInstruction) -> bool {
+/// Whether `instruction` is a plain `Binary` of an arithmetic operator (`arithmetic_operators!`).
+fn arithmetic_binary_operator(instruction: WideInstruction) -> bool {
     macro_rules! pick {
         ($op:expr) => {
             ()
@@ -37,59 +36,13 @@ pub(super) fn arithmetic_binary(instruction: WideInstruction) -> bool {
     }
     quench_runtime::staged::meaning_facts::is_binary_instruction(instruction)
         && instruction.result_flags() == 0
+        && instruction.numeric_local_target().is_none()
         && arithmetic_operators!(instruction.binary_operator(), pick).is_some()
 }
 
-/// Gives each plain `Binary` record of an arithmetic operator that still runs its generated row, at
-/// any accumulator field, that operator's `operator_row`: the operator becomes a parameter of the
-/// instantiation, so the row neither decodes nor dispatches on it (179 against 64 instructions for an
-/// int32 add). Its operand kinds and any int32 constant operand pick the form (`OPERANDS_*`). Its misses go back to the
-/// generated row, so every operand pair stays decided by the one staged row.
-///
-/// Where the registers' int32 kinds (`kinds`) prove every register operand of a record with no
-/// accumulator field an int32, it takes the proven form (`OPERANDS_PROVEN`, `OPERANDS_PROVEN_INT32`),
-/// which reads them with no tag test; one that reads a speculative register is listed in
-/// `speculating` with its checked form (`LaneView::retire_int_speculation`). Where the kinds prove no such
-/// operand, a register pair takes the guarded form (`OPERANDS_GUARDED`): it tests the tags and runs the proven one.
-pub(super) fn specialize_plain_operators(
-    decoded: &[WideInstruction],
-    constants: &[Value],
-    records: &mut [LaneInstruction],
-    accumulator_free: bool,
-    kinds: Option<&int_kinds::IntKinds>,
-    speculating: &mut Vec<(u32, *const (), *const ())>,
-) {
-    for (pc, &instruction) in decoded.iter().enumerate() {
-        specialize_operator_record(
-            pc,
-            instruction,
-            &mut records[pc],
-            constants,
-            accumulator_free,
-            kinds,
-            speculating,
-        );
-        quicken_fixed_unary(instruction, &mut records[pc]);
-    }
-}
-
-/// Gives a plain `Unary` record of a Number operator (`+`, `-`) or a string part's operator that still runs
-/// its generated row with no accumulator field its operator's `fixed_unary_row`, which neither decodes nor
-/// dispatches on it.
-fn quicken_fixed_unary(instruction: WideInstruction, record: &mut LaneInstruction) {
-    const OP: u16 = quench_runtime::staged::UNARY_ROW;
-    if plain_row_accumulator::<OP>(record.handler) != Some(0)
-        || instruction.result_flags() != 0
-        || instruction.numeric_local_target().is_some()
-    {
-        return;
-    }
-    if let Some(handler) = fixed_unary_handler(instruction.unary_operator()) {
-        record.handler = handler as *const ();
-    }
-}
-
-fn fixed_unary_handler(operator: u32) -> Option<Handler> {
+/// Returns the fixed unary row handler when `instruction` is a plain `Unary` with a dedicated
+/// operator row (`+x`, `-x`, string coercion).
+fn fixed_unary_handler(instruction: WideInstruction) -> Option<Handler> {
     use oxc_ast::ast::UnaryOperator::{UnaryNegation, UnaryPlus};
     use quench_runtime::bytecode::{
         UNARY_ADD_OPERAND_STRING, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT,
@@ -98,7 +51,10 @@ fn fixed_unary_handler(operator: u32) -> Option<Handler> {
     const OP: u16 = quench_runtime::staged::UNARY_ROW;
     const NEGATION: u32 = UnaryNegation as u32;
     const PLUS: u32 = UnaryPlus as u32;
-    Some(match operator {
+    if instruction.result_flags() != 0 || instruction.numeric_local_target().is_some() {
+        return None;
+    }
+    Some(match instruction.unary_operator() {
         NEGATION => lane_frame::fixed_unary_row::<OP, { NEGATION as u8 }>,
         PLUS => lane_frame::fixed_unary_row::<OP, { PLUS as u8 }>,
         UNARY_TO_STRING_PRIMITIVE => {
@@ -116,6 +72,57 @@ fn fixed_unary_handler(operator: u32) -> Option<Handler> {
     })
 }
 
+/// Whether `plain_operator_row` rewrites a plain `(handler, instruction)` record to a
+/// dedicated operator/equality/unary row after fusion, so fusion and raw-double propagation leave it separate.
+pub(crate) fn uses_plain_operator_row(handler: *const (), instruction: WideInstruction) -> bool {
+    if plain_row_accumulator::<{ quench_runtime::staged::BINARY_ROW }>(handler) == Some(0) {
+        return instruction.result_flags() == 0
+            && instruction.numeric_local_target().is_none()
+            && (arithmetic_binary_operator(instruction)
+                || quench_runtime::vm::operations::equality_operator(
+                    instruction.binary_operator(),
+                )
+                .is_some());
+    }
+    plain_row_accumulator::<{ quench_runtime::staged::UNARY_ROW }>(handler) == Some(0)
+        && fixed_unary_handler(instruction).is_some()
+}
+
+/// Gives each plain `Binary` or `Unary` record that still runs its generated row its operator row
+/// (`operator_row`, `equality_row`, `fixed_unary_row`) in a single pass past fusion and hazard fallback.
+pub(super) fn specialize_plain_operators(
+    decoded: &[WideInstruction],
+    constants: &[Value],
+    records: &mut [LaneInstruction],
+    kinds: Option<&int_kinds::IntKinds>,
+    speculating: &mut Vec<(u32, *const (), *const ())>,
+) {
+    for (pc, &instruction) in decoded.iter().enumerate() {
+        specialize_operator_record(
+            pc,
+            instruction,
+            &mut records[pc],
+            constants,
+            kinds,
+            speculating,
+        );
+        quicken_fixed_unary(instruction, &mut records[pc]);
+    }
+}
+
+/// Gives a plain `Unary` record of a Number operator (`+`, `-`) or a string part's operator that still runs
+/// its generated row with no accumulator field its operator's `fixed_unary_row`, which neither decodes nor
+/// dispatches on it.
+fn quicken_fixed_unary(instruction: WideInstruction, record: &mut LaneInstruction) {
+    const OP: u16 = quench_runtime::staged::UNARY_ROW;
+    if plain_row_accumulator::<OP>(record.handler) != Some(0) {
+        return;
+    }
+    if let Some(handler) = fixed_unary_handler(instruction) {
+        record.handler = handler as *const ();
+    }
+}
+
 /// The generic operator row of record `record`, the record at `pc` running `instruction`, where the
 /// record runs a plain form of its operator (`specialize_plain_operators`).
 fn specialize_operator_record(
@@ -123,24 +130,19 @@ fn specialize_operator_record(
     instruction: WideInstruction,
     record: &mut LaneInstruction,
     constants: &[Value],
-    accumulator_free: bool,
     kinds: Option<&int_kinds::IntKinds>,
     speculating: &mut Vec<(u32, *const (), *const ())>,
 ) {
     use lane_frame::OPERANDS_REGISTER_INT32;
-    let Some(acc) = plain_row_accumulator::<{ quench_runtime::staged::BINARY_ROW }>(record.handler) else {
+    let Some(acc) = plain_row_accumulator::<{ quench_runtime::staged::BINARY_ROW }>(record.handler)
+    else {
         return;
     };
-    if accumulator_free && acc != 0 {
-        return;
-    }
     if instruction.result_flags() != 0 || instruction.numeric_local_target().is_some() {
         return;
     }
     let (left, right) = (instruction.operand_b(), instruction.operand_c());
     let form = operand_form(constants, left, right);
-    // The int32 form's constant, folded into the record (`operator_row` reads it from `mode`, which
-    // no fused record has here: fusion runs after this pass and assigns `mode` with its handler).
     if form == OPERANDS_REGISTER_INT32 {
         fold_int32_constant(constants, right, record);
     }
@@ -169,8 +171,7 @@ fn equality_row_of(acc: usize, operator: u32) -> Option<Handler> {
 fn plain_row_accumulator<const ROW: u16>(handler: *const ()) -> Option<usize> {
     macro_rules! row_at {
         ($acc:expr) => {
-            generated_row!(ROW, $acc, FLAG_UNREAD) as Handler
-                as *const ()
+            generated_row!(ROW, $acc, FLAG_UNREAD) as Handler as *const ()
         };
     }
     let plain = [row_at!(ACC_NONE), row_at!(ACC_B), row_at!(ACC_C)];

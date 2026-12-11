@@ -62,31 +62,10 @@ pub(super) fn enclosing_names_static(
     })
 }
 
-/// Settles the static-name-scope fact of a record its load encoded with the function's own
-/// (`LoadEncoding::add`), which holds only where it holds in the `enclosing` functions too.
-pub(super) fn settle_static_name_scope(record: &mut [u8], enclosing: bool) -> bool {
-    let at = record.len() - RECORD_DERIVED_FACTS_SIZE;
-    let field: &mut [u8; RECORD_DERIVED_FACTS_SIZE] = (&mut record[at..])
-        .try_into()
-        .expect("a record ends with its derived facts");
-    let mut facts = u32::from_le_bytes(*field);
-    if !enclosing {
-        facts &= !DerivedFact::StaticNameScope.bit();
-        *field = facts.to_le_bytes();
-    }
-    facts & DerivedFact::StaticNameScope.bit() != 0
-}
-
-/// Whether a load encodes the functions it releases unlowered, so their first read lowers them
-/// as it lowers every other unlowered record (`ResidualProgram::archived_record`): only the
-/// functions that run pay for lowering. A `verify-replay` build lowers each at its load, to
-/// compare its replays with (`Compiler::settle_early`).
-pub(crate) const LOAD_RECORDS_UNLOWERED: bool = !cfg!(feature = "verify-replay");
 
 /// Each load-encoded function's record range in the region, by function id: the ids are the
-/// program's dense function indices, so the table is a flat array. An unlowered record
-/// (`LOAD_RECORDS_UNLOWERED`) carries no derived facts, so the table holds whether its own names
-/// resolve statically.
+/// program's dense function indices, so the table is a flat array. An unlowered record carries
+/// no derived facts, so the table holds whether its own names resolve statically.
 #[derive(Default)]
 pub(super) struct RecordRanges {
     ranges: Vec<Option<std::ops::Range<u32>>>,
@@ -170,13 +149,8 @@ impl LoadEncoding {
     pub(crate) fn add(&mut self, id: u32, function: &Function, tables: &impl FactTables) {
         let start = self.out.bytes.len();
         let own_names_static = function.own_names_resolve_statically(tables);
-        let facts = if LOAD_RECORDS_UNLOWERED {
-            0
-        } else {
-            function.derived_facts(tables, own_names_static)
-        };
-        self.out.unlowered = LOAD_RECORDS_UNLOWERED;
-        write_function(&mut self.out, function, tables.superinstructions(), facts);
+        self.out.unlowered = true;
+        write_function(&mut self.out, function, tables.superinstructions(), 0);
         self.out.unlowered = false;
         let range = u32::try_from(start)
             .ok()

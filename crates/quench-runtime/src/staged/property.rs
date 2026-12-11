@@ -76,3 +76,47 @@ pub(in crate::staged) fn read_with<S: Stage, F: PropertyFrame<S>>(
         _ => callout_read(stage, frame, owner, object, plan, miss),
     }
 }
+
+/// Site tier for a local-slot `GetField` miss (`step_local_field_miss_of`).
+#[cfg(not(stencil_build))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LocalFieldTier {
+    Own,
+    Holder,
+    Inherited,
+    Other,
+}
+
+/// Primitives for resolving a local-slot `GetField` past its fast own-field hint.
+#[cfg(not(stencil_build))]
+pub trait LocalFieldMiss {
+    type Value: Copy;
+    fn target_object(&self) -> Option<Self::Value>;
+    fn site_tier(&self) -> LocalFieldTier;
+    fn hit_own(&mut self, object: Self::Value) -> Option<Self::Value>;
+    fn hit_holder(&mut self, object: Self::Value) -> Option<Self::Value>;
+    fn hit_inherited(&mut self, object: Self::Value) -> Option<Self::Value>;
+    fn bind_own(&mut self, object: Self::Value);
+    fn plain(&mut self, object: Self::Value) -> Option<Self::Value>;
+}
+
+/// Resolves a local `GetField` miss: tries the site's cached tier (binding `Own` hints on hit),
+/// then non-effectful plain field/length lookup (`None` hands off to the row miss handler).
+#[cfg(not(stencil_build))]
+#[inline]
+pub fn step_local_field_miss_of<S: LocalFieldMiss>(stage: &mut S) -> Option<S::Value> {
+    let object = stage.target_object()?;
+    let cached = match stage.site_tier() {
+        LocalFieldTier::Own => {
+            let hit = stage.hit_own(object);
+            if hit.is_some() {
+                stage.bind_own(object);
+            }
+            hit
+        }
+        LocalFieldTier::Holder => stage.hit_holder(object),
+        LocalFieldTier::Inherited => stage.hit_inherited(object),
+        LocalFieldTier::Other => None,
+    };
+    cached.or_else(|| stage.plain(object))
+}

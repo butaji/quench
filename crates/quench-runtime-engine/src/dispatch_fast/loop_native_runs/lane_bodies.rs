@@ -98,7 +98,7 @@ fn install_ahead_in_lane(
     let quick_ir =
         crate::compiled::ahead_images::ahead_quick_ir(vm.programs.tiers(), code, function);
     let installed = own.install_ahead_lane_body(body_entry_row(), quick_ir, || {
-        crate::compiled::admission::ahead_unit(function)
+        crate::compiled::admission::ahead_unit()
             .and_then(|unit| vm.install_ahead_body(unit, code, function, None, &[]))
     });
     if !published && own.entry_published() {

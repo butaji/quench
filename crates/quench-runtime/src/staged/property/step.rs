@@ -33,16 +33,6 @@ pub(in crate::staged) fn property_step_of<const KIND: u16, S: NumericStage, F: N
     word.map_or(Step::Unresolved, Step::Value)
 }
 
-/// `property_step_of` for any operation.
-#[inline(always)]
-pub(super) fn property_step<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    property_step_of::<{ op_kind::ANY }, S, F>(stage, frame, operation)
-}
-
 /// `GetField`: the read through the site's plan; where the plan leaves, the VM's named read.
 #[inline(always)]
 fn get_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(

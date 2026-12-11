@@ -123,18 +123,12 @@ impl Vm {
             return Ok(());
         }
         self.install_prototypes();
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_prototypes");
         self.native.table.reset(self.realm.globals);
         // A shared native proved before is no longer in the table (`RealmNativeProofs`).
         self.proof.realm_native.forget();
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_native_function_table");
         // Error intrinsics must exist before any guarded initialization step.
         self.install_error_intrinsics(program)?;
         self.install_throw_type_error_for_realm(self.realm.globals)?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_core_errors");
         if scope == RealmScope::Core {
             return Ok(());
         }
@@ -162,15 +156,9 @@ impl Vm {
         if let Some(install) = self.builtins.typed_memory {
             install(self, program)?;
         }
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_object_arrays");
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_typed_memory");
         if let Some(install) = self.builtins.collections {
             install(self, program)?;
         }
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_collections");
         Ok(())
     }
 
@@ -237,8 +225,6 @@ impl Vm {
         if let Some(install) = self.builtins.shadow_realm {
             install(self, program)?;
         }
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_date_regexp_realms");
         Ok(())
     }
 
@@ -256,8 +242,6 @@ impl Vm {
             native_async_disposable_stack,
         )?;
         let string = self.native_value(Native::String);
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_symbols_disposal");
         Ok(string)
     }
 
@@ -280,8 +264,6 @@ impl Vm {
             super::native_rows::Holder::GlobalObject,
         )?;
         self.install_number(program)?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_core_builtins");
         Ok(())
     }
 
@@ -290,8 +272,6 @@ impl Vm {
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
         self.install_lazy_builtin_namespace(program, "Intl", Native::IntlInitialize)?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_intl");
         for (name, native) in [
             ("encodeURI", Native::EncodeUri),
             ("encodeURIComponent", Native::EncodeUriComponent),
@@ -314,8 +294,6 @@ impl Vm {
         if let Some(install) = self.builtins.promise {
             install(self, program)?;
         }
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_before_webassembly");
         Ok(())
     }
 
@@ -325,11 +303,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         #[cfg(feature = "wasm")]
         self.install_lazy_builtin_namespace(program, "WebAssembly", Native::WebAssemblyInitialize)?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_builtins_before_temporal");
         self.install_lazy_builtin_namespace(program, "Temporal", Native::TemporalInitialize)?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_temporal");
         Ok(())
     }
 

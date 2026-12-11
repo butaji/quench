@@ -1,7 +1,6 @@
 //! `NodeHost`'s fields in a startup snapshot (`crate::host::startup_snapshot`): each is
 //! written, left to the restoring process, or required empty at the snapshot point.
 
-mod adopt;
 mod shared;
 #[cfg(test)]
 mod tests;
@@ -12,8 +11,8 @@ use quench_runtime::{SnapshotReader, SnapshotWriter};
 
 impl NodeHost {
     /// The host's part of a snapshot: of a startup snapshot, which the restoring host finishes
-    /// installing (`Host::resume`), or `at_rest`, of a run saved at its wait for input
-    /// (`aot::prefix::reach_wait`), whose installation is finished and whose run has begun.
+    /// installing (`Host::resume`), or `at_rest`, of a run saved at rest, whose installation is
+    /// finished and whose run has begun.
     /// Left to the restoring process or required empty: the installation, the process's own entry
     /// and environment, the image's linked operations and polled sources, the builtins a snapshot
     /// under construction loads, and this process's filesystem caches. `bootstrapped` is set again

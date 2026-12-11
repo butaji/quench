@@ -24,10 +24,6 @@ impl RegionSet {
     pub(crate) const fn contains(self, region: Region) -> bool {
         self.0 & 1 << region as u16 != 0
     }
-
-    pub(crate) const fn intersects(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
 }
 
 /// An operation's effect row. `may_collect` is separate from `may_alloc`: an allocation whose

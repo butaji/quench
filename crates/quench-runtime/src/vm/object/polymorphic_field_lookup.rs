@@ -30,23 +30,20 @@ impl Vm {
                 self.heap
                     .property_get_flat(receiver, usize::from(hint.slot))
             };
-            self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
             return Some((value, PolymorphicHit::Hint));
         }
-        let (value, hit, depth) = self.polymorphic_entry_read::<HASHED>(site, receiver)?;
-        self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, depth);
-        Some((value, hit))
+        self.polymorphic_entry_read::<HASHED>(site, receiver)
     }
 
     /// The site's megamorphic entry for `receiver` past its hint: the hashed entries of an
-    /// overflowing set where `HASHED`, else the recorded ones. Returns the value, the entry that
-    /// answered, and the holder depth it read at.
+    /// overflowing set where `HASHED`, else the recorded ones. Returns the value and the entry
+    /// that answered.
     #[inline]
     fn polymorphic_entry_read<const HASHED: bool>(
         &self,
         site: u16,
         receiver: &Object,
-    ) -> Option<(Value, PolymorphicHit, u16)> {
+    ) -> Option<(Value, PolymorphicHit)> {
         let index = self.field_cache_index(site);
         // SAFETY: compiler-produced sites index exactly-sized cache vectors;
         // every non-sentinel index was installed together with its table.
@@ -72,7 +69,7 @@ impl Vm {
         &self,
         set: &FieldCacheSet,
         receiver: &Object,
-    ) -> Option<(Value, PolymorphicHit, u16)> {
+    ) -> Option<(Value, PolymorphicHit)> {
         let shape = receiver.exact_shape();
         if set.holds_own
             && let Some(entry) = set.get(shape, NO_FIELD_HOLDER)
@@ -82,7 +79,7 @@ impl Vm {
                 self.heap
                     .property_get_flat(receiver, usize::from(entry.slot))
             };
-            return Some((value, PolymorphicHit::own(receiver, entry.slot), 0));
+            return Some((value, PolymorphicHit::own(receiver, entry.slot)));
         }
         let holder = self.heap.record_prototype(receiver)?;
         let entry = set.get(shape, holder.exact_shape())?;
@@ -92,7 +89,7 @@ impl Vm {
             self.heap
                 .holder_property_get_flat(holder, usize::from(entry.slot))
         };
-        Some((value, PolymorphicHit::Holder(entry), 1))
+        Some((value, PolymorphicHit::Holder(entry)))
     }
 
     /// The recorded entries of a set, in record order: the first whose receiver shape matches
@@ -101,7 +98,7 @@ impl Vm {
         &self,
         set: &FieldCacheSet,
         receiver: &Object,
-    ) -> Option<(Value, PolymorphicHit, u16)> {
+    ) -> Option<(Value, PolymorphicHit)> {
         let shape = receiver.exact_shape();
         for entry in set.recorded() {
             if entry.receiver != shape {
@@ -113,7 +110,7 @@ impl Vm {
                     self.heap
                         .property_get_flat(receiver, usize::from(entry.slot))
                 };
-                return Some((value, PolymorphicHit::own(receiver, entry.slot), 0));
+                return Some((value, PolymorphicHit::own(receiver, entry.slot)));
             }
             // A prototype outside the records takes the slow path.
             let holder = self.heap.record_prototype(receiver)?;
@@ -126,7 +123,7 @@ impl Vm {
                 self.heap
                     .holder_property_get_flat(holder, usize::from(entry.slot))
             };
-            return Some((value, PolymorphicHit::Holder(*entry), 1));
+            return Some((value, PolymorphicHit::Holder(*entry)));
         }
         None
     }
@@ -141,7 +138,6 @@ impl Vm {
         atom: Atom,
         site: u16,
     ) -> Option<Value> {
-        self.profile.field_cache(false);
         self.field_miss_data_value(object, atom, self.field_cache_index(site))
     }
 
@@ -228,11 +224,8 @@ impl Vm {
             heap_reference.and_then(|reference| self.heap.record_object(reference))
         {
             if let Some(hit) = self.cached_holder_field_value(index, receiver, atom) {
-                self.profile
-                    .field_cache_hit(usize::from(hit.tier), hit.depth);
                 return Ok(hit.value);
             }
-            self.profile.field_cache(false);
             return self.get_field_miss(p, object, atom, index);
         }
         self.get_field_uncached(p, object, atom, site, heap_reference)
@@ -253,11 +246,8 @@ impl Vm {
             heap_reference.and_then(|reference| self.heap.record_object(reference))
         {
             if let Some(hit) = self.receiver_cache_hit(p, atom, site, receiver) {
-                self.profile
-                    .field_cache_hit(usize::from(hit.tier), hit.depth);
                 return Ok(hit.value);
             }
-            self.profile.field_cache(false);
             return self.get_field_miss(p, object, atom, self.field_cache_index(site));
         }
         self.get_non_record_field_uncached(p, object, atom, site, heap_reference)
@@ -411,16 +401,12 @@ impl Vm {
             FieldCacheRead::Proxy | FieldCacheRead::Generic => self.get_property(p, object, atom),
             FieldCacheRead::StringGeneric => self.get_property(p, object, atom),
             FieldCacheRead::Miss(site) => {
-                self.profile.field_cache(false);
                 self.get_field_miss(p, object, atom, site)
             }
             FieldCacheRead::StringMiss { prototype, site } => {
-                self.profile.field_cache(false);
                 self.get_string_field_miss(p, object, prototype, atom, site)
             }
             FieldCacheRead::Hit(hit) => {
-                self.profile
-                    .field_cache_hit(usize::from(hit.tier), hit.depth);
                 Ok(hit.value)
             }
         }

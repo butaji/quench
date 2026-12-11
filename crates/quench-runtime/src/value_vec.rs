@@ -1,5 +1,4 @@
 use crate::Value;
-use crate::fact_stats::{self, FactKind};
 use crate::heap::growth::{GrowthPolicy, grown_capacity};
 use crate::typed_ir::Representation;
 use crate::typed_ir::SlotType;
@@ -410,8 +409,6 @@ pub(crate) struct ValueArena {
     free: [FreeRuns; BUCKETS],
     /// Values held by the ranges on `free`.
     released_values: usize,
-    /// The narrow-run words the current compaction wrote, for its `QUENCH_TRACE=gc` census.
-    narrowed_words: usize,
     /// Shapes a narrow run of which widened for a value without a narrow form: their objects
     /// keep ordinary runs from then on, so a run is not narrowed and widened again each cycle.
     widened_shapes: rustc_hash::FxHashSet<u32>,
@@ -463,7 +460,6 @@ impl Default for ValueArena {
             values: PropertyBuffer::default(),
             free: [FreeRuns::EMPTY; BUCKETS],
             released_values: 0,
-            narrowed_words: 0,
             widened_shapes: rustc_hash::FxHashSet::default(),
             shape_lengths: vec![0],
             shape_chains: Vec::new(),

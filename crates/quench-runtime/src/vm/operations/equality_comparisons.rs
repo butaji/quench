@@ -28,7 +28,7 @@ impl Vm {
     }
 
     /// `binary_truthy` for a comparison of two numbers, which runs no guest code; `None` for
-    /// any other operator or operand. The result is `number_relation`'s, profiled.
+    /// any other operator or operand. The result is `number_relation`'s.
     #[inline(always)]
     pub(in crate::vm) fn number_comparison_truthy(
         &mut self,
@@ -36,9 +36,7 @@ impl Vm {
         left: Value,
         right: Value,
     ) -> Option<bool> {
-        let (holds, path) = number_relation(op, left, right)?;
-        self.record_binary_value_path(op, left, right, path);
-        Some(holds)
+        number_relation(op, left, right)
     }
 
     /// Shared numeric update after ToNumeric, used by bytecode and native hosts.

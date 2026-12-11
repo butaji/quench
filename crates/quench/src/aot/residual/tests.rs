@@ -40,13 +40,7 @@ fn residual_readline_primitives() {
     for (name, expect) in PRIMITIVES {
         let outcome = super::program_object(&fixture(name), &Default::default(), true);
         match (expect, outcome) {
-            (Expect::Rows, Ok((_, provenance))) => {
-                assert!(
-                    provenance.hand.is_empty(),
-                    "{name}: hand-lowered {:?}",
-                    provenance.hand
-                );
-            }
+            (Expect::Rows, Ok(_)) => {}
             (Expect::Declines(text), Err(reason)) => {
                 assert!(reason.contains(text), "{name}: declined for {reason}");
             }
@@ -60,7 +54,8 @@ fn residual_readline_primitives() {
 /// not residual.
 #[test]
 fn residual_readline_lines_need_stdin_alone() {
-    let reason = super::program_object(&fixture("readline.ts"), &Default::default(), false).unwrap_err();
+    let reason =
+        super::program_object(&fixture("readline.ts"), &Default::default(), false).unwrap_err();
     assert!(reason.contains("async"), "{reason}");
 }
 
@@ -173,8 +168,7 @@ fn loop_access_row_bases_are_forms_of_the_counter() {
         )
         .collect();
     assert_eq!(accesses, expected);
-    let guards: Vec<(u16, u16, i64, i64)> = summary
-        .guards()
+    let guards: Vec<(u16, u16, i64, i64)> = super::loop_access::guards_of(&summary.accesses)
         .iter()
         .map(|g| (g.array, g.base, g.low, g.high))
         .collect();

@@ -59,7 +59,7 @@ impl Vm {
         if descriptor.is_undefined() {
             return Ok(None);
         }
-        let enumerable_atom = self.intern_atom("enumerable");
+        let enumerable_atom = self.atom.runtime.enumerable;
         let enumerable = self.get_property(p, descriptor, enumerable_atom)?;
         if !self.truthy(enumerable) {
             return Ok(None);

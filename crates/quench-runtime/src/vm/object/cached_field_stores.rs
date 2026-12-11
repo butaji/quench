@@ -86,11 +86,6 @@ impl Vm {
             self.heap
                 .property_set_unchecked(object, slot as usize, value)
         };
-        #[cfg(feature = "profile-field-primitives")]
-        self.profile
-            .field_primitives
-            .hit(crate::profile::field_primitives::Path::CachedStore);
-        self.profile.field_cache_hit(0, 0);
         true
     }
 

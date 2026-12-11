@@ -4,16 +4,11 @@ impl Vm {
     pub(super) fn gather_roots(
         &mut self,
         roots: &mut Vec<Value>,
-        pins: &mut Vec<Value>,
-        rc: bool,
         all_roots: bool,
         external_roots: Vec<Value>,
     ) {
-        self.programs.extend_roots(
-            if rc { &mut *pins } else { &mut *roots },
-            all_roots,
-            self.heap.promotion_age(),
-        );
+        self.programs
+            .extend_roots(roots, all_roots, self.heap.promotion_age());
         self.heap.extend_folded_roots(roots);
         roots.extend(self.module.wasm_js.roots());
         roots.extend(self.native.roots.live().iter().copied());
@@ -24,14 +19,13 @@ impl Vm {
         self.append_intl_intrinsic_roots(roots);
         roots.extend(self.native.table.roots());
         roots.extend(Some(self.proto.main_realm).filter(|realm| !realm.is_null()));
-        let kept_atoms = self.heap.kept_atom_roots(all_roots);
-        (if rc { &mut *pins } else { &mut *roots }).extend(kept_atoms);
+        roots.extend(self.heap.kept_atom_roots(all_roots));
         self.append_iterator_roots(roots);
         self.append_module_roots(roots);
         self.append_context_roots(roots);
         self.append_lane_roots(roots);
         self.append_symbol_roots(roots);
-        self.append_startup_roots(roots, pins, rc, all_roots);
+        self.append_startup_roots(roots, all_roots);
         self.append_frame_roots(roots);
         self.append_meta_and_coroutine_roots(roots);
         roots.extend(external_roots);
@@ -281,22 +275,10 @@ impl Vm {
         roots.extend(self.atom.typeof_names);
     }
 
-    fn append_startup_roots(
-        &self,
-        roots: &mut Vec<Value>,
-        pins: &mut Vec<Value>,
-        rc: bool,
-        all_roots: bool,
-    ) {
-        // Old startup roots stay marked until a full collection, which takes them all. Under
-        // counts they are pinned when taken, as a minor collection may free old records too.
+    fn append_startup_roots(&self, roots: &mut Vec<Value>, all_roots: bool) {
+        // Old startup roots stay marked until a full collection, which takes them all.
         if all_roots || !self.startup_roots_old() {
-            let startup = self.startup_intrinsic_roots();
-            if rc {
-                pins.extend(startup)
-            } else {
-                roots.extend(startup)
-            }
+            roots.extend(self.startup_intrinsic_roots());
         }
     }
 

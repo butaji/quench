@@ -81,8 +81,6 @@ pub const GLOBAL_SCRIPT_SOURCE_NAME: &str = "<global-script>";
 mod binding_time;
 mod call_only;
 mod capture_layout;
-#[cfg(feature = "profile-memory")]
-mod capture_profile;
 mod capture_scope;
 mod class;
 mod class_private;
@@ -100,8 +98,6 @@ mod literal_singletons;
 mod semantic_stats;
 pub(crate) use lazy_bodies::{expire_warm_arena, release_warm_arena};
 pub(crate) mod first_call;
-#[cfg(feature = "verify-replay")]
-mod free_names;
 pub mod liveness;
 mod locals;
 mod promotion;
@@ -124,8 +120,6 @@ mod object_registers;
 pub(crate) mod program_profile;
 pub(crate) mod regexp;
 mod regexp_memo;
-#[cfg(feature = "profile-memory")]
-mod register_profile;
 pub(crate) mod replay;
 mod rest_reads;
 mod settled;
@@ -813,10 +807,6 @@ struct Compiler<'a> {
     constants: SiteTable<'a, Constant>,
     functions: replay::FunctionTable<'a>,
     errors: Vec<Diagnostic>,
-    /// Each function's free names (`free_names`), which `verify_predicted_captures` checks
-    /// against what the function's compilation captured.
-    #[cfg(feature = "verify-replay")]
-    free_names: free_names::FreeNames,
     /// The instructions of the functions whose rewrites the load left to their first compile
     /// (`Compiler::defers_rewrites`), which bound the sites those add.
     deferred_rewrite_code: usize,
@@ -1048,14 +1038,13 @@ mod constant_key;
 use constant_key::ConstantKey;
 
 /// Whether a load lowers every record it keeps instead of leaving it to the record's first
-/// read: under `verify-replay`, and in tests that compare the two (`LOWER_AT_LOAD`).
-
+/// read: in tests that compare the two (`LOWER_AT_LOAD`).
 fn lowers_at_load() -> bool {
     #[cfg(test)]
     if LOWER_AT_LOAD.with(std::cell::Cell::get) {
         return true;
     }
-    cfg!(feature = "verify-replay")
+    false
 }
 
 #[cfg(test)]
@@ -1380,8 +1369,6 @@ impl<'a> Compiler<'a> {
             constants: SiteTable::default(),
             functions: replay::FunctionTable::default(),
             errors: vec![],
-            #[cfg(feature = "verify-replay")]
-            free_names: FxHashMap::default(),
             deferred_rewrite_code: 0,
             kept_rewrites: Vec::new(),
             scratch: CompileScratch::default(),
@@ -1557,11 +1544,6 @@ impl<'a> Compiler<'a> {
     }
 
     fn finish_early(&mut self, id: u32) {
-        #[cfg(feature = "profile-aggregate")]
-        if crate::vm::switches::profile_retain_bytecode() {
-            // A function-level profile needs each replayable function's instruction records.
-            return;
-        }
         if self.early_finish_blocked(id) {
             return;
         }
@@ -1639,8 +1621,6 @@ impl<'a> Compiler<'a> {
             Some(context.parent),
             self.plain_function_options(function, &context, name_binding),
         );
-        #[cfg(feature = "verify-replay")]
-        self.verify_predicted_captures(id, function.span.start, &context.scopes);
         context.scopes = context.scopes.into_memo();
         self.record_replay_call(id, entry, private_names, replay::ReplayCall::Plain(context));
         id
@@ -1951,134 +1931,6 @@ impl<'a> Compiler<'a> {
             .map(|saved| typescript::TypeNames::from_saved(Some(saved.clone())))
     }
 
-    /// Checks, under `QUENCH_TRACE=lazy-facts`, that the free names of function `id` (starting
-    /// at `start`), resolved through the scopes it closes over, are the captures its compiled
-    /// subtree made of bindings outside it: what a lazily compiled function would report to
-    /// the layouts around it without its code (TOD-196).
-    #[cfg(feature = "verify-replay")]
-    fn verify_predicted_captures(&self, id: u32, start: u32, scopes: &capture_scope::ScopeChain) {
-        // Only a replayable source's functions can compile lazily.
-        if !crate::trace::Channel::LazyFacts.on()
-            || self.replays.replay_target.is_some()
-            || !self.replays.replayable_source
-        {
-            return;
-        }
-        let Some(names) = self.free_names.get(&start) else {
-            eprintln!("lazy-facts missing start={start}");
-            return;
-        };
-        let chain = capture_scope::ScopeChain::new(scopes.levels().to_vec());
-        let mut predicted: Vec<(u32, u16)> = names
-            .iter()
-            .filter_map(|name| self.atoms.find(name))
-            .filter_map(|atom| chain.find(atom))
-            .map(|(depth, slot)| (depth as u32 + 1, slot))
-            .collect();
-        predicted.sort_unstable();
-        predicted.dedup();
-        let id = id as usize;
-        let exit = self.replays.function_exits.at(id as u32).functions as usize;
-        let actual = self.actual_captures(id, exit);
-        let verdict = capture_verdict(&predicted, &actual);
-        let unpredicted = self.unpredicted_capture_names(&actual, &predicted, &chain);
-        let unasked = self.unasked_free_names(scopes, names);
-        let verdict = if unasked.is_empty() {
-            verdict
-        } else {
-            "unasked"
-        };
-        eprintln!(
-            "lazy-facts {verdict} source={} start={start} functions={} unpredicted={unpredicted:?} unasked={unasked:?} predicted={predicted:?} actual={actual:?}",
-            self.source,
-            exit - id
-        );
-    }
-
-    /// The captures the functions `id` (below `exit`) made of bindings outside each, by their
-    /// distance from `id`'s own scopes.
-    #[cfg(feature = "verify-replay")]
-    fn actual_captures(&self, id: usize, exit: usize) -> Vec<(u32, u16)> {
-        let depth_below = |mut function: usize| {
-            let mut depth = 0u32;
-            while function != id {
-                function = self
-                    .function_facts
-                    .at(function as u32)
-                    .parent
-                    .expect("a descendant has a parent") as usize;
-                depth += 1;
-            }
-            depth
-        };
-        let mut actual: Vec<(u32, u16)> = (id..exit)
-            .flat_map(|function| {
-                let depth = depth_below(function);
-                self.replays
-                    .function_facts
-                    .at(function as u32)
-                    .captures
-                    .iter()
-                    .filter(move |(distance, _)| *distance > depth)
-                    .map(move |(distance, slot)| (distance - depth, *slot))
-            })
-            .collect();
-        actual.sort_unstable();
-        actual.dedup();
-        actual
-    }
-
-    /// The names of the captures the prediction lacks, from the scope level holding each slot.
-    #[cfg(feature = "verify-replay")]
-    fn unpredicted_capture_names(
-        &self,
-        actual: &[(u32, u16)],
-        predicted: &[(u32, u16)],
-        chain: &capture_scope::ScopeChain,
-    ) -> Vec<String> {
-        actual
-            .iter()
-            .filter(|capture| !predicted.contains(capture))
-            .map(|&(distance, slot)| {
-                chain
-                    .levels()
-                    .get(distance as usize - 1)
-                    .and_then(|level| {
-                        level
-                            .iter()
-                            .find(|(_, s)| **s == slot)
-                            .map(|(atom, _)| self.atoms[*atom as usize].to_string())
-                    })
-                    .unwrap_or_else(|| format!("?{distance}:{slot}"))
-            })
-            .collect()
-    }
-
-    /// The free names the compilation asked for that its scopes do not record, and the other way
-    /// round. Bindings the compilation found that the free names do not name: a memo built from
-    /// the free names would answer such a lookup "unbound". A capture marker (`capture_marker`)
-    /// is asked for by the name it marks.
-    #[cfg(feature = "verify-replay")]
-    fn unasked_free_names(
-        &self,
-        scopes: &capture_scope::ScopeChain,
-        names: &[String],
-    ) -> Vec<String> {
-        let source_of = |atom: Atom| {
-            self.names
-                .capture_markers
-                .iter()
-                .find_map(|(&(_, source), &marker)| (marker == atom).then_some(source))
-                .unwrap_or(atom)
-        };
-        scopes
-            .recorded_atoms()
-            .into_iter()
-            .map(|atom| self.atoms[source_of(atom) as usize].to_string())
-            .filter(|name| !names.iter().any(|free| **free == **name))
-            .collect()
-    }
-
     /// A method of an object literal, compiled from its syntax and `context`.
     fn compile_replayable_object_method(
         &mut self,
@@ -2352,8 +2204,6 @@ impl<'a> Compiler<'a> {
         if !self.errors.is_empty() {
             return Err(self.errors);
         }
-        #[cfg(feature = "profile-memory")]
-        self.report_program_tables();
         Ok((self, module_parts))
     }
 
@@ -3122,16 +2972,3 @@ impl<'a> Compiler<'a> {
 }
 #[cfg(test)]
 mod tests;
-
-/// How a lazily compiled function's predicted captures compare with the captures it made
-/// (`verify_predicted_captures`): `same`, a `superset` of the prediction, or `missing` from it.
-#[cfg(feature = "verify-replay")]
-fn capture_verdict(predicted: &[(u32, u16)], actual: &[(u32, u16)]) -> &'static str {
-    if predicted == actual {
-        "same"
-    } else if actual.iter().all(|capture| predicted.contains(capture)) {
-        "superset"
-    } else {
-        "missing"
-    }
-}
