@@ -269,10 +269,12 @@ fn list_surviving_array(
     if flags.full {
         *live_payload_bytes += array_payload_bytes(array);
     }
-    if array.elements().is_young() {
-        lists.young_arrays.push(record_id);
-    } else if flags.full && flags.narrow_arrays && array.elements().may_narrow() {
-        lists.narrowable_arrays.push(record_id);
+    if let Some(elements) = array.elements_if_backed() {
+        if elements.is_young() {
+            lists.young_arrays.push(record_id);
+        } else if flags.full && flags.narrow_arrays && elements.may_narrow() {
+            lists.narrowable_arrays.push(record_id);
+        }
     }
     if flags.compacts && array.properties().has_compact_range() {
         lists.direct_property_owners.push((

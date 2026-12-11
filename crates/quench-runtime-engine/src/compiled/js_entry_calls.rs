@@ -117,7 +117,8 @@ impl Vm {
     /// interpreted work exactly.
     #[inline]
     pub(crate) fn tier_may_run(&self, tiers: &[crate::compiled::admission::Tier]) -> bool {
-        !cfg!(quench_profiled)
+        cfg!(feature = "jit")
+            && !cfg!(quench_profiled)
             && self.execution.mode.compiles()
             && tier_policy::tier_may_run(self.memory_policy(), tiers)
     }

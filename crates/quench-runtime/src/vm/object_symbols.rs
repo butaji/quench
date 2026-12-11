@@ -39,7 +39,7 @@ impl Vm {
             .alloc_literal_array_from_parts(self.proto.array, &[elements])
     }
 
-    fn is_internal_property_name(&self, atom: Atom) -> bool {
+    pub(in crate::vm) fn is_internal_property_name(&self, atom: Atom) -> bool {
         self.atom_class(atom).contains(AtomClass::INTERNAL)
             && self.atom_name(atom).starts_with(INTERNAL_PROPERTY_PREFIX)
     }

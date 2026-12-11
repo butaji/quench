@@ -60,7 +60,8 @@ pub(crate) mod call_native;
 pub(crate) mod strings;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) use numeric::{
-    ArithFrame, Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage, Overflow,
+    ArithFrame, ArithmeticMode, Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage,
+    Overflow,
 };
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/add.rs"]
@@ -130,6 +131,8 @@ pub(crate) mod typed_view;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/value.rs"]
 pub(crate) mod value;
+#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
+pub(crate) use value::TruthRule;
 // The Wasm rows' machine layer: the staged Wasm rules and the concrete machine they run on, so a
 // Wasm stencil is the interpreter's own rule compiled by rustc.
 #[path = "../../quench-runtime/src/staged/machine.rs"]

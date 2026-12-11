@@ -17,6 +17,7 @@ impl Vm {
             || self.programs.ahead_images(program, p).is_some())
             && !self.tier_may_run(crate::jit_mode::Tier::ANY);
         if !runs_in_lane
+            || !self.call.coroutines.active.is_empty()
             || p.kind == crate::bytecode::ProgramKind::Wasm
             || !self.admits_in_lane(program, p)
             || !self
@@ -71,6 +72,22 @@ impl Vm {
                     resume,
                 )
             }
+        })
+    }
+
+    /// Runs a coroutine frame with previously restored pending caller frames and an optional
+    /// tail/direct return value from resuming a yielding call.
+    pub(in crate::vm) fn run_coroutine_loop(
+        &mut self,
+        entry_program: &ResidualProgram,
+        frame: usize,
+        restored_pending: Vec<PendingGeneralCall>,
+        initial_return: Option<Value>,
+    ) -> Result<FrameOutcome, JsError> {
+        let frame_program = self.frames[frame].program;
+        self.run_in_program_scope(frame_program, |vm, pending_calls| {
+            pending_calls.extend(restored_pending);
+            vm.run_coroutine_general_loop(entry_program, frame, pending_calls, initial_return)
         })
     }
 

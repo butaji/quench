@@ -1,16 +1,16 @@
 //! dispatch_fast: lane view derivation.
 #![allow(unused_imports)]
 use super::*;
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 mod record_scan;
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 use record_scan::{Scan, Scanned, scan_records};
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 mod passes;
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 use passes::Lane;
 
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 pub(crate) fn derive_lane_view<'live>(
     function_id: u32,
     function: &Function,
@@ -37,8 +37,8 @@ pub(crate) fn derive_lane_view<'live>(
     lane.into_view(heap, sites, tiers)
 }
 
-/// A host without the base JIT runs no lane (`Execution::runs_lane`), so it derives no lane view.
-#[cfg(not(feature = "jit"))]
+/// A host without lane execution (`Execution::runs_lane`) derives no lane view.
+#[cfg(not(feature = "lane"))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn derive_lane_view<'live>(
     _: u32,

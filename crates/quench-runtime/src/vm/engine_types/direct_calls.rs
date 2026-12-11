@@ -137,10 +137,10 @@ pub struct ReferenceCallSiteDiagnostics {
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ThisBinding {
-    Sloppy,
-    Strict,
-    Lexical,
-    CallerReceiver,
+    Sloppy = 0,
+    Strict = 1,
+    Lexical = 2,
+    CallerReceiver = 3,
 }
 
 /// The indirect site of a `Call::Reference` (`indirect::site`): its table binding, its type

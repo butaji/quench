@@ -1,6 +1,6 @@
 //! The integer wrap chain (`run_wrap`): the composed pair `v -> v * a + b` of its links before the
 //! last, and the last bitwise link applied to it, over int32 words.
-use super::super::super::run::exact_int32;
+use super::super::super::run::safe_int32;
 use super::part::Part;
 use super::*;
 
@@ -141,7 +141,7 @@ impl Chain {
             .iter()
             .find(|&&(_, offset)| offset == link.operand)
         {
-            let c = exact_int32(scalars[usize::from(slot)])?;
+            let c = safe_int32(scalars[usize::from(slot)])?;
             return Some((Part::Const(c), f64::from(c).abs()));
         }
         let n = link.operand as usize / CHUNK;
@@ -201,7 +201,7 @@ fn int32_column(column: &[f64], x: &mut [i32]) -> Option<(Part, f64)> {
     let mut exact = true;
     // Only an int32 column is bounded by 2^31 (`exact_int32` wraps any safe integer).
     for (o, &value) in x.iter_mut().zip(column) {
-        let word = exact_int32(value).unwrap_or(0);
+        let word = safe_int32(value).unwrap_or(0);
         exact &= f64::from(word) == value;
         *o = word;
     }

@@ -162,7 +162,7 @@ impl Vm {
             return None;
         }
         let shape = array.shape();
-        let elements = array.elements();
+        let elements = array.elements_if_backed()?;
         let segment = if let Some(values) = elements.wide_values() {
             if !elements.holds_only_int32() && values.iter().any(|value| value.is_deleted()) {
                 return None;

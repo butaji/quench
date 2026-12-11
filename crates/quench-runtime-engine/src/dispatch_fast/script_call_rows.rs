@@ -298,7 +298,7 @@ pub(super) fn direct_call_this_in_lane(
     target: &ScriptCallTarget,
     receiver: Value,
 ) -> Option<Value> {
-    match target.this_binding {
+    match target.this_binding() {
         ThisBinding::Lexical => Some(target.lexical_this),
         binding => receiver_this_in_lane(vm, binding, receiver),
     }
@@ -390,7 +390,8 @@ pub(super) fn name_resolution(cx: *mut LaneContext, atom: u32) -> NameResolution
         .is_some_and(|function| function.names_resolve_statically(code))
         && vm.programs.names_are_global(unsafe { (*cx).program })
         && (!internal
-            || quench_runtime::bytecode::INTERNAL_GLOBAL_BINDINGS.contains(&vm.atom_name(atom)));
+            || quench_runtime::bytecode::INTERNAL_GLOBAL_BINDINGS.contains(&vm.atom_name(atom))
+            || quench_runtime::bytecode::is_host_global_binding(vm.atom_name(atom)));
     match (global, vm.atom_name(atom)) {
         (true, UNDEFINED_GLOBAL) => NameResolution::Undefined,
         (true, _) => NameResolution::Global,

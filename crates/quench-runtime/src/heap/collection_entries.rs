@@ -105,6 +105,15 @@ impl super::Heap {
                 value.hash(&mut hasher);
                 hasher.finish()
             }
+            Some(super::Cell::ExactInt64(value)) => {
+                const EXACT_INT_HASH_SALT: u64 = 0x9e37_79b9_7f4a_7c15;
+                let as_f64 = *value as f64;
+                if *value != i64::MAX && (as_f64 as i64) == *value {
+                    number_key_hash(as_f64)
+                } else {
+                    word_key_hash(*value as u64) ^ EXACT_INT_HASH_SALT
+                }
+            }
             _ => word_key_hash(key.to_bits()),
         }
     }

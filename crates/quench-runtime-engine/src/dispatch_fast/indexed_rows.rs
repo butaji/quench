@@ -47,6 +47,17 @@ fn index_read(
         return Some(value);
     }
     let key = vm.canonical_index_key(key);
+    if quench_runtime::staged::value::is_direct_array(
+        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        base.to_bits(),
+    ) {
+        return vm
+            .dense_array_element(base, key)
+            .or_else(|| key.as_int().is_none().then(|| named_key_element(vm, base, key)).flatten())
+            .or_else(|| vm.absent_array_element(base, key))
+            .or_else(|| site_keyed_get_in_lane(vm, ip, base, key))
+            .or_else(|| vm.keyed_array_length(base, key));
+    }
     // A typed array answers every index read itself, never its prototype chain (a BigInt kind's
     // element too, which allocates), and a string every index inside its length, so their reads
     // come before the ordinary array probes, which would only decline them.

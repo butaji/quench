@@ -64,6 +64,10 @@ impl<const OP: u16, const FLAG: u8> quench_runtime::staged::Fields for LaneField
         self.0.b
     }
     #[inline(always)]
+    fn boolean_field(self, field: quench_runtime::bytecode::InstructionField) -> Option<bool> {
+        self.wide().boolean_field(field)
+    }
+    #[inline(always)]
     fn constant(self, _: quench_runtime::staged::DecodeContext<'_>) -> Option<Constant> {
         Some(Constant::untyped(self.0.constant()))
     }

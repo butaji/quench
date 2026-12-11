@@ -13,29 +13,41 @@ impl Vm {
         records: &[CallSiteRecord],
     ) -> Result<Value, JsError> {
         let mut roots = Vec::with_capacity(records.len());
-        let result = {
-            let mut sites = Vec::with_capacity(records.len());
-            for record in records {
-                let intrinsics = self.realm.intrinsics.error_intrinsics[&self.realm.globals];
-                let mut object = Self::empty_object(intrinsics.call_site_prototype);
-                self.capture_constructed_name(&mut object, intrinsics.call_site_constructor, true);
-                let site = self.heap.alloc_object(object);
-                let root = self.heap.root(site);
-                roots.push(root);
-                self.object_data_mut(site)
-                    .expect("CallSite is an ordinary object")
-                    .set_stack_data(StackData::CallSite(record.clone()));
-                sites.push(self.heap.root_value(root).unwrap());
-            }
-            Ok(self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.proto.array),
-                sites,
-            )))
-        };
+        let mut sites = Vec::with_capacity(records.len());
+        for record in records {
+            let site = self.alloc_call_site_object(record);
+            let root = self.heap.root(site);
+            roots.push(root);
+            sites.push(self.heap.root_value(root).unwrap());
+        }
+        let array = self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.proto.array),
+            sites,
+        ));
         for root in roots {
             self.heap.release_root(root);
         }
-        result
+        Ok(array)
+    }
+
+    fn alloc_call_site_object(&mut self, record: &CallSiteRecord) -> Value {
+        let intrinsics = self
+            .realm
+            .intrinsics
+            .error_intrinsics
+            .get(&self.realm.globals)
+            .copied();
+        let mut object = Self::empty_object(
+            intrinsics.map_or(self.proto.object, |entry| entry.call_site_prototype),
+        );
+        if let Some(intrinsics) = intrinsics {
+            self.capture_constructed_name(&mut object, intrinsics.call_site_constructor, true);
+        }
+        let site = self.heap.alloc_object(object);
+        self.object_data_mut(site)
+            .expect("CallSite is an ordinary object")
+            .set_stack_data(StackData::CallSite(record.clone()));
+        site
     }
 
     /// Inspect descriptor identity without invoking accessors or Proxy traps.

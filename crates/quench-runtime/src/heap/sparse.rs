@@ -33,10 +33,9 @@ impl Heap {
     /// An array's length past its dense part, which its sparse part records.
     pub(crate) fn sparse_set_length(&mut self, array: Value, length: usize) {
         self.note_prototype_elements(array);
-        let Some(elements) = self.array_elements(array) else {
+        let Some(dense_length) = self.array(array).map(ArrayObject::element_len) else {
             return;
         };
-        let dense_length = elements.len();
         let sparse_length = self.sparse_length(array);
         if sparse_length.is_none() && length == dense_length {
             return;

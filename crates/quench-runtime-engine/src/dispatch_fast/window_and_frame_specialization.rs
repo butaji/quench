@@ -166,41 +166,64 @@ pub(super) fn specialize_register_operands(records: &mut [RecordDraft]) {
     }
 }
 
-/// Gives each frame `LoadLocal` record the handler of its slot's static binding facts
-/// (`LOCAL_LOAD_ROW`): a slot a mapped `arguments` mirrors, or a self binding, keeps the
-/// general handler. A `StoreLocal` keeps the row for every slot: its binding is resolved there
-/// (the row's frame, else the general step), which also covers a captured environment's slot.
-pub(super) fn specialize_frame_locals(function: &Function, records: &mut [RecordDraft]) {
-    for record in records.iter_mut() {
+/// Whether `record` (for decoded `instruction`) accesses a frame local slot (`Some(true)` for load,
+/// `Some(false)` for store), and whether it came from an `ENV_LOCAL` row rather than plain `LOCAL_*` fallback.
+fn local_record_kind(record: &RecordDraft, instruction: WideInstruction) -> Option<(bool, bool)> {
+    if is_row::<{ quench_runtime::staged::LOAD_ENV_LOCAL_ROW }>(record.kind()) {
+        return Some((true, true));
+    }
+    if is_row::<{ quench_runtime::staged::STORE_ENV_LOCAL_ROW }>(record.kind()) {
+        return Some((false, true));
+    }
+    let row_op = instruction.op() as u16;
+    if record.kind() == lane_row!(general_step_in_lane).kind() {
+        if row_op == quench_runtime::staged::LOCAL_LOAD_ROW {
+            return Some((true, false));
+        }
+        if row_op == quench_runtime::staged::LOCAL_STORE_ROW {
+            return Some((false, false));
+        }
+    }
+    None
+}
+
+/// Gives each frame `LoadLocal` record the row of its slot's static binding facts (`LOCAL_LOAD_ROW`):
+/// a slot a mapped `arguments` mirrors, or an environment binding, keeps its row; a `StoreLocal`
+/// keeps its row where no dynamic scope or self binding claims it.
+pub(super) fn specialize_frame_locals(
+    decoded: &[WideInstruction],
+    function: &Function,
+    records: &mut [RecordDraft],
+) {
+    let dynamic_scope = function.has_dynamic_scope_access();
+    for (record, &instruction) in records.iter_mut().zip(decoded) {
+        let Some((load, env_row)) = local_record_kind(record, instruction) else {
+            continue;
+        };
+        if !env_row && function.parent.is_none() {
+            continue;
+        }
         let slot = record.imm() as usize;
-        let load = is_row::<{ quench_runtime::staged::LOAD_ENV_LOCAL_ROW }>(record.kind());
-        let store = is_row::<{ quench_runtime::staged::STORE_ENV_LOCAL_ROW }>(record.kind());
-        if (!load && !store)
-            || quench_runtime::vm::arguments::mapped_arguments_slot(function, slot).is_some()
+        if quench_runtime::vm::arguments::mapped_arguments_slot(function, slot).is_some()
+            || function.local_slot_uses_environment(slot)
+            || (!load && (function.is_self_binding_slot(slot) || (!env_row && dynamic_scope)))
         {
             continue;
         }
-        // A slot the frame's captured environment holds is read by its `Names` row; one it does not hold is the frame's own local, which the generated
-        // LoadLocal and StoreLocal rows read and write.
-        let environment = function.local_slot_uses_environment(slot);
-        let row: LaneRow = match (load, environment) {
-            // A captured slot's load keeps its environment row (`LoadEnvLocal`'s `Names` row).
-            (true, true) => continue,
-            (true, false) => lane_row!(
+        let row: LaneRow = if load {
+            lane_row!(
                 generated_row;
                 quench_runtime::staged::LOCAL_LOAD_ROW,
                 ACC_NONE,
                 FLAG_UNREAD
-            ),
-            _ if function.is_self_binding_slot(slot) => continue,
-            // An environment slot's store keeps its row, which misses to the general store.
-            (false, true) => continue,
-            (false, false) => lane_row!(
+            )
+        } else {
+            lane_row!(
                 generated_row;
                 quench_runtime::staged::LOCAL_STORE_ROW,
                 ACC_NONE,
                 FLAG_UNREAD
-            ),
+            )
         };
         record.set_row(row);
     }

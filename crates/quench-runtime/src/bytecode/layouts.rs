@@ -36,6 +36,8 @@ pub enum Constant {
     BigInt(Box<num_bigint::BigInt>),
     WasmBits64(u64),
     WasmV128([u8; crate::wasm::V128_BYTES]),
+    ExactInt64(i64),
+    Float64(f64),
     Boolean(bool),
     Null,
     Undefined,
@@ -150,3 +152,17 @@ pub enum FieldLayout {
     /// (`wasm::gc::static_offset`); not a register.
     StaticOffset,
 }
+
+/// How dynamic property/index keys behave on lookup and assignment.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum KeyRule {
+    /// ECMAScript coercion: array-index strings match array indices, objects invoke `ToPropertyKey`.
+    #[default]
+    CoerceToString = 0,
+    /// Typed value keys: exact integers/integral floats index numeric slots without string coercion;
+    /// string keys stay string properties and other non-nullish keys live in value-keyed storage.
+    TypedValue = 1,
+}
+
+binary_tags!(KeyRule { CoerceToString = 0, TypedValue = 1 });

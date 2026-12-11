@@ -180,7 +180,11 @@ pub(super) fn reads_hidden_name(
         && usize::try_from(instruction.atom_index()).is_ok_and(|atom| {
             tables
                 .atom_name(atom)
-                .is_none_or(|name| name.starts_with('\0') && !super::is_intrinsic_name(name))
+                .is_none_or(|name| {
+                    name.starts_with('\0')
+                        && !super::is_intrinsic_name(name)
+                        && !super::is_host_global_binding(name)
+                })
         })
 }
 

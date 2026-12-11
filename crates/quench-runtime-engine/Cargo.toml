@@ -14,7 +14,8 @@ doctest = false
 test-support = ["intl", "tzdb", "wasm"]
 default = ["jit", "native-execution", "intl", "tzdb", "wasm"]
 # The same features as quench-runtime's, which quench-layers enables together with the core's.
-jit = ["quench-runtime/jit"]
+lane = ["quench-runtime/lane"]
+jit = ["lane", "quench-runtime/jit"]
 intl = ["quench-runtime/intl"]
 tzdb = ["quench-runtime/tzdb"]
 wasm = ["quench-runtime/wasm"]

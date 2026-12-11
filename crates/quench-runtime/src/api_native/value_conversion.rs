@@ -104,6 +104,11 @@ impl<'a> NativeContext<'a> {
         result.map_err(|error| self.error(error))
     }
 
+    /// Reads `(source_name, line, column)` for caller frame `level` (`1` = immediate caller).
+    pub fn caller_source_location(&self, level: usize) -> Option<(String, u32, u32)> {
+        self.vm.caller_source_position(level)
+    }
+
     /// Apply IsArray, including proxy target and revocation semantics.
     pub fn is_array_rooted(&mut self, root: RootId) -> Result<bool, RootedError> {
         let result = self.vm.embedding_is_array(root);

@@ -74,7 +74,7 @@ fn operand_value_in_bounds(value: u16, bounds: ValidationBounds) -> bool {
 
 /// Whether a binary operator field's value names an operator of the binary operator enum.
 fn binary_operator_field_in_bounds(value: u16) -> bool {
-    u32::from(value) <= oxc_ast::ast::BinaryOperator::Instanceof as u32
+    u32::from(value) <= crate::vm::operations::LAST_BINARY_OPERATOR
 }
 
 /// The bounds of the remaining field layouts: an operand, an index, a flag or an unused field.
@@ -257,6 +257,8 @@ pub(super) fn unary_operator_in_bounds(operator: u32) -> bool {
         || operator == super::super::UNARY_TYPEOF_INDEX
         || super::super::array_pattern_test(operator).is_some()
         || operator == super::super::UNARY_FRESH_ARRAY_PATTERN
+        || (super::super::UNARY_OP_SEQUENCE_LENGTH..=super::super::UNARY_OP_EXACT_NEG)
+            .contains(&operator)
 }
 
 /// Whether a numeric fast path of `instruction` reads or writes an environment-owned slot of its

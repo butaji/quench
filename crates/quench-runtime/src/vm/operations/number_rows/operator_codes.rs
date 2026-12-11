@@ -34,16 +34,33 @@ pub mod binary_operator {
     pub(crate) const Instanceof: u32 = 21;
 }
 
+pub const BINARY_OP_VALUE_EQUAL: u32 = 22;
+pub const BINARY_OP_VALUE_NOT_EQUAL: u32 = 23;
+pub const BINARY_OP_EXACT_ADD: u32 = 24;
+pub const BINARY_OP_EXACT_SUB: u32 = 25;
+pub const BINARY_OP_EXACT_MUL: u32 = 26;
+pub const BINARY_OP_FLOAT_DIV: u32 = 27;
+pub const BINARY_OP_FLOAT_POW: u32 = 28;
+pub const BINARY_OP_FLOOR_DIVIDE: u32 = 29;
+pub const BINARY_OP_FLOOR_REMAINDER: u32 = 30;
+pub const BINARY_OP_CONCAT: u32 = 31;
+pub const BINARY_OP_INT64_AND: u32 = 32;
+pub const BINARY_OP_INT64_OR: u32 = 33;
+pub const BINARY_OP_INT64_XOR: u32 = 34;
+pub const BINARY_OP_INT64_SHL: u32 = 35;
+pub const BINARY_OP_INT64_SHR: u32 = 36;
+pub const LAST_BINARY_OPERATOR: u32 = BINARY_OP_INT64_SHR;
+
 /// The unary operator codes (`binary_operator`'s).
 #[allow(non_upper_case_globals)]
-pub(crate) mod unary_operator {
-    pub(crate) const UnaryPlus: u32 = 0;
-    pub(crate) const UnaryNegation: u32 = 1;
-    pub(crate) const LogicalNot: u32 = 2;
-    pub(crate) const BitwiseNot: u32 = 3;
-    pub(crate) const Typeof: u32 = 4;
-    pub(crate) const Void: u32 = 5;
-    pub(crate) const Delete: u32 = 6;
+pub mod unary_operator {
+    pub const UnaryPlus: u32 = 0;
+    pub const UnaryNegation: u32 = 1;
+    pub const LogicalNot: u32 = 2;
+    pub const BitwiseNot: u32 = 3;
+    pub const Typeof: u32 = 4;
+    pub const Void: u32 = 5;
+    pub const Delete: u32 = 6;
 }
 
 /// The relations' operator codes: the first of each group (`Equal` and `NotEqual` name two operators each,
@@ -78,7 +95,7 @@ macro_rules! number_arithmetic_codes {
         impl NumberArithmetic {
             /// The binary operator this arithmetic operation denotes (`from_operator`'s inverse).
             #[inline]
-            pub fn binary_operator(self) -> u32 {
+            pub const fn binary_operator(self) -> u32 {
                 match self {
                     $(Self::$operation => binary_operator::$operator,)+
                 }

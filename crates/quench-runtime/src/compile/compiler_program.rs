@@ -356,7 +356,7 @@ impl<'a> Compiler<'a> {
                 arguments.extend(values);
                 MethodSite {
                     atom,
-                    cache,
+                    cache_site: cache,
                     argument_start,
                     argument_count,
                     receiver_path: receiver_path.into(),

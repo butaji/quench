@@ -101,7 +101,12 @@ impl Code {
             (
                 NodeOp::Load { .. }
                 | NodeOp::Iota { .. }
-                | NodeOp::Number(BinaryClass::Relation(_) | BinaryClass::Remainder | BinaryClass::Other),
+                | NodeOp::Number(
+                    BinaryClass::Relation(_)
+                    | BinaryClass::Remainder
+                    | BinaryClass::ExactArithmetic(_)
+                    | BinaryClass::Other,
+                ),
                 _,
             ) => {
                 unreachable!("a recurrence's nodes are arithmetic or bitwise")
@@ -461,5 +466,5 @@ fn is_int32_truncation(shape: &Shape, first: u16, last: u16) -> bool {
 /// ToInt32 of a Number: the Number itself for an int32 (one conversion and compare).
 #[inline(always)]
 fn int32_word(x: f64) -> i32 {
-    super::run::exact_int32(x).unwrap_or_else(|| quench_runtime::units::to_int32(x))
+    super::run::safe_int32(x).unwrap_or_else(|| quench_runtime::units::to_int32(x))
 }

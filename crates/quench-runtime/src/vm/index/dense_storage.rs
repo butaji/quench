@@ -77,7 +77,9 @@ impl Vm {
         let Some(array) = self.heap.record_array(object) else {
             return false;
         };
-        if !array.holds_ordinary_elements()
+        if array.is_inline_elements()
+            || array.is_one_based()
+            || !array.holds_ordinary_elements()
             || !array
                 .elements()
                 .get(index)
@@ -126,23 +128,28 @@ impl Vm {
         let Some(index) = key.as_int().and_then(|index| usize::try_from(index).ok()) else {
             return false;
         };
-        let adds = self.heap.record_array(object).is_some_and(|array| {
-            let elements = array.elements();
-            !array.has_indexed_descriptors()
+        self.record_element_addable(object, index)
+            && self.store_validated_array_element(object, index, value)
+    }
+
+    fn record_element_addable(&self, object: Value, index: usize) -> bool {
+        self.heap.record_array(object).is_some_and(|array| {
+            let Some(elements) = array.elements_if_backed() else {
+                return false;
+            };
+            !elements.is_one_based()
+                && !array.has_indexed_descriptors()
                 && array.arguments_map().is_none()
                 && elements.owner_count() == 1
                 && (index == elements.len()
-                    || elements
-                        .get(index)
-                        .is_some_and(|element| element.is_deleted()))
+                    || elements.get(index).is_some_and(|element| element.is_deleted()))
         }) && self
             .object_data(object)
             .is_some_and(|data| data.is_extensible() && !data.is_frozen())
             && self
                 .property_attributes(object, PropertyKey::string(self.atom.length))
                 .is_none_or(|attributes| attributes.writable)
-            && self.inherited_index_unclaimed(object, index);
-        adds && self.store_validated_array_element(object, index, value)
+            && self.inherited_index_unclaimed(object, index)
     }
 
     /// Overwrites a present dense array element after every guard has passed.
@@ -154,8 +161,10 @@ impl Vm {
         value: Value,
     ) {
         if let Some(array) = self.heap.array_store_mut(object, value) {
-            array.announce_shrinking();
-            set_dense_element(array.elements_raw_mut_where(true), index, value);
+            if !array.replace_element_in_place_where(true, index, value) {
+                array.announce_shrinking();
+                mutable_array_elements(array.elements_raw_mut_where(true)).set(index, value);
+            }
             return;
         }
         let Some(data) = self.heap.object_store_mut(object, value) else {
@@ -163,8 +172,10 @@ impl Vm {
         };
         // Only a mapped arguments object mirrors its elements into parameter bindings.
         let mapped = data.arguments_map().is_some();
-        data.announce_shrinking();
-        set_dense_element(data.elements_raw_mut_where(false), index, value);
+        if !data.replace_element_in_place_where(false, index, value) {
+            data.announce_shrinking();
+            mutable_array_elements(data.elements_raw_mut_where(false)).set(index, value);
+        }
         if mapped {
             self.sync_mapped_argument(object, index, value);
         }
@@ -193,18 +204,30 @@ fn replace_present_element<const ARRAY: bool>(
     if data.has_indexed_descriptors() || data.is_frozen() || data.arguments_map().is_some() {
         return false;
     }
+    let (slot, stored) = if ARRAY && data.is_one_based_array() {
+        let Some(slot) = index.checked_sub(1) else {
+            return false;
+        };
+        let stored = if value.is_undefined() {
+            Value::DELETED
+        } else {
+            value
+        };
+        (slot, stored)
+    } else {
+        (index, value)
+    };
     if !data
-        .elements_where(ARRAY)
-        .get(index)
-        .is_some_and(|value| !value.is_deleted())
+        .element_at_where(ARRAY, slot)
+        .is_some_and(|present| !present.is_deleted())
     {
         return false;
     }
     // A backing the object owns alone is written in place, which changes no backing (so no
     // array storage proof retires); a shared one is copied first.
-    if !data.replace_element_in_place_where(ARRAY, index, value) {
+    if !data.replace_element_in_place_where(ARRAY, slot, stored) {
         data.announce_shrinking();
-        mutable_array_elements(data.elements_raw_mut_where(ARRAY)).set(index, value);
+        mutable_array_elements(data.elements_raw_mut_where(ARRAY)).set(slot, stored);
     }
     true
 }

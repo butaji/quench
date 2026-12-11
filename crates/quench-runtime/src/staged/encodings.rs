@@ -13,5 +13,11 @@ pub(crate) const NARROW_LEN: u32 = 1 << 31;
 pub const DOUBLE_LEN: u32 = 1 << 30;
 /// Both length flags: an encoded run.
 pub const ENCODED_LEN: u32 = NARROW_LEN | DOUBLE_LEN;
+/// Shift of the bit in `ArrayHeaderHead::len` marking 1-based dense indexing.
+pub const ORIGIN_ONE_SHIFT: u32 = 29;
+/// The length word's flag marking a 1-based dense array (`index - 1` maps to backing slot 0).
+pub const ORIGIN_ONE_LEN: u32 = 1 << ORIGIN_ONE_SHIFT;
+/// All metadata flags kept in `ArrayHeaderHead::len`.
+pub const LEN_FLAGS_MASK: u32 = ENCODED_LEN | ORIGIN_ONE_LEN;
 /// A slice header's top bit: the mark its owner may set on a non-empty slice.
 pub(crate) const MARK_BIT: usize = 1 << (usize::BITS - 1);

@@ -36,6 +36,7 @@ fn arithmetic<const K: u8>(frame: &mut Places, domain: Domain) -> bool {
         domain,
         overflow: Overflow::Exit,
         zero: NegativeZero::Exit,
+        mode: ArithmeticMode::Canonical,
     });
     staged(frame, operation, Kind::<{ numeric::kind::ARITHMETIC }>).is_some()
 }
@@ -72,6 +73,7 @@ fn exact_arith_row<const K: u8>(mut frame: Places) -> Out {
         domain: Domain::Int32,
         overflow: Overflow::Impossible,
         zero: NegativeZero::Exit,
+        mode: ArithmeticMode::Canonical,
     });
     let done = staged(&mut frame, operation, Kind::<{ numeric::kind::ARITHMETIC }>).is_some();
     finish(frame, done)

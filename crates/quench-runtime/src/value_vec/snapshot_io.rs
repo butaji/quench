@@ -36,14 +36,19 @@ impl ValueArena {
             reservations: _,
             reservation_cycle: _,
             owner_epoch: _,
+            prototype_shape_mutations: _,
         } = self;
         writer.values(&self.values);
-        for bucket in 0..BUCKETS {
-            writer.u32s(&self.free_starts(bucket));
-        }
+        self.write_snapshot_free_runs(writer);
         writer.len(*released_values);
         writer.u32s(shape_lengths);
         self.write_dictionaries(writer);
+    }
+
+    fn write_snapshot_free_runs(&self, writer: &mut crate::snapshot::Writer) {
+        for bucket in 0..BUCKETS {
+            writer.u32s(&self.free_starts(bucket));
+        }
     }
 
     /// The dictionaries a snapshot keeps: each one's entries by key, then the free ids and the

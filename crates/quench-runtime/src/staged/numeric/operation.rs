@@ -38,6 +38,7 @@ pub struct ArithmeticOperation {
     pub domain: Domain,
     pub overflow: Overflow,
     pub zero: NegativeZero,
+    pub mode: ArithmeticMode,
 }
 
 /// Number x Number relation, producing its predicate word.
@@ -90,6 +91,7 @@ pub struct RemainderOperation {
     pub domain: Domain,
     pub zero: NegativeZero,
     pub divisor_nonzero: bool,
+    pub mode: ArithmeticMode,
 }
 
 /// `source ± 1` (`++`, or `--` where `decrement`) of an int32 `source`.

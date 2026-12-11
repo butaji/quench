@@ -51,6 +51,12 @@ impl Vm {
         value: Value,
         receiver: Value,
     ) -> Result<bool, JsError> {
+        if p.key_rule == crate::bytecode::KeyRule::TypedValue
+            && target == receiver
+            && self.handle_typed_named_write(p, receiver, atom, value)?
+        {
+            return Ok(true);
+        }
         if target == receiver && self.set_plain_named_property(target, atom, value).is_some() {
             return Ok(true);
         }

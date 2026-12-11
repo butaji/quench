@@ -144,12 +144,9 @@ impl Compiler<'_> {
             literal_templates: sites.literal_templates,
             superinstructions: sites.superinstructions,
             cache_sites: sites.site_counts,
-            encoded_records: None,
-            validated: Default::default(),
-            undefined_constant: Default::default(),
-            wasm_lazy: None,
             load_encoding: crate::bytecode::LoadRecords::new(self.replays.load_encoding.take()),
             atoms,
+            ..ResidualProgram::default()
         }
     }
 

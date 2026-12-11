@@ -21,7 +21,13 @@ impl Vm {
                 matches!((self.heap.string(a), self.heap.string(b)), (Some(a), Some(b)) if a == b)
             }
             Slots => {
-                matches!((self.heap.get(a), self.heap.get(b)), (Some(Cell::BigInt(a)), Some(Cell::BigInt(b))) if a == b)
+                matches!(
+                    (self.heap.get(a), self.heap.get(b)),
+                    (Some(Cell::BigInt(a)), Some(Cell::BigInt(b))) if a == b
+                ) || matches!(
+                    (self.heap.get(a), self.heap.get(b)),
+                    (Some(Cell::ExactInt64(a)), Some(Cell::ExactInt64(b))) if a == b
+                )
             }
         }
     }

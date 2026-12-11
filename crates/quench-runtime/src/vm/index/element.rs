@@ -10,10 +10,7 @@ impl Vm {
     /// present dense element is a data property. `None` leaves the read to the general path.
     #[inline(always)]
     pub(in crate::vm) fn dense_element(&self, object: Value, index: usize) -> Option<Value> {
-        self.heap
-            .indexed_elements(object)?
-            .get(index)
-            .filter(|value| !value.is_deleted())
+        self.heap.indexed_present_element(object, index)
     }
 
     /// `element_read_fast` with the element kind it read (`DENSE` or `TYPED`), for the site's feedback.

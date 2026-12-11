@@ -208,7 +208,13 @@ impl Vm {
     /// `!value`: the negated truthiness.
     #[inline(always)]
     pub fn logical_not(&self, value: Value) -> Value {
-        if self.truthy(value) {
+        self.logical_not_under(value, crate::staged::TruthRule::Coercive)
+    }
+
+    /// Logical negation under `truth`.
+    #[inline]
+    pub fn logical_not_under(&self, value: Value, truth: crate::staged::TruthRule) -> Value {
+        if self.truthy_under(value, truth) {
             Value::FALSE
         } else {
             Value::TRUE
@@ -235,6 +241,7 @@ impl Vm {
             return self.to_number(program, primitive);
         }
         match self.heap.get(value) {
+            Some(Cell::ExactInt64(integer)) => return Ok(*integer as f64),
             Some(Cell::Date { milliseconds, .. }) => return Ok(*milliseconds),
             _ if self.heap.is_symbol(value) => {
                 return Err(
@@ -266,6 +273,7 @@ impl Vm {
             }
             _ if let Some(value) = self.heap.string(value) => Some(Ok(value.to_host_owned())),
             Some(Cell::Error(value)) => Some(Ok(value.clone())),
+            Some(Cell::ExactInt64(value)) => Some(Ok(value.to_string())),
             Some(Cell::BigInt(value)) => Some(Ok(value.to_string())),
             _ if self.heap.is_symbol(value) => Some(Err(
                 self.type_error(program, "Cannot convert a Symbol value to a string".into())
@@ -372,6 +380,18 @@ impl Vm {
         v.truthiness().unwrap_or_else(|| self.heap_cell_truthy(v))
     }
 
+    /// Truthiness of `v` under `truth`.
+    #[inline]
+    pub fn truthy_under(&self, v: Value, truth: crate::staged::TruthRule) -> bool {
+        match truth {
+            crate::staged::TruthRule::Coercive => self.truthy(v),
+            crate::staged::TruthRule::NullishOrFalse => crate::staged::value::nullish_or_false_truthy(
+                &mut crate::staged::Concrete::new(std::ptr::null()),
+                v.to_bits(),
+            ),
+        }
+    }
+
     /// ToBoolean of a heap value `Value::truthiness` leaves to its cell: one cell read
     /// decides every falsy heap value, "", 0n and the IsHTMLDDA object.
     #[inline(never)]
@@ -446,6 +466,7 @@ pub fn heap_cell_truthy_in(heap: &crate::heap::Heap, v: Value) -> bool {
         return !text.is_empty();
     }
     match heap.get(v) {
+        Some(Cell::ExactInt64(value)) => *value != 0,
         Some(Cell::BigInt(value)) => !value.is_zero(),
         _ => !matches!(
             heap.function(v),

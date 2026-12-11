@@ -38,6 +38,17 @@ impl Vm {
         if a.is_null() || a.is_undefined() || b.is_null() || b.is_undefined() {
             return Some(false);
         }
+        self.exact_or_bigint_loose_equality(a, b)
+    }
+
+    fn exact_or_bigint_loose_equality(&self, a: Value, b: Value) -> Option<bool> {
+        if (matches!(self.heap.get(a), Some(Cell::ExactInt64(_)))
+            || matches!(self.heap.get(b), Some(Cell::ExactInt64(_))))
+            && self.exact_number_as_f64(a).is_some()
+            && self.exact_number_as_f64(b).is_some()
+        {
+            return Some(self.value_equal(a, b));
+        }
         self.bigint_loose_equality(a, b)
     }
 

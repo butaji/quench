@@ -124,10 +124,12 @@ impl Vm {
     /// shape and prototype link a prototype-held hint tests (`holder_hint_hit`).
     #[inline(always)]
     fn hinted_receiver(&self, object: Value) -> Option<&crate::heap::Object> {
-        if let Some(record_id) = object.direct_object_index() {
-            return Some(self.heap.object_record_by_id(record_id));
-        }
-        self.heap.held_other_receiver(object)
+        let data = if let Some(record_id) = object.direct_object_index() {
+            Some(self.heap.object_record_by_id(record_id))
+        } else {
+            self.heap.held_other_receiver(object)
+        }?;
+        (!(self.proto_mutated_after_nil() && data.has_meta_descriptor())).then_some(data)
     }
 
     /// The layout id (`Object::hint_shape`) of any receiver with an object part a hint reads

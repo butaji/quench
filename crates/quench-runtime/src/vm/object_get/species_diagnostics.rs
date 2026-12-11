@@ -170,30 +170,42 @@ impl Vm {
                 "valueOf" => Native::BooleanValueOf,
                 _ => {
                     return ControlFlow::Continue(
-                        self.primitive_prototype(object)
-                            .unwrap_or(self.proto.object),
+                        self.primitive_prototype(object).unwrap_or(self.proto.object),
                     );
                 }
             }
-        } else if object.as_number().is_some() {
-            let prototype = self
-                .primitive_prototype(object)
-                .unwrap_or(self.proto.object);
-            match atom {
-                _ if atom == self.atom.runtime.to_string => Native::NumberString,
-                _ if atom == self.atom.to_fixed => Native::NumberFixed,
-                _ if atom == self.atom.to_precision => Native::NumberPrecision,
-                _ => return ControlFlow::Continue(prototype),
+        } else if object.as_number().is_some()
+            || matches!(self.heap.get(object), Some(Cell::ExactInt64(_)))
+        {
+            match self.primitive_number_builtin(object, atom) {
+                Ok(native) => native,
+                Err(holder) => return ControlFlow::Continue(holder),
             }
         } else {
             return ControlFlow::Continue(object);
         };
-        let prototype = self
-            .primitive_prototype(object)
-            .unwrap_or(self.proto.object);
+        let prototype = self.primitive_prototype(object).unwrap_or(self.proto.object);
         match self.own_property(prototype, atom) {
             Some(_) => ControlFlow::Continue(prototype),
             None => ControlFlow::Break(self.native_value(builtin)),
+        }
+    }
+
+    fn primitive_number_builtin(&self, object: Value, atom: Atom) -> Result<Native, Value> {
+        let prototype = self.primitive_prototype(object).unwrap_or(self.proto.object);
+        if !self
+            .realm
+            .intrinsics
+            .builtin_prototypes
+            .contains_key(&(self.realm.globals, Native::Number))
+        {
+            return Err(prototype);
+        }
+        match atom {
+            _ if atom == self.atom.runtime.to_string => Ok(Native::NumberString),
+            _ if atom == self.atom.to_fixed => Ok(Native::NumberFixed),
+            _ if atom == self.atom.to_precision => Ok(Native::NumberPrecision),
+            _ => Err(prototype),
         }
     }
 }

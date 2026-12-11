@@ -33,8 +33,15 @@ impl ReadArguments {
     }
 }
 
+/// Whether a quickened field record hits directly on the receiver (`Own`) or on a prototype (`Holder`).
+#[derive(Clone, Copy)]
+pub(super) enum FieldOrigin {
+    Own,
+    Holder,
+}
+
 /// The hit a field record of a read body answers with: its quickened primary entry, own or
-/// held by a record prototype (`own_formed_handler`, `lane_get_field_holder`). Each hit is
+/// held by a record prototype (`own_bound_handlers`, `lane_get_field_holder`). Each hit is
 /// its cache's own validated read, whatever the record's state when it runs.
 #[derive(Clone, Copy)]
 pub(super) enum FieldHit {
@@ -43,18 +50,20 @@ pub(super) enum FieldHit {
 }
 
 impl FieldHit {
-    /// The hit a record of row kind `kind` with cache `cache` answers; `None` for any other record state.
+    /// Classifies `kind` as an own, holder, or other read row (`RowKind`).
     #[inline(always)]
-    pub(super) fn of(kind: RowKind, cache: u16) -> Option<Self> {
+    pub(super) fn classify(kind: RowKind) -> Option<FieldOrigin> {
         if own_bound_handlers().iter().any(|row| row.kind() == kind)
-            || math_field_call_handlers().iter().any(|row| row.kind() == kind)
+            || math_field_call_handlers()
+                .iter()
+                .any(|row| row.kind() == kind)
         {
-            Some(Self::Own(cache))
+            Some(FieldOrigin::Own)
         } else if kind == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_THIS).kind()
             || kind
                 == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_REGISTER).kind()
         {
-            Some(Self::Holder(cache))
+            Some(FieldOrigin::Holder)
         } else {
             None
         }
@@ -70,66 +79,114 @@ impl FieldHit {
     }
 }
 
+/// Classifies `target`'s `view` records into `LeafReadClass` (`LeafReadClass::None` when unquickened).
+pub(super) fn classify_target_leaf(entry: CallEntry, view: *const LaneView) -> LeafReadClass {
+    if view.is_null() {
+        return LeafReadClass::None;
+    }
+    // SAFETY: the program store keeps a derived view alive with its program.
+    let records = unsafe { (*view).records() };
+    let first = unsafe { record_kind(records, records) };
+    match entry {
+        CallEntry::Reads => classify_returning_record(first),
+        CallEntry::ReadsElement => match FieldHit::classify(first) {
+            Some(FieldOrigin::Own) => LeafReadClass::ElementOwn,
+            Some(FieldOrigin::Holder) => LeafReadClass::ElementHolder,
+            None => LeafReadClass::None,
+        },
+        CallEntry::ForwardsRead => {
+            classify_forward_records(first, unsafe { record_kind(records, records.add(1)) })
+        }
+        _ => LeafReadClass::None,
+    }
+}
+
+fn classify_forward_records(field: RowKind, method: RowKind) -> LeafReadClass {
+    match (FieldHit::classify(field), FieldHit::classify(method)) {
+        (Some(FieldOrigin::Own), Some(FieldOrigin::Own)) => LeafReadClass::ForwardOwnOwn,
+        (Some(FieldOrigin::Own), Some(FieldOrigin::Holder)) => LeafReadClass::ForwardOwnHolder,
+        (Some(FieldOrigin::Holder), Some(FieldOrigin::Own)) => LeafReadClass::ForwardHolderOwn,
+        (Some(FieldOrigin::Holder), Some(FieldOrigin::Holder)) => LeafReadClass::ForwardHolderHolder,
+        _ => LeafReadClass::None,
+    }
+}
+
+/// Refreshes `target`'s cached `LeafReadClass` in `vm.lane_stack` once after its callee record quickens.
+#[cold]
+#[inline(never)]
+pub(super) fn refresh_leaf_class(vm: &mut Vm, target: &ScriptCallTarget) -> LeafReadClass {
+    let class = classify_target_leaf(target.entry, target.view);
+    if class != LeafReadClass::None {
+        vm.lane_stack
+            .resolved
+            .script_targets
+            .set_leaf_class(target.callee, vm.lane_stack.admission, class);
+    }
+    class
+}
+
+/// Clears `callee`'s cached `LeafReadClass` so the next call re-classifies once after requickening.
+#[cold]
+#[inline(never)]
+pub(super) fn clear_leaf_class(vm: &mut Vm, callee: Value) {
+    vm.lane_stack
+        .resolved
+        .script_targets
+        .set_leaf_class(callee, vm.lane_stack.admission, LeafReadClass::None);
+}
+
 impl LeafRead {
-    /// The read `target`'s records answer with now; `None` for a record state no read hits.
+    /// The read `target`'s records answer with, using its cached `LeafReadClass` or classifying once.
     ///
     /// # Safety
     /// `target` is a `CallEntry::reads` target of the running program, whose view holds its
     /// returning record first and, for an element read, its `GetIndex` record after it.
     #[inline(always)]
-    pub(super) unsafe fn of(target: &ScriptCallTarget) -> Option<Self> {
-        // SAFETY: the program store keeps a derived view alive with its program.
-        let records = unsafe { (*target.view).records() };
-        // SAFETY: as the function's contract.
-        let entry = unsafe { &*records };
-        let kind = unsafe { record_kind(records, records) };
-        if target.entry == CallEntry::ReadsElement {
-            // SAFETY: as the function's contract.
-            let element = unsafe { &*records.add(1) };
-            return Some(Self::Element {
-                base: entry.b,
-                field: FieldHit::of(kind, entry.c)?,
-                index: element.c,
-            });
-        }
-        Self::of_record(target, kind, entry)
+    pub(super) unsafe fn of(vm: &mut Vm, target: &ScriptCallTarget) -> Option<Self> {
+        let class = match target.leaf_class() {
+            LeafReadClass::None => refresh_leaf_class(vm, target),
+            cached => cached,
+        };
+        unsafe { Self::of_class(target, class) }
     }
 
-    /// The leaf read of a record that is not an element read: nested, private, or a returning field
-    /// read of its kind.
     #[inline(always)]
-    fn of_record(target: &ScriptCallTarget, kind: RowKind, entry: &LaneInstruction) -> Option<Self> {
-        if kind
-            == returning_row_of!(
-                quench_runtime::bytecode::FIELD_READ,
-                RETURNING_FIELD_NESTED,
-                NOT_LEAF
-            )
-            .kind()
-        {
-            return Some(Self::Nested { site: entry.imm() });
+    unsafe fn of_class(target: &ScriptCallTarget, class: LeafReadClass) -> Option<Self> {
+        // SAFETY: the program store keeps a derived view alive with its program.
+        let records = unsafe { (*target.view).records() };
+        let entry = unsafe { &*records };
+        if let Some(kind) = returning_kind(class) {
+            return Some(Self::Field {
+                base: entry.b,
+                kind,
+                cache_site: entry.c,
+            });
         }
-        if kind
-            == returning_row_of!(
-                quench_runtime::bytecode::FIELD_READ,
-                RETURNING_FIELD_PRIVATE,
-                NOT_LEAF
-            )
-            .kind()
-        {
-            return Some(Self::Private {
+        match class {
+            LeafReadClass::FieldNested => Some(Self::Nested { site: entry.imm() }),
+            LeafReadClass::FieldPrivate => Some(Self::Private {
                 base: entry.b,
                 atom: entry.imm(),
                 site: std::ptr::from_ref(entry).addr(),
                 environment: target.env,
                 function: target.function,
-            });
+            }),
+            LeafReadClass::ElementOwn | LeafReadClass::ElementHolder => {
+                // SAFETY: `ReadsElement` views hold their `GetIndex` record immediately after entry.
+                let element = unsafe { &*records.add(1) };
+                let field = if class == LeafReadClass::ElementOwn {
+                    FieldHit::Own(entry.c)
+                } else {
+                    FieldHit::Holder(entry.c)
+                };
+                Some(Self::Element {
+                    base: entry.b,
+                    field,
+                    index: element.c,
+                })
+            }
+            _ => None,
         }
-        Some(Self::Field {
-            base: entry.b,
-            kind: returning_field_kind(kind)?,
-            cache: entry.c,
-        })
     }
 
     /// The read's value for a call passing `arguments` on `this`; `None` for a miss.
@@ -168,61 +225,41 @@ impl LeafRead {
             Self::Field {
                 base: field_base,
                 kind,
-                cache,
-            } => field_read(vm, code, base(field_base)?, kind, cache),
+                cache_site,
+            } => field_read(vm, code, base(field_base)?, kind, cache_site),
         }
     }
 }
 
-/// The kind (`RETURNING_FIELD_*`) of a returning field read's row, `None` for any other row.
-fn returning_field_kind(kind: RowKind) -> Option<u8> {
-    if kind
-        == returning_row_of!(
-            quench_runtime::bytecode::FIELD_READ,
-            RETURNING_FIELD_POLYMORPHIC,
-            NOT_LEAF
-        )
-        .kind()
-    {
-        Some(RETURNING_FIELD_POLYMORPHIC)
-    } else if returning_own_row(kind)
-        || kind
-            == returning_row_of!(
-                quench_runtime::bytecode::FIELD_READ,
-                RETURNING_FIELD_OWN,
-                NOT_LEAF
-            )
-            .kind()
-    {
-        Some(RETURNING_FIELD_OWN)
-    } else {
-        holder_field_kind(kind)
+#[inline]
+const fn returning_kind(class: LeafReadClass) -> Option<u8> {
+    match class {
+        LeafReadClass::FieldOwn => Some(RETURNING_FIELD_OWN),
+        LeafReadClass::FieldPolymorphic => Some(RETURNING_FIELD_POLYMORPHIC),
+        LeafReadClass::FieldHolder => Some(RETURNING_FIELD_HOLDER),
+        LeafReadClass::FieldInherited => Some(RETURNING_FIELD_INHERITED),
+        _ => None,
     }
 }
 
-/// The kind of a returning field read found on a holder or up its prototype chain, `None` for any
-/// other row.
-fn holder_field_kind(kind: RowKind) -> Option<u8> {
-    if kind
-        == returning_row_of!(
-            quench_runtime::bytecode::FIELD_READ,
-            RETURNING_FIELD_HOLDER,
-            NOT_LEAF
-        )
-        .kind()
-    {
-        Some(RETURNING_FIELD_HOLDER)
-    } else if kind
-        == returning_row_of!(
-            quench_runtime::bytecode::FIELD_READ,
-            RETURNING_FIELD_INHERITED,
-            NOT_LEAF
-        )
-        .kind()
-    {
-        Some(RETURNING_FIELD_INHERITED)
-    } else {
-        None
+/// Classifies a returning field read row kind (`CallEntry::Reads`) into its `LeafReadClass`.
+fn classify_returning_record(kind: RowKind) -> LeafReadClass {
+    if returning_own_row(kind) {
+        return LeafReadClass::FieldOwn;
+    }
+    macro_rules! returning_kind {
+        ($variant:expr) => {
+            returning_row_of!(quench_runtime::bytecode::FIELD_READ, $variant, NOT_LEAF).kind()
+        };
+    }
+    match kind {
+        k if k == returning_kind!(RETURNING_FIELD_NESTED) => LeafReadClass::FieldNested,
+        k if k == returning_kind!(RETURNING_FIELD_PRIVATE) => LeafReadClass::FieldPrivate,
+        k if k == returning_kind!(RETURNING_FIELD_POLYMORPHIC) => LeafReadClass::FieldPolymorphic,
+        k if k == returning_kind!(RETURNING_FIELD_OWN) => LeafReadClass::FieldOwn,
+        k if k == returning_kind!(RETURNING_FIELD_HOLDER) => LeafReadClass::FieldHolder,
+        k if k == returning_kind!(RETURNING_FIELD_INHERITED) => LeafReadClass::FieldInherited,
+        _ => LeafReadClass::None,
     }
 }
 
@@ -290,24 +327,37 @@ pub(super) struct ForwardRead {
 }
 
 impl ForwardRead {
-    /// The reads `target`'s records answer with now; `None` for a record state no read hits.
+    /// The reads `target`'s records answer with, dispatching on its cached `LeafReadClass`.
     ///
     /// # Safety
     /// `target` is a `CallEntry::ForwardsRead` target of the running program, whose view
     /// holds its method read after its field read.
     #[inline(always)]
-    pub(super) unsafe fn of(target: &ScriptCallTarget) -> Option<Self> {
+    pub(super) unsafe fn of(vm: &mut Vm, target: &ScriptCallTarget) -> Option<Self> {
+        let class = match target.leaf_class() {
+            LeafReadClass::None => refresh_leaf_class(vm, target),
+            cached => cached,
+        };
         // SAFETY: the program store keeps a derived view alive with its program.
         let records = unsafe { (*target.view).records() };
-        // SAFETY: as the function's contract; the pair's records are the view's first two.
         let (field, method) = unsafe { (&*records, &*records.add(1)) };
-        let (field_kind, method_kind) = unsafe {
-            (record_kind(records, records), record_kind(records, records.add(1)))
+        let (field_hit, method_hit) = match class {
+            LeafReadClass::ForwardOwnOwn => (FieldHit::Own(field.c), FieldHit::Own(method.c)),
+            LeafReadClass::ForwardOwnHolder => {
+                (FieldHit::Own(field.c), FieldHit::Holder(method.c))
+            }
+            LeafReadClass::ForwardHolderOwn => {
+                (FieldHit::Holder(field.c), FieldHit::Own(method.c))
+            }
+            LeafReadClass::ForwardHolderHolder => {
+                (FieldHit::Holder(field.c), FieldHit::Holder(method.c))
+            }
+            _ => return None,
         };
         Some(Self {
             base: field.b,
-            field: FieldHit::of(field_kind, field.c)?,
-            method: FieldHit::of(method_kind, method.c)?,
+            field: field_hit,
+            method: method_hit,
         })
     }
 
@@ -336,7 +386,11 @@ pub(in crate::dispatch_fast) enum LeafRead {
     /// Its returning `GetField` (`returning_miss` of `kind`) on the object `base` names: the
     /// kind's hit (`returning_field_hit`), or for a holder a record prototype's method read
     /// with no call.
-    Field { base: u16, kind: u8, cache: u16 },
+    Field {
+        base: u16,
+        kind: u8,
+        cache_site: u16,
+    },
     /// Its nested own read (`nested_own_field_hit`) of field site `site`.
     Nested { site: u32 },
     /// Its field record's hit, then the dense element the parameter `index` names.

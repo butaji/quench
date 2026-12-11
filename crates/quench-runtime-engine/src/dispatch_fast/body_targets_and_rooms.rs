@@ -61,7 +61,7 @@ fn linked_site_target<'a>(
         .filter(|target| {
             target.program() == vm.active.program
                 && target.entry.activates_registers_only()
-                && target.this_binding.binds_receiver()
+                && target.this_binding().binds_receiver()
                 && recorded.is_none_or(|recorded| {
                     recorded
                         .iter()

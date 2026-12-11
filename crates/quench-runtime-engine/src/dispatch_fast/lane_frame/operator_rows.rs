@@ -45,7 +45,13 @@ script_handler! {
                 // An int32 row's result is an integer already; a Float64 one is made as its canonical Value
                 // (`Value::number`), so an integral result is the integer it is.
                 let value = Value::from_bits(value);
-                let value = if INT32 { value } else { value.as_number().map_or(value, Value::number) };
+                let value = if INT32
+                    || OPERATOR as u32 >= quench_runtime::vm::operations::BINARY_OP_EXACT_ADD
+                {
+                    value
+                } else {
+                    value.as_number().map_or(value, Value::number)
+                };
                 resume!(cx, returned_in_lane::<LEAF>(cx, ip, value))
             }
             Step::Control(_) | Step::Unresolved => sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view),
@@ -83,7 +89,12 @@ script_handler! {
         match quench_runtime::staged::numeric::step_of::<{ quench_runtime::staged::numeric::kind::ANY }, _, _>(&mut stage, &mut frame, number) {
             Step::Value(value) => {
                 let value = Value::from_bits(value);
-                resume!(cx, returned_in_lane::<LEAF>(cx, ip, value.as_number().map_or(value, Value::number)))
+                let value = if OPERATOR >= quench_runtime::vm::operations::BINARY_OP_EXACT_ADD {
+                    value
+                } else {
+                    value.as_number().map_or(value, Value::number)
+                };
+                resume!(cx, returned_in_lane::<LEAF>(cx, ip, value))
             }
             Step::Control(_) | Step::Unresolved => exit(ip),
         }
@@ -157,7 +168,11 @@ script_handler! {
         }
         let (left, right) = (Operand::new(OperandKind::Register, left), Operand::new(right_kind, right));
         let proven = const { FORM == OPERANDS_PROVEN || FORM == OPERANDS_GUARDED };
-        let number = if proven {
+        let exact_int = const {
+            OPERATOR as u32 >= quench_runtime::vm::operations::BINARY_OP_EXACT_ADD
+                && OPERATOR as u32 != quench_runtime::vm::operations::BINARY_OP_FLOAT_DIV
+        };
+        let number = if proven && !exact_int {
             quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, i.a, left, right)
         } else {
             quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, i.a, left, right)
@@ -291,7 +306,10 @@ script_handler! {
 /// operation denotes.
 pub(crate) const fn binary_number_kind(operator: u32) -> u8 {
     use quench_runtime::staged::numeric::kind;
-    use quench_runtime::vm::operations::binary_operator as code;
+    use quench_runtime::vm::operations::{
+        BINARY_OP_EXACT_ADD, BINARY_OP_EXACT_MUL, BINARY_OP_EXACT_SUB, BINARY_OP_FLOAT_DIV,
+        BINARY_OP_FLOOR_REMAINDER, binary_operator as code,
+    };
     macro_rules! arithmetic {
         ($($operation:ident => $operator:ident, $a:ident, $b:ident, $c:tt, $d:ident, $e:ident, $f:ident;)+) => { false $(|| operator == code::$operator)+ };
     }
@@ -301,9 +319,14 @@ pub(crate) const fn binary_number_kind(operator: u32) -> u8 {
     macro_rules! relation {
         ($($relation:ident => [$($operator:ident $symbol:literal),+ $(,)?], $a:ident;)+) => { false $($(|| operator == code::$operator)+)+ };
     }
-    if quench_runtime::number_arithmetic_rows!(arithmetic) {
+    if quench_runtime::number_arithmetic_rows!(arithmetic)
+        || matches!(
+            operator,
+            BINARY_OP_EXACT_ADD | BINARY_OP_EXACT_SUB | BINARY_OP_EXACT_MUL | BINARY_OP_FLOAT_DIV
+        )
+    {
         kind::ARITHMETIC
-    } else if operator == code::Remainder {
+    } else if operator == code::Remainder || operator == BINARY_OP_FLOOR_REMAINDER {
         kind::REMAINDER
     } else if quench_runtime::number_bitwise_rows!(bitwise) {
         kind::BITWISE
@@ -342,11 +365,12 @@ pub(super) fn step_binary_number<
 mod binary_number_kind_tests {
     use quench_runtime::bytecode::Operand;
     use quench_runtime::staged::{NumberOperation, numeric};
+    use quench_runtime::vm::operations::LAST_BINARY_OPERATOR;
 
     /// `binary_number_kind` names the variant `binary_operation` builds, for every operator code.
     #[test]
     fn names_the_variant_binary_operation_builds() {
-        for operator in 0..32u32 {
+        for operator in 0..=LAST_BINARY_OPERATOR {
             let built =
                 numeric::binary_operation(operator, 0, Operand::register(1), Operand::register(2));
             let expected = match built {

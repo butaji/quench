@@ -71,3 +71,10 @@ pub(crate) const INTRINSIC_SET_PROTOTYPE_OF_BINDING: &str = "\0quench:intrinsic-
 pub(crate) const INTRINSIC_DISPOSABLE_STACK_BINDING: &str = "\0quench:intrinsic-disposable-stack";
 /// The engine-internal global a `with` statement calls to enter its object scope.
 pub(crate) const WITH_ENTER_BINDING: &str = "\0quench:with-enter";
+/// Prefix for hidden host-installed global bindings resolved like ordinary globals in fast lanes.
+pub const HOST_GLOBAL_BINDING_PREFIX: &str = "\0host:";
+
+/// Whether `name` is a hidden host global binding resolved on the global object without poisoning implicit bindings.
+pub fn is_host_global_binding(name: &str) -> bool {
+    name.starts_with(HOST_GLOBAL_BINDING_PREFIX)
+}

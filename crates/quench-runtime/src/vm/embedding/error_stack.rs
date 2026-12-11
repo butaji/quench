@@ -97,6 +97,18 @@ impl Vm {
         Ok(self.innermost_source_position())
     }
 
+    /// Source name and 1-based line/column of the call frame at `level` (`1` = immediate caller).
+    pub(crate) fn caller_source_position(&self, level: usize) -> Option<(String, u32, u32)> {
+        if level == 0 {
+            return None;
+        }
+        let frame = self.frames.iter().rev().nth(level - 1)?;
+        let program = self.programs.get(frame.program)?;
+        let pc = u32::try_from(frame.source_instruction_pc()).ok()?;
+        let pos = program.source_position(frame.function, pc)?;
+        Some((program.source_name.clone(), pos.line, pos.column))
+    }
+
     /// The position an error captured at creation records for its first source frame, if any.
     fn captured_error_position(&self, value: Value) -> Option<crate::ErrorSourcePosition> {
         if let Some(crate::heap::StackData::Captured { records, source }) = self

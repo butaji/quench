@@ -53,6 +53,10 @@ macro_rules! vm_field_guard {
                 receiver_edges: _,
                 function_values: _,
                 construct_target: _,
+                extra_returns: _,
+                last_return_count: _,
+                return_gen: _,
+        coroutines: _,
             },
             reuse: ReuseSlots {
                 entry_pair: _,
@@ -227,6 +231,7 @@ macro_rules! vm_field_guard {
                 to_fixed: _,
                 to_precision: _,
                 runtime: _,
+                meta_hooks: _,
             },
             atoms: _,
             regexp: RegExpState {

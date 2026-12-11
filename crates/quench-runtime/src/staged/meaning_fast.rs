@@ -76,8 +76,8 @@ pub trait DirectArms {
     fn element_write(&mut self, value: Register, base: Register, key: Register) -> bool;
     /// The named read `base.atom` through cache `cache_site`, written to the instruction's result.
     fn get_field(&mut self, atom: Atom, base: FieldBase, cache_site: u16) -> bool;
-    /// The logical negation of `source`'s truthiness, written to `destination`.
-    fn logical_not(&mut self, destination: Register, source: Register) -> bool;
+    /// The logical negation of `source`'s truthiness under `truth`, written to `destination`.
+    fn logical_not(&mut self, destination: Register, source: Register, truth: super::TruthRule) -> bool;
     /// The `typeof` name index of `source`'s value, written to `destination`.
     fn typeof_index(&mut self, destination: Register, source: Register) -> bool;
 }
@@ -108,7 +108,8 @@ pub fn run_direct<W, P>(operation: &Operation<W, P>, arms: &mut impl DirectArms)
         Operation::LogicalNot {
             destination,
             source,
-        } => arms.logical_not(*destination, *source),
+            truth,
+        } => arms.logical_not(*destination, *source, *truth),
         Operation::TypeofIndex {
             destination,
             source,

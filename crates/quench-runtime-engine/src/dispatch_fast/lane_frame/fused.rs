@@ -395,5 +395,5 @@ const EQUALITY_JUMPS: [[LaneRow; 12]; 2] = [
 
 #[path = "fused/passes.rs"]
 mod passes;
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 pub(crate) use passes::{fuse_chains, fuse_rows};
