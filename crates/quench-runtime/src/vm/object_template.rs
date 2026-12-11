@@ -465,7 +465,8 @@ impl Vm {
     }
 
     /// Whether `value` is an object a template copies as its record: an extensible plain
-    /// object or array, never a prototype, whose shape describes every own property.
+    /// object or array, never a prototype, whose shape describes every own property. An object
+    /// with indexed elements is not one: its indices are not in the shape the copy takes.
     fn template_record(&self, value: Value) -> bool {
         let is_record =
             value.direct_object_index().is_some() || value.direct_array_index().is_some();
@@ -475,6 +476,8 @@ impl Vm {
                     && !object.was_used_as_prototype()
                     && !object.has_side_descriptors()
                     && !object.is_module_namespace()
+                    && object.elements().is_empty()
+                    && object.sparse().is_none()
             })
     }
 

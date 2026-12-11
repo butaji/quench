@@ -104,12 +104,9 @@ impl Vm {
         Some(Some(value))
     }
 
-    /// Whether a Get of any hole of plain array `array` reads `undefined`: neither its own
-    /// shape nor any prototype holds an index (`prototypes_hold_no_index`, the chain's proof).
+    /// Whether a Get of any hole of plain array `array` reads `undefined`: no prototype holds
+    /// an index (`prototypes_hold_no_index`, the chain's proof). A shape holds no index key.
     pub(super) fn holes_read_undefined(&self, array: Value) -> bool {
-        self.heap
-            .array(array)
-            .is_some_and(|data| !self.shape_has_index_key(data.shape()))
-            && self.prototypes_hold_no_index(array)
+        self.heap.array(array).is_some() && self.prototypes_hold_no_index(array)
     }
 }

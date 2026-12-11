@@ -73,6 +73,8 @@ mod regexp;
 mod regions;
 mod register_emit;
 mod reuse;
+/// A register's kind as the product stage's facts half reads it.
+mod kind_slots;
 mod splice;
 mod split_fold;
 mod states;

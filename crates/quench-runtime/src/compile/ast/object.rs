@@ -77,7 +77,7 @@ impl FunctionCompiler<'_, '_> {
             return false;
         };
         let (Some(first_key), Some(second_key)) =
-            (Self::static_key(&first.key), Self::static_key(&second.key))
+            (Self::named_static_key(&first.key), Self::named_static_key(&second.key))
         else {
             return false;
         };
@@ -353,6 +353,12 @@ impl FunctionCompiler<'_, '_> {
         }
     }
 
+    /// The static key of a literal field that is a name, not an array index: an index key is
+    /// an element of the object's indexed store, which the per-property define path writes.
+    fn named_static_key<'c>(key: &'c PropertyKey<'c>) -> Option<&'c str> {
+        Self::static_key(key).filter(|name| crate::vm::object_static::array_index(name).is_none())
+    }
+
     pub(super) fn static_object_data_properties<'property, 'ast>(
         value: &'property ObjectExpression<'ast>,
     ) -> Option<Vec<(&'property ObjectProperty<'ast>, &'property str)>> {
@@ -367,7 +373,7 @@ impl FunctionCompiler<'_, '_> {
                         && !Self::is_object_literal_prototype(property)
                         && !Self::anonymous_function_definition(&property.value) =>
                 {
-                    Some((&**property, Self::static_key(&property.key)?))
+                    Some((&**property, Self::named_static_key(&property.key)?))
                 }
                 _ => None,
             })

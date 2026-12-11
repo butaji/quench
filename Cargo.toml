@@ -28,6 +28,7 @@ members = [
     "crates/quench-wasm",
     "crates/quench-wasm-test",
     "crates/quench-symbols",
+    "crates/quench-analysis-test",
     "crates/quench-fuzz",
 ]
 

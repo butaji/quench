@@ -183,15 +183,12 @@ fn symbol_or_element_store(
 }
 
 /// The stores of `index_write` that remain after `symbol_or_element_store`: a typed array's
-/// bigint, a plain string key, and an index property.
+/// bigint and a plain string key. An index key is an element of the object's indexed store, which
+/// only the element paths above and the general step write.
 fn index_or_key_store(vm: &mut Vm, object: Value, key: Value, value: Value) -> bool {
     vm.array_index_key(key)
         .is_some_and(|index| vm.typed_array_set_bigint(object, index as usize, value))
         || vm.try_plain_string_key_set(object, key, value)
-        || key
-            .as_int()
-            .and_then(|index| usize::try_from(index).ok())
-            .is_some_and(|index| vm.set_plain_index_property(object, index, value).is_some())
 }
 
 /// A store of a number at an index of a typed array, which none of the array and symbol

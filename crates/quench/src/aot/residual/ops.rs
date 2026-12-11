@@ -25,7 +25,7 @@ use quench_runtime::staged::{
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::native_rows::math_function_rows;
-use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
+use quench_runtime::vm::operations::NumberArithmetic;
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
@@ -55,6 +55,8 @@ mod narrow;
 pub(super) use narrow::*;
 #[path = "ops/operators.rs"]
 mod operators;
+#[path = "ops/rows.rs"]
+mod rows;
 pub(super) use operators::*;
 
 /// The value `instruction` at `pc` defines in its result register.

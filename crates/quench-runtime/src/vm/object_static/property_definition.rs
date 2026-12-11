@@ -55,18 +55,8 @@ impl Vm {
             });
             return entries;
         }
-        // Shape entries are already in insertion order; only integer indices reorder. Each
-        // key's index is read once: indices ascend ahead of the rest, which keep their order.
-        if !entries
-            .iter()
-            .any(|(atom, _)| self.atom_class(*atom).contains(AtomClass::ARRAY_INDEX))
-        {
-            return entries;
-        }
-        entries.sort_by_cached_key(|(atom, _)| {
-            let index = array_index(self.atom_name(*atom));
-            (index.is_none(), index)
-        });
+        // Shape entries are already in insertion order; an object's index keys live in its
+        // indexed store, so no index atom is among them.
         entries
     }
 

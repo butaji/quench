@@ -1,6 +1,7 @@
 //! The registers as the closed frame's homes: each register or local is read in the representation its kind names, and
 //! written in the kinds after the step (`Registers`, `closed::Homes`).
-use super::super::kinds::{RANK_INT32, RANK_OPTIONAL, Val};
+use super::super::kind_slots;
+use super::super::kinds::Val;
 use super::super::lower::Variables;
 use super::super::ops;
 use super::slots::{grown_values_of, read_slot, reload_headers, write_slot};
@@ -12,6 +13,7 @@ use quench_layers::engine::closed_code::{
     ir,
 };
 use quench_runtime::bytecode::{Operand, Register};
+use quench_runtime::staged::abstract_frame::Slot;
 
 /// The registers as homes: read in the kinds before the step, written in the kinds after it.
 pub(super) struct Registers<'v> {
@@ -36,24 +38,6 @@ pub(super) struct Registers<'v> {
     pub(super) null_zero: bool,
     /// Whether the step is arithmetic that reads a text the build holds as its Number (`ops::reads_text_as_number`).
     pub(super) text_numbers: bool,
-}
-
-impl Registers<'_> {
-    /// The representation a register or local of kind `kind` holds its value in.
-    fn fact_of(&self, kind: &Val) -> Rep {
-        match kind {
-            kind if kind.held_pair() => Rep::Static,
-            Val::Null => Rep::Word,
-            kind if kind.is_pointer() => Rep::Word,
-            Val::Boolean | Val::StringProbe(_) => Rep::Byte,
-            kind => match kind.held_rank() {
-                Some(RANK_INT32) => Rep::Int32,
-                Some(RANK_OPTIONAL) => Rep::Optional,
-                Some(_) => Rep::Float64,
-                None => Rep::Static,
-            },
-        }
-    }
 }
 
 /// The word of the Number StringToNumber reads `text` as (`ops::text_number`): an int32's, else a binary64's.
@@ -100,7 +84,20 @@ impl Homes for Registers<'_> {
     fn fact(&self, register: Register) -> Rep {
         self.before
             .get(usize::from(register))
-            .map_or(Rep::Static, |kind| self.fact_of(kind))
+            .map_or(Rep::Static, |kind| kind_slots::rep_of(kind))
+    }
+    fn register_count(&self) -> usize {
+        self.before.len()
+    }
+    /// A register read as its own kind (not converted, not a record) has the slot its kind proves.
+    fn slot(&self, register: Register) -> Slot {
+        let index = usize::from(register);
+        let substituted = self.record.is_some_and(|(at, _)| at == index)
+            || self.converted.is_some_and(|(at, ..)| at == index);
+        let rep = self.fact(register);
+        let kind = self.before.get(index).filter(|_| !substituted);
+        kind.and_then(|kind| kind_slots::slot_of(kind, rep))
+            .unwrap_or_else(|| closed::rep_slot(rep, self.proven_type(register)))
     }
     /// A non-null object's address (an instance, an error record) is a direct object's; a text or concatenation
     /// the build holds whole is a string. A union of classes is direct objects, which a nullable one reads as
@@ -214,7 +211,7 @@ impl Homes for Registers<'_> {
             self.vars,
             at,
             kind,
-            held_of(value, self.fact_of(kind)),
+            held_of(value, kind_slots::rep_of(kind)),
         );
         Some(())
     }

@@ -1,0 +1,222 @@
+//! `ArithFrame` and `NumericFrame` of the product: the operand reads pair each int32 and binary64
+//! with the slot of the register it reads, where the inner frame holds it in that representation.
+
+use super::super::{Guided, GuidedCond, GuidedWord};
+use super::GuidedFrame;
+use super::words::{inner, int_pair, number_pair, top, top_cond};
+use crate::bytecode::{Operand, Register};
+use crate::staged::abstract_stage::AbstractValue;
+use crate::staged::{
+    ArithFrame, Frame, GeneralBinary, IntOf, NamedStore, NumberOf, NumberOperation, NumericFrame,
+    NumericStage, NumericUpdate, Stage,
+};
+use crate::typed_ir::Type;
+
+impl<F> GuidedFrame<'_, F> {
+    /// The type the inner frame holds the register `operand` reads, if it is a register it types.
+    fn operand_type<S: Stage>(&self, operand: Operand) -> Option<Type>
+    where
+        F: Frame<S>,
+    {
+        operand
+            .register_index()
+            .and_then(|register| self.inner.register_type(register))
+    }
+}
+
+impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
+    fn int_operand(
+        &mut self,
+        stage: &mut Guided<S>,
+        operand: Operand,
+        miss: S::Miss,
+    ) -> Option<IntOf<Guided<S>>> {
+        let int = self.inner.int_operand(stage.inner(), operand, miss)?;
+        Some(int_pair::<S>(int, self.operand_value(operand)))
+    }
+    fn number_operand(
+        &mut self,
+        stage: &mut Guided<S>,
+        operand: Operand,
+        miss: S::Miss,
+    ) -> Option<NumberOf<Guided<S>>> {
+        let number = self.inner.number_operand(stage.inner(), operand, miss)?;
+        let value = match (operand.register_index(), self.operand_type::<S>(operand)) {
+            (Some(register), Some(ty)) if ty.is_int32() => {
+                stage.abstract_op(|f| f.i32_to_f64(self.slot_value(register)))
+            }
+            (Some(register), Some(ty)) if ty.is_subtype(Type::NUMBER) => self.slot_value(register),
+            _ => AbstractValue::TOP,
+        };
+        Some(number_pair::<S>(number, value))
+    }
+    fn note_beyond_int32(&mut self, stage: &mut Guided<S>, left: Operand, right: Operand) {
+        self.inner.note_beyond_int32(stage.inner(), left, right)
+    }
+    fn held_int(&mut self, stage: &mut Guided<S>, operand: Operand) -> Option<IntOf<Guided<S>>> {
+        let int = self.inner.held_int(stage.inner(), operand)?;
+        Some(int_pair::<S>(int, self.operand_value(operand)))
+    }
+    fn constant_operand(&mut self, operand: Operand) -> Option<crate::Value> {
+        self.inner.constant_operand(operand)
+    }
+    fn prove_number(
+        &mut self,
+        stage: &mut Guided<S>,
+        register: Register,
+        miss: S::Miss,
+    ) -> Option<()> {
+        self.inner.prove_number(stage.inner(), register, miss)
+    }
+    fn miss(&self) -> S::Miss {
+        self.inner.miss()
+    }
+    fn operand_word(&mut self, stage: &mut Guided<S>, operand: Operand) -> Option<GuidedWord<S>> {
+        let word = self.inner.operand_word(stage.inner(), operand)?;
+        Some((word, self.operand_value(operand)))
+    }
+    fn int32_operand(
+        &mut self,
+        stage: &mut Guided<S>,
+        operand: Operand,
+        miss: S::Miss,
+    ) -> Option<IntOf<Guided<S>>> {
+        let int = self.inner.int32_operand(stage.inner(), operand, miss)?;
+        let value = match (operand.register_index(), self.operand_type::<S>(operand)) {
+            (Some(register), Some(ty)) if ty.is_int32() => self.slot_value(register),
+            (Some(register), Some(ty)) if ty.is_subtype(Type::NUMBER) => stage
+                .abstract_op(|f| f.to_int32(self.slot_value(register), ()))
+                .unwrap_or(AbstractValue::TOP),
+            _ => AbstractValue::TOP,
+        };
+        Some(int_pair::<S>(int, value))
+    }
+    fn stable_prototype(
+        &mut self,
+        stage: &mut Guided<S>,
+        constructor: Register,
+    ) -> Option<GuidedWord<S>> {
+        self.inner
+            .stable_prototype(stage.inner(), constructor)
+            .map(top::<S>)
+    }
+    fn html_dda_possible(&self) -> bool {
+        self.inner.html_dda_possible()
+    }
+    fn local_miss(&self) -> Option<S::Miss> {
+        self.inner.local_miss()
+    }
+    fn int_result(&mut self, stage: &mut Guided<S>, word: GuidedWord<S>) -> GuidedWord<S> {
+        top::<S>(self.inner.int_result(stage.inner(), inner::<S>(word)))
+    }
+    fn int_fact(&self) -> Self::Fact {
+        self.inner.int_fact()
+    }
+    fn number_fact(&self) -> Self::Fact {
+        self.inner.number_fact()
+    }
+    fn tagged_number_fact(&self) -> Option<Self::Fact> {
+        self.inner.tagged_number_fact()
+    }
+    fn optional_int(
+        &mut self,
+        stage: &mut Guided<S>,
+        operand: Operand,
+    ) -> Option<(GuidedWord<S>, Option<GuidedCond<S>>)> {
+        let (word, cond) = self.inner.optional_int(stage.inner(), operand)?;
+        Some((top::<S>(word), cond.map(top_cond::<S>)))
+    }
+    fn store_numeric_local(
+        &mut self,
+        stage: &mut Guided<S>,
+        local: Register,
+        word: GuidedWord<S>,
+        fact: Self::Fact,
+    ) -> bool {
+        self.inner
+            .store_numeric_local(stage.inner(), local, word.0, fact)
+    }
+    fn general_operators(&self) -> bool {
+        self.inner.general_operators()
+    }
+    fn general_unary(
+        &mut self,
+        stage: &mut Guided<S>,
+        operator: u32,
+        source: Register,
+    ) -> Option<(GuidedWord<S>, Self::Fact)> {
+        let (word, fact) = self.inner.general_unary(stage.inner(), operator, source)?;
+        Some((top::<S>(word), fact))
+    }
+    fn general_binary(
+        &mut self,
+        stage: &mut Guided<S>,
+        binary: GeneralBinary,
+    ) -> Option<(GuidedWord<S>, Self::Fact)> {
+        let (word, fact) = self.inner.general_binary(stage.inner(), binary)?;
+        Some((top::<S>(word), fact))
+    }
+    fn general_decision(
+        &mut self,
+        stage: &mut Guided<S>,
+        binary: GeneralBinary,
+    ) -> Option<(GuidedWord<S>, Self::Fact)> {
+        let (word, fact) = self.inner.general_decision(stage.inner(), binary)?;
+        Some((top::<S>(word), fact))
+    }
+    fn general_update(
+        &mut self,
+        stage: &mut Guided<S>,
+        update: NumericUpdate,
+        source: Register,
+    ) -> Option<(GuidedWord<S>, Self::Fact)> {
+        let (word, fact) = self.inner.general_update(stage.inner(), update, source)?;
+        Some((top::<S>(word), fact))
+    }
+    #[cfg(not(stencil_build))]
+    fn number_by_facts(&self, decoded: NumberOperation) -> NumberOperation {
+        self.inner.number_by_facts(decoded)
+    }
+    #[cfg(not(stencil_build))]
+    fn static_operands(
+        &mut self,
+        stage: &mut Guided<S>,
+        operands: [Operand; 2],
+    ) -> Option<crate::staged::compare::PairFact> {
+        self.inner.static_operands(stage.inner(), operands)
+    }
+    #[cfg(not(stencil_build))]
+    fn absent_equal(
+        &mut self,
+        stage: &mut Guided<S>,
+        operands: [Operand; 2],
+        strict: bool,
+    ) -> Option<GuidedCond<S>> {
+        self.inner
+            .absent_equal(stage.inner(), operands, strict)
+            .map(top_cond::<S>)
+    }
+    #[cfg(not(stencil_build))]
+    fn identity_typed(&mut self, stage: &mut Guided<S>, operands: [Operand; 2]) -> bool {
+        self.inner.identity_typed(stage.inner(), operands)
+    }
+}
+
+impl<S: Stage, F: NumericFrame<S>> NumericFrame<Guided<S>> for GuidedFrame<'_, F> {
+    const STEP_SHARD: u8 = <F as NumericFrame<S>>::STEP_SHARD;
+
+    fn field_load(
+        &mut self,
+        stage: &mut Guided<S>,
+        lookup: crate::bytecode::FieldLookup,
+        destination: Register,
+    ) -> Option<(GuidedWord<S>, Self::Fact)> {
+        let found = self.inner.field_load(stage.inner(), lookup, destination);
+        self.define_slot(destination);
+        let (word, fact) = found?;
+        Some((top::<S>(word), fact))
+    }
+    fn field_store(&mut self, stage: &mut Guided<S>, store: NamedStore) -> Option<GuidedWord<S>> {
+        self.inner.field_store(stage.inner(), store).map(top::<S>)
+    }
+}

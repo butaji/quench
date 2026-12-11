@@ -75,11 +75,6 @@ impl Heap {
             ctx.trace_kind,
             &mut ctx.last_proto,
         );
-        if let Some(arrays) = self.sparse_arrays.as_ref()
-            && let Some(elements) = arrays.get(&value)
-        {
-            ctx.work.extend(elements.values.values().copied());
-        }
         self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
     }
 
