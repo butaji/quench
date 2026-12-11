@@ -321,21 +321,21 @@ pub enum WasmBindingArea {
 
 /// More heap writes a tier makes, each the heap's own tracked mutation.
 impl Vm {
-    /// The storage span of the array `base`, its values and readable and writable lengths (`Heap::array_storage_span`).
+    /// The storage span and logical origin of the array `base` (`Heap::array_storage_span`).
     #[inline(always)]
     pub fn array_storage_span(
         &mut self,
         base: Value,
-    ) -> Option<(std::ptr::NonNull<Value>, usize, usize)> {
+    ) -> Option<(std::ptr::NonNull<Value>, usize, usize, i64)> {
         self.heap.array_storage_span(base)
     }
-    /// The raw double words of the array `base` (`Heap::array_double_span`), which a loop kernel
-    /// reads and writes as f64 elements.
+    /// The raw double words and logical origin of the array `base` (`Heap::array_double_span`),
+    /// which a loop kernel reads and writes as f64 elements.
     #[inline(always)]
     pub fn array_double_span(
         &mut self,
         base: Value,
-    ) -> Option<(std::ptr::NonNull<u64>, usize, usize)> {
+    ) -> Option<(std::ptr::NonNull<u64>, usize, usize, i64)> {
         self.heap.array_double_span(base)
     }
     /// Widens the elements of the array `base` to tagged values (`Heap::widen_array_elements`).

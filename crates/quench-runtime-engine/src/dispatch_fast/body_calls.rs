@@ -95,7 +95,7 @@ fn run_nested(cx: *mut LaneContext, resume: Ip, acc: Value) -> Option<Ip> {
 /// general path leaves the body at the record it left at.
 pub(crate) fn finish_array_iteration(cx: *mut LaneContext, resume: Ip) -> u64 {
     // Execution-only support runs no record: the iteration leaves for the general loop.
-    if !cfg!(feature = "jit") {
+    if !cfg!(feature = "lane") {
         return left_at(cx, resume, Value::UNDEFINED);
     }
     ended(cx, run_nested(cx, resume, Value::UNDEFINED))
@@ -275,7 +275,8 @@ fn body_script_call(
         return miss(vm, Miss::Receiver);
     };
     if target.entry.answered_by_read() {
-        return body_read_call(cx, call, target, this);
+        let copied = *target;
+        return body_read_call(cx, call, &copied, this);
     }
     let Some(how) = activation_form(target, call.argc()) else {
         return miss(vm, Miss::EntryNotActivation);

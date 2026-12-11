@@ -36,16 +36,17 @@ pub(crate) fn wasm_result<S: Stage, F: WasmFrame<S>>(
     }
 }
 
-/// A conditional jump on the register's truthiness, taken when it is `taken`; unresolved where
-/// the frame cannot tell its truthiness.
+/// A conditional jump on the register's truthiness under `truth`, taken when it is `taken`;
+/// unresolved where the frame cannot tell its truthiness.
 #[inline(always)]
 pub fn jump_if<S: Stage, F: Frame<S>>(
     stage: &mut S,
     frame: &mut F,
     register: Register,
     taken: bool,
+    truth: crate::staged::TruthRule,
 ) -> Step<S::Word, F::Control> {
-    let Some(condition) = frame.truthiness(stage, register) else {
+    let Some(condition) = frame.truthiness_under(stage, register, truth) else {
         return Step::Unresolved;
     };
     let condition = if taken {
@@ -56,15 +57,16 @@ pub fn jump_if<S: Stage, F: Frame<S>>(
     Step::Control(frame.branch(stage, condition))
 }
 
-/// `destination` defined with the logical negation of `source`'s truthiness.
+/// `destination` defined with the logical negation of `source`'s truthiness under `truth`.
 #[inline(always)]
 pub fn logical_not<S: Stage, F: Frame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
     source: Register,
+    truth: crate::staged::TruthRule,
 ) -> Step<S::Word, F::Control> {
-    let Some(truthy) = frame.truthiness(stage, source) else {
+    let Some(truthy) = frame.truthiness_under(stage, source, truth) else {
         return Step::Unresolved;
     };
     let falsy = stage.not(truthy);

@@ -75,6 +75,15 @@ impl ProgramStore {
         }
     }
 
+    /// Clears every lane view's field hints across all programs (`LaneView::clear_field_hints`).
+    pub(in crate::vm) fn clear_field_hints(&self) {
+        for entry in self.programs.iter().flatten() {
+            for view in entry.views_in_lane.arena.borrow().iter().flatten() {
+                view.clear_field_hints();
+            }
+        }
+    }
+
     /// Gives every lane view's operator records that read a speculative int32 register their
     /// checked forms (`LaneView::retire_int_speculation`): an update of one overflowed.
     pub(in crate::vm) fn retire_int_speculation(&self) {

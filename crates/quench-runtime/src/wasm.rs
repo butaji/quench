@@ -2,7 +2,7 @@
 //! and module validation belong to quench-wasm, not this execution core.
 
 use crate::bytecode::{
-    AtomTable, Constant, Function, ImmediateLayout, Instr, Op, ProgramKind, Register,
+    Constant, Function, ImmediateLayout, Instr, Op, ProgramKind, Register,
     ResidualProgram, WideInstruction,
 };
 use crate::staged::wasm_emit::{self, Emission, SelectorFamily};

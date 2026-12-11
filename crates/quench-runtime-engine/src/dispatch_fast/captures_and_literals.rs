@@ -271,14 +271,17 @@ pub(super) fn literal_array_value_in_lane(
     vm: &mut Vm,
     r: Registers,
     elements: RegisterList,
+    one_based: bool,
 ) -> Value {
     let registers = elements.registers();
-    let value = vm.literal_array(registers.len(), |index| r.get(registers[index]));
+    let value = vm.literal_array_with_origin(registers.len(), one_based, |index| {
+        r.get(registers[index])
+    });
     note_allocation(vm);
     value
 }
 
-/// A literal's empty object (`Allocation::Empty`). Out of line: an allocation whose record space is full falls
+/// A fresh array's empty object (`Allocation::Empty`). Out of line: an allocation whose record space is full falls
 /// back to a heap slot, which takes the new object by its stack address, a temporary the
 /// handler then does not hold.
 #[inline(never)]
@@ -291,8 +294,13 @@ pub(super) fn new_object_in_lane(vm: &mut Vm) -> Value {
 /// The `MakeArray` row's array of `length` holes (`Vm::make_array`, a double backing where the
 /// literal's annotation declares Number elements), out of line as `compiled_new_object`.
 #[inline(never)]
-pub(super) fn new_hole_array_in_lane(vm: &mut Vm, length: usize, numbers: bool) -> Value {
-    let value = vm.make_array(length, numbers);
+pub(super) fn new_hole_array_in_lane(
+    vm: &mut Vm,
+    length: usize,
+    numbers: bool,
+    one_based: bool,
+) -> Value {
+    let value = vm.make_array_with_origin(length, numbers, one_based);
     note_allocation(vm);
     value
 }

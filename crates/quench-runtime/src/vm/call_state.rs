@@ -47,6 +47,14 @@ pub struct CallState {
     // Weak identities; captured environments remain authoritative in function cells.
     pub(super) function_values: function_cache::FunctionValues,
     pub construct_target: Option<ConstructionTarget>,
+    /// Trailing values (`[1..]`) for a multi-return call or resumption; empty when `<= 1` returns.
+    pub extra_returns: Vec<Value>,
+    /// Total count produced by the last multi-return call (`1` for ordinary single returns).
+    pub last_return_count: u32,
+    /// Monotonic generation bumped on every explicit multi-return write or clear.
+    pub return_gen: u64,
+    /// Stackful coroutine execution state (`Cell::Coroutine` frames and yield capture).
+    pub(in crate::vm) coroutines: coroutine::CoroutineRuntime,
 }
 
 impl CallState {
@@ -73,6 +81,10 @@ impl CallState {
             ),
             function_values: Default::default(),
             construct_target: None,
+            extra_returns: Vec::new(),
+            last_return_count: 1,
+            return_gen: 0,
+            coroutines: coroutine::CoroutineRuntime::new(),
         }
     }
 }

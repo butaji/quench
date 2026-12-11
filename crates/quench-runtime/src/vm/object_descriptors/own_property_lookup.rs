@@ -145,8 +145,7 @@ impl Vm {
         }
         let value = self
             .heap
-            .indexed_elements(target)
-            .and_then(|elements| elements.get(index).filter(|value| !value.is_deleted()))
+            .indexed_present_element(target, index)
             .or_else(|| {
                 self.heap
                     .sparse_get(target, index)

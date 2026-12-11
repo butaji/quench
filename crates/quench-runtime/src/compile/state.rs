@@ -313,6 +313,8 @@ pub(super) enum ClassField<'a> {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum ConstantKey<'a> {
     Number(u64),
+    ExactInt64(i64),
+    Float64(u64),
     WasmBits64(u64),
     WasmV128(&'a [u8; crate::wasm::V128_BYTES]),
     String(&'a str),
@@ -327,6 +329,8 @@ impl<'a> From<&'a Constant> for ConstantKey<'a> {
     fn from(value: &'a Constant) -> Self {
         match value {
             Constant::Number(value) => Self::Number(value.to_bits()),
+            Constant::ExactInt64(value) => Self::ExactInt64(*value),
+            Constant::Float64(value) => Self::Float64(value.to_bits()),
             Constant::WasmBits64(bits) => Self::WasmBits64(*bits),
             Constant::WasmV128(bits) => Self::WasmV128(bits),
             Constant::String(value) => Self::String(value),

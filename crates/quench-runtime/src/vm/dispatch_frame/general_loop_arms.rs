@@ -69,7 +69,10 @@ impl Vm {
         }
         let p = s.residual();
         match arm {
-            FrameArm::Return => Ok(StepResult::Return(self.read(s.frame, ins.register_a()))),
+            FrameArm::Return => {
+                self.reset_extra_returns_if_set();
+                Ok(StepResult::Return(self.read(s.frame, ins.register_a())))
+            }
             _ => self.step(p, s.frame, ins, &mut s.pc, s.allow_inline_calls),
         }
     }
@@ -158,7 +161,11 @@ impl Vm {
             FrameArm::JumpIf => {
                 // ToBoolean runs no guest code.
                 let value = self.read(s.frame, ins.register_a());
-                let truthy = self.truthy(value);
+                let rule = crate::staged::TruthRule::from_flag(u16::from(
+                    ins.boolean_field(crate::bytecode::InstructionField::B)
+                        .unwrap_or(false),
+                ));
+                let truthy = self.truthy_under(value, rule);
                 if truthy == crate::staged::frame_arm::jump_taken(ins) {
                     self.take_jump(s, ins, instruction_pc);
                 }

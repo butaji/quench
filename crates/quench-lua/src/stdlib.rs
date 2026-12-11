@@ -1,0 +1,130 @@
+//! `LuaHost` runtime integration and Lua 5.4 standard library table registration.
+
+pub(crate) mod base;
+pub(crate) mod base_load;
+pub(crate) mod base_pcall;
+pub(crate) mod coroutine;
+pub(crate) mod helpers;
+pub(crate) mod helpers_num;
+pub(crate) mod math;
+pub(crate) mod os_io_utf8;
+mod registry;
+pub(crate) mod string;
+pub(crate) mod string_arith;
+pub(crate) mod string_format;
+pub(crate) mod string_pattern;
+pub(crate) mod string_pattern_engine;
+pub(crate) mod table_co;
+
+pub(crate) use registry::{CO_WRAP_CALL_ID, GMATCH_NEXT_ID};
+use registry::{LUA_HOST_FUNCTIONS, METAMETHOD_NAMES};
+use quench_runtime::{Host, HostFunction, HostIntrinsic, NativeContext, RootId, RootedError};
+use std::time::Instant;
+
+const PRNG_INIT_SEED_0: u64 = 0x853C_49E6_748F_EA9B;
+const PRNG_INIT_SEED_1: u64 = 0xDA3E_39CB_94B9_5BDB;
+const PRNG_ROT_A: u32 = 24;
+const PRNG_SHIFT_B: u32 = 16;
+const PRNG_ROT_C: u32 = 37;
+const MILLIS_PER_SECOND: f64 = 1000.0;
+
+/// Host implementation providing Lua 5.4 semantics over Quench's bare VM realm.
+pub struct LuaHost {
+    start_instant: Instant,
+    script_name: String,
+    script_args: Vec<String>,
+    prng_state: [u64; 2],
+}
+
+impl LuaHost {
+    pub fn new(script_name: impl Into<String>, script_args: Vec<String>) -> Self {
+        Self {
+            start_instant: Instant::now(),
+            script_name: script_name.into(),
+            script_args,
+            prng_state: [PRNG_INIT_SEED_0, PRNG_INIT_SEED_1],
+        }
+    }
+}
+
+pub(crate) fn next_prng(cx: &mut NativeContext<'_>) -> u64 {
+    let host = cx.host_as::<LuaHost>();
+    let mut s0 = host.prng_state[0];
+    let s1 = host.prng_state[1];
+    let res = s0.wrapping_add(s1);
+    let t = s1 ^ s0;
+    s0 = s0.rotate_left(PRNG_ROT_A) ^ t ^ (t << PRNG_SHIFT_B);
+    host.prng_state[0] = s0;
+    host.prng_state[1] = t.rotate_left(PRNG_ROT_C);
+    res
+}
+
+pub(crate) fn seed_prng(cx: &mut NativeContext<'_>, a: u64, b: u64) {
+    let host = cx.host_as::<LuaHost>();
+    host.prng_state = [if a == 0 && b == 0 { 1 } else { a }, b];
+}
+
+pub(crate) fn elapsed_secs(cx: &mut NativeContext<'_>) -> f64 {
+    let host = cx.host_as::<LuaHost>();
+    host.start_instant.elapsed().as_secs_f64()
+}
+
+impl Host for LuaHost {
+    fn write_line(&mut self, text: &str) {
+        println!("{text}");
+    }
+
+    fn clock_millis(&mut self) -> f64 {
+        self.start_instant.elapsed().as_secs_f64() * MILLIS_PER_SECOND
+    }
+
+    fn proper_tail_calls(&self) -> bool {
+        true
+    }
+
+    fn functions(&self) -> &[HostFunction] {
+        LUA_HOST_FUNCTIONS
+    }
+
+    fn host_function_runs_beside_activations(&self, index: usize) -> bool {
+        registry::runs_beside_activations(index)
+    }
+
+    fn host_function_intrinsic(&self, index: usize) -> Option<HostIntrinsic> {
+        registry::host_intrinsic(index)
+    }
+
+    fn initialize(cx: &mut NativeContext<'_>) -> Result<(), RootedError> {
+        cx.register_meta_hooks(METAMETHOD_NAMES);
+        let globals = cx.global_object();
+        let g_key = cx.string_rooted("_G");
+        cx.raw_set(globals, g_key, globals)?;
+        let ver_key = cx.string_rooted("_VERSION");
+        let ver_val = cx.string_rooted("Lua 5.4");
+        cx.raw_set(globals, ver_key, ver_val)?;
+        install_arg_table(cx, globals)?;
+        base_pcall::install_yieldable_pcall_xpcall(cx, globals)?;
+        math::install_math(cx, globals)?;
+        string::install_string(cx, globals)?;
+        table_co::install_table_and_coroutine(cx, globals)?;
+        os_io_utf8::install_io_os_utf8(cx, globals)?;
+        Ok(())
+    }
+}
+
+fn install_arg_table(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
+    let arg_len = cx.host_as::<LuaHost>().script_args.len();
+    let arg_tbl = cx.create_indexed_table(arg_len, true);
+    let script = cx.host_as::<LuaHost>().script_name.clone();
+    let args = cx.host_as::<LuaHost>().script_args.clone();
+    let k0 = cx.exact_int64(0);
+    let s0 = cx.string_rooted(&script);
+    cx.raw_set(arg_tbl, k0, s0)?;
+    for (i, a) in args.iter().enumerate() {
+        let ki = cx.exact_int64((i + 1) as i64);
+        let va = helpers::alloc_lua_bytes(cx, a.as_bytes());
+        cx.raw_set(arg_tbl, ki, va)?;
+    }
+    let arg_k = cx.string_rooted("arg");
+    cx.raw_set(globals, arg_k, arg_tbl)
+}

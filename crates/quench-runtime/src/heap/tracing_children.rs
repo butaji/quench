@@ -152,6 +152,7 @@ impl<F: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>)> CellEdges<'_, F> 
     /// of `children`.
     fn leaf_or_host_edges(&mut self, cell: &Cell) {
         match cell {
+            Cell::Coroutine(state) => state.extend_roots(self.work),
             Cell::WasmHostFunction {
                 target: crate::heap::WasmHostTarget::Js(target),
                 ..
@@ -164,6 +165,7 @@ impl<F: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>)> CellEdges<'_, F> 
                 self.work.push(target.view_environment);
             }
             Cell::BigInt(_)
+            | Cell::ExactInt64(_)
             | Cell::Error(_)
             | Cell::WasmHostFunction {
                 target: crate::heap::WasmHostTarget::Host(_),
@@ -299,6 +301,7 @@ impl Heap {
 
     fn wasm_or_function_cell_kind(cell: &Cell) -> CellKind {
         match cell {
+            Cell::ExactInt64(_) => CellKind::ExactInt64,
             Cell::WasmTable { .. } => CellKind::WasmTable,
             Cell::WasmBits64(_) => CellKind::WasmBits64,
             Cell::WasmV128(_) => CellKind::WasmV128,
@@ -318,6 +321,7 @@ impl Heap {
             Cell::RegExp { .. } => CellKind::RegExp,
             Cell::ArrayFromAsyncState(_) => CellKind::ArrayFromAsync,
             Cell::AwaitState(_) => CellKind::AwaitState,
+            Cell::Coroutine(_) => CellKind::Coroutine,
             _ => Self::temporal_cell_kind(cell),
         }
     }
@@ -361,6 +365,7 @@ impl Heap {
                 | Cell::WasmV128(_)
                 | Cell::WasmExtern(_)
                 | Cell::AccessorPair { .. }
+                | Cell::ExactInt64(_)
                 | Cell::WasmTag { .. } => 0,
                 _ => Self::external_payload_bytes(cell),
             }
@@ -373,6 +378,7 @@ impl Heap {
             Cell::Promise(promise) => {
                 size_of::<PromiseCell>() + promise.record.reaction_heap_bytes()
             }
+            Cell::Coroutine(state) => state.payload_bytes(),
             Cell::WasmException { payload, .. } => payload.capacity() * size_of::<Value>(),
             Cell::WasmHostFunction { target, signature } => {
                 size_of::<crate::WasmSignature>()

@@ -17,7 +17,8 @@ impl Vm {
             || self.eval.parameter
             || p.kind == crate::bytecode::ProgramKind::Wasm
             || f + 1 != self.frames.len()
-            || self.frames[f].function == super::super::ROOT_FUNCTION_ID
+            || (self.frames[f].function == super::super::ROOT_FUNCTION_ID
+                && self.call.coroutines.active.is_empty())
     }
 
     /// Whether the dispatch loop may not push the call `i` made by frame `f` (`push_blocked`), or
@@ -63,30 +64,35 @@ impl Vm {
         callee: Value,
         array_arguments: Option<Vec<Value>>,
     ) -> Option<Result<StepResult, JsError>> {
-        let window = i.call_window();
-        let register_arguments: *const [Value] = self.register_window(f, window);
+        let register_arguments: *const [Value] = self.register_window(f, i.call_window());
         // SAFETY: the window lies in the caller frame, which the tier's direct call only reads.
         let arguments: &[Value] = array_arguments
             .as_deref()
             .unwrap_or_else(|| unsafe { &*register_arguments });
-        if let Some(value) =
-            self.js_jit_compiled_call(p, (target.0, target.1), i.returns_from_frame(), arguments)
-        {
-            self.write(f, i.result_register(), value);
-            return Some(Ok(StepResult::Continue));
+        if let Some(result) = self.try_in_loop_jit_call(p, f, i, target, arguments) {
+            return Some(result);
         }
         let this = self.read(f, i.register_c());
         self.push_user_call(
-            p,
-            f,
-            pc,
-            target,
-            callee,
-            this,
-            arguments,
-            i.result_register(),
-            array_arguments.is_some(),
+            p, f, pc, target, callee, this, arguments, i.result_register(), array_arguments.is_some(),
         )
+    }
+
+    fn try_in_loop_jit_call(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+        target: (ProgramId, u32, Value),
+        arguments: &[Value],
+    ) -> Option<Result<StepResult, JsError>> {
+        if !self.call.coroutines.active.is_empty() {
+            return None;
+        }
+        let value =
+            self.js_jit_compiled_call(p, (target.0, target.1), i.returns_from_frame(), arguments)?;
+        self.write(f, i.result_register(), value);
+        Some(Ok(StepResult::Continue))
     }
 
     /// The settling call of an in-loop entry: it consumes the ordinary register window, so a `CallArray` (whose
@@ -153,6 +159,9 @@ impl Vm {
         i: WideInstruction,
         pc: usize,
     ) -> Option<Result<StepResult, JsError>> {
+        if !self.call.coroutines.active.is_empty() {
+            return None;
+        }
         if i.is_super_construct() {
             return self.try_inline_super_construct(p, f, i, pc);
         }

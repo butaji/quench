@@ -51,7 +51,17 @@ impl Vm {
         f: usize,
         i: WideInstruction,
     ) -> Result<StepResult, JsError> {
-        let value = self.unary(p, i.unary_operator(), self.read(f, i.register_b()))?;
+        let operator = i.unary_operator();
+        let operand = self.read(f, i.register_b());
+        let value = if operator == crate::vm::operations::unary_operator::LogicalNot {
+            let truth = crate::staged::TruthRule::from_flag(u16::from(
+                i.boolean_field(crate::bytecode::InstructionField::C)
+                    .unwrap_or(false),
+            ));
+            self.logical_not_under(operand, truth)
+        } else {
+            self.unary(p, operator, operand)?
+        };
         self.write(f, i.result_register(), value);
         if i.result_flags() & crate::bytecode::RETURN_REGISTER != 0 {
             return Ok(StepResult::Return(value));

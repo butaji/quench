@@ -31,7 +31,10 @@ impl Vm {
     ) -> Option<Value> {
         debug_assert!(self.specialized_operations_enabled(p));
         let cache = self.field_cache_entry(site);
-        if cache.holder == NO_FIELD_HOLDER {
+        if cache.holder == NO_FIELD_HOLDER
+            || (self.proto_mutated_after_nil()
+                && self.heap.object(object).is_some_and(Object::has_meta_descriptor))
+        {
             return None;
         }
         let value = self.record_field_entry_hit(cache, object)?;
@@ -52,7 +55,10 @@ impl Vm {
         let receiver = self.heap.object(object)?;
         // SAFETY: the active program's layout reserves every compiler-emitted site.
         let cache = self.field_cache_entry(site);
-        if cache.receiver != receiver.exact_shape() || cache.holder != NO_FIELD_HOLDER {
+        if cache.receiver != receiver.exact_shape()
+            || cache.holder != NO_FIELD_HOLDER
+            || (self.proto_mutated_after_nil() && receiver.has_meta_descriptor())
+        {
             return None;
         }
         // SAFETY: as for `cached_field_hit`; the exact match rules out a dictionary.
@@ -66,7 +72,10 @@ impl Vm {
     pub fn cell_own_hint(&self, object: Value, site: u16) -> Option<(u32, u16)> {
         let receiver = self.heap.object(object)?;
         let cache = self.field_cache_entry(site);
-        if cache.receiver != receiver.exact_shape() || cache.holder != NO_FIELD_HOLDER {
+        if cache.receiver != receiver.exact_shape()
+            || cache.holder != NO_FIELD_HOLDER
+            || (self.proto_mutated_after_nil() && receiver.has_meta_descriptor())
+        {
             return None;
         }
         Some((self.receiver_layout_hint(object)?, cache.slot))
@@ -111,9 +120,11 @@ impl Vm {
         site: u16,
     ) -> Option<(Value, u32)> {
         debug_assert!(self.specialized_operations_enabled(p));
-        // The site's head entry, proved against the receiver, answers without the walk and
-        // without the holder's slot read (its constant is kept under a watch on that holder):
-        // a site whose reads alternate between receiver shapes walks from the head to its own.
+        if self.proto_mutated_after_nil()
+            && self.heap.object(object).is_some_and(Object::has_meta_descriptor)
+        {
+            return None;
+        }
         let site = self.field_cache_index(site);
         // SAFETY: as `cached_inherited_field_value`: every site index was installed with its entry.
         let head = unsafe { self.field.inherited_indices.get_unchecked(site) };
@@ -122,12 +133,15 @@ impl Vm {
         {
             return Some((value, head));
         }
+        self.inherited_field_entry_miss(site, object)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn inherited_field_entry_miss(&mut self, site: usize, object: Value) -> Option<(Value, u32)> {
         let (receiver, kind) = self.inherited_receiver(object)?;
-        let (hit, index, proof) = self.cached_inherited_field_value(
-            site,
-            receiver,
-            kind == super::super::field_cache::InheritedReceiver::Function,
-        )?;
+        let fn_receiver = kind == super::super::field_cache::InheritedReceiver::Function;
+        let (hit, index, proof) = self.cached_inherited_field_value(site, receiver, fn_receiver)?;
         self.inherited_entry_answers(kind, index).then_some(())?;
         if let Some(proof) = proof {
             self.prove_inherited_chain(proof);
@@ -211,15 +225,13 @@ impl Vm {
     #[inline(always)]
     fn proved_inherited_entry_value(&mut self, index: u32, object: Value) -> Option<Value> {
         let (receiver, kind) = self.inherited_receiver(object)?;
-        let function_receiver = kind == super::super::field_cache::InheritedReceiver::Function;
-        self.inherited_entry_answers(kind, index).then_some(())?;
+        let fn_receiver = kind == super::super::field_cache::InheritedReceiver::Function;
+        (!self.needs_meta_index_fallback(receiver) && self.inherited_entry_answers(kind, index))
+            .then_some(())?;
         let layout = receiver.layout_id();
-        // SAFETY: a site's index names a recorded entry (`record_inherited_field`), and a
-        // hint's was found in the cache.
+        // SAFETY: `record_inherited_field` installed `index`.
         let cache = unsafe { self.heap.dependencies().inherited_unchecked(index) };
-        (cache.proved && (cache.function_links || !function_receiver)).then_some(())?;
-        // The layout the proof last answered proves the receiver shape and prototype link
-        // at once; another layout compares them and, matching, becomes that layout.
+        (cache.proved && (cache.function_links || !fn_receiver)).then_some(())?;
         if layout != cache.proved_layout {
             let (shape, link) = (receiver.shape(), receiver.proto_link());
             self.adopt_proved_receiver_layout(index, layout, shape, link)?;
@@ -229,10 +241,7 @@ impl Vm {
         let value = match cache.answer {
             InheritedFieldAnswer::Absent => Value::UNDEFINED,
             InheritedFieldAnswer::Slot(_)
-                if cache
-                    .constant_watch
-                    .as_ref()
-                    .is_some_and(|watch| watch.is_published()) =>
+                if cache.constant_watch.as_ref().is_some_and(|w| w.is_published()) =>
             {
                 cache.constant
             }

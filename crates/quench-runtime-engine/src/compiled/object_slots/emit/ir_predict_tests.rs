@@ -85,6 +85,7 @@ fn binary_arithmetic_cases(left: Operand, right: Operand, destination: Register)
                 domain: Int32,
                 overflow: Overflow::Exit,
                 zero: NegativeZero::Exit,
+                mode: quench_runtime::staged::ArithmeticMode::Canonical,
             }),
         },
         Case {
@@ -133,22 +134,27 @@ fn binary_value_cases(left: Operand, right: Operand, destination: Register) -> V
 }
 
 /// The remainder, extreme and multiply rows of the two-operand rows.
+fn remainder_case(left: Operand, right: Operand, destination: Register) -> Case {
+    Case {
+        kinds: [Domain::Int32; 2],
+        facts: "int32, divisor unproven, -0 leaves",
+        row: "NumberOperation::Remainder",
+        operation: NumberOperation::Remainder(RemainderOperation {
+            destination,
+            left,
+            right,
+            domain: Domain::Int32,
+            zero: NegativeZero::Exit,
+            divisor_nonzero: false,
+            mode: quench_runtime::staged::ArithmeticMode::Canonical,
+        }),
+    }
+}
+
 fn binary_numeric_cases(left: Operand, right: Operand, destination: Register) -> Vec<Case> {
     use Domain::{Float64, Int32};
     vec![
-        Case {
-            kinds: [Int32; 2],
-            facts: "int32, divisor unproven, -0 leaves",
-            row: "NumberOperation::Remainder",
-            operation: NumberOperation::Remainder(RemainderOperation {
-                destination,
-                left,
-                right,
-                domain: Int32,
-                zero: NegativeZero::Exit,
-                divisor_nonzero: false,
-            }),
-        },
+        remainder_case(left, right, destination),
         Case {
             kinds: [Float64; 2],
             facts: "max binary64",

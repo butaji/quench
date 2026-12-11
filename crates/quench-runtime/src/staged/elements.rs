@@ -5,6 +5,8 @@
 mod backing;
 #[path = "elements/concrete.rs"]
 mod concrete;
+#[path = "elements/inline_backing.rs"]
+mod inline_backing;
 #[path = "elements/view.rs"]
 mod view;
 #[path = "elements/write.rs"]

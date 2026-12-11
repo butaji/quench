@@ -18,6 +18,7 @@ impl<W, P> Operation<W, P> {
             | Self::LogicalNot {
                 destination,
                 source,
+                ..
             }
             | Self::Number(
                 NumberOperation::ToNumeric(ToNumericOperation {

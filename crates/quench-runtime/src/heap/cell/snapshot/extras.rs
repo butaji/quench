@@ -52,6 +52,9 @@ fn write_rare_extras(
         // Its code holds no global value; a restored heap runs no lane activation.
         global_values: _,
         window_depth: _,
+        value_keys: _,
+        meta_descriptor: _,
+        is_meta_descriptor: _,
         sparse,
     } = rare;
     writer.bool(arguments_map.is_some());
@@ -195,6 +198,9 @@ fn read_rare_extras(
         stack_data,
         global_values: None,
         window_depth: None,
+        value_keys: None,
+        meta_descriptor: None,
+        is_meta_descriptor: false,
         sparse,
     })
 }

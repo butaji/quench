@@ -275,6 +275,8 @@ pub(crate) fn return_record_in_lane<const LEAF: u8>(
     window: Registers,
     value: Value,
 ) -> Option<Resumed> {
+    // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
+    unsafe { (*(*cx).vm).reset_extra_returns_if_set() };
     let one_op = quench_runtime::staged::call_return::step_return_one_op_of(
         &mut LaneScriptReturn::<LEAF> { cx, window },
         value,

@@ -391,6 +391,23 @@ pub trait Frame<S: Stage> {
     /// decides it, leaving the test to the interpreter's fallback.
     fn truthiness(&mut self, stage: &mut S, register: Register) -> Option<S::Cond>;
 
+    /// Truthiness of `register` under `rule`.
+    #[inline(always)]
+    fn truthiness_under(
+        &mut self,
+        stage: &mut S,
+        register: Register,
+        rule: super::TruthRule,
+    ) -> Option<S::Cond> {
+        match rule {
+            super::TruthRule::Coercive => self.truthiness(stage, register),
+            super::TruthRule::NullishOrFalse => {
+                let bits = self.tagged(stage, register);
+                Some(super::value::nullish_or_false_truthy(stage, bits))
+            }
+        }
+    }
+
     /// Continue at the jump target when `condition` holds, else after this instruction.
     fn branch(&mut self, stage: &mut S, condition: S::Cond) -> Self::Control;
 

@@ -50,8 +50,21 @@ impl<W, P> Operation<W, P> {
     #[cfg(not(stencil_build))]
     pub fn decided(self, truth: Option<bool>) -> Self {
         match (self, truth) {
-            (Self::JumpIf { taken, .. }, Some(truth)) if truth == taken => Self::Jump,
-            (Self::JumpIf { .. }, Some(_)) => Self::Nop,
+            (
+                Self::JumpIf {
+                    taken,
+                    truth: super::TruthRule::Coercive,
+                    ..
+                },
+                Some(truth),
+            ) if truth == taken => Self::Jump,
+            (
+                Self::JumpIf {
+                    truth: super::TruthRule::Coercive,
+                    ..
+                },
+                Some(_),
+            ) => Self::Nop,
             (other, _) => other,
         }
     }

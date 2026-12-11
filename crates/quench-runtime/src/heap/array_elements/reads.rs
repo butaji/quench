@@ -36,6 +36,8 @@ impl ArrayElements {
                 self.values().add(index).read()
             } else if self.is_narrow() {
                 Value::from_narrow(self.narrow_values().add(index).read())
+            } else if self.is_one_based() {
+                decode_unboxed_double(self.double_words().add(index).read())
             } else {
                 decode_double(self.double_words().add(index).read())
             }

@@ -270,6 +270,7 @@ pub(crate) fn entry_dense<const H: u8>(payload: usize) -> ElementView<u64> {
         within: false,
         double: None,
         uncounted: false,
+        origin: None,
     })
 }
 

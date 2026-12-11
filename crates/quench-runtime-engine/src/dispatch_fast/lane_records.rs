@@ -197,11 +197,11 @@ impl LaneView {
     /// return tests for one, and a leaf's return restores only what its call replaced.
     fn specialize_leaf_returns(&self, form: LeafForm) {
         // An execution-only runtime never dispatches records: no leaf return runs.
-        #[cfg(not(feature = "jit"))]
+        #[cfg(not(feature = "lane"))]
         {
             let _ = form;
         }
-        #[cfg(feature = "jit")]
+        #[cfg(feature = "lane")]
         {
             let forms = match form {
                 CONTEXT_LEAF => forms!(CONTEXT_LEAF),

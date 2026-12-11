@@ -191,8 +191,15 @@ impl DirectArms for DirectFrame<'_> {
         true
     }
 
-    fn logical_not(&mut self, destination: Register, source: Register) -> bool {
-        self.query(destination, source, Vm::logical_not)
+    fn logical_not(
+        &mut self,
+        destination: Register,
+        source: Register,
+        truth: quench_runtime::staged::TruthRule,
+    ) -> bool {
+        let value = self.vm.logical_not_under(self.vm.read(self.frame, source), truth);
+        self.vm.write(self.frame, destination, value);
+        true
     }
 
     fn typeof_index(&mut self, destination: Register, source: Register) -> bool {

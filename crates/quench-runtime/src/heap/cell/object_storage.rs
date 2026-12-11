@@ -49,6 +49,8 @@ impl Object {
 
     /// Moves the payload word into new extras, which the object then owns, and returns them.
     fn install_extras(&mut self) -> *mut ObjectExtras {
+        // Inline-elements arrays pack elements inside `payload`; materialize before taking extras.
+        self.materialize_inline_array_elements();
         // The payload word moves into the extras: the inline values, or the storage
         // position.
         // Extras hold a wide run's start only: a narrow run's owner widens first
@@ -226,7 +228,8 @@ impl Object {
     #[quench_macros::test_visible]
     #[inline(always)]
     pub(crate) fn inline_properties(&self) -> Option<[Value; INLINE_PROPERTY_COUNT]> {
-        (self.meta() & OBJECT_INLINE_STORAGE != 0).then(|| self.inline_values())
+        (self.meta() & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) == OBJECT_INLINE_STORAGE)
+            .then(|| self.inline_values())
     }
 
     /// What a mark visit needs of an object that stores its properties inline and has no
@@ -237,7 +240,9 @@ impl Object {
     #[inline(always)]
     pub(crate) fn plain_inline_trace(&self) -> Option<(ProtoLink, [u32; INLINE_PROPERTY_COUNT])> {
         let meta = self.meta();
-        if meta & OBJECT_INLINE_STORAGE == 0 || self.payload & EXTRAS_TAG_MASK == EXTRAS_TAG {
+        if meta & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) != OBJECT_INLINE_STORAGE
+            || self.payload & EXTRAS_TAG_MASK == EXTRAS_TAG
+        {
             return None;
         }
         Some((
@@ -255,7 +260,7 @@ impl Object {
     /// The inline property at `slot`, when the object stores its properties inline.
     #[inline(always)]
     pub(crate) fn inline_property(&self, slot: usize) -> Option<Value> {
-        if self.meta() & OBJECT_INLINE_STORAGE == 0 {
+        if self.meta() & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) != OBJECT_INLINE_STORAGE {
             return None;
         }
         debug_assert!(slot < INLINE_PROPERTY_COUNT);

@@ -22,8 +22,13 @@ mod scope_roots;
 mod scripts_and_modules;
 #[path = "api_native/structured_clone.rs"]
 mod structured_clone;
+#[path = "api_native/coroutines.rs"]
+mod coroutines;
+#[path = "api_native/table_and_meta.rs"]
+mod table_and_meta;
 #[path = "api_native/value_conversion.rs"]
 mod value_conversion;
+pub use crate::vm::{CoroutineResume, CoroutineStatus, META_HOOK_COUNT, MetaHook};
 pub use collection::CollectionContext;
 #[path = "api_native_values.rs"]
 mod values;

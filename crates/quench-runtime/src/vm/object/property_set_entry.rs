@@ -26,7 +26,7 @@ impl Vm {
             return Err(self.nullish_assignment_error(p, object, &key));
         }
         if !self.is_object_like(object) {
-            return self.set_field_on_primitive(p, object, atom, value, strict);
+            return self.set_non_object_property(p, object, atom, value, strict);
         }
         let written = if let Some((target, handler)) = self.proxy_parts(object) {
             self.proxy_set_mode(
@@ -46,6 +46,24 @@ impl Vm {
         } else {
             Err(self.rejected_assignment_error(p, object, atom, false))
         }
+    }
+
+    fn set_non_object_property(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        value: Value,
+        strict: bool,
+    ) -> Result<(), JsError> {
+        if p.key_rule == crate::bytecode::KeyRule::TypedValue {
+            let key = self.atom_string(atom);
+            if self.invoke_meta_newindex(p, object, key, value)? {
+                return Ok(());
+            }
+            return Err(self.type_error(p, "attempt to index a non-object value".into()));
+        }
+        self.set_field_on_primitive(p, object, atom, value, strict)
     }
 
     pub fn prototype_chain_contains_proxy(&self, object: Value) -> bool {

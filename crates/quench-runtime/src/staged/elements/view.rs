@@ -30,6 +30,9 @@ pub struct DenseView<W> {
     /// element alone (`replace_uncounted_element`). A view proved by a store's own check keeps the
     /// count, `false`.
     pub uncounted: bool,
+    /// Logical element origin (`0` for 0-based arrays, `1` for 1-based Lua arrays) when this view
+    /// shifts indices (`index - origin`); `None` when no origin offset applies.
+    pub origin: Option<W>,
 }
 
 /// The view of `base`'s indexed store (`indexed_backing`: a direct array among the array records
@@ -65,7 +68,7 @@ pub(crate) fn prove_view<S: Stage>(
             header_backing(stage, header)
         }
     };
-    let (length, double) = wide_or_double(stage, length, miss)?;
+    let (length, double, origin) = wide_or_double(stage, length, miss)?;
     Some(DenseView {
         values,
         length,
@@ -73,31 +76,34 @@ pub(crate) fn prove_view<S: Stage>(
         within: false,
         double: Some(double),
         uncounted: false,
+        origin: Some(origin),
     })
 }
 
-/// A backing's flagged length word (`ENCODED_LEN`) as a view reads it: the count, and the
-/// double flag as a word (`DenseView::double`); `None` (leaving at `miss`) for a narrow
-/// backing, whose decode only the interpreter's and the b-jit's reads make
+/// A backing's flagged length word (`ENCODED_LEN`) as a view reads it: the count, the double flag
+/// (`DenseView::double`), and the 1-based origin bit (`0` or `1`); `None` (leaving at `miss`) for
+/// a narrow backing, whose decode only the interpreter's and the b-jit's reads make
 /// (`any_backing_element`, `record_element`).
 #[inline(always)]
 pub(super) fn wide_or_double<S: Stage>(
     stage: &mut S,
     length: S::Word,
     miss: S::Miss,
-) -> Option<(S::Word, S::Word)> {
-    use crate::heap::{DOUBLE_LEN, ENCODED_LEN, NARROW_LEN};
-    let narrow = stage.and_imm(length, u64::from(NARROW_LEN));
-    let unnarrow = stage.eq_imm(narrow, 0u32);
+) -> Option<(S::Word, S::Word, S::Word)> {
+    use crate::heap::{DOUBLE_LEN, LEN_FLAGS_MASK, NARROW_LEN, ORIGIN_ONE_SHIFT};
+    let rejected = stage.and_imm(length, u64::from(NARROW_LEN));
+    let unnarrow = stage.eq_imm(rejected, 0u32);
     stage.guard(unnarrow, miss)?;
-    let count = stage.and_imm(length, u64::from(!ENCODED_LEN));
+    let count = stage.and_imm(length, u64::from(!LEN_FLAGS_MASK));
     let double = stage.and_imm(length, u64::from(DOUBLE_LEN));
-    Some((count, double))
+    let shifted = stage.shr_imm(length, ORIGIN_ONE_SHIFT);
+    let origin = stage.and_imm(shifted, 1u32);
+    Some((count, double, origin))
 }
 
 /// The element `index` of `view`: `None` (leaving at `miss`) past the backing or, unless the view is
 /// packed (a wide backing's proof), at a hole. A double backing's element is its Number's `Value`
-/// (`double_element`).
+/// (`double_element`, or raw word when `origin != 0`).
 #[inline(always)]
 pub(crate) fn read_element<S: Stage>(
     stage: &mut S,
@@ -105,20 +111,37 @@ pub(crate) fn read_element<S: Stage>(
     index: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
+    let slot = match view.origin {
+        Some(origin) => stage.sub(index, origin),
+        None => index,
+    };
     let Some(flag) = view.double else {
-        return wide_read(stage, view, index, miss);
+        return wide_read(stage, view, slot, miss);
     };
     let double = stage.ne_imm(flag, 0u32);
     stage.choose_leaving(
         double,
         #[inline(always)]
-        |stage| {
-            bounded(stage, view.within, view.length, index, miss)?;
-            double_element(stage, view.values, index, miss)
-        },
+        |stage| read_double(stage, view, slot, miss),
         #[inline(always)]
-        |stage| wide_read(stage, view, index, miss),
+        |stage| wide_read(stage, view, slot, miss),
     )
+}
+
+#[inline(always)]
+fn read_double<S: Stage>(
+    stage: &mut S,
+    view: DenseView<S::Word>,
+    slot: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    bounded(stage, view.within, view.length, slot, miss)?;
+    match view.origin {
+        Some(origin) => {
+            super::inline_backing::double_with_origin(stage, view.values, slot, origin, miss)
+        }
+        None => double_element(stage, view.values, slot, miss),
+    }
 }
 
 /// `read_element` of a view whose backing is wide.
@@ -151,16 +174,26 @@ pub(crate) fn replace_present<S: super::super::NumericStage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
+    let slot = match view.origin {
+        Some(origin) => {
+            let zero_origin = stage.eq_imm(origin, 0u32);
+            let defined = stage.ne_imm(value, crate::Value::UNDEFINED.to_bits());
+            let allow = stage.either(zero_origin, defined);
+            stage.guard(allow, miss)?;
+            stage.sub(index, origin)
+        }
+        None => index,
+    };
     let Some(flag) = view.double else {
-        return replace_wide(stage, view, index, value, miss);
+        return replace_wide(stage, view, slot, value, miss);
     };
     let double = stage.ne_imm(flag, 0u32);
     stage.choose_leaving(
         double,
         #[inline(always)]
-        |stage| replace_double(stage, view, index, value, miss).map(|()| value),
+        |stage| replace_double(stage, view, slot, value, miss).map(|()| value),
         #[inline(always)]
-        |stage| replace_wide(stage, view, index, value, miss).map(|()| value),
+        |stage| replace_wide(stage, view, slot, value, miss).map(|()| value),
     )?;
     Some(())
 }
@@ -190,9 +223,11 @@ fn replace_wide<S: Stage>(
 /// `replace_present` of a view whose backing is double (`heap::DOUBLE_LEN`): a Number that is
 /// no int32 (`value::is_double`) is its double's bits, NaN canonical, which is the very word the
 /// backing holds for it (`array_elements::double_word`), so the store writes the value's word; an
-/// int32 writes its binary64, as the VM's store does (`ArrayElements::replace_encoded_in_place`),
-/// so a whole Number (`i * 0.5` at an even `i`) stays in the compiled store. A present element is
-/// replaced, so the backing's count (of holes) stays. Any other value leaves at `miss`.
+/// int32 writes its binary64 when 0-based (`origin == 0`), as the VM's store does
+/// (`ArrayElements::replace_encoded_in_place`), so a whole Number (`i * 0.5` at an even `i`) stays
+/// in the compiled store. A 1-based double backing leaves for int32 so it widens instead of
+/// coercing integer to float. A present element is replaced, so the backing's count (of holes)
+/// stays. Any other value leaves at `miss`.
 #[inline(always)]
 fn replace_double<S: super::super::NumericStage>(
     stage: &mut S,
@@ -202,7 +237,14 @@ fn replace_double<S: super::super::NumericStage>(
     miss: S::Miss,
 ) -> Option<()> {
     let (double, int) = super::super::value::number_classes(stage, value);
-    let number = stage.either(double, int);
+    let number = match view.origin {
+        Some(origin) => {
+            let zero_origin = stage.eq_imm(origin, 0u32);
+            let allow_int = stage.both(int, zero_origin);
+            stage.either(double, allow_int)
+        }
+        None => stage.either(double, int),
+    };
     stage.guard(number, miss)?;
     bounded(stage, view.within, view.length, index, miss)?;
     let (address, old) = loaded_element(stage, view.values, index);

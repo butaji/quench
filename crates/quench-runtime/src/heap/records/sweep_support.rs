@@ -69,7 +69,10 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 /// hint, so it may name the shared empty backing or a young run.
 #[inline(always)]
 pub(in crate::heap) fn warm_array_elements(array: &ArrayObject) {
-    let address = array.elements().as_ptr();
+    let Some(elements) = array.elements_if_backed() else {
+        return;
+    };
+    let address = elements.as_ptr();
     #[cfg(target_arch = "x86_64")]
     // SAFETY: a prefetch hint reads nothing and never faults.
     unsafe {

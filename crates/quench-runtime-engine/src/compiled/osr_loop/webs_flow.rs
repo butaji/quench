@@ -208,7 +208,8 @@ pub(crate) fn is_move_row(instruction: WideInstruction) -> bool {
 
 /// Whether `instruction` jumps on its register's truthiness, by its staged row.
 pub(crate) fn is_truthiness_row(instruction: WideInstruction) -> bool {
-    facts::jump_if_parts(crate::compiled::decoded(instruction).as_ref()).is_some()
+    facts::jump_if_parts(crate::compiled::decoded(instruction).as_ref())
+        .is_some_and(|(_, _, truth)| truth == quench_runtime::staged::TruthRule::Coercive)
 }
 
 /// The value register an instruction defines, numeric or tagged.

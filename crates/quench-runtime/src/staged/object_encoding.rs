@@ -21,6 +21,9 @@ pub const EXOTIC_ACCESS: u32 = 1 << 30;
 pub const INLINE_FORM: u32 = 1 << 29;
 pub const EXTRAS_FORM: u32 = 1 << 28;
 pub const NARROW_FORM: u32 = 1 << 27;
+/// Auxiliary bit marking a 1-based inline array (`OBJECT_ARRAY | OBJECT_INLINE_STORAGE`).
+pub(crate) const DENSE_ORIGIN_ONE_SHIFT: u32 = 26;
+pub(crate) const DENSE_ORIGIN_ONE: u32 = 1 << DENSE_ORIGIN_ONE_SHIFT;
 /// The auxiliary word's meta bits of an object that is not extensible or is frozen.
 pub(crate) const VALUE_VEC_INTEGRITY_BITS: u32 = NON_EXTENSIBLE | FROZEN;
 /// The meta bit of a frozen array's elements (`value_vec::VALUE_VEC_FROZEN`).

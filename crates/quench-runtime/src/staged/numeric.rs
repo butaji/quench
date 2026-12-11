@@ -5,8 +5,10 @@ use crate::bytecode::{FieldLookup, Operand, Register};
 #[cfg(not(stencil_build))]
 use crate::vm::operations::binary_operator;
 use crate::vm::operations::{
-    CheckedInt32Stage, NumberArithmetic, NumberArithmeticStage, NumberBitwise, NumberF64Stage,
-    NumberRelation, NumberUnary, PartialOrderStage, int32_bitwise_bits,
+    BINARY_OP_EXACT_ADD, BINARY_OP_EXACT_MUL, BINARY_OP_EXACT_SUB, BINARY_OP_FLOAT_DIV,
+    BINARY_OP_FLOOR_REMAINDER, CheckedInt32Stage, NumberArithmetic, NumberArithmeticStage,
+    NumberBitwise, NumberF64Stage, NumberRelation, NumberUnary, PartialOrderStage,
+    int32_bitwise_bits,
 };
 
 /// The representation both operands and the result of a Number operation have.
@@ -37,6 +39,49 @@ pub enum NegativeZero {
     /// Keep the int32 zero: a tier that proved no consumer reads its sign, or that no operand
     /// pair makes one, selects it.
     Ignore,
+}
+
+/// Semantic boxing and overflow mode of an `ArithmeticOperation`: JS canonical vs exact-int/float.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ArithmeticMode {
+    Canonical,
+    Exact,
+}
+
+impl ArithmeticMode {
+    /// The bytecode binary operator code for `op` under this arithmetic mode.
+    #[cfg_attr(stencil_build, allow(dead_code))]
+    #[inline(always)]
+    pub const fn binary_operator(self, op: NumberArithmetic) -> u32 {
+        match (self, op) {
+            (Self::Canonical, op) => op.binary_operator(),
+            (Self::Exact, NumberArithmetic::Add) => BINARY_OP_EXACT_ADD,
+            (Self::Exact, NumberArithmetic::Subtract) => BINARY_OP_EXACT_SUB,
+            (Self::Exact, NumberArithmetic::Multiply) => BINARY_OP_EXACT_MUL,
+            (Self::Exact, NumberArithmetic::Divide) => BINARY_OP_FLOAT_DIV,
+        }
+    }
+
+    /// Decodes a bytecode binary operator code into its `NumberArithmetic` and `ArithmeticMode`.
+    #[cfg(not(stencil_build))]
+    #[inline(always)]
+    pub const fn from_operator(operator: u32) -> Option<(NumberArithmetic, Self)> {
+        match operator {
+            x if x == binary_operator::Addition => Some((NumberArithmetic::Add, Self::Canonical)),
+            x if x == binary_operator::Subtraction => {
+                Some((NumberArithmetic::Subtract, Self::Canonical))
+            }
+            x if x == binary_operator::Multiplication => {
+                Some((NumberArithmetic::Multiply, Self::Canonical))
+            }
+            x if x == binary_operator::Division => Some((NumberArithmetic::Divide, Self::Canonical)),
+            BINARY_OP_EXACT_ADD => Some((NumberArithmetic::Add, Self::Exact)),
+            BINARY_OP_EXACT_SUB => Some((NumberArithmetic::Subtract, Self::Exact)),
+            BINARY_OP_EXACT_MUL => Some((NumberArithmetic::Multiply, Self::Exact)),
+            BINARY_OP_FLOAT_DIV => Some((NumberArithmetic::Divide, Self::Exact)),
+            _ => None,
+        }
+    }
 }
 
 #[path = "numeric/frame.rs"]
@@ -106,6 +151,37 @@ fn constant_number(_value: crate::Value) -> Option<f64> {
 #[inline(always)]
 fn constant_int32(_number: f64) -> i32 {
     0
+}
+
+/// The `++`/`--` step: one, negated for a decrement.
+#[cfg(not(stencil_build))]
+#[inline]
+fn increment_delta(is_decrement: bool) -> f64 {
+    if is_decrement { -1.0 } else { 1.0 }
+}
+
+/// `++`/`--` of a Number operand, staying an integer while the result fits; `None` for any
+/// other operand, whose conversion may run guest code or allocate.
+#[cfg(not(stencil_build))]
+#[inline(always)]
+pub fn number_increment(input: crate::Value, is_decrement: bool) -> Option<crate::Value> {
+    if let Some(integer) = input.as_int() {
+        let next = if is_decrement {
+            integer.checked_sub(1)
+        } else {
+            integer.checked_add(1)
+        };
+        return Some(match next {
+            Some(next) => crate::Value::integer(next),
+            None => {
+                std::hint::cold_path();
+                crate::Value::overflowed_integer(f64::from(integer) + increment_delta(is_decrement))
+            }
+        });
+    }
+    input
+        .as_number()
+        .map(|number| crate::Value::number(number + increment_delta(is_decrement)))
 }
 
 /// Run the Number `operation` on `frame`; its word, or `Unresolved` where it left.
@@ -244,6 +320,14 @@ fn unary_step<const KIND: u8, S: NumericStage, F: ArithFrame<S>>(
 /// operator's. A relation's value is left out where it is `==` or `===`, which one relation names both of: the
 /// `Binary` row of that record asks the VM for it.
 #[cfg(not(stencil_build))]
+fn remainder_operator(mode: ArithmeticMode) -> u32 {
+    match mode {
+        ArithmeticMode::Canonical => binary_operator::Remainder,
+        ArithmeticMode::Exact => BINARY_OP_FLOOR_REMAINDER,
+    }
+}
+
+#[cfg(not(stencil_build))]
 #[cold]
 #[inline(never)]
 fn binary_parts(operation: &NumberOperation) -> Option<(Register, Operand, Operand, u32)> {
@@ -253,14 +337,16 @@ fn binary_parts(operation: &NumberOperation) -> Option<(Register, Operand, Opera
             left,
             right,
             operation,
+            mode,
             ..
-        }) => (destination, left, right, operation.binary_operator()),
+        }) => (destination, left, right, mode.binary_operator(operation)),
         NumberOperation::Remainder(RemainderOperation {
             destination,
             left,
             right,
+            mode,
             ..
-        }) => (destination, left, right, binary_operator::Remainder),
+        }) => (destination, left, right, remainder_operator(mode)),
         NumberOperation::Bitwise(BitwiseOperation {
             destination,
             left,

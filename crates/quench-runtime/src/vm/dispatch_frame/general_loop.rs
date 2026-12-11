@@ -164,6 +164,7 @@ impl Vm {
     ) -> bool {
         !STOPS
             && stop_pc.is_none()
+            && self.call.coroutines.active.is_empty()
             && (Self::FRAME_ENTRY_LANE_RUNS
                 || self.programs.ahead_images(program, entry_program).is_some())
     }
@@ -275,6 +276,7 @@ impl Vm {
             return Err(self.native_execution_rejected(p, s.frame, s.pc));
         }
         if crate::vm::tier_policy::tiers_enter(STOPS)
+            && self.call.coroutines.active.is_empty()
             && entry.fresh()
             && s.pc == 0
             && let Some(return_pc) = self.js_tier_frame_entry(p, s.frame)
@@ -282,7 +284,10 @@ impl Vm {
             s.pc = return_pc;
             return Ok(Flow::Next);
         }
-        if entry.fresh() && Self::enters_in_lane(s.cursor.lane, s.pc, entry.after_lane_exit) {
+        if self.call.coroutines.active.is_empty()
+            && entry.fresh()
+            && Self::enters_in_lane(s.cursor.lane, s.pc, entry.after_lane_exit)
+        {
             return self.general_lane_run(s, p);
         }
         Ok(Flow::Proceed)

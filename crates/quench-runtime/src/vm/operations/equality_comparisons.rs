@@ -2,6 +2,15 @@
 
 use super::*;
 
+#[inline]
+pub(super) const fn canonical_relation_op(op: u32) -> u32 {
+    match op {
+        BINARY_OP_VALUE_EQUAL => binary_operator::StrictEquality,
+        BINARY_OP_VALUE_NOT_EQUAL => binary_operator::StrictInequality,
+        other => other,
+    }
+}
+
 impl Vm {
     #[inline(always)]
     pub fn binary_truthy(
@@ -37,19 +46,12 @@ impl Vm {
         input: Value,
         decrement: bool,
     ) -> Result<Value, JsError> {
-        let delta = if decrement { -1.0 } else { 1.0 };
         if let Some(next) = self.bigint_increment(input, decrement) {
             Ok(next)
-        } else if let Some(integer) = input.as_int() {
-            let next = if decrement {
-                integer.checked_sub(1)
-            } else {
-                integer.checked_add(1)
-            };
-            Ok(next
-                .map(Value::integer)
-                .unwrap_or_else(|| Value::number(f64::from(integer) + delta)))
+        } else if let Some(next) = crate::staged::numeric::number_increment(input, decrement) {
+            Ok(next)
         } else {
+            let delta = if decrement { -1.0 } else { 1.0 };
             Ok(Value::number(self.to_number(p, input)? + delta))
         }
     }
@@ -79,8 +81,19 @@ impl Vm {
     /// those types; a loose null or undefined equals only null, undefined and [[IsHTMLDDA]]
     /// objects; two distinct objects are loosely unequal. `None` leaves two Numbers, which
     /// Number comparison decides, and every comparison that may coerce to the full algorithm.
+    #[inline]
+    fn is_exact_int_cell(&self, value: Value) -> bool {
+        matches!(self.heap.get(value), Some(Cell::ExactInt64(_)))
+    }
+
     #[inline(always)]
     pub fn identity_equality(&self, op: u32, left: Value, right: Value) -> Option<bool> {
+        if op >= BINARY_OP_VALUE_EQUAL
+            || self.is_exact_int_cell(left)
+            || self.is_exact_int_cell(right)
+        {
+            return self.cold_identity_equality(op, left, right);
+        }
         let (strict, negated) = equality_operator(op)?;
         match (left.as_number().is_some(), right.as_number().is_some()) {
             // Number comparison decides two Numbers (NaN, signed zeros).
@@ -93,6 +106,44 @@ impl Vm {
         }
         let equal = self.identity_equal_value(strict, left, right)?;
         Some(equal != negated)
+    }
+
+    pub(super) fn value_equal_without_guest(
+        &self,
+        op: u32,
+        left: Value,
+        right: Value,
+    ) -> Option<bool> {
+        if self.atom.meta_hooks.atoms.is_some()
+            && left != right
+            && self.has_eq_meta_hook(left, right)
+        {
+            return None;
+        }
+        Some(self.value_equal(left, right) != (op == BINARY_OP_VALUE_NOT_EQUAL))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn cold_identity_equality(&self, op: u32, left: Value, right: Value) -> Option<bool> {
+        if op == BINARY_OP_VALUE_EQUAL || op == BINARY_OP_VALUE_NOT_EQUAL {
+            return self.value_equal_without_guest(op, left, right);
+        }
+        let (strict, negated) = equality_operator(op)?;
+        if strict
+            || (self.exact_number_as_f64(left).is_some()
+                && self.exact_number_as_f64(right).is_some())
+        {
+            return Some(self.value_equal(left, right) != negated);
+        }
+        None
+    }
+
+    fn has_eq_meta_hook(&self, left: Value, right: Value) -> bool {
+        self.object_data(left).is_some()
+            && self.object_data(right).is_some()
+            && (self.raw_meta_hook(left, crate::vm::MetaHook::Eq).is_some()
+                || self.raw_meta_hook(right, crate::vm::MetaHook::Eq).is_some())
     }
 
     /// Whether two values are equal under `===` (`strict`) or `==`, where the answer needs no guest code;
@@ -122,6 +173,7 @@ impl Vm {
                 Some(l == r)
             }
             (Some(Cell::BigInt(left)), Some(Cell::BigInt(right))) => Some(left == right),
+            (Some(Cell::ExactInt64(left)), Some(Cell::ExactInt64(right))) => Some(left == right),
             _ if self.heap.is_symbol(left) && self.heap.is_symbol(right) => Some(false),
             // Two distinct Symbols, as a kind tag (`x.kind == Kind.A`) compares.
             _ if self.is_object_like(left) && self.is_object_like(right) => Some(false),

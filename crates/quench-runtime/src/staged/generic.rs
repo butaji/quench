@@ -18,7 +18,7 @@ use crate::vm::operations::equality_operator;
 
 #[path = "generic/predicate.rs"]
 mod predicate;
-pub use predicate::{decide, number_strict_equal};
+pub use predicate::{decide, decide_value_equal, number_strict_equal};
 
 #[cfg(not(stencil_build))]
 /// Whether `operand` names a register or a program constant: the operands a `Binary` or an
