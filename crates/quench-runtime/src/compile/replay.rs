@@ -12,6 +12,7 @@ mod wrappers;
 pub(super) use wrappers::*;
 pub(crate) use super::settled::Settled;
 use crate::bytecode::Atom;
+use crate::compile::StartSet;
 #[cfg(feature = "source")]
 pub(crate) use recompile::recompile_source;
 pub(super) use recompile::{wrapped_arrow, wrapped_function};
@@ -405,7 +406,7 @@ pub(crate) struct ProgramReplay {
 
 /// The bodies in the function's source (`start..end`) the load compiled from their source parsed
 /// again, its own included.
-fn lazy_bodies_within(all: &[u32], start: u32, end: u32) -> rustc_hash::FxHashSet<u32> {
+fn lazy_bodies_within(all: &[u32], start: u32, end: u32) -> StartSet {
     let from = all.partition_point(|body| *body < start);
     let to = all.partition_point(|body| *body < end);
     all[from..to].iter().copied().collect()

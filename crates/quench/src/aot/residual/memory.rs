@@ -7,9 +7,9 @@ use super::body_compile::Compiled;
 use super::host;
 use super::lower;
 use quench_layers::engine::{
-    NativeData, NativeFunction, NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE,
+    NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction,
 };
-use quench_runtime::vm::jit_backend::code_sites::{site_table, CodeSites};
+use quench_runtime::vm::jit_backend::code_sites::{CodeSites, site_table};
 use quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode;
 use std::path::Path;
 
@@ -67,8 +67,11 @@ fn build(source: &str, path: &str) -> Result<usize, String> {
             // Each definition is compiled as it is emitted and its IR dropped: the build holds machine code, never
             // the whole program's IR.
             let mut splicer = quench_layers::engine::LeafSplicer::new(&*isa);
-            let define = |index, name, function| super::body_compile::compiled(&mut splicer, index, name, function, &*isa);
-            let (imports, compiled, records, sites, _) = lower::functions(program, analysis, path, &*isa, define)?;
+            let define = |index, name, function| {
+                super::body_compile::compiled(&mut splicer, index, name, function, &*isa)
+            };
+            let (imports, compiled, records, sites, _) =
+                lower::functions(program, analysis, path, &*isa, define)?;
             Ok((imports, compiled, records, sites))
         },
     )?;
@@ -94,9 +97,49 @@ struct Layout {
 }
 
 /// Links the laid-out program and `records` into one executable mapping: the entry's address.
-fn link(mut layout: Layout, mut records: Vec<NativeData>, sites: Option<usize>) -> Result<usize, String> {
-    // The site table (`jit_backend::code_sites`): its bytes now, each function's address once the code is placed.
-    let site_addresses = match sites.and_then(|at| records.get_mut(at)) {
+fn link(
+    mut layout: Layout,
+    mut records: Vec<NativeData>,
+    sites: Option<usize>,
+) -> Result<usize, String> {
+    let site_addresses = write_site_bytes(&layout, &mut records, sites);
+    let records = &records[..];
+    // The read-only records after the code, then the writable ones on pages of their own up to the trailer's page.
+    layout.data = vec![0; records.len()];
+    place_records(&mut layout, records, false);
+    // An image with no writable record keeps every page sealed: its writable range is empty, at the end.
+    let unit = if records.iter().any(|record| record.writable) {
+        PAGE_BYTES
+    } else {
+        std::mem::size_of::<u64>()
+    };
+    layout.size = layout.size.next_multiple_of(unit);
+    let writable = layout.size;
+    place_records(&mut layout, records, true);
+    let end = layout.size.next_multiple_of(unit);
+    let mapping = Mapping::new(end)?;
+    for place in &layout.placed {
+        layout.addresses[place.index] = mapping.address(place.offset);
+    }
+    for (record, at) in records.iter().zip(&layout.data) {
+        mapping.write(*at, &record.bytes);
+    }
+    write_addresses(records, &layout, &mapping)?;
+    write_site_table(&layout, sites, &site_addresses, &mapping);
+    link_code(&layout, &mapping)?;
+    let main = layout.addresses[layout.main.ok_or("no main")?] as usize;
+    mapping.seal(writable..end)?;
+    Ok(main)
+}
+
+/// Writes the site table's bytes into its record (`jit_backend::code_sites`), returning each entry's offset and function,
+/// whose addresses are written once the code is placed.
+fn write_site_bytes(
+    layout: &Layout,
+    records: &mut [NativeData],
+    sites: Option<usize>,
+) -> Vec<(u32, u32)> {
+    match sites.and_then(|at| records.get_mut(at)) {
         Some(record) => {
             let functions: Vec<(u32, CodeSites)> = layout
                 .placed
@@ -108,48 +151,41 @@ fn link(mut layout: Layout, mut records: Vec<NativeData>, sites: Option<usize>) 
             addresses
         }
         None => Vec::new(),
-    };
-    let records = &records[..];
-    // The read-only records after the code, then the writable ones on pages of their own up to the trailer's page.
-    layout.data = vec![0; records.len()];
-    let place = |layout: &mut Layout, writable: bool| {
-        for (index, record) in records
-            .iter()
-            .enumerate()
-            .filter(|(_, record)| record.writable == writable)
-        {
-            let at = layout
-                .size
-                .next_multiple_of(record.alignment.max(1) as usize);
-            layout.size = at + record.bytes.len();
-            layout.data[index] = at;
-        }
-    };
-    place(&mut layout, false);
-    // An image with no writable record keeps every page sealed: its writable range is empty, at the end.
-    let unit = if records.iter().any(|record| record.writable) {
-        PAGE_BYTES
-    } else {
-        std::mem::size_of::<u64>()
-    };
-    layout.size = layout.size.next_multiple_of(unit);
-    let writable = layout.size;
-    place(&mut layout, true);
-    let end = layout.size.next_multiple_of(unit);
-    let mapping = Mapping::new(end)?;
-    for place in &layout.placed {
-        layout.addresses[place.index] = mapping.address(place.offset);
     }
-    for (record, at) in records.iter().zip(&layout.data) {
-        mapping.write(*at, &record.bytes);
+}
+
+/// Places the records of one writability after the layout's end, each at its alignment.
+fn place_records(layout: &mut Layout, records: &[NativeData], writable: bool) {
+    for (index, record) in records
+        .iter()
+        .enumerate()
+        .filter(|(_, record)| record.writable == writable)
+    {
+        let at = layout
+            .size
+            .next_multiple_of(record.alignment.max(1) as usize);
+        layout.size = at + record.bytes.len();
+        layout.data[index] = at;
     }
-    write_addresses(records, &layout, &mapping)?;
+}
+
+/// Writes each function's address into the site table's record, where the layout placed one.
+fn write_site_table(
+    layout: &Layout,
+    sites: Option<usize>,
+    site_addresses: &[(u32, u32)],
+    mapping: &Mapping,
+) {
     if let Some(table) = sites.and_then(|at| layout.data.get(at)) {
-        for (offset, function) in &site_addresses {
+        for (offset, function) in site_addresses {
             let address = layout.addresses[*function as usize];
             mapping.write(table + *offset as usize, &address.to_ne_bytes());
         }
     }
+}
+
+/// Links each placed function's code against the addresses of the functions and of the records.
+fn link_code(layout: &Layout, mapping: &Mapping) -> Result<(), String> {
     for place in &layout.placed {
         let linked =
             place.code.link(
@@ -164,9 +200,7 @@ fn link(mut layout: Layout, mut records: Vec<NativeData>, sites: Option<usize>) 
             )?;
         mapping.write(place.offset, &linked);
     }
-    let main = layout.addresses[layout.main.ok_or("no main")?] as usize;
-    mapping.seal(writable..end)?;
-    Ok(main)
+    Ok(())
 }
 
 /// Writes each record's function addresses (a dispatch table's entries) and record addresses (the root table's
@@ -200,12 +234,34 @@ fn write_addresses(
 /// The program placed: each import resolved to its edge row, each compiled definition after the last.
 fn lay_out(imports: Vec<NativeFunction>, compiled: Vec<Compiled>) -> Result<Layout, String> {
     let addresses = edge_addresses(imports, compiled.len())?;
-    let mut layout = Layout { addresses, placed: Vec::new(), data: Vec::new(), size: 0, main: None };
-    for Compiled { index, name, code, sites, alignment } in compiled {
-        let offset = layout.size.next_multiple_of(alignment.max(FUNCTION_ALIGNMENT));
+    let mut layout = Layout {
+        addresses,
+        placed: Vec::new(),
+        data: Vec::new(),
+        size: 0,
+        main: None,
+    };
+    for Compiled {
+        index,
+        name,
+        code,
+        sites,
+        alignment,
+    } in compiled
+    {
+        let offset = layout
+            .size
+            .next_multiple_of(alignment.max(FUNCTION_ALIGNMENT));
         layout.size = offset + code.code.len();
-        layout.main = layout.main.or((name == lower::ENGINE_ENTRY).then_some(index));
-        layout.placed.push(Placed { index, code, sites, offset });
+        layout.main = layout
+            .main
+            .or_else(|| (name == lower::ENGINE_ENTRY).then_some(index));
+        layout.placed.push(Placed {
+            index,
+            code,
+            sites,
+            offset,
+        });
     }
     Ok(layout)
 }
@@ -217,7 +273,10 @@ fn edge_addresses(imports: Vec<NativeFunction>, definitions: usize) -> Result<Ve
         let NativeFunction::Import { name, .. } = import else {
             return Err("a definition among the imports".into());
         };
-        addresses.push(host::edge(&name).ok_or_else(|| format!("an edge row this process lacks: {name}"))? as u64);
+        addresses.push(
+            host::edge(&name).ok_or_else(|| format!("an edge row this process lacks: {name}"))?
+                as u64,
+        );
     }
     addresses.resize(addresses.len() + definitions, 0);
     Ok(addresses)

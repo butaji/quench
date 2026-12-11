@@ -128,7 +128,7 @@ impl Vm {
                 Some((bytes.len(), !bytes.is_ascii()))
             }
             crate::heap::FlatText::Record(super::super::wtf16::Units::Wide(_)) => None,
-            crate::heap::FlatText::Small(small) => Some((small.as_bytes().len(), false)),
+            crate::heap::FlatText::Small(small) => Some((small.len(), false)),
         }
     }
 
@@ -165,7 +165,10 @@ impl Vm {
 /// The length of an int32's decimal text, its sign included.
 #[inline(always)]
 fn int_text_len(int: i32) -> usize {
-    let digits = int.unsigned_abs().checked_ilog10().map_or(1, |log| log as usize + 1);
+    let digits = int
+        .unsigned_abs()
+        .checked_ilog10()
+        .map_or(1, |log| log as usize + 1);
     usize::from(int < 0) + digits
 }
 

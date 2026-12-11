@@ -127,7 +127,11 @@ impl Vm {
         pc: usize,
         after_lane_exit: bool,
     ) -> bool {
-        Self::runs_in_lane(view, pc) || after_lane_exit && pc == 0 && Self::runs_call_in_lane(view)
+        // SAFETY: `view` is the lane view the general loop enters, live for the entry.
+        unsafe {
+            Self::runs_in_lane(view, pc)
+                || after_lane_exit && pc == 0 && Self::runs_call_in_lane(view)
+        }
     }
 
     /// Runs frame `frame` from `pc` in the lane of `cursor`'s view, which runs that
@@ -167,16 +171,19 @@ impl Vm {
             retained: None,
         };
         let mut running = frame;
-        let pc = self.run_fast_lane(
-            p,
-            cursor.program,
-            cursor.lane,
-            &mut running,
-            pc,
-            pending_calls,
-            &mut executing,
-            true,
-        );
+        // SAFETY: the cursor's lane view outlives the lane run (`run_fast_lane`).
+        let pc = unsafe {
+            self.run_fast_lane(
+                p,
+                cursor.program,
+                cursor.lane,
+                &mut running,
+                pc,
+                pending_calls,
+                &mut executing,
+                true,
+            )
+        };
         self.finish_lane_run(p, frame, cursor, pc, running, executing, pending_calls)
     }
 

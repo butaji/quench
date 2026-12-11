@@ -7,7 +7,7 @@ pub(super) fn name_load_reads(
     program: &ResidualProgram,
     function: u32,
     unit: &lane_unit::Unit,
-    stored: &std::collections::HashMap<quench_runtime::bytecode::Atom, GlobalRead>,
+    stored: &[Option<GlobalRead>],
 ) -> Vec<(usize, GlobalRead)> {
     let immutable = quench_runtime::vm::builtins::immutable_globals();
     vm.global_name_loads(program, function, unit)
@@ -16,8 +16,8 @@ pub(super) fn name_load_reads(
             let name = vm.atom_name(atom);
             let read = match immutable.iter().find(|(global, _)| *global == name) {
                 Some((_, value)) => GlobalRead::Constant(*value),
-                None => match stored.get(&atom) {
-                    Some(slot) => *slot,
+                None => match stored.get(atom as usize).copied().flatten() {
+                    Some(slot) => slot,
                     None => vm.stable_global_read(program, atom, site),
                 },
             };

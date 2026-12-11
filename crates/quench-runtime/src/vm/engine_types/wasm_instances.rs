@@ -247,7 +247,6 @@ pub fn format_import_callout_targets(
 
 impl MemoryView {
     #[inline]
-
     pub const fn new(bytes: *mut u8, len: usize) -> Self {
         Self {
             bytes,

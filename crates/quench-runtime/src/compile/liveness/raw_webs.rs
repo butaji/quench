@@ -156,10 +156,10 @@ impl Classes {
     }
 
     fn union(&mut self, left: u32, right: u32) {
-        if let Some((kept, absorbed)) = self.sets.union(right as usize, left as usize) {
-            if self.boxed.contains(absorbed) {
-                self.boxed.insert(kept);
-            }
+        if let Some((kept, absorbed)) = self.sets.union(right as usize, left as usize)
+            && self.boxed.contains(absorbed)
+        {
+            self.boxed.insert(kept);
         }
     }
 
@@ -421,10 +421,11 @@ fn mark_uncovered(
                 .unwrap_or_else(|| classes.add());
             classes.mark_boxed(node);
         }
-        if definitions.contains(register) && !covered_definitions.contains(register) {
-            if let Some(node) = defined[register] {
-                classes.mark_boxed(node);
-            }
+        if definitions.contains(register)
+            && !covered_definitions.contains(register)
+            && let Some(node) = defined[register]
+        {
+            classes.mark_boxed(node);
         }
     }
 }

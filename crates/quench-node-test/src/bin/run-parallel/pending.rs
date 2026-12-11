@@ -1,5 +1,5 @@
 //! Parallel observation of the pending Node fixtures, checkpointed as each one finishes.
-use quench_node_test::case_process::{observe_parallel_case, CaseObservation};
+use quench_node_test::case_process::{CaseObservation, observe_parallel_case};
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -14,7 +14,7 @@ pub(super) fn observe_pending_fixtures(
     pending_indices: &[usize],
     jobs: usize,
     timeout_secs: u64,
-    exe: &PathBuf,
+    exe: &Path,
     observations: &mut [Option<Result<CaseObservation, String>>],
     checkpoint_writer: &mut Option<BufWriter<std::fs::File>>,
     inventory_hash: u64,

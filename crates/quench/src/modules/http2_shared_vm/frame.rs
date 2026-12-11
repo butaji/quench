@@ -115,23 +115,26 @@ impl ErrorCode {
         Self::Http11Required,
     ];
 
+    /// Names by discriminant, which counts up from zero.
+    const NAMES: [&'static str; 14] = [
+        "NGHTTP2_NO_ERROR",
+        "NGHTTP2_PROTOCOL_ERROR",
+        "NGHTTP2_INTERNAL_ERROR",
+        "NGHTTP2_FLOW_CONTROL_ERROR",
+        "NGHTTP2_SETTINGS_TIMEOUT",
+        "NGHTTP2_STREAM_CLOSED",
+        "NGHTTP2_FRAME_SIZE_ERROR",
+        "NGHTTP2_REFUSED_STREAM",
+        "NGHTTP2_CANCEL",
+        "NGHTTP2_COMPRESSION_ERROR",
+        "NGHTTP2_CONNECT_ERROR",
+        "NGHTTP2_ENHANCE_YOUR_CALM",
+        "NGHTTP2_INADEQUATE_SECURITY",
+        "NGHTTP2_HTTP_1_1_REQUIRED",
+    ];
+
     pub(super) fn name(self) -> &'static str {
-        match self {
-            Self::NoError => "NGHTTP2_NO_ERROR",
-            Self::ProtocolError => "NGHTTP2_PROTOCOL_ERROR",
-            Self::InternalError => "NGHTTP2_INTERNAL_ERROR",
-            Self::FlowControlError => "NGHTTP2_FLOW_CONTROL_ERROR",
-            Self::SettingsTimeout => "NGHTTP2_SETTINGS_TIMEOUT",
-            Self::StreamClosed => "NGHTTP2_STREAM_CLOSED",
-            Self::FrameSizeError => "NGHTTP2_FRAME_SIZE_ERROR",
-            Self::RefusedStream => "NGHTTP2_REFUSED_STREAM",
-            Self::Cancel => "NGHTTP2_CANCEL",
-            Self::CompressionError => "NGHTTP2_COMPRESSION_ERROR",
-            Self::ConnectError => "NGHTTP2_CONNECT_ERROR",
-            Self::EnhanceYourCalm => "NGHTTP2_ENHANCE_YOUR_CALM",
-            Self::InadequateSecurity => "NGHTTP2_INADEQUATE_SECURITY",
-            Self::Http11Required => "NGHTTP2_HTTP_1_1_REQUIRED",
-        }
+        Self::NAMES[self as usize]
     }
 
     /// Node's `nameForErrorCode[code]`.

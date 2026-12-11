@@ -65,16 +65,14 @@ pub(crate) fn relative_split(from_orig: &str, to_orig: &str) -> String {
     )
 }
 
-pub(crate) fn relative_scan(from_orig: &str, to_orig: &str, from: &str, to: &str) -> String {
-    let f: Vec<char> = from.chars().collect();
-    let t: Vec<char> = to.chars().collect();
-    let from_start = f.iter().take_while(|&&c| c == '\\').count();
-    let from_end = trim_trailing(&f, from_start);
-    let to_start = t.iter().take_while(|&&c| c == '\\').count();
-    let to_end = trim_trailing(&t, to_start);
-    let from_len = from_end - from_start;
-    let to_len = to_end - to_start;
-    let length = from_len.min(to_len);
+/// Length of the common run of the two character slices and the last separator in it.
+fn common_run(
+    f: &[char],
+    t: &[char],
+    from_start: usize,
+    to_start: usize,
+    length: usize,
+) -> (usize, isize) {
     let mut last_common_sep: isize = -1;
     let mut i = 0usize;
     while i < length {
@@ -86,6 +84,20 @@ pub(crate) fn relative_scan(from_orig: &str, to_orig: &str, from: &str, to: &str
         }
         i += 1;
     }
+    (i, last_common_sep)
+}
+
+pub(crate) fn relative_scan(from_orig: &str, to_orig: &str, from: &str, to: &str) -> String {
+    let f: Vec<char> = from.chars().collect();
+    let t: Vec<char> = to.chars().collect();
+    let from_start = f.iter().take_while(|&&c| c == '\\').count();
+    let from_end = trim_trailing(&f, from_start);
+    let to_start = t.iter().take_while(|&&c| c == '\\').count();
+    let to_end = trim_trailing(&t, to_start);
+    let from_len = from_end - from_start;
+    let to_len = to_end - to_start;
+    let length = from_len.min(to_len);
+    let (i, mut last_common_sep) = common_run(&f, &t, from_start, to_start, length);
     if i != length {
         if last_common_sep == -1 {
             return to_orig.to_string();
@@ -257,6 +269,41 @@ pub(crate) fn dirname_root(chars: &[char]) -> (isize, usize, bool) {
     (-1, 0, false)
 }
 
+/// Leading separators of the first part that the joined path keeps, and whether
+/// the joined path's separators are normalised at all.
+fn leading_separator_run(first: &[char]) -> (usize, bool) {
+    let mut slash_count = 0usize;
+    let mut needs_replace = true;
+    if first.first().is_some_and(|&c| shared::is_path_separator(c)) {
+        slash_count += 1;
+        if first.len() > 1 && shared::is_path_separator(first[1]) {
+            slash_count += 1;
+            if first.len() > win32::UNC_PREFIX_LEN {
+                if shared::is_path_separator(first[win32::UNC_PREFIX_LEN]) {
+                    slash_count += 1;
+                } else {
+                    needs_replace = false;
+                }
+            }
+        }
+    }
+    (slash_count, needs_replace)
+}
+
+/// Collapses the run of separators that follows the first `slash_count` characters
+/// into a single UNC-style prefix when at least two lead.
+fn collapse_leading_separators(joined: &str, mut slash_count: usize) -> String {
+    let jchars: Vec<char> = joined.chars().collect();
+    while slash_count < jchars.len() && shared::is_path_separator(jchars[slash_count]) {
+        slash_count += 1;
+    }
+    if slash_count >= win32::UNC_PREFIX_LEN {
+        format!("\\{}", jchars[slash_count..].iter().collect::<String>())
+    } else {
+        joined.to_owned()
+    }
+}
+
 pub(crate) fn join_strings(parts: &[String]) -> String {
     let parts = parts
         .iter()
@@ -268,29 +315,9 @@ pub(crate) fn join_strings(parts: &[String]) -> String {
     }
     let first: Vec<char> = parts[0].chars().collect();
     let mut joined = parts.join("\\");
-    let mut needs_replace = true;
-    let mut slash_count = 0usize;
-    if first.first().is_some_and(|&c| shared::is_path_separator(c)) {
-        slash_count += 1;
-        if first.len() > 1 && shared::is_path_separator(first[1]) {
-            slash_count += 1;
-            if first.len() > 2 {
-                if shared::is_path_separator(first[2]) {
-                    slash_count += 1;
-                } else {
-                    needs_replace = false;
-                }
-            }
-        }
-    }
+    let (slash_count, needs_replace) = leading_separator_run(&first);
     if needs_replace {
-        let jchars: Vec<char> = joined.chars().collect();
-        while slash_count < jchars.len() && shared::is_path_separator(jchars[slash_count]) {
-            slash_count += 1;
-        }
-        if slash_count >= 2 {
-            joined = format!("\\{}", jchars[slash_count..].iter().collect::<String>());
-        }
+        joined = collapse_leading_separators(&joined, slash_count);
     }
     if has_reserved_part(&joined) {
         return joined.replace('/', "\\");

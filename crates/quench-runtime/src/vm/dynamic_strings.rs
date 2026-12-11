@@ -13,7 +13,7 @@ impl Vm {
         {
             return value;
         }
-        self.insert_dynamic_string(JsString::from_str(text), hash)
+        self.insert_dynamic_string(JsString::from_text(text), hash)
     }
 
     #[quench_macros::test_visible]

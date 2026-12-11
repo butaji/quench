@@ -287,7 +287,11 @@ impl Vm {
     /// Copies the registers that follow the first `from` of the activation at `registers`, where a
     /// stitched body kept its inlined callees' (`LaneMethod::framed`), into the scratch window a
     /// leave inside one reads (`scratch_in_lane`), before the activations it makes overwrite them.
-    pub(crate) fn adopt_window_in_lane(registers: *const Value, from: usize, width: usize) {
+    ///
+    /// # Safety
+    ///
+    /// `registers` must address the activation's live registers, with `from + width` of them in place.
+    pub(crate) unsafe fn adopt_window_in_lane(registers: *const Value, from: usize, width: usize) {
         let frame = frame_in_lane();
         // SAFETY: as `stack_words_in_lane`; the body's admission proved the room past the
         // activation's registers (`LaneRecoverySpace`), and no lane body runs while the lane reads it.

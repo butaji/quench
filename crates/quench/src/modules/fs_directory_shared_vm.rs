@@ -1,6 +1,6 @@
 //! Raw directory scanning for the configured Node filesystem policy.
 use super::fs_shared_vm::{self as fs, UV_DIRENT_DIR, UV_DIRENT_LINK, UV_DIRENT_UNKNOWN};
-use crate::modules::js::{arg, get, node_state, Context};
+use crate::modules::js::{Context, arg, get, node_state};
 use quench_runtime::{RootId, RootedError};
 use std::path::{Path, PathBuf};
 pub(crate) struct Entry {
@@ -18,18 +18,7 @@ pub(crate) fn scan(path: &Path) -> std::io::Result<Vec<Entry>> {
 /// A directory's entries in the order the kernel reads them (`uv_fs_readdir`).
 #[cfg(target_os = "linux")]
 pub(crate) fn scan_unsorted(path: &Path) -> std::io::Result<Vec<Entry>> {
-    use std::{
-        ffi::{CStr, CString},
-        os::unix::ffi::{OsStrExt, OsStringExt},
-    };
-    struct Directory(*mut libc::DIR);
-    impl Drop for Directory {
-        fn drop(&mut self) {
-            unsafe {
-                libc::closedir(self.0);
-            }
-        }
-    }
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
     let path = CString::new(path.as_os_str().as_bytes())?;
     // The guard owns the directory; each returned name is copied before readdir
     // reuses its storage. errno distinguishes EOF from an actual scan failure.
@@ -37,7 +26,24 @@ pub(crate) fn scan_unsorted(path: &Path) -> std::io::Result<Vec<Entry>> {
     if pointer.is_null() {
         return Err(std::io::Error::last_os_error());
     }
-    let directory = Directory(pointer);
+    read_directory_entries(&Directory(pointer))
+}
+
+#[cfg(target_os = "linux")]
+struct Directory(*mut libc::DIR);
+
+#[cfg(target_os = "linux")]
+impl Drop for Directory {
+    fn drop(&mut self) {
+        unsafe {
+            libc::closedir(self.0);
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn read_directory_entries(directory: &Directory) -> std::io::Result<Vec<Entry>> {
+    use std::{ffi::CStr, os::unix::ffi::OsStringExt};
     let mut entries = Vec::new();
     loop {
         unsafe {
@@ -56,22 +62,26 @@ pub(crate) fn scan_unsorted(path: &Path) -> std::io::Result<Vec<Entry>> {
         if name == b"." || name == b".." {
             continue;
         }
-        let kind = match entry.d_type {
-            libc::DT_REG => fs::UV_DIRENT_FILE,
-            libc::DT_DIR => UV_DIRENT_DIR,
-            libc::DT_LNK => UV_DIRENT_LINK,
-            libc::DT_FIFO => fs::UV_DIRENT_FIFO,
-            libc::DT_SOCK => fs::UV_DIRENT_SOCKET,
-            libc::DT_CHR => fs::UV_DIRENT_CHAR,
-            libc::DT_BLK => fs::UV_DIRENT_BLOCK,
-            _ => UV_DIRENT_UNKNOWN,
-        };
         entries.push(Entry {
             name: std::ffi::OsString::from_vec(name.to_vec()),
-            kind,
+            kind: dirent_kind(entry.d_type),
         });
     }
     Ok(entries)
+}
+
+#[cfg(target_os = "linux")]
+fn dirent_kind(d_type: u8) -> i32 {
+    match d_type {
+        libc::DT_REG => fs::UV_DIRENT_FILE,
+        libc::DT_DIR => UV_DIRENT_DIR,
+        libc::DT_LNK => UV_DIRENT_LINK,
+        libc::DT_FIFO => fs::UV_DIRENT_FIFO,
+        libc::DT_SOCK => fs::UV_DIRENT_SOCKET,
+        libc::DT_CHR => fs::UV_DIRENT_CHAR,
+        libc::DT_BLK => fs::UV_DIRENT_BLOCK,
+        _ => UV_DIRENT_UNKNOWN,
+    }
 }
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn scan_unsorted(path: &Path) -> std::io::Result<Vec<Entry>> {
@@ -181,74 +191,157 @@ fn read(c: &mut Context<'_>, args: &[RootId], recursive: bool) -> Result<RootId,
     };
     let enabled = c.boolean(true);
     let with_types = c.strict_equal_rooted(args[2], enabled)?;
-    let mut directories = vec![PathBuf::new()];
-    let mut names = Vec::new();
-    let mut types = Vec::new();
-    let mut counts = Vec::new();
-    let mut dirs = Vec::new();
-    let mut index = 0;
-    while index < directories.len() {
-        let relative = directories[index].clone();
-        let path = root.join(&relative);
-        let entries = scan(&path).map_err(|error| error_at(c, error, &input, &relative))?;
-        if recursive && with_types {
-            counts.push(entries.len() as u32);
-            dirs.push(encode(c, relative.as_os_str(), encoding)?);
-        }
-        for mut entry in entries {
-            if recursive {
-                let child = path.join(&entry.name);
-                if entry.kind == UV_DIRENT_UNKNOWN {
-                    if let Ok(metadata) = std::fs::symlink_metadata(&child) {
-                        entry.kind = fs::dir::entry_type(metadata.file_type());
-                    }
-                }
-                let is_directory = entry.kind == UV_DIRENT_DIR
-                    || (entry.kind == UV_DIRENT_LINK
-                        && std::fs::metadata(&child).is_ok_and(|m| m.is_dir()));
-                if is_directory {
-                    directories.push(relative.join(&entry.name));
-                }
-            }
-            let name = if recursive && !with_types {
-                relative.join(&entry.name).into_os_string()
-            } else {
-                entry.name
-            };
-            names.push(encode(c, &name, encoding)?);
-            if with_types {
-                types.push(entry.kind as u8);
-            }
-        }
-        index += 1;
-        if !recursive {
-            break;
-        }
-    }
-    let names = c.array_rooted(&names)?;
+    let walk = Walk {
+        root: &root,
+        input: &input,
+        encoding,
+        recursive,
+        with_types,
+        pending: vec![PathBuf::new()],
+        listing: Listing::default(),
+    };
+    let listing = walk.run(c)?;
+    let names = c.array_rooted(&listing.names)?;
     if !with_types {
         return Ok(names);
     }
     if !recursive {
-        let values = types
-            .into_iter()
-            .map(|kind| c.number(f64::from(kind)))
-            .collect::<Vec<_>>();
-        let types = c.array_rooted(&values)?;
-        return c.array_rooted(&[names, types]);
+        return flat_entries(c, names, listing.types);
     }
-    // Node's recursive ABI shares one backing store for the byte type tags and
-    // naturally aligned uint32 directory counts.
+    recursive_entries(c, names, listing)
+}
+
+/// What a directory walk produces: encoded names, byte type tags, and for the
+/// recursive ABI the per-directory entry counts and encoded directory names.
+#[derive(Default)]
+struct Listing {
+    names: Vec<RootId>,
+    types: Vec<u8>,
+    counts: Vec<u32>,
+    dirs: Vec<RootId>,
+}
+
+/// A breadth-first walk of `root`; `pending` holds the directories still to scan,
+/// relative to `root`.
+struct Walk<'a> {
+    root: &'a Path,
+    input: &'a Path,
+    encoding: &'a str,
+    recursive: bool,
+    with_types: bool,
+    pending: Vec<PathBuf>,
+    listing: Listing,
+}
+
+impl Walk<'_> {
+    fn run(mut self, c: &mut Context<'_>) -> Result<Listing, RootedError> {
+        let mut index = 0;
+        while index < self.pending.len() {
+            let relative = self.pending[index].clone();
+            self.visit(c, &relative)?;
+            index += 1;
+            if !self.recursive {
+                break;
+            }
+        }
+        Ok(self.listing)
+    }
+
+    fn visit(&mut self, c: &mut Context<'_>, relative: &Path) -> Result<(), RootedError> {
+        let path = self.root.join(relative);
+        let entries = scan(&path).map_err(|error| error_at(c, error, self.input, relative))?;
+        if self.recursive && self.with_types {
+            self.listing.counts.push(entries.len() as u32);
+            self.listing
+                .dirs
+                .push(encode(c, relative.as_os_str(), self.encoding)?);
+        }
+        for entry in entries {
+            self.entry(c, relative, &path, entry)?;
+        }
+        Ok(())
+    }
+
+    fn entry(
+        &mut self,
+        c: &mut Context<'_>,
+        relative: &Path,
+        path: &Path,
+        mut entry: Entry,
+    ) -> Result<(), RootedError> {
+        if self.recursive && descends(&mut entry, path) {
+            self.pending.push(relative.join(&entry.name));
+        }
+        let name = if self.recursive && !self.with_types {
+            relative.join(&entry.name).into_os_string()
+        } else {
+            entry.name
+        };
+        self.listing.names.push(encode(c, &name, self.encoding)?);
+        if self.with_types {
+            self.listing.types.push(entry.kind as u8);
+        }
+        Ok(())
+    }
+}
+
+/// Resolves an unknown entry kind through its symlink metadata, then reports
+/// whether the entry is a directory the recursive walk descends into.
+fn descends(entry: &mut Entry, path: &Path) -> bool {
+    let child = path.join(&entry.name);
+    if entry.kind == UV_DIRENT_UNKNOWN {
+        if let Ok(metadata) = std::fs::symlink_metadata(&child) {
+            entry.kind = fs::dir::entry_type(metadata.file_type());
+        }
+    }
+    entry.kind == UV_DIRENT_DIR
+        || (entry.kind == UV_DIRENT_LINK && std::fs::metadata(&child).is_ok_and(|m| m.is_dir()))
+}
+
+fn flat_entries(c: &mut Context<'_>, names: RootId, types: Vec<u8>) -> Result<RootId, RootedError> {
+    let values = types
+        .into_iter()
+        .map(|kind| c.number(f64::from(kind)))
+        .collect::<Vec<_>>();
+    let types = c.array_rooted(&values)?;
+    c.array_rooted(&[names, types])
+}
+
+fn recursive_entries(
+    c: &mut Context<'_>,
+    names: RootId,
+    listing: Listing,
+) -> Result<RootId, RootedError> {
+    let type_count = listing.types.len();
+    let (storage, offset) = shared_tag_storage(listing.types, &listing.counts);
+    let (types, counts) = typed_views(c, &storage, type_count, offset, listing.counts.len())?;
+    let dirs = c.array_rooted(&listing.dirs)?;
+    c.array_rooted(&[names, types, counts, dirs])
+}
+
+/// Node's recursive ABI shares one backing store for the byte type tags and
+/// naturally aligned uint32 directory counts. Returns the store and the byte
+/// offset of the counts.
+fn shared_tag_storage(mut types: Vec<u8>, counts: &[u32]) -> (Vec<u8>, usize) {
     let alignment = std::mem::size_of::<u32>();
     let offset = types.len().div_ceil(alignment) * alignment;
-    let type_count = types.len();
-    let mut storage = types;
-    storage.resize(offset, 0);
-    for count in &counts {
-        storage.extend_from_slice(&count.to_ne_bytes());
+    types.resize(offset, 0);
+    for count in counts {
+        types.extend_from_slice(&count.to_ne_bytes());
     }
-    let (types, counts) = c.with_startup_intrinsics(|c| {
-        let storage = c.uint8_array_rooted(&storage)?;
+    (types, offset)
+}
+
+/// The `Uint8Array` over the tags and the `Uint32Array` over the counts.
+fn typed_views(
+    c: &mut Context<'_>,
+    storage: &[u8],
+    type_count: usize,
+    offset: usize,
+    count_len: usize,
+) -> Result<(RootId, RootId), RootedError> {
+    c.with_startup_intrinsics(|c| {
+        let storage = c.uint8_array_rooted(storage)?;
         let buffer = get(c, storage, "buffer")?;
         let global = c.global_root()?;
         let u8_constructor = get(c, global, "Uint8Array")?;
@@ -257,13 +350,11 @@ fn read(c: &mut Context<'_>, args: &[RootId], recursive: bool) -> Result<RootId,
         let length = c.number(type_count as f64);
         let types = c.construct_rooted(u8_constructor, u8_constructor, &[buffer, zero, length])?;
         let offset = c.number(offset as f64);
-        let length = c.number(counts.len() as f64);
+        let length = c.number(count_len as f64);
         let counts =
             c.construct_rooted(u32_constructor, u32_constructor, &[buffer, offset, length])?;
         Ok((types, counts))
-    })?;
-    let dirs = c.array_rooted(&dirs)?;
-    c.array_rooted(&[names, types, counts, dirs])
+    })
 }
 fn error_at(
     c: &mut Context<'_>,

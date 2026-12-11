@@ -123,10 +123,9 @@ impl Vm {
         {
             return false;
         }
-        let replaced = self.heap.array_record_base().is_some_and(|records| {
+        self.heap.array_record_base().is_some_and(|records| {
             crate::staged::element_rows::concrete_record_replace(records, object, index, value)
-        });
-        replaced
+        })
     }
 
     /// The lane's store of `value` at an index a record array does not hold, as [[Set]] adds

@@ -36,6 +36,11 @@ impl DefSets {
         self.parent.len()
     }
 
+    /// Whether there are no nodes.
+    pub fn is_empty(&self) -> bool {
+        self.parent.is_empty()
+    }
+
     /// The root of `node`'s set, without shortening its path.
     pub fn find(&self, mut node: usize) -> usize {
         while self.parent[node] as usize != node {

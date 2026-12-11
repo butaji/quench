@@ -193,10 +193,19 @@ fn unhandled_rejection_exception(
     let message = format!(
         "This error originated either by throwing inside of an async function without a catch block, or by rejecting a promise which was not handled with .catch(). The promise rejected with the reason \"{rejected}\"."
     );
+    let exception = unhandled_exception_root(runtime, program, &message)?;
+    Ok((exception, Some(exception)))
+}
+
+fn unhandled_exception_root(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+    message: &str,
+) -> Result<RootId, String> {
     let mut temporary_roots = Vec::new();
     let result = (|| {
         let exception = runtime
-            .error_rooted(&message)
+            .error_rooted(message)
             .map_err(|error| rooted_error_message(runtime, program, error))?;
         temporary_roots.push(exception);
         set_rooted_text_property(
@@ -221,7 +230,7 @@ fn unhandled_rejection_exception(
     for root in temporary_roots {
         runtime.release_root(root);
     }
-    result.map(|exception| (exception, Some(exception)))
+    result
 }
 
 pub(super) fn detail_string_rooted(

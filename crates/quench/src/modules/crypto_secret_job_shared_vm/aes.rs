@@ -66,8 +66,16 @@ pub(crate) fn create_aes(
 /// The validated AES job: its direction, key, data and cipher parameters.
 fn aes_request(c: &mut Context<'_>, args: &[RootId]) -> Result<AesRequest, RootedError> {
     let missing = c.undefined();
-    let [mode_arg, cipher_arg, key_arg, data_arg, variant_arg, iv_arg, tag_arg, aad_arg]: [RootId;
-        8] = arguments(args, missing);
+    let [
+        mode_arg,
+        cipher_arg,
+        key_arg,
+        data_arg,
+        variant_arg,
+        iv_arg,
+        tag_arg,
+        aad_arg,
+    ]: [RootId; 8] = arguments(args, missing);
     let encrypt = cipher_direction(c, mode_arg, cipher_arg, "AES")?;
     let key = super::super::crypto_key_material_shared_vm::secret(c, key_arg)?
         .ok_or_else(|| fail(c, "Invalid AES CryptoKey handle"))?;
@@ -192,7 +200,7 @@ fn aes_cipher_for(variant: u32) -> (Cipher, bool) {
     AES_CIPHERS
         .iter()
         .find(|row| row.0 == variant)
-        .map_or((Cipher::aes_128_cbc(), false), |row| ((row.1)(), row.2))
+        .map_or_else(|| (Cipher::aes_128_cbc(), false), |row| ((row.1)(), row.2))
 }
 fn aes_key_wrap(request: AesRequest) -> Result<Vec<u8>, openssl::error::ErrorStack> {
     let cipher = key_wrap_cipher(request.variant);

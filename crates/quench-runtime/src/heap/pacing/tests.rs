@@ -432,20 +432,18 @@ fn aging_turning_off_resets_the_full_collection_back_off() {
 
 /// Fates that free nine and promote one.
 fn freed_fates() -> AgedFates {
-    let freed = AgedFates {
+    AgedFates {
         died: 9,
         promoted: 1,
-    };
-    freed
+    }
 }
 
 /// Fates that free one and promote nine.
 fn outliving_fates() -> AgedFates {
-    let outliving = AgedFates {
+    AgedFates {
         died: 1,
         promoted: 9,
-    };
-    outliving
+    }
 }
 
 #[test]

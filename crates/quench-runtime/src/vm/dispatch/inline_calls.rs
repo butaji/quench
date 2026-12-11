@@ -297,18 +297,15 @@ impl Vm {
         p: &ResidualProgram,
         callee: Value,
     ) -> Option<super::super::InLoopCallTarget> {
-        let Some(heap_index) = callee.heap_index() else {
-            return None;
-        };
+        let heap_index = callee.heap_index()?;
         let index = heap_index as usize & (super::super::CALL_TARGET_CACHE_SIZE - 1);
         let cached = self.call.targets[index];
         if cached.callee == callee && cached.push != super::super::InLoopPush::Unpushed {
             return Some(cached);
         }
-        let target = self
-            .resolve_in_loop_call_target(p, callee, index)
-            .filter(|target| target.push != super::super::InLoopPush::Unpushed);
-        target
+
+        self.resolve_in_loop_call_target(p, callee, index)
+            .filter(|target| target.push != super::super::InLoopPush::Unpushed)
     }
 
     #[inline(never)]

@@ -1,6 +1,7 @@
 //! The operators over columns and scalars (`operate`, `apply`): one loop per operator over a
 //! chunk's operands, with the int32 and binary64 forms of each operation.
 use super::*;
+use quench_runtime::staged::BinaryClass;
 
 /// One f64 operand of a column operation.
 #[derive(Clone, Copy)]
@@ -29,11 +30,10 @@ fn map2(out: &mut [f64], a: Column, b: Column, f: impl Fn(f64, f64) -> f64) {
 
 /// `op` over two column operands, one loop per operator.
 pub(super) fn operate(op: NodeOp, out: &mut [f64], a: Column, b: Column) {
-    use quench_runtime::staged::BinaryClass;
-    if let NodeOp::Number(BinaryClass::Bitwise(operation)) = op {
-        if bits_column(operation, out, a, b) {
-            return;
-        }
+    if let NodeOp::Number(BinaryClass::Bitwise(operation)) = op
+        && bits_column(operation, out, a, b)
+    {
+        return;
     }
     macro_rules! each {
         ($($kind:ident :: $operation:ident => $f:ident),*) => {

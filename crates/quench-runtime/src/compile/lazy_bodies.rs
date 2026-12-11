@@ -16,6 +16,7 @@ pub(super) use arrow::is_released_arrow;
 mod method;
 pub(super) use method::{MethodPlace, is_released_method};
 mod reparse;
+use crate::compile::StartSet;
 use oxc_allocator::Allocator;
 pub(super) use reparse::{Nesting, ReparseFailure, parse_chunk, reparse};
 mod parse_arena;
@@ -28,7 +29,6 @@ use oxc_span::SourceType;
 pub(crate) use parse_arena::sized_arena;
 pub(super) use parse_arena::{arena, release_after, release_parsed_free_pages};
 pub(crate) use parse_arena::{expire_warm_arena, release_warm_arena};
-use rustc_hash::FxHashSet;
 /// The starts of the functions compiled from their bodies parsed again, sorted.
 pub(super) fn sorted(mut starts: Vec<u32>) -> Box<[u32]> {
     starts.sort_unstable();
@@ -69,7 +69,7 @@ pub(super) fn parse<'a>(
         declared,
     );
     if !parsed.lazy_function_bodies.is_empty() {
-        let starts: FxHashSet<u32> = parsed.lazy_function_bodies.iter().copied().collect();
+        let starts: StartSet = parsed.lazy_function_bodies.iter().copied().collect();
         stand_in(allocator, &mut parsed.program, &starts);
     }
     parsed
@@ -77,11 +77,7 @@ pub(super) fn parse<'a>(
 
 /// Replaces the statements of each function body of `program` starting at one of `starts`
 /// with the stand-in (see the module documentation).
-pub(super) fn stand_in<'a>(
-    allocator: &'a Allocator,
-    program: &mut Program<'a>,
-    starts: &FxHashSet<u32>,
-) {
+pub(super) fn stand_in<'a>(allocator: &'a Allocator, program: &mut Program<'a>, starts: &StartSet) {
     StandIns { allocator, starts }.visit_program(program);
 }
 
@@ -95,12 +91,12 @@ pub(super) fn is_stand_in(body: &FunctionBody<'_>) -> bool {
 /// Gives each lazily parsed body its stand-in.
 struct StandIns<'s, 'a> {
     allocator: &'a Allocator,
-    starts: &'s FxHashSet<u32>,
+    starts: &'s StartSet,
 }
 
 impl<'a> VisitMut<'a> for StandIns<'_, 'a> {
     fn visit_function_body(&mut self, body: &mut FunctionBody<'a>) {
-        if self.starts.contains(&body.span.start) {
+        if self.starts.contains(body.span.start) {
             let builder = oxc_ast::builder::AstBuilder::new(self.allocator);
             let span = oxc_span::Span::empty(body.span.start);
             let callee =
@@ -257,7 +253,7 @@ struct LazyFunction {
 /// The functions of a program whose bodies were parsed lazily, with the strictness each
 /// inherits.
 struct LazyFunctions {
-    starts: FxHashSet<u32>,
+    starts: StartSet,
     strict: bool,
     found: Vec<LazyFunction>,
 }
@@ -267,7 +263,7 @@ impl<'a> oxc_ast_visit::Visit<'a> for LazyFunctions {
         let Some(body) = function.body.as_deref() else {
             return oxc_ast_visit::walk::walk_function(self, function, flags);
         };
-        if self.starts.contains(&body.span.start) {
+        if self.starts.contains(body.span.start) {
             self.found.push(LazyFunction {
                 start: function.span.start,
                 end: function.span.end,

@@ -3,7 +3,9 @@
 //! and the global value each use's address comes from.
 use quench_layers::engine::closed_code::frontend::FunctionBuilder;
 use quench_layers::engine::closed_code::{self as code, ir};
-use quench_layers::engine::{NativeData, NativeDataAddress, NativeFunctionAddress, NATIVE_DATA_NAMESPACE};
+use quench_layers::engine::{
+    NATIVE_DATA_NAMESPACE, NativeData, NativeDataAddress, NativeFunctionAddress,
+};
 use std::collections::BTreeMap;
 
 /// The bytes the entry names, each once.
@@ -275,7 +277,9 @@ impl Data {
         }
         let symbol = match self.cell_symbols[at] {
             Some(symbol) => symbol,
-            None => *self.cell_symbols[at].insert(declare_symbol(builder, record, i64::from(offset))),
+            None => {
+                *self.cell_symbols[at].insert(declare_symbol(builder, record, i64::from(offset)))
+            }
         };
         code::data_address(builder, pointer, symbol)
     }

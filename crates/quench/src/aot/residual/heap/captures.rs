@@ -1,6 +1,6 @@
 //! The captures of an activation: the environments a closure's captures read and write, and the homes where the
 //! analysis keeps what an activation last read or wrote of them.
-use super::super::kinds::{register, Context, Val};
+use super::super::kinds::{Context, Val, register};
 use super::this_fields::field_homes;
 use super::*;
 use quench_runtime::bytecode::{Traits, WideInstruction};
@@ -53,7 +53,10 @@ fn capture_sites(
 /// The home past the frame's locals where the analysis keeps what the capture of `instruction` last read or wrote in
 /// this activation (`Val::Top` where a call since may have written it): a read forwards it, so what a comparison
 /// proved of the value read (an index below a length) holds at the next read of the same capture.
-pub(in crate::aot::residual) fn capture_home(cx: &Context<'_>, instruction: WideInstruction) -> Option<usize> {
+pub(in crate::aot::residual) fn capture_home(
+    cx: &Context<'_>,
+    instruction: WideInstruction,
+) -> Option<usize> {
     let at = cx.bodies.captures(cx.function).iter().position(|capture| {
         *capture == (instruction.capture_depth(), instruction.capture_slot())
     })?;
@@ -111,14 +114,15 @@ fn read_kind(cx: &Context<'_>, pc: usize, instruction: WideInstruction, frame: u
 fn forward_capture(state: &mut [Val], home: usize, value: Val) -> Val {
     let value = match state.get(home) {
         Some(known)
-            if !matches!(known, Val::Top | Val::Unset) && known.held_rank() == value.held_rank() =>
+            if !matches!(known, Val::Top | Val::Unset)
+                && known.held_rank() == value.held_rank() =>
         {
-            known.clone()
+            *known
         }
         _ => value,
     };
     if let Some(slot) = state.get_mut(home) {
-        *slot = value.clone();
+        *slot = value;
     }
     value
 }
@@ -147,7 +151,11 @@ fn assigned_in_scope(cx: &Context<'_>, frame: u32, instruction: WideInstruction)
 }
 
 /// What the environment `frame` holds in the slot the capture of `instruction` names, joined over every store to it.
-pub(in crate::aot::residual) fn captured(facts: &Facts, frame: u32, instruction: WideInstruction) -> Val {
+pub(in crate::aot::residual) fn captured(
+    facts: &Facts,
+    frame: u32,
+    instruction: WideInstruction,
+) -> Val {
     facts
         .env
         .get(frame as usize)
@@ -176,7 +184,7 @@ pub(in crate::aot::residual) fn store_capture(
     }
     if let Some(home) = capture_home(cx, instruction) {
         super::super::kinds::unbind(state, home);
-        state[home] = value.clone();
+        state[home] = value;
     }
     let scopes = scopes(cx.facts, cx.function, instruction.capture_depth());
     let Some(frame) = scopes.last() else {

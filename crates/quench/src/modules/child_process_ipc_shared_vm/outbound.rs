@@ -29,7 +29,7 @@ fn callback_argument(context: &mut NativeContext<'_>, args: &[RootId]) -> Option
                 .copied()
                 .filter(|value| context.is_callable_rooted(*value).unwrap_or(false))
         })
-        .or(args.get(CALLBACK_ARG).copied());
+        .or_else(|| args.get(CALLBACK_ARG).copied());
     callback.filter(|value| context.is_callable_rooted(*value).unwrap_or(false))
 }
 

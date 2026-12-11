@@ -48,7 +48,7 @@ pub(crate) struct WasmSpecializer<'s, 'a> {
 /// What a Wasm specialization publishes.
 pub(crate) enum WasmResidual {
     /// The Cranelift body and entry of the function, not yet compiled to code.
-    Compiled(ir::Function, ir::Function),
+    Compiled(Box<ir::Function>, Box<ir::Function>),
     /// The function's stitched rows: its whole entry, in the `WasmEntry` ABI.
     Rows(Vec<u8>),
 }
@@ -122,7 +122,7 @@ fn optimizing_residual(
         .ok_or_else(|| format!("function {index} has no plan"))?;
     let entry = analysis.build_entry(isa, index, plan, MemoryArguments::of(fixed_base, guarded));
     let body = body.ok_or_else(|| format!("function {index} does not build a body"))?;
-    Ok(WasmResidual::Compiled(body, entry))
+    Ok(WasmResidual::Compiled(Box::new(body), Box::new(entry)))
 }
 
 /// The b-jit's publication: the function's stitched rows, which are its whole entry.

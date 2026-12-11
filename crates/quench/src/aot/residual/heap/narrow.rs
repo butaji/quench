@@ -1,6 +1,6 @@
 //! The kinds a branch's edge narrows: a truthiness test, a comparison's operands against `null`, and the pointer
 //! comparisons that keep their identity.
-use super::super::kinds::{operand, register, Context, Val};
+use super::super::kinds::{Context, Val, operand, register};
 use oxc_ast::ast::BinaryOperator as B;
 use quench_runtime::bytecode::{Operand, Traits, WideInstruction};
 use std::borrow::Cow;
@@ -110,13 +110,17 @@ fn maybe_null_narrowed<'s>(
                 Some(word) => with_kind(Cow::Borrowed(state), word, Val::Str),
                 None => Cow::Borrowed(state),
             };
-            return with_kind(state, usize::from(instruction.register_a()), Val::Closure(method));
+            return with_kind(
+                state,
+                usize::from(instruction.register_a()),
+                Val::Closure(method),
+            );
         }
         (Some(kind), _) => kind,
         (None, _) => return Cow::Borrowed(state),
     };
     let state = match super::super::ops::loaded_local(cx, pc, instruction.register_a()) {
-        Some(home) => with_kind(Cow::Borrowed(state), home, narrow.clone()),
+        Some(home) => with_kind(Cow::Borrowed(state), home, narrow),
         None => Cow::Borrowed(state),
     };
     with_kind(state, usize::from(instruction.register_a()), narrow)
@@ -214,7 +218,7 @@ fn loose_narrowing(kind: &Val, (not_null, loose): (bool, bool)) -> Option<Val> {
     }
     match kind {
         // A loose test against `null` leaves a closure set's absent word only where it holds a closure.
-        Val::Closures(functions, true) => Some(Val::Closures(functions.clone(), false)),
+        Val::Closures(functions, true) => Some(Val::Closures(*functions, false)),
         // A loose test against `null` leaves a string that may be absent only where it is a string.
         Val::NullishStr => Some(Val::Str),
         // A loose test against `null` leaves an int32-or-absent value only where it holds its int32.

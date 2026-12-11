@@ -414,7 +414,6 @@ impl Completion {
 
 impl ExitKind {
     #[inline]
-
     pub const fn word(self, place: u64) -> u64 {
         (self as u64) << Self::SHIFT | place
     }

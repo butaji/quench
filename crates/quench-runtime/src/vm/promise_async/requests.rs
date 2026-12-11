@@ -58,7 +58,7 @@ impl Vm {
         let resume = AwaitResume {
             state: None,
             promise,
-            role: AwaitRole::AsyncGeneratorAwait(generator),
+            role: AwaitRole::GeneratorAwait(generator),
             rejected: false,
         };
         let kind = if yielded {
@@ -81,7 +81,7 @@ impl Vm {
         let resume = AwaitResume {
             state: None,
             promise,
-            role: AwaitRole::AsyncGeneratorAwait(generator),
+            role: AwaitRole::GeneratorAwait(generator),
             rejected: false,
         };
         self.complete_resumed(p, resume, value)?;
@@ -137,7 +137,7 @@ impl Vm {
         let resume = AwaitResume {
             state: None,
             promise,
-            role: AwaitRole::AsyncGeneratorAwait(generator),
+            role: AwaitRole::GeneratorAwait(generator),
             rejected: false,
         };
         let result = Ok(Self::materialized_outcome(value, stop));
@@ -184,7 +184,7 @@ impl Vm {
         let resume = AwaitResume {
             state: None,
             promise,
-            role: AwaitRole::AsyncGeneratorAwait(generator),
+            role: AwaitRole::GeneratorAwait(generator),
             rejected: false,
         };
         self.fail_resumed(p, resume, error)?;

@@ -3,6 +3,9 @@ use super::net_shared_vm;
 use crate::modules::js::{define, get, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
+mod delivery;
+pub(crate) use delivery::result;
+
 const IPV4_FAMILY: f64 = super::net_config::IPV4_FAMILY as f64;
 const IPV6_FAMILY: f64 = super::net_config::IPV6_FAMILY as f64;
 
@@ -10,46 +13,31 @@ fn is_ip_family(family: Option<f64>) -> bool {
     family.is_some_and(|value| value == IPV4_FAMILY || value == IPV6_FAMILY)
 }
 
-pub(super) fn start(
+/// The value of a lookup option, or `fallback` when the options object is absent.
+fn option_value(
     context: &mut NativeContext<'_>,
-    socket: RootId,
-    host: RootId,
-    port: RootId,
     options: RootId,
+    has_options: bool,
+    name: &str,
+    fallback: RootId,
 ) -> Result<RootId, RootedError> {
-    let state = node_state(context);
-    let id =
-        net_shared_vm::reserve_lookup(&mut state.borrow_mut().tcp).map_err(RootedError::host)?;
-    net_shared_vm::register_socket(context, socket, id)?;
-    let undefined = context.undefined();
-    let has_options = context.is_object_rooted(options)?;
-    let family = if has_options {
-        get(context, options, "family")?
+    if has_options {
+        get(context, options, name)
     } else {
-        undefined
-    };
-    let family = match context.string_text(family)?.as_deref() {
-        Some("IPv4") => context.number(IPV4_FAMILY),
-        Some("IPv6") => context.number(IPV6_FAMILY),
-        _ => family,
-    };
-    let family_number = context
-        .rooted_value(family)
-        .and_then(|value| value.as_number());
-    let local_address = if has_options {
-        get(context, options, "localAddress")?
-    } else {
-        undefined
-    };
-    let auto = super::net_options_shared_vm::connect_family_options(context, options)?;
-    let all = !is_ip_family(family_number) && !context.truthy_rooted(local_address)? && auto;
-    let dns_options = context.object_rooted()?;
-    define(context, dns_options, "family", family)?;
-    let hints = if has_options {
-        get(context, options, "hints")?
-    } else {
-        undefined
-    };
+        Ok(fallback)
+    }
+}
+
+/// The `dns.lookup` hints: the option when truthy, else zero; `AI_ADDRCONFIG` for an
+/// unspecified family.
+fn dns_hints(
+    context: &mut NativeContext<'_>,
+    options: RootId,
+    has_options: bool,
+    family_number: Option<f64>,
+    undefined: RootId,
+) -> Result<RootId, RootedError> {
+    let hints = option_value(context, options, has_options, "hints", undefined)?;
     let mut hints = if context.truthy_rooted(hints)? {
         hints
     } else {
@@ -66,22 +54,34 @@ pub(super) fn start(
             hints = context.number(f64::from(libc::AI_ADDRCONFIG));
         }
     }
-    define(context, dns_options, "hints", hints)?;
-    if all {
-        let yes = context.boolean(true);
-        define(context, dns_options, "all", yes)?;
+    Ok(hints)
+}
+
+/// The `lookup` option, or the default `dns.lookup`.
+fn lookup_function(
+    context: &mut NativeContext<'_>,
+    options: RootId,
+    has_options: bool,
+    undefined: RootId,
+) -> Result<RootId, RootedError> {
+    let lookup = option_value(context, options, has_options, "lookup", undefined)?;
+    if context.truthy_rooted(lookup)? {
+        return Ok(lookup);
     }
-    let lookup = if has_options {
-        get(context, options, "lookup")?
-    } else {
-        undefined
-    };
-    let lookup = if context.truthy_rooted(lookup)? {
-        lookup
-    } else {
-        let dns = crate::host::shared_vm::commonjs::dns_module(context)?;
-        get(context, dns, "lookup")?
-    };
+    let dns = crate::host::shared_vm::commonjs::dns_module(context)?;
+    get(context, dns, "lookup")
+}
+
+/// The state object a lookup callback reads back from its host function data.
+fn lookup_owner(
+    context: &mut NativeContext<'_>,
+    socket: RootId,
+    host: RootId,
+    port: RootId,
+    options: RootId,
+    id: u64,
+    all: bool,
+) -> Result<RootId, RootedError> {
     let owner = context.object_rooted()?;
     let id_root = context.number(id as f64);
     let all_root = context.boolean(all);
@@ -95,6 +95,73 @@ pub(super) fn start(
     ] {
         define(context, owner, name, value)?;
     }
+    Ok(owner)
+}
+
+fn requested_family(
+    context: &mut NativeContext<'_>,
+    options: RootId,
+    has_options: bool,
+    undefined: RootId,
+) -> Result<RootId, RootedError> {
+    let family = option_value(context, options, has_options, "family", undefined)?;
+    Ok(match context.string_text(family)?.as_deref() {
+        Some("IPv4") => context.number(IPV4_FAMILY),
+        Some("IPv6") => context.number(IPV6_FAMILY),
+        _ => family,
+    })
+}
+
+/// The options object `dns.lookup` receives: family, hints and, for `all`, the flag.
+fn build_dns_options(
+    context: &mut NativeContext<'_>,
+    options: RootId,
+    has_options: bool,
+    family: RootId,
+    family_number: Option<f64>,
+    all: bool,
+    undefined: RootId,
+) -> Result<RootId, RootedError> {
+    let dns_options = context.object_rooted()?;
+    define(context, dns_options, "family", family)?;
+    let hints = dns_hints(context, options, has_options, family_number, undefined)?;
+    define(context, dns_options, "hints", hints)?;
+    if all {
+        let yes = context.boolean(true);
+        define(context, dns_options, "all", yes)?;
+    }
+    Ok(dns_options)
+}
+
+pub(super) fn start(
+    context: &mut NativeContext<'_>,
+    socket: RootId,
+    host: RootId,
+    port: RootId,
+    options: RootId,
+) -> Result<RootId, RootedError> {
+    let state = node_state(context);
+    let id =
+        net_shared_vm::reserve_lookup(&mut state.borrow_mut().tcp).map_err(RootedError::host)?;
+    net_shared_vm::register_socket(context, socket, id)?;
+    let undefined = context.undefined();
+    let has_options = context.is_object_rooted(options)?;
+    let family = requested_family(context, options, has_options, undefined)?;
+    let family_number = family_of(context, family);
+    let local_address = option_value(context, options, has_options, "localAddress", undefined)?;
+    let auto = super::net_options_shared_vm::connect_family_options(context, options)?;
+    let all = !is_ip_family(family_number) && !context.truthy_rooted(local_address)? && auto;
+    let dns_options = build_dns_options(
+        context,
+        options,
+        has_options,
+        family,
+        family_number,
+        all,
+        undefined,
+    )?;
+    let lookup = lookup_function(context, options, has_options, undefined)?;
+    let owner = lookup_owner(context, socket, host, port, options, id, all)?;
     let callback = context.host_function_named_with_data(
         crate::host::shared_vm::operation!("netLookupResult"),
         "emitLookup",
@@ -104,6 +171,13 @@ pub(super) fn start(
     context.set_property_rooted(socket, name, host, socket)?;
     context.call_rooted(lookup, undefined, &[host, dns_options, callback])?;
     Ok(socket)
+}
+
+/// The numeric family of a lookup callback value, when it is a number.
+fn family_of(context: &NativeContext<'_>, family: RootId) -> Option<f64> {
+    context
+        .rooted_value(family)
+        .and_then(|value| value.as_number())
 }
 
 fn active(context: &mut NativeContext<'_>, socket: RootId, id: u64) -> Result<bool, RootedError> {
@@ -195,152 +269,6 @@ fn invalid_family(
     define(context, error, "host", host)?;
     define(context, error, "port", port)?;
     Ok(error)
-}
-
-pub(crate) fn result(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let owner = context.host_function_data()?;
-    let socket = get(context, owner, "socket")?;
-    let host = get(context, owner, "host")?;
-    let id_root = get(context, owner, "id")?;
-    let id = context
-        .rooted_value(id_root)
-        .and_then(|value| value.as_number())
-        .ok_or_else(|| RootedError::host("lookup owner missing"))? as u64;
-    let all_root = get(context, owner, "all")?;
-    let all = context.truthy_rooted(all_root)?;
-    let undefined = context.undefined();
-    let error = args.first().copied().unwrap_or(undefined);
-    let ip = args.get(1).copied().unwrap_or(undefined);
-    let family = args.get(2).copied().unwrap_or(undefined);
-    if all {
-        if !active(context, socket, id)? {
-            return Ok(undefined);
-        }
-        if context.truthy_rooted(error)? {
-            emit_lookup(context, socket, error, undefined, undefined, host)?;
-            return fail(context, socket, error);
-        }
-    } else {
-        emit_lookup(context, socket, error, ip, family, host)?;
-        if !active(context, socket, id)? {
-            return Ok(undefined);
-        }
-        if context.truthy_rooted(error)? {
-            return fail(context, socket, error);
-        }
-    }
-    let mut destinations = Vec::new();
-    let mut first = None;
-    if all {
-        let length = get(context, ip, "length")?;
-        let zero = context.number(0.0);
-        let length = context.subtract_rooted(length, zero)?;
-        let length = context
-            .rooted_value(length)
-            .and_then(|value| value.as_number())
-            .unwrap_or(0.0)
-            .max(0.0) as usize;
-        for index in 0..length {
-            let address = get(context, ip, &index.to_string())?;
-            let value = get(context, address, "address")?;
-            let family = get(context, address, "family")?;
-            first.get_or_insert((value, family));
-            emit_lookup(context, socket, error, value, family, host)?;
-            if !active(context, socket, id)? {
-                return Ok(undefined);
-            }
-            if let Some(text) = context
-                .string_text(value)?
-                .filter(|text| net_shared_vm::parse_ip(text).is_some())
-            {
-                let family_number = context
-                    .rooted_value(family)
-                    .and_then(|value| value.as_number());
-                if is_ip_family(family_number) && !destinations.iter().any(|(old, _)| old == &text)
-                {
-                    destinations.push((text, family_number.expect("validated family")));
-                }
-            }
-        }
-    } else {
-        first = Some((ip, family));
-        if let Some(text) = context
-            .string_text(ip)?
-            .filter(|text| net_shared_vm::parse_ip(text).is_some())
-        {
-            let family_number = context
-                .rooted_value(family)
-                .and_then(|value| value.as_number());
-            if is_ip_family(family_number) {
-                destinations.push((text, family_number.expect("validated family")));
-            }
-        }
-    }
-    if destinations.is_empty() {
-        let (ip, family) = if let Some(first) = first {
-            first
-        } else {
-            let first = get(context, ip, "0")?;
-            (
-                get(context, first, "address")?,
-                get(context, first, "family")?,
-            )
-        };
-        let valid_ip = context
-            .string_text(ip)?
-            .is_some_and(|text| net_shared_vm::parse_ip(&text).is_some());
-        let error = if valid_ip {
-            invalid_family(context, owner, family)?
-        } else {
-            invalid_ip(context, ip)?
-        };
-        return fail(context, socket, error);
-    }
-    // Group preference is determined by the first valid callback result.
-    let preferred = destinations[0].1;
-    let mut preferred_group = destinations
-        .iter()
-        .filter(|(_, family)| *family == preferred);
-    let mut other_group = destinations
-        .iter()
-        .filter(|(_, family)| *family != preferred);
-    let mut addresses = Vec::new();
-    loop {
-        let first = preferred_group.next();
-        let second = other_group.next();
-        if first.is_none() && second.is_none() {
-            break;
-        }
-        if let Some((text, _)) = first {
-            addresses.push(text.clone());
-        }
-        if let Some((text, _)) = second {
-            addresses.push(text.clone());
-        }
-    }
-    let port = get(context, owner, "port")?;
-    let port = context
-        .rooted_value(port)
-        .and_then(|value| value.as_number())
-        .ok_or_else(|| RootedError::host("lookup port missing"))? as u16;
-    let options = get(context, owner, "options")?;
-    let (local_address, local_port) =
-        super::net_options_shared_vm::connect_source(context, options)?;
-    let state = node_state(context);
-    net_shared_vm::connect_resolved(
-        &mut state.borrow_mut().tcp,
-        id,
-        addresses,
-        port,
-        local_address,
-        local_port,
-    )
-    .map_err(RootedError::host)?;
-    Ok(undefined)
 }
 
 pub(crate) fn error(

@@ -2,8 +2,8 @@
 //! built on it.
 
 use super::super::system::ipv6_text;
-use super::super::wire::{Record, RecordData, RecordType, Response, CLASS_IN};
-use super::fields::{texts, Answer, Reply};
+use super::super::wire::{CLASS_IN, Record, RecordData, RecordType, Response};
+use super::fields::{Answer, Reply, texts};
 use super::status::Status;
 use std::net::{Ipv4Addr, Ipv6Addr};
 

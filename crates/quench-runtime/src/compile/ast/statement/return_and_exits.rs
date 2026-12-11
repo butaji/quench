@@ -46,12 +46,12 @@ impl FunctionCompiler<'_, '_> {
     }
 
     pub(super) fn close_active_iterators(&mut self, target_depth: usize) {
-        if self.iterator_closures.len() <= target_depth {
+        if self.iterations.closures.len() <= target_depth {
             return;
         }
         let start = self.code.len() as u32;
         let close_fn = self.load_name(crate::bytecode::ITERATOR_CLOSE_BINDING);
-        let iterators = self.iterator_closures[target_depth..].to_vec();
+        let iterators = self.iterations.closures[target_depth..].to_vec();
         for closure in iterators.into_iter().rev() {
             let iterator = self.load_atom(closure.iterator);
             let ignored = self.reg();
@@ -70,7 +70,8 @@ impl FunctionCompiler<'_, '_> {
         iterator_depth: usize,
     ) {
         let closures = self
-            .iterator_closures
+            .iterations
+            .closures
             .iter()
             .skip(iterator_depth)
             .rev()
@@ -96,14 +97,14 @@ impl FunctionCompiler<'_, '_> {
 
     pub(super) fn record_iterator_close_exclusion(&mut self, start: u32) {
         let end = self.code.len() as u32;
-        self.iterator_close_ranges.push((start, end));
-        if let Some(ranges) = self.iterator_close_exclusions.last_mut() {
+        self.iterations.close_ranges.push((start, end));
+        if let Some(ranges) = self.iterations.close_exclusions.last_mut() {
             ranges.push((start, end));
         }
     }
 
     pub(super) fn return_expression(&mut self, expression: &Expression<'_>) {
-        if !self.finally_contexts.is_empty() {
+        if !self.pending.finally_contexts.is_empty() {
             let value = self.expression(expression);
             self.emit_return_value(value);
             return;
@@ -125,18 +126,20 @@ impl FunctionCompiler<'_, '_> {
 
     pub(in crate::compile::ast) fn emit_return(&mut self, value: Register) {
         let iterator_depth = self
+            .pending
             .finally_contexts
             .last()
             .map_or(0, |context| context.iterator_depth);
         self.close_active_iterators(iterator_depth);
-        let Some(context) = self.finally_contexts.last() else {
+        let Some(context) = self.pending.finally_contexts.last() else {
             self.emit(Op::Return, value, 0, 0, 0);
             return;
         };
         let return_atom = context.return_atom;
         self.store_atom(return_atom, value);
         let edge = self.emit(Op::Jump, 0, 0, 0, 0);
-        self.finally_contexts
+        self.pending
+            .finally_contexts
             .last_mut()
             .expect("finally context remains active")
             .return_edges

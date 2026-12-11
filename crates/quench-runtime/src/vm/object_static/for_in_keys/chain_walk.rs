@@ -2,6 +2,7 @@
 //! takes from the chain's shapes, and the shadowing rule that keeps each name once.
 
 use super::*;
+use crate::bitset::BitSet;
 
 impl Vm {
     /// The for-in key snapshot of an ordinary `receiver` (`Vm::object_for_in_keys`), from one walk
@@ -84,7 +85,7 @@ impl Vm {
                     .any(|&(_, enumerable)| enumerable),
             };
             if chain.is_empty() {
-                receiver_slots = slots.clone();
+                receiver_slots.clone_from(&slots);
             }
             slots_known &= slots.is_some();
             if enumerable {
@@ -115,7 +116,7 @@ impl Vm {
     /// its memoized slots where it has them, else its own names, and a name an earlier object owns
     /// is skipped.
     fn walk_chain_keys(&mut self, chain: &[(Value, u32)], last: usize) -> Vec<Value> {
-        let mut visited = FxHashSet::default();
+        let mut visited = BitSet::default();
         let mut result: Vec<Value> = Vec::new();
         for (depth, &(object, _)) in chain[..=last].iter().enumerate() {
             let memo = if depth == last {
@@ -148,16 +149,11 @@ impl Vm {
     /// the chain. Objects before `last` record their names in `visited` for the objects after
     /// them, whatever the names' enumerability; the last object only checks.
     #[inline(always)]
-    fn for_in_shadowed(
-        visited: &mut FxHashSet<Atom>,
-        atom: Atom,
-        depth: usize,
-        last: usize,
-    ) -> bool {
+    fn for_in_shadowed(visited: &mut BitSet, atom: Atom, depth: usize, last: usize) -> bool {
         if depth < last {
-            !visited.insert(atom) && depth > 0
+            !visited.insert_growing(atom as usize) && depth > 0
         } else {
-            depth > 0 && visited.contains(&atom)
+            depth > 0 && visited.contains(atom as usize)
         }
     }
 

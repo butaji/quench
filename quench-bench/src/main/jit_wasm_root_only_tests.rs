@@ -1,6 +1,6 @@
 use super::{
-    jit_wasm_root_first_error, jit_wasm_root_only_error, jit_wasm_selective_error,
-    parse_options_from, quench_engine, JitMode, Options, Suite, QUENCH_DEV,
+    JitMode, Options, QUENCH_DEV, Suite, jit_wasm_root_first_error, jit_wasm_root_only_error,
+    jit_wasm_selective_error, parse_options_from, quench_engine,
 };
 
 #[test]
@@ -111,10 +111,12 @@ fn root_only_is_injected_and_recorded_as_experimental_provenance() {
     };
     let engine = quench_engine(&options);
 
-    assert!(engine
-        .env
-        .get(QUENCH_DEV)
-        .is_some_and(|dev| dev.split(',').any(|name| name == "wasm-root-only")));
+    assert!(
+        engine
+            .env
+            .get(QUENCH_DEV)
+            .is_some_and(|dev| dev.split(',').any(|name| name == "wasm-root-only"))
+    );
     assert!(engine.jit_proof.contains("single-root compilation"));
     assert!(engine.jit_proof.contains("not qualification mode"));
 }
@@ -149,10 +151,12 @@ fn root_first_is_injected_and_reported_as_tiered_experimental_mode() {
     };
     let engine = quench_engine(&options);
 
-    assert!(engine
-        .env
-        .get(QUENCH_DEV)
-        .is_some_and(|dev| dev.split(',').any(|name| name == "wasm-root-first")));
+    assert!(
+        engine
+            .env
+            .get(QUENCH_DEV)
+            .is_some_and(|dev| dev.split(',').any(|name| name == "wasm-root-first"))
+    );
     assert!(engine.jit_proof.contains("root-first tiering"));
     assert!(engine.jit_proof.contains("promotes hot fallback callees"));
     assert!(engine.jit_proof.contains("not qualification mode"));

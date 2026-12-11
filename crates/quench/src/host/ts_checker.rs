@@ -66,9 +66,7 @@ fn checker() -> Option<&'static Checker> {
             );
             let facts = std::env::var_os("QUENCH_TS_FACTS_DIR")
                 .map(PathBuf::from)
-                .or_else(|| {
-                    cache_home().map(|cache| cache.join("quench/ts-facts"))
-                })?;
+                .or_else(|| cache_home().map(|cache| cache.join("quench/ts-facts")))?;
             let wait = std::env::var_os("QUENCH_TS_CHECKER_WAIT").is_some_and(|value| value == "1"); // AUDIT(TOD-2544 #17) open work order (do it, then delete this comment; never delete it unfixed): read this boolean switch from crates/quench-runtime/src/vm/switches.rs under the one truthiness rule
             Some(Checker {
                 worker,
@@ -176,7 +174,7 @@ fn ask(
         })).collect::<Vec<_>>(),
     });
     let mut child = Command::new(&checker.worker)
-        .current_dir(path.parent().unwrap_or(Path::new("/")))
+        .current_dir(path.parent().unwrap_or_else(|| Path::new("/")))
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

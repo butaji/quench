@@ -58,8 +58,7 @@ impl Heap {
         };
         // SAFETY: the id is claimed uninitialized and written whole here, before any safepoint.
         unsafe { self.function_records.record_ptr(record_id).write(function) };
-        let value = Value::direct_function(record_id);
-        value
+        Value::direct_function(record_id)
     }
 
     /// `alloc(Cell::Promise(..))` without boxing the promise first: a promise record while
@@ -110,8 +109,7 @@ impl Heap {
         let Ok(record_id) = self.iterator_records.try_insert(iterator) else {
             panic!("iterator records exhausted: the iterator space holds 2^28 records");
         };
-        let value = Value::direct_iterator(record_id);
-        value
+        Value::direct_iterator(record_id)
     }
 
     /// Allocates `record`, an object kind with its own record space: admitted and charged as one
@@ -130,10 +128,7 @@ impl Heap {
         self.mark_prototype(object(&record).proto());
         self.allocated += 1;
         match insert(self, record) {
-            Ok(record_id) => {
-                let value = direct(record_id);
-                value
-            }
+            Ok(record_id) => direct(record_id),
             Err(record) => self.alloc_in_slot(cell(record), self.tracks_young_cells()),
         }
     }

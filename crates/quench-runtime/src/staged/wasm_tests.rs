@@ -274,7 +274,7 @@ fn the_table_names_every_i32_form_of_an_operator() {
         );
         assert_eq!(
             operator.jump_op().and_then(|op| WasmOperation::of(op, 0)),
-            operator.jump_op().and(binary(Form::Branch))
+            operator.jump_op().and_then(|_| binary(Form::Branch))
         );
         assert_eq!(
             operator
@@ -282,7 +282,7 @@ fn the_table_names_every_i32_form_of_an_operator() {
                 .and_then(|op| WasmOperation::of(op, 0)),
             operator
                 .immediate_jump_op()
-                .and(binary(Form::BranchImmediate))
+                .and_then(|_| binary(Form::BranchImmediate))
         );
     }
 }

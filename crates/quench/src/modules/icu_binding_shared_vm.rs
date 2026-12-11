@@ -2,7 +2,7 @@
 use super::text_decoder_icu::Converter;
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
-use crate::modules::js::{define, node_state, Context};
+use crate::modules::js::{Context, define, node_state};
 use quench_runtime::{BuiltinData, HostFunctionId, HostWeakRoot, RootId, RootedError, Runtime};
 const FLUSH: u32 = 1;
 const FATAL: u32 = 2;
@@ -133,13 +133,11 @@ pub(crate) fn decode(
 ) -> Result<RootId, RootedError> {
     let handle = args[0];
     let Some(BuiltinData::Bytes { bytes, .. }) = c.builtin_data_rooted(args[1])? else {
-        let e = c.type_error_rooted("The \"list\" argument must be an instance of SharedArrayBuffer, ArrayBuffer or ArrayBufferView.")?;
-        super::node_errors_shared_vm::decorate_type_error(
+        return Err(throw_type_error(
             c,
-            e,
+            "The \"list\" argument must be an instance of SharedArrayBuffer, ArrayBuffer or ArrayBufferView.",
             crate::modules::codes::INVALID_ARG_TYPE,
-        )?;
-        return Err(c.throw(e));
+        ));
     };
     let flags = c.to_number(args[2])? as u32;
     let shared = node_state(c);
@@ -159,17 +157,25 @@ pub(crate) fn decode(
         Ok(units) => Ok(c.string_units_rooted(&units)),
         Err(()) => {
             let encoding = c.to_string(args[3])?;
-            let e = c.type_error_rooted(&format!(
-                "The encoded data was not valid for encoding {encoding}"
-            ))?;
-            super::node_errors_shared_vm::decorate_type_error(
+            Err(throw_type_error(
                 c,
-                e,
+                &format!("The encoded data was not valid for encoding {encoding}"),
                 crate::modules::codes::ENCODING_INVALID_ENCODED_DATA,
-            )?;
-            Err(c.throw(e))
+            ))
         }
     }
+}
+
+/// A thrown `TypeError` carrying a Node error code.
+fn throw_type_error(c: &mut Context<'_>, message: &str, code: &'static str) -> RootedError {
+    let error = match c.type_error_rooted(message) {
+        Ok(error) => error,
+        Err(error) => return error,
+    };
+    if let Err(error) = super::node_errors_shared_vm::decorate_type_error(c, error, code) {
+        return error;
+    }
+    c.throw(error)
 }
 pub(crate) fn string_width(
     c: &mut Context<'_>,

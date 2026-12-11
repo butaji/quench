@@ -6,10 +6,10 @@
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::unfold::{constant_array, constant_load};
 use quench_runtime::bytecode::{
-    for_each_instruction_successor, Constant, FieldLookup, Register, ResidualProgram,
-    WideInstruction,
+    Constant, FieldLookup, Register, ResidualProgram, WideInstruction,
+    for_each_instruction_successor,
 };
-use quench_runtime::compile::liveness::{register_in, transfer, RegisterSet};
+use quench_runtime::compile::liveness::{RegisterSet, register_in, transfer};
 use quench_runtime::staged::meaning_residual::{
     is_call_opcode, is_get_field_opcode, is_load_const_opcode,
 };
@@ -129,8 +129,12 @@ pub(super) fn dead_after(
         if !seen.insert(at) {
             continue;
         }
-        let (uses, definitions) =
-            transfer(instruction, program, &program.field_sites, &program.superinstructions);
+        let (uses, definitions) = transfer(
+            instruction,
+            program,
+            &program.field_sites,
+            &program.superinstructions,
+        );
         if register_in(uses, index) {
             return false;
         }

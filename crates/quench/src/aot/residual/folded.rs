@@ -9,8 +9,9 @@
 use super::bodies::Bodies;
 use super::heap::{self, Facts};
 use super::kinds::{Analysis, FunctionKinds};
-use quench_runtime::bytecode::{Traits, WideInstruction};
 use quench_runtime::ResidualProgram;
+use quench_runtime::bitset::BitSet;
+use quench_runtime::bytecode::{Traits, WideInstruction};
 
 /// The analysis of `bodies`, the folding of `first`'s.
 pub(super) fn analysis(program: &ResidualProgram, first: Analysis, bodies: Bodies) -> Analysis {
@@ -116,7 +117,7 @@ fn capture(instruction: WideInstruction) -> (u16, u16) {
 /// (`Facts::boxed`): every one on a store's way, and on a read's where it boxes (`heap::read_boxes`).
 fn boxes_alike(facts: &Facts, bodies: &Bodies, functions: &[Option<FunctionKinds>]) -> bool {
     let mut rebuilt = facts.clone();
-    rebuilt.boxed.fill(false);
+    rebuilt.boxed = BitSet::new(rebuilt.boxed.len());
     for (function, kinds) in functions.iter().enumerate() {
         let Some(kinds) = kinds else {
             continue;

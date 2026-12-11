@@ -3,10 +3,10 @@
 
 use super::errors::{self, StreamError};
 use super::{
-    define_accessor, define_methods, get_slot, intrinsic, put_number, put_slot, Class, Key, Slot,
+    Class, Key, Slot, define_accessor, define_methods, get_slot, intrinsic, put_number, put_slot,
 };
 use crate::modules::js::{
-    arg, call_method, closure, get, is_nullish, is_undefined, put, Context, Outcome,
+    Context, Outcome, arg, call_method, closure, get, is_nullish, is_undefined, put,
 };
 use quench_runtime::{RootId, RootedError};
 
@@ -145,6 +145,12 @@ pub(crate) fn readable_state(c: &mut Context<'_>, this: RootId, args: &[RootId])
         default_high_water_mark(c, false)
     };
     put_number(c, this, "highWaterMark", mark)?;
+    init_queue(c, this, options)?;
+    init_encoding(c, this, options)?;
+    Ok(c.undefined())
+}
+
+fn init_queue(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<(), RootedError> {
     let buffer = c.array_rooted(&[])?;
     put(c, this, "buffer", buffer)?;
     put_number(c, this, "bufferIndex", 0.0)?;
@@ -152,6 +158,10 @@ pub(crate) fn readable_state(c: &mut Context<'_>, this: RootId, args: &[RootId])
     let pipes = c.array_rooted(&[])?;
     put(c, this, "pipes", pipes)?;
     clear_disabled(c, this, options)?;
+    Ok(())
+}
+
+fn init_encoding(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<(), RootedError> {
     match default_encoding(c, options)? {
         None => {
             change(c, this, readable::DEFAULT_UTF8_ENCODING, 0)?;
@@ -169,7 +179,7 @@ pub(crate) fn readable_state(c: &mut Context<'_>, this: RootId, args: &[RootId])
         put_slot(c, this, Slot::EncodingValue, encoding)?;
         change(c, this, readable::DECODER | readable::ENCODING, 0)?;
     }
-    Ok(c.undefined())
+    Ok(())
 }
 
 /// `new WritableState(options, stream, isDuplex)`.

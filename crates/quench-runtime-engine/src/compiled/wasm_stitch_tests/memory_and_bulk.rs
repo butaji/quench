@@ -78,15 +78,15 @@ fn stitched_float_select_and_unreachable_rows_agree_with_the_interpreter() {
 }
 
 fn assert_f32_rows(
-    mut vm: &mut quench_runtime::vm::Vm,
+    vm: &mut quench_runtime::vm::Vm,
     instance: &quench_runtime::WasmInstance,
     f32s: Entry,
 ) {
     for (a, b) in [(4.0_f32, 1.0_f32), (2.0, -0.5), (-1.0, 0.0)] {
         let words = [u64::from(a.to_bits()), u64::from(b.to_bits())];
         let expected = interpreted(
-            &mut vm,
-            &instance,
+            vm,
+            instance,
             1,
             &[WasmValue::F32(a.to_bits()), WasmValue::F32(b.to_bits())],
         );

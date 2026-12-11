@@ -118,7 +118,7 @@ fn assert_typeof_switch_loop_native(vm: &Vm, function_id: usize) {
 }
 
 fn typeof_switch_program() -> quench_runtime::ResidualProgram {
-    let program = Engine::compile(quench_runtime::ExecutionRequest::script(
+    Engine::compile(quench_runtime::ExecutionRequest::script(
         r#"
           function classify(value) {
             let total = 0;
@@ -150,8 +150,7 @@ fn typeof_switch_program() -> quench_runtime::ResidualProgram {
         "#,
         "osr-typeof-switch-index.js",
     ))
-    .unwrap();
-    program
+    .unwrap()
 }
 
 #[test]
@@ -186,7 +185,7 @@ fn shared_osr_tagged_number_equality_keeps_boolean_negation_and_number_semantics
 }
 
 fn tagged_number_equality_program() -> quench_runtime::ResidualProgram {
-    let program = Engine::compile(quench_runtime::ExecutionRequest::script(
+    Engine::compile(quench_runtime::ExecutionRequest::script(
         r#"
           function classify(value) {
             let total = 0;
@@ -213,8 +212,7 @@ fn tagged_number_equality_program() -> quench_runtime::ResidualProgram {
         "#,
         "osr-tagged-number-equality.js",
     ))
-    .unwrap();
-    program
+    .unwrap()
 }
 
 /// The loose nullish program: `countNonNull` compares against `null` with `!=` and must not coerce.

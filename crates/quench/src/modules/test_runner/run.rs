@@ -2,8 +2,8 @@
 //! `Suite.run` (parent `before`, `beforeEach`, body, `afterEach`, `after`, or a suite's
 //! children), suspending on a returned thenable and resuming in its reaction.
 use super::failure::{self, Cause, FailureType, Inspection};
-use super::{context, function, with_state, HookKind, Kind, NodeId, Output, State, ROOT};
-use crate::modules::js::{define, get, Context};
+use super::{HookKind, Kind, NodeId, Output, ROOT, State, context, function, with_state};
+use crate::modules::js::{Context, define, get};
 use quench_runtime::units::MILLISECONDS_PER_SECOND;
 use quench_runtime::{RootId, RootedError};
 use std::time::Instant;
@@ -72,20 +72,38 @@ impl Step {
 
 /// The step after `step` for a node of `kind`: the order of Node's `run()`.
 fn next(kind: Kind, step: Step) -> Step {
-    match (kind, step) {
-        (Kind::Test, Step::Pending) | (Kind::Suite, Step::Build) => Step::AwaitBefore,
-        (_, Step::AwaitBefore) => Step::ParentBefore(0),
-        (Kind::Test, Step::ParentBefore(_)) => Step::BeforeEach(0),
-        (Kind::Test, Step::BeforeEach(_)) => Step::Body,
-        (Kind::Test, Step::Body) => Step::AfterEach(0),
-        (Kind::Test, Step::AfterEach(_)) => Step::After(0),
-        (Kind::Suite, Step::Pending) => Step::Build,
-        (Kind::Suite, Step::ParentBefore(_)) => Step::OwnBefore(0),
-        (Kind::Root, Step::Pending) => Step::OwnBefore(0),
-        (_, Step::OwnBefore(_)) => Step::Children,
-        (_, Step::Children) => Step::After(0),
+    match step {
+        Step::Pending => first_step(kind),
+        Step::Build => only_for(kind == Kind::Suite, Step::AwaitBefore),
+        Step::AwaitBefore => Step::ParentBefore(0),
+        Step::ParentBefore(_) => after_parent_before(kind),
+        Step::BeforeEach(_) => only_for(kind == Kind::Test, Step::Body),
+        Step::Body => only_for(kind == Kind::Test, Step::AfterEach(0)),
+        Step::AfterEach(_) => only_for(kind == Kind::Test, Step::After(0)),
+        Step::OwnBefore(_) => Step::Children,
+        Step::Children => Step::After(0),
         _ => Step::Finishing,
     }
+}
+
+fn first_step(kind: Kind) -> Step {
+    match kind {
+        Kind::Test => Step::AwaitBefore,
+        Kind::Suite => Step::Build,
+        Kind::Root => Step::OwnBefore(0),
+    }
+}
+
+fn after_parent_before(kind: Kind) -> Step {
+    match kind {
+        Kind::Test => Step::BeforeEach(0),
+        Kind::Suite => Step::OwnBefore(0),
+        Kind::Root => Step::Finishing,
+    }
+}
+
+fn only_for(condition: bool, step: Step) -> Step {
+    if condition { step } else { Step::Finishing }
 }
 
 /// Where a node goes when a step before its body fails: straight to its cleanup hooks.

@@ -8,10 +8,7 @@ use crate::ext_traits::*;
 
 /// The innermost loop site of `own` holding `pc` whose published code can re-enter at it, with
 /// its region.
-fn resumable_site<'v>(
-    own: &'v LaneView,
-    pc: u32,
-) -> Option<(&'v LoopSite, &'v crate::compiled::LoopRegion)> {
+fn resumable_site(own: &LaneView, pc: u32) -> Option<(&LoopSite, &crate::compiled::LoopRegion)> {
     let mut innermost: Option<(u32, &LoopSite, &crate::compiled::LoopRegion)> = None;
     for site in &own.loops {
         let span = site.backedge - site.header;

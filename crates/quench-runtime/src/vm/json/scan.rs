@@ -196,13 +196,12 @@ pub(super) fn word_run_length(units: &[u8]) -> Option<usize> {
 /// with spaces, which need none.
 #[inline(always)]
 pub(super) fn text_needs_json_escape(text: &[u8]) -> bool {
-    let mut words = text.chunks_exact(WORD_BYTES);
-    for word in &mut words {
-        if word_needs_json_escape(u64::from_le_bytes(word.try_into().expect("word bytes"))) {
+    let (words, rest) = text.as_chunks::<WORD_BYTES>();
+    for word in words {
+        if word_needs_json_escape(u64::from_le_bytes(*word)) {
             return true;
         }
     }
-    let rest = words.remainder();
     let mut padded = [b' '; WORD_BYTES];
     padded[..rest.len()].copy_from_slice(rest);
     word_needs_json_escape(u64::from_le_bytes(padded))

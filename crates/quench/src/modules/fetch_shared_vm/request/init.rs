@@ -4,7 +4,7 @@
 use super::super::{usv_or_byte_string, usv_string};
 use super::*;
 use crate::modules::js::{is_undefined, node_state};
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
 
 /// The enumerations a RequestInit member must be one of, with their defaults.
 const ENUMS: [(&str, &[&str], &str); 6] = [

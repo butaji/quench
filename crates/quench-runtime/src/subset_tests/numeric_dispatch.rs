@@ -55,8 +55,12 @@ fn numeric_dispatch_class_is_data_derived_and_semantics_neutral() {
         );
         assert_eq!(output(source), ["258280325"]);
     }
-    // These generated functions exercise the Numeric execution view's binding
-    // checks, which guest conformance inputs cannot require a compiler to select.
+    assert_tdz_bindings_run_under_numeric_dispatch();
+}
+
+/// Generated functions exercise the Numeric execution view's binding checks, which guest
+/// conformance inputs cannot require a compiler to select.
+fn assert_tdz_bindings_run_under_numeric_dispatch() {
     let arithmetic = std::iter::repeat_n("z", 50).collect::<Vec<_>>().join("+");
     for (index, binding) in ["let a = (a &&= 0);", "a = 0; let a;"]
         .into_iter()
@@ -165,13 +169,8 @@ print(out.join("|"));
     assert_eq!(output(source), ["97 98 99 undefined undefined undefined proto 104 233 8364 55357 undefined undefined proto 120 121 undefined undefined undefined undefined proto undefined undefined undefined undefined undefined undefined proto b undefined undefined|97 98 99 undefined undefined undefined proto 104 233 8364 55357 undefined undefined proto 120 121 undefined undefined undefined undefined proto undefined undefined undefined undefined undefined undefined proto b undefined undefined|97 98 99 undefined undefined undefined proto 104 233 8364 55357 undefined undefined proto 120 121 undefined undefined undefined undefined proto undefined undefined undefined undefined undefined undefined proto b undefined undefined|3326|true".to_string()]);
 }
 
-#[test]
-fn string_switches_select_the_first_strictly_equal_case() {
-    // A switch whose every test is a string literal selects its clause by one
-    // `StringCaseIndex` and a branch table: the first equal case wins, a default anywhere
-    // takes the rest, clauses fall through, and only a string primitive matches, by text
-    // (ropes, slices, wide units) as `===` decides.
-    let source = r#"
+/// The string-switch program of `string_switches_select_the_first_strictly_equal_case`.
+const STRING_SWITCH_SOURCE: &str = r#"
 function kind(t) {
   switch (t) {
     case "div": return 1;
@@ -206,5 +205,12 @@ let hits = 0; for (let i = 0; i < 1000; i++) hits += kind(["div","span","li","a"
 out.push(hits);
 print(JSON.stringify(out));
 "#;
-    assert_eq!(output(source), [r#"[1,2,3,3,9,5,6,7,9,9,9,9,9,1,1,2,"1,2","2","3,4","4","","P","Q","R","S","none","none","L","M","Z",3750]"#.to_string()]);
+
+#[test]
+fn string_switches_select_the_first_strictly_equal_case() {
+    // A switch whose every test is a string literal selects its clause by one
+    // `StringCaseIndex` and a branch table: the first equal case wins, a default anywhere
+    // takes the rest, clauses fall through, and only a string primitive matches, by text
+    // (ropes, slices, wide units) as `===` decides.
+    assert_eq!(output(STRING_SWITCH_SOURCE), [r#"[1,2,3,3,9,5,6,7,9,9,9,9,9,1,1,2,"1,2","2","3,4","4","","P","Q","R","S","none","none","L","M","Z",3750]"#.to_string()]);
 }

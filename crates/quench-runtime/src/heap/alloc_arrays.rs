@@ -47,8 +47,7 @@ impl Heap {
         };
         // SAFETY: the id is claimed uninitialized and written whole here, before any safepoint.
         unsafe { self.array_records.record_ptr(record_id).write(object) };
-        let value = Value::direct_array(record_id);
-        value
+        Value::direct_array(record_id)
     }
 
     /// A young run for the `len` elements of an array record the caller makes before any
@@ -142,8 +141,7 @@ impl Heap {
         let cell = match cell {
             Cell::Promise(promise) => match self.promise_records.try_insert(*promise) {
                 Ok(record_id) => {
-                    let value = Value::direct_promise(record_id);
-                    return value;
+                    return Value::direct_promise(record_id);
                 }
                 Err(promise) => Cell::Promise(Box::new(promise)),
             },
@@ -172,15 +170,12 @@ impl Heap {
         let Some(index) = value.legacy_heap_index() else {
             return;
         };
-        match self
+        if let Some(Cell::TypedArray { object, .. } | Cell::DataView { object, .. }) = self
             .slots
             .get_mut(index as usize)
             .and_then(|slot| slot.cell.as_mut())
         {
-            Some(Cell::TypedArray { object, .. } | Cell::DataView { object, .. }) => {
-                self.typed_views.register(index, &mut object.native)
-            }
-            _ => {}
+            self.typed_views.register(index, &mut object.native)
         }
     }
 

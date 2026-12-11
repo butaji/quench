@@ -146,6 +146,6 @@ impl Vm {
         };
         let (reference, row) =
             indirect_target(&mut stage, index, expected).map_err(JsError::wasm_trap_error)?;
-        failure.map_or(Ok((Value::from_bits(reference), row)), Err)
+        failure.map_or_else(|| Ok((Value::from_bits(reference), row)), Err)
     }
 }

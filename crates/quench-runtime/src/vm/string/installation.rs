@@ -53,7 +53,7 @@ impl Vm {
         realm: Value,
     ) -> Result<Value, JsError> {
         self.set_builtin_function_name(constructor, "String")?;
-        let empty = self.heap.alloc_string(JsString::from_str(""));
+        let empty = self.heap.alloc_string(JsString::from_text(""));
         let prototype = self.heap.alloc_object(Self::empty_object(object_proto));
         self.object_data_mut(prototype)
             .expect("primitive prototype")

@@ -77,7 +77,9 @@ impl Vm {
         if let Some(name) = self.prototype_chain_name(value) {
             return Some(name);
         }
-        Some(JsString::from_str(self.intrinsic_class_name(value, object)))
+        Some(JsString::from_text(
+            self.intrinsic_class_name(value, object),
+        ))
     }
 
     /// V8's name for an object whose `toString` is `Object.prototype.toString` in a refusal
@@ -113,7 +115,7 @@ impl Vm {
     /// The display name of a proxy: `Function` for a callable one, `Object` otherwise.
     fn proxy_constructor_name(&self, value: Value) -> Option<JsString> {
         if self.proxy_parts(value).is_some() {
-            return Some(JsString::from_str(if self.is_function(value) {
+            return Some(JsString::from_text(if self.is_function(value) {
                 "Function"
             } else {
                 "Object"

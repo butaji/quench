@@ -2,9 +2,7 @@
 
 use super::*;
 
-#[test]
-fn emitter_inspection_unwraps_once_and_preserves_raw_copies_and_filters() {
-    const SOURCE: &str = r#"
+const EMITTER_INSPECTION_UNWRAPS_ONCE_AND_PRESERVES_RAW_COPIES_AND_FILTERS_SOURCE: &str = r#"
 const EE=require('events');const result=[],emitter=new EE();const symbol=Symbol('event');
 const first=()=>{},second=()=>{};
 emitter.on('__proto__',first);emitter.on('toString',second);emitter.on(symbol,first);
@@ -28,14 +26,17 @@ for(const name of ['eventNames','listeners','rawListeners','listenerCount']){
 }
 console.log(JSON.stringify(result));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+
+#[test]
+fn emitter_inspection_unwraps_once_and_preserves_raw_copies_and_filters() {
+    const SOURCE: &str =
+        EMITTER_INSPECTION_UNWRAPS_ONCE_AND_PRESERVES_RAW_COPIES_AND_FILTERS_SOURCE;
+    let observations = compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -53,9 +54,7 @@ console.log(JSON.stringify(result));
     );
 }
 
-#[test]
-fn emitter_callable_construction_matches_metadata_defaults_and_numeric_counters() {
-    const SOURCE: &str = r#"
+const EMITTER_CALLABLE_CONSTRUCTION_MATCHES_METADATA_DEFAULTS_AND_NUMERIC_COUNTERS_SOURCE: &str = r#"
 const EE=require('events'),result=[];
 function view(emitter){return Reflect.ownKeys(emitter).map(key=>[typeof key==='symbol'?String(key):key,typeof key==='symbol'?Symbol.keyFor(key)??null:null,typeof emitter[key]==='object'?'object':emitter[key]??'undefined'])}
 const emitter=new EE();result.push(EE.name,EE.length,emitter instanceof EE,view(emitter),Object.getPrototypeOf(emitter._events)===null);
@@ -77,14 +76,17 @@ const trace=[];counts._eventsCount={valueOf(){trace.push('valueOf');return 3}};c
 const marker={};counts._eventsCount={valueOf(){throw marker}};try{counts.on('throws',()=>{})}catch(error){result.push(error===marker,counts.listenerCount('throws'))}
 console.log(JSON.stringify(result));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+
+#[test]
+fn emitter_callable_construction_matches_metadata_defaults_and_numeric_counters() {
+    const SOURCE: &str =
+        EMITTER_CALLABLE_CONSTRUCTION_MATCHES_METADATA_DEFAULTS_AND_NUMERIC_COUNTERS_SOURCE;
+    let observations = compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -117,14 +119,12 @@ promiseEmitter.on('event',()=>Promise.reject(first));promiseEmitter.on('error',e
 process.on('unhandledRejection',error=>result.push(['unhandled',error===second]));promiseEmitter.emit('event');
 setImmediate(()=>console.log(JSON.stringify(result)));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -153,14 +153,12 @@ const numeric=new EE();numeric.on('x',a).on('y',b);numeric._eventsCount=2n;numer
 const changed=new EE();let fired=0;changed.on('newListener',(type)=>{if(type==='newListener')fired++});changed.on('newListener',()=>{});result.push(fired);
 console.log(JSON.stringify(result));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -190,14 +188,12 @@ const once=new EE(),trace=[];function single(value){trace.push(['called',value])
 const poison=new EE(),marker={};let fired=0;poison.once('x',()=>fired++);const wrapped=poison.rawListeners('x')[0];poison.removeListener=()=>{throw marker};try{wrapped()}catch(error){result.push(error===marker)}poison.removeListener=EE.prototype.removeListener;wrapped();result.push(fired);
 console.log(JSON.stringify(result));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -232,25 +228,12 @@ assert.throws(()=>new E(),{code:'ERR_INVALID_ARG_TYPE'});assert.throws(()=>new E
 let reads=0;const named=new E({get name(){reads++;return 'Named'},triggerAsyncId:7});assert.strictEqual(named.triggerAsyncId,7);result.push(reads,named.asyncResource.eventEmitter===named);
 setImmediate(()=>{hook.disable();console.log(JSON.stringify(result))});
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
 }
 
 #[test]

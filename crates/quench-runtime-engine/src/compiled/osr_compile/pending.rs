@@ -136,7 +136,7 @@ fn publish(
     };
     super::super::entry_cell::reserve_lane_scratch(calls.window());
     dump_published(header, &memory, clif, rows);
-    OsrCompile::Done(CompiledOsrRegion {
+    OsrCompile::Done(Box::new(CompiledOsrRegion {
         code: memory,
         entry,
         facts,
@@ -148,7 +148,7 @@ fn publish(
         region_calls: std::cell::OnceCell::new(),
         dense: std::cell::Cell::new(Vec::new()),
         stamp: std::cell::Cell::new(None),
-    })
+    }))
 }
 
 /// Dumps a published region's code, its CLIF and its row table where native dumps are on.

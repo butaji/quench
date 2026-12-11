@@ -56,8 +56,9 @@ fn remapped_unit(
         callee: CalleeBinding::Identity(Value::UNDEFINED),
         function: leaf,
     });
-    let unit = unit(
-        &program,
+
+    unit(
+        program,
         caller,
         body,
         &|function, pc| {
@@ -76,8 +77,7 @@ fn remapped_unit(
         },
         &|function| program.function_get(function as usize),
     )
-    .unwrap();
-    unit
+    .unwrap()
 }
 
 /// Uncovered register widths decline the remapped graph and keep the conservative recovery.
@@ -88,7 +88,7 @@ fn assert_uncovered_widths_decline(
 ) {
     unit.registers = quench_runtime::compile::liveness::ROOT_MAP_REGISTERS + 1;
     assert!(
-        unit.register_masks(&program, caller).is_none(),
+        unit.register_masks(program, caller).is_none(),
         "uncovered widths retain conservative recovery"
     );
 }

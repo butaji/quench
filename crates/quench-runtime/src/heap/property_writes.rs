@@ -172,8 +172,7 @@ impl Heap {
         }
         // SAFETY: the caller proves the record live; `&mut self` is exclusive.
         let data = unsafe { self.object_records.get_live_mut_storing(record_id, value) };
-        let stored = store_exact_slot(data, &mut self.properties, slot, value, layout);
-        stored
+        store_exact_slot(data, &mut self.properties, slot, value, layout)
     }
 
     /// Whether the write barrier logs a store of `value` into the object record `record_id`
@@ -200,8 +199,7 @@ impl Heap {
     ) -> bool {
         // SAFETY: the caller's contract; `&mut self` is exclusive.
         let data = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
-        let stored = store_exact_slot(data, &mut self.properties, slot, value, layout);
-        stored
+        store_exact_slot(data, &mut self.properties, slot, value, layout)
     }
 
     /// A tracked arena's store through a lane record's hint, the layout id `hint`
@@ -263,12 +261,11 @@ impl Heap {
         if crate::staged::ic::layout_form(hint) == NATIVE_OBJECT_LAYOUT.inline_form && !record.holds_constant_mark()
             // SAFETY: the matched layout's shape holds `slot`.
             && unsafe { self.properties.held_slot_word(crate::staged::ic::layout_shape(hint), usize::from(slot), value) }
+            && let Some(narrow) = value.to_narrow()
         {
-            if let Some(narrow) = value.to_narrow() {
-                // SAFETY: the caller's contract; the layout's form is packed inline storage; the barrier admitted the store.
-                let data = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
-                return data.store_packed_narrow(usize::from(slot), Some(narrow));
-            }
+            // SAFETY: the caller's contract; the layout's form is packed inline storage; the barrier admitted the store.
+            let data = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
+            return data.store_packed_narrow(usize::from(slot), Some(narrow));
         }
         // SAFETY: as above; the barrier admitted the store.
         unsafe {

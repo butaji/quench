@@ -81,7 +81,7 @@ pub unsafe fn concrete_add_property(
     // SAFETY: the caller's contract; the gate reads the heap before any write.
     let record = unsafe { heap.unlogged_object_record(record_id) } as u64;
     let mut stage = Concrete::storing(heap);
-    let added = add_property(
+    add_property(
         &mut stage,
         record,
         u64::from(record_id),
@@ -90,8 +90,7 @@ pub unsafe fn concrete_add_property(
         value.to_bits(),
         (),
     )
-    .is_some();
-    added
+    .is_some()
 }
 
 /// `concrete_add_property` of a value the after-shape's slot observation already holds, into the

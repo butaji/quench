@@ -118,12 +118,12 @@ fn exits_land_in_the_cold_area_behind_the_hot_rows() {
 
 fn assert_exit_landings(code: &[u8], head: usize, second: usize, leave_at: usize, stub: usize) {
     assert_eq!(
-        jump_target(&code, head),
+        jump_target(code, head),
         stub,
         "the first row's exit is its stub"
     );
     assert_eq!(
-        jump_target(&code, second),
+        jump_target(code, second),
         leave_at,
         "the second row's exit is the leave row"
     );

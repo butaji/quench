@@ -40,42 +40,49 @@ pub(crate) fn exit_code_get(
     Ok(value)
 }
 
+fn clear_exit_code(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
+    node_state(context)
+        .borrow()
+        .process_control
+        .set_exit_code(None);
+    Ok(context.undefined())
+}
+
+/// The numeric value a `process.exitCode` assignment coerces to, or `None` when
+/// the value is not a number or a non-empty numeric string.
+fn exit_code_number(
+    context: &mut NativeContext<'_>,
+    value_root: RootId,
+    value: Value,
+) -> Result<Option<f64>, RootedError> {
+    if let Some(number) = value.as_number() {
+        return Ok(Some(number));
+    }
+    let Some(string) = context.string_text(value_root)? else {
+        return Ok(None);
+    };
+    if string.is_empty() {
+        return Ok(None);
+    }
+    let number = context.to_number(value_root)?;
+    Ok((!number.is_nan()).then_some(number))
+}
+
 pub(crate) fn exit_code_set(
     context: &mut NativeContext<'_>,
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let Some(value_root) = args.first().copied() else {
-        node_state(context)
-            .borrow()
-            .process_control
-            .set_exit_code(None);
-        return Ok(context.undefined());
+        return clear_exit_code(context);
     };
     let value = context
         .rooted_value(value_root)
         .ok_or_else(|| RootedError::host("invalid process.exitCode value root"))?;
     if value.is_undefined() || value.is_null() {
-        node_state(context)
-            .borrow()
-            .process_control
-            .set_exit_code(None);
-        return Ok(context.undefined());
+        return clear_exit_code(context);
     }
-
-    let number = if let Some(number) = value.as_number() {
-        Some(number)
-    } else if let Some(string) = context.string_text(value_root)? {
-        if string.is_empty() {
-            None
-        } else {
-            let number = context.to_number(value_root)?;
-            (!number.is_nan()).then_some(number)
-        }
-    } else {
-        None
-    };
-    let Some(number) = number else {
+    let Some(number) = exit_code_number(context, value_root, value)? else {
         return invalid_exit_code_type(context, value_root);
     };
     if !number.is_finite() || number.fract() != 0.0 || number.abs() > MAX_SAFE_EXIT_CODE {
@@ -99,28 +106,8 @@ pub(crate) fn exit(
     if let Some(code) = args.first() {
         set_exit_property(context, process, "exitCode", *code)?;
     }
-    let exec_argv_key = context.string_rooted("execArgv");
-    let exec_argv = context.get_property_rooted(process, exec_argv_key)?;
-    let trace_flag = context.string_rooted("--trace-exit");
-    let includes_key = context.string_rooted("includes");
-    let includes = context.get_property_rooted(exec_argv, includes_key)?;
-    let trace_exit = if context.is_callable_rooted(includes)? {
-        let found = context.call_rooted(includes, exec_argv, &[trace_flag])?;
-        context.truthy_rooted(found)?
-    } else {
-        false
-    };
-    if trace_exit {
-        let code = public_exit_code(context, process)?;
-        let code = context.to_string(code)?;
-        let error = context.error_rooted("Process exiting")?;
-        let stack_key = context.string_rooted("stack");
-        let stack = context.get_property_rooted(error, stack_key)?;
-        let stack = context.to_string(stack)?;
-        let mut stderr = std::io::stderr().lock();
-        stderr
-            .write_all(format!("Process exiting with code {code}\n{stack}\n").as_bytes())
-            .map_err(|error| RootedError::host(error.to_string()))?;
+    if exec_argv_includes_trace_exit(context, process)? {
+        write_exit_trace(context, process)?;
     }
     let key = context.string_rooted("_exiting");
     let exiting = context.get_property_rooted(process, key)?;
@@ -131,6 +118,36 @@ pub(crate) fn exit(
     let code = public_exit_code(context, process)?;
     call_process_method(context, process, "reallyExit", &[code])?;
     Ok(context.undefined())
+}
+
+/// Whether `process.execArgv` includes `--trace-exit`.
+fn exec_argv_includes_trace_exit(
+    context: &mut NativeContext<'_>,
+    process: RootId,
+) -> Result<bool, RootedError> {
+    let exec_argv_key = context.string_rooted("execArgv");
+    let exec_argv = context.get_property_rooted(process, exec_argv_key)?;
+    let trace_flag = context.string_rooted("--trace-exit");
+    let includes_key = context.string_rooted("includes");
+    let includes = context.get_property_rooted(exec_argv, includes_key)?;
+    if !context.is_callable_rooted(includes)? {
+        return Ok(false);
+    }
+    let found = context.call_rooted(includes, exec_argv, &[trace_flag])?;
+    context.truthy_rooted(found)
+}
+
+fn write_exit_trace(context: &mut NativeContext<'_>, process: RootId) -> Result<(), RootedError> {
+    let code = public_exit_code(context, process)?;
+    let code = context.to_string(code)?;
+    let error = context.error_rooted("Process exiting")?;
+    let stack_key = context.string_rooted("stack");
+    let stack = context.get_property_rooted(error, stack_key)?;
+    let stack = context.to_string(stack)?;
+    let mut stderr = std::io::stderr().lock();
+    stderr
+        .write_all(format!("Process exiting with code {code}\n{stack}\n").as_bytes())
+        .map_err(|error| RootedError::host(error.to_string()))
 }
 
 fn public_exit_code(
@@ -361,16 +378,24 @@ fn emit_exit_inner(
     let result = runtime.call_rooted(function, function, &[value]);
     runtime.release_root(function);
     runtime.release_root(value);
+    exit_listener_outcome(runtime, program, result)
+}
+
+/// Settles the result of the `processEmitExitEvent` call. Node routes exceptions
+/// thrown by `exit` listeners through the normal fatal-exception machinery. In
+/// particular, an installed `uncaughtException` listener can handle an assertion
+/// thrown while the process is already exiting. The default fatal handler sees
+/// `_exiting` and therefore does not emit a second exit event.
+fn exit_listener_outcome(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+    result: Result<RootId, RootedError>,
+) -> Result<(), String> {
     match result {
         Ok(result) => {
             runtime.release_root(result);
             Ok(())
         }
-        // Node routes exceptions thrown by `exit` listeners through the normal
-        // fatal-exception machinery. In particular, an installed
-        // `uncaughtException` listener can handle an assertion thrown while
-        // the process is already exiting. The default fatal handler sees
-        // `_exiting` and therefore does not emit a second exit event.
         Err(mut error) => {
             let Some(exception) = error.exception else {
                 return Err(rooted_error_message(runtime, program, error));

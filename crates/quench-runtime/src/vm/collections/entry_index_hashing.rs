@@ -119,9 +119,7 @@ impl Vm {
         key: Value,
         key_hash: u64,
     ) -> Option<usize> {
-        let Some(entries) = self.heap.map_entries(map) else {
-            return None;
-        };
+        let entries = self.heap.map_entries(map)?;
         self.collection_entry_index(entries, key, key_hash)
     }
 
@@ -131,9 +129,7 @@ impl Vm {
         value: Value,
         key_hash: u64,
     ) -> Option<usize> {
-        let Some(entries) = self.heap.set_entries(set) else {
-            return None;
-        };
+        let entries = self.heap.set_entries(set)?;
         self.collection_entry_index(entries, value, key_hash)
     }
 

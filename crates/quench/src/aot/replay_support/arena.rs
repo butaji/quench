@@ -275,7 +275,10 @@ pub extern "C" fn quench_array_reserve(array: *mut usize, key: u64, absent: u64,
             *array.add(ARRAY_VALUES_WORD) as *mut u64
         } else {
             let values = if key >= capacity {
-                move_values(array, (key + 1).max(capacity * ARRAY_GROWTH).max(FIRST_CAPACITY))
+                move_values(
+                    array,
+                    (key + 1).max(capacity * ARRAY_GROWTH).max(FIRST_CAPACITY),
+                )
             } else {
                 *array.add(ARRAY_VALUES_WORD) as *mut u64
             };

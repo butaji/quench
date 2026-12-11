@@ -245,7 +245,12 @@ fn should_call_pull(c: &mut Context<'_>, controller: RootId) -> Result<bool, Roo
 
 pub(super) fn call_pull_if_needed(c: &mut Context<'_>, controller: RootId) -> Done {
     let due = should_call_pull(c, controller)?;
-    pull_when(c, controller, due, [Member::PullFulfilled, Member::PullRejected])
+    pull_when(
+        c,
+        controller,
+        due,
+        [Member::PullFulfilled, Member::PullRejected],
+    )
 }
 
 /// `ReadableStream[Byte|Default]ControllerCallPullIfNeeded` once the controller's own

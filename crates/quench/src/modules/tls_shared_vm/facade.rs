@@ -126,6 +126,32 @@ fn protocol_json(context: &mut NativeContext<'_>, value: RootId) -> Result<Strin
         context.to_string(value)
     }
 }
+/// The TLS protocol version names Node accepts, with their OpenSSL numbers.
+const PROTOCOL_VERSIONS: &[(&str, i32)] = &[
+    ("TLSv1", openssl_sys::TLS1_VERSION),
+    ("TLSv1.1", openssl_sys::TLS1_1_VERSION),
+    ("TLSv1.2", openssl_sys::TLS1_2_VERSION),
+    ("TLSv1.3", openssl_sys::TLS1_3_VERSION),
+];
+
+/// Node's module-level default for an omitted version bound.
+fn default_version(
+    context: &mut NativeContext<'_>,
+    api: RootId,
+    minimum: bool,
+) -> Result<RootId, RootedError> {
+    let module = get(context, api, "module")?;
+    get(
+        context,
+        module,
+        if minimum {
+            "DEFAULT_MIN_VERSION"
+        } else {
+            "DEFAULT_MAX_VERSION"
+        },
+    )
+}
+
 fn version(
     context: &mut NativeContext<'_>,
     api: RootId,
@@ -133,37 +159,28 @@ fn version(
     minimum: bool,
 ) -> Result<RootId, RootedError> {
     let value = if is_nullish(context, value) {
-        let module = get(context, api, "module")?;
-        get(
-            context,
-            module,
-            if minimum {
-                "DEFAULT_MIN_VERSION"
-            } else {
-                "DEFAULT_MAX_VERSION"
-            },
-        )?
+        default_version(context, api, minimum)?
     } else {
         value
     };
-    let raw = match context.string_text(value)?.as_deref() {
-        Some("TLSv1") => openssl_sys::TLS1_VERSION,
-        Some("TLSv1.1") => openssl_sys::TLS1_1_VERSION,
-        Some("TLSv1.2") => openssl_sys::TLS1_2_VERSION,
-        Some("TLSv1.3") => openssl_sys::TLS1_3_VERSION,
-        _ => {
-            let detail = protocol_json(context, value)?;
-            let which = if minimum { "minimum" } else { "maximum" };
-            let error = context.type_error_rooted(&format!(
-                "{detail} is not a valid {which} TLS protocol version"
-            ))?;
-            super::super::node_errors_shared_vm::decorate_type_error(
-                context,
-                error,
-                crate::modules::codes::TLS_INVALID_PROTOCOL_VERSION,
-            )?;
-            return Err(context.throw(error));
-        }
+    let text = context.string_text(value)?;
+    let Some(raw) = text.as_deref().and_then(|text| {
+        PROTOCOL_VERSIONS
+            .iter()
+            .find(|(name, _)| *name == text)
+            .map(|(_, raw)| *raw)
+    }) else {
+        let detail = protocol_json(context, value)?;
+        let which = if minimum { "minimum" } else { "maximum" };
+        let error = context.type_error_rooted(&format!(
+            "{detail} is not a valid {which} TLS protocol version"
+        ))?;
+        crate::modules::node_errors_shared_vm::decorate_type_error(
+            context,
+            error,
+            crate::modules::codes::TLS_INVALID_PROTOCOL_VERSION,
+        )?;
+        return Err(context.throw(error));
     };
     Ok(context.number(f64::from(raw)))
 }
@@ -189,23 +206,7 @@ pub(crate) fn initialize(
     let [protocol, options, minimum, maximum] = values.as_slice() else {
         unreachable!()
     };
-    if context.truthy_rooted(*protocol)? {
-        for value in [*minimum, *maximum] {
-            if !is_nullish(context, value) {
-                let version = protocol_json(context, value)?;
-                let protocol = protocol_json(context, *protocol)?;
-                let error = context.type_error_rooted(&format!(
-                    "TLS protocol version {version} conflicts with secureProtocol {protocol}"
-                ))?;
-                super::super::node_errors_shared_vm::decorate_type_error(
-                    context,
-                    error,
-                    crate::modules::codes::TLS_PROTOCOL_VERSION_CONFLICT,
-                )?;
-                return Err(context.throw(error));
-            }
-        }
-    }
+    check_protocol_conflicts(context, *protocol, *minimum, *maximum)?;
     let minimum = version(context, api, *minimum, true)?;
     let maximum = version(context, api, *maximum, false)?;
     let constructor = get(context, api, "contextConstructor")?;
@@ -222,6 +223,34 @@ pub(crate) fn initialize(
     }
     Ok(context.undefined())
 }
+/// A version bound may not be given alongside a secureProtocol.
+fn check_protocol_conflicts(
+    context: &mut NativeContext<'_>,
+    protocol: RootId,
+    minimum: RootId,
+    maximum: RootId,
+) -> Result<(), RootedError> {
+    if !context.truthy_rooted(protocol)? {
+        return Ok(());
+    }
+    for value in [minimum, maximum] {
+        if !is_nullish(context, value) {
+            let version = protocol_json(context, value)?;
+            let protocol = protocol_json(context, protocol)?;
+            let error = context.type_error_rooted(&format!(
+                "TLS protocol version {version} conflicts with secureProtocol {protocol}"
+            ))?;
+            super::super::node_errors_shared_vm::decorate_type_error(
+                context,
+                error,
+                crate::modules::codes::TLS_PROTOCOL_VERSION_CONFLICT,
+            )?;
+            return Err(context.throw(error));
+        }
+    }
+    Ok(())
+}
+
 fn validate_options(context: &mut NativeContext<'_>, value: RootId) -> Result<(), RootedError> {
     use crate::modules::util_shared_vm::MAX_SAFE_INTEGER;
     let Some(number) = context

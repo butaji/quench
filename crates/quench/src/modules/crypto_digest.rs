@@ -5,7 +5,7 @@ use foreign_types::{ForeignType, ForeignTypeRef};
 use openssl::{error::ErrorStack, hash::MessageDigest, md::Md, md_ctx::MdCtx, pkey::PKey};
 use openssl_sys::EVP_MD;
 use std::{
-    ffi::{c_char, c_int, c_ulong, c_void, CStr},
+    ffi::{CStr, c_char, c_int, c_ulong, c_void},
     ptr,
 };
 const EVP_MD_FLAG_XOF: c_ulong = 0x0002; // openssl/evp.h authoritative flag.
@@ -84,48 +84,15 @@ impl Digest {
     }
 
     pub(crate) fn fetch_preserving_errors(name: &str) -> Option<Self> {
-        struct Scope(bool);
-        unsafe extern "C" {
-            fn ERR_set_mark() -> c_int;
-            fn ERR_pop_to_mark() -> c_int;
-            fn ERR_clear_error();
-            fn EVP_MD_fetch(
-                ctx: *mut c_void,
-                name: *const c_char,
-                props: *const c_char,
-            ) -> *mut EVP_MD;
-        }
-        impl Drop for Scope {
-            fn drop(&mut self) {
-                unsafe {
-                    if self.0 {
-                        ERR_pop_to_mark();
-                    } else {
-                        ERR_clear_error();
-                    }
-                }
-            }
-        }
         let _scope = Scope(unsafe { ERR_set_mark() } == 1);
         // Node's SDK passes Utf8Value through the C-string crypto boundary.
         let name = name.split('\0').next().unwrap_or("");
         // Historical exact-case DSA aliases in ncrypto::getDigestByName.
-        let legacy = if matches!(name, "dss1" | "DSS1") {
-            Some(MessageDigest::sha1())
-        } else {
-            MessageDigest::from_name(name)
-        };
+        let legacy = legacy_digest(name);
         if legacy.is_some_and(|md| md.as_ptr() == unsafe { openssl_sys::EVP_md_null() }) {
             return None;
         }
-        let canonical = legacy.and_then(|md| {
-            let ptr = unsafe { EVP_MD_get0_name(md.as_ptr()) };
-            if ptr.is_null() {
-                None
-            } else {
-                unsafe { CStr::from_ptr(ptr) }.to_str().ok()
-            }
-        });
+        let canonical = legacy.and_then(canonical_digest_name);
         let name = std::ffi::CString::new(canonical.unwrap_or(name)).ok()?;
         let md = unsafe { EVP_MD_fetch(ptr::null_mut(), name.as_ptr(), ptr::null()) };
         if md.is_null() {
@@ -274,4 +241,41 @@ pub fn supported_digests() -> Vec<(String, Digest)> {
         .into_iter()
         .filter_map(|name| Digest::fetch_preserving_errors(&name).map(|digest| (name, digest)))
         .collect()
+}
+
+/// The digest a name selects, with the exact-case DSA aliases of ncrypto::getDigestByName.
+fn legacy_digest(name: &str) -> Option<MessageDigest> {
+    if matches!(name, "dss1" | "DSS1") {
+        Some(MessageDigest::sha1())
+    } else {
+        MessageDigest::from_name(name)
+    }
+}
+
+fn canonical_digest_name(md: MessageDigest) -> Option<&'static str> {
+    let ptr = unsafe { EVP_MD_get0_name(md.as_ptr()) };
+    if ptr.is_null() {
+        None
+    } else {
+        unsafe { CStr::from_ptr(ptr) }.to_str().ok()
+    }
+}
+
+struct Scope(bool);
+unsafe extern "C" {
+    fn ERR_set_mark() -> c_int;
+    fn ERR_pop_to_mark() -> c_int;
+    fn ERR_clear_error();
+    fn EVP_MD_fetch(ctx: *mut c_void, name: *const c_char, props: *const c_char) -> *mut EVP_MD;
+}
+impl Drop for Scope {
+    fn drop(&mut self) {
+        unsafe {
+            if self.0 {
+                ERR_pop_to_mark();
+            } else {
+                ERR_clear_error();
+            }
+        }
+    }
 }

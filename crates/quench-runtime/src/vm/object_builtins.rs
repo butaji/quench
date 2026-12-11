@@ -93,7 +93,7 @@ impl Vm {
             let object = self.heap.root_value(descriptors).unwrap();
             let property = self.heap.root_value(key).unwrap();
             let view = self.get_index(p, object, property)?;
-            let record = self.to_property_descriptor(p, view)?;
+            let record = self.property_descriptor_fields(p, view)?;
             definitions.push((key, DescriptorFields::<RootId>::new(&mut self.heap, record)));
         }
         Ok(())

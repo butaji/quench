@@ -129,7 +129,7 @@ impl Vm {
             Some(crate::heap::SymbolData {
                 description: Some(description),
                 ..
-            }) => Ok(self.heap.alloc_string(JsString::from_str(description))),
+            }) => Ok(self.heap.alloc_string(JsString::from_text(description))),
             Some(crate::heap::SymbolData {
                 description: None, ..
             }) => Ok(Value::UNDEFINED),

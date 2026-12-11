@@ -62,11 +62,11 @@ fn nullish<S: NumericStage, F: ArithFrame<S>>(
     // A plain match, not `and_then`/`is_some_and`: those closures stay out of line in an interpreter
     // row, a call and a frame per test though its frame keeps no types (`register_type` is `None`).
     let known = frame.register_type(register);
-    if let Some(ty) = known {
-        if let Some(equal) = known_equal(ty, expected, strict) {
-            let word = stage.constant(u64::from(equal));
-            return Some(stage.ne_imm(word, 0u64));
-        }
+    if let Some(ty) = known
+        && let Some(equal) = known_equal(ty, expected, strict)
+    {
+        let word = stage.constant(u64::from(equal));
+        return Some(stage.ne_imm(word, 0u64));
     }
     let word = frame.tagged(stage, register);
     // A direct object or `null` is nullish exactly where it is `null`: no direct object is an

@@ -32,7 +32,7 @@ fn quench_engine2_aheadimages_compile_wasm(
 const _: quench_runtime::vm::engine_calls2::signatures::quench_engine2_aheadimages_compile_wasm =
     quench_engine2_aheadimages_compile_wasm;
 #[unsafe(no_mangle)]
-fn quench_engine2_laneview_invalidate_shape_bindings(this: &LaneView) -> () {
+fn quench_engine2_laneview_invalidate_shape_bindings(this: &LaneView) {
     <LaneView as LaneViewLifted648>::invalidate_shape_bindings(this)
 }
 const _:
@@ -68,7 +68,7 @@ const _:
     quench_runtime::vm::engine_calls2::signatures::quench_engine2_fn_ahead_program_fingerprint =
     quench_engine2_fn_ahead_program_fingerprint;
 #[unsafe(no_mangle)]
-fn quench_engine2_fn_reserve_lane_scratch(width: usize) -> () {
+fn quench_engine2_fn_reserve_lane_scratch(width: usize) {
     crate::compiled::entry_cell::reserve_lane_scratch(width)
 }
 const _: quench_runtime::vm::engine_calls2::signatures::quench_engine2_fn_reserve_lane_scratch =

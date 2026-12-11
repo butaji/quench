@@ -10,7 +10,6 @@ use oxc_ast::ast::*;
 use oxc_ast_visit::{VisitMut, walk_mut};
 use oxc_span::Span;
 use oxc_syntax::scope::ScopeFlags;
-use rustc_hash::FxHashMap;
 
 mod spelling;
 use spelling::{annotation, parse_statement, type_alias, type_parameters, typescript_spelling};
@@ -46,7 +45,7 @@ pub(in crate::compile) fn annotate<'a>(
 }
 
 /// The JSDoc comments of the program that carry a tag, by the node each is attached to.
-fn parse_docs<'a>(program: &Program<'a>) -> FxHashMap<u32, Doc<'a>> {
+fn parse_docs<'a>(program: &Program<'a>) -> Docs<'a> {
     program
         .comments
         .iter()
@@ -61,10 +60,7 @@ fn parse_docs<'a>(program: &Program<'a>) -> FxHashMap<u32, Doc<'a>> {
 }
 
 /// Every `@typedef` is a top-level alias, wherever its comment stands, in source order.
-fn typedef_aliases<'a>(
-    allocator: &'a Allocator,
-    docs: &FxHashMap<u32, Doc<'a>>,
-) -> Vec<(u32, Statement<'a>)> {
+fn typedef_aliases<'a>(allocator: &'a Allocator, docs: &Docs<'a>) -> Vec<(u32, Statement<'a>)> {
     let mut typedefs: Vec<(u32, Statement<'a>)> = docs
         .values()
         .flat_map(|doc| {
@@ -201,10 +197,47 @@ fn is_identifier(name: &str) -> bool {
         && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '$')
 }
 
+/// The comments that lead a token, by the token's start: sorted by start, one comment each.
+struct Docs<'a>(Vec<(u32, Doc<'a>)>);
+
+impl<'a> Docs<'a> {
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    fn values(&self) -> impl Iterator<Item = &Doc<'a>> {
+        self.0.iter().map(|(_, doc)| doc)
+    }
+
+    fn get(&self, start: u32) -> Option<&Doc<'a>> {
+        let index = self.0.binary_search_by_key(&start, |(at, _)| *at).ok()?;
+        Some(&self.0[index].1)
+    }
+
+    fn remove(&mut self, start: u32) -> Option<Doc<'a>> {
+        let index = self.0.binary_search_by_key(&start, |(at, _)| *at).ok()?;
+        Some(self.0.remove(index).1)
+    }
+}
+
+impl<'a> FromIterator<(u32, Doc<'a>)> for Docs<'a> {
+    /// Each start keeps the last comment that leads it.
+    fn from_iter<I: IntoIterator<Item = (u32, Doc<'a>)>>(comments: I) -> Self {
+        let mut docs = Self(Vec::new());
+        for (start, doc) in comments {
+            match docs.0.binary_search_by_key(&start, |(at, _)| *at) {
+                Ok(index) => docs.0[index].1 = doc,
+                Err(index) => docs.0.insert(index, (start, doc)),
+            }
+        }
+        docs
+    }
+}
+
 struct Annotate<'a> {
     allocator: &'a Allocator,
     /// The comments, by the start of the token each leads.
-    docs: FxHashMap<u32, Doc<'a>>,
+    docs: Docs<'a>,
     annotated: bool,
     /// The functions typed by a comment outside their text, by start, with the comment's range.
     documented: Vec<(u32, Span)>,
@@ -315,7 +348,7 @@ impl<'a> Annotate<'a> {
     }
 
     fn take(&mut self, start: u32) -> Option<Doc<'a>> {
-        self.docs.remove(&start)
+        self.docs.remove(start)
     }
 }
 
@@ -404,13 +437,13 @@ impl<'a> VisitMut<'a> for Annotate<'a> {
         if let Expression::ParenthesizedExpression(parenthesized) = expression
             && let Some(ty) = self
                 .docs
-                .get(&parenthesized.span.start)
+                .get(parenthesized.span.start)
                 .and_then(|doc| doc.ty)
             && let Some(Statement::ExpressionStatement(mut statement)) =
                 parse_statement(self.allocator, format!("0 as {};", typescript_spelling(ty)))
             && let Expression::TSAsExpression(cast) = &mut statement.expression
         {
-            self.docs.remove(&parenthesized.span.start);
+            self.docs.remove(parenthesized.span.start);
             cast.expression = parenthesized.expression.take_in(&self.allocator);
             cast.span = parenthesized.span;
             *expression = statement.expression.take_in(&self.allocator);

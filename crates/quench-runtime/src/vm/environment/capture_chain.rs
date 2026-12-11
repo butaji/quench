@@ -7,18 +7,17 @@ impl Vm {
     /// (`owner_capture_env`), from its environment `env`, which is its own when `captured`.
     pub fn environment_capture_env(&self, env: Value, captured: bool, depth: u16) -> Option<Value> {
         let mut env = if captured {
-            match self.heap.reachable_environment(env)? {
-                crate::heap::EnvironmentRecord { parent, .. } => *parent,
-            }
+            let crate::heap::EnvironmentRecord { parent, .. } =
+                self.heap.reachable_environment(env)?;
+            *parent
         } else {
             env
         };
         env = self.skip_with_environment_layers(env)?;
         for _ in 0..depth {
-            env = match self.heap.reachable_environment(env)? {
-                crate::heap::EnvironmentRecord { parent, .. } => *parent,
-            };
-            env = self.skip_with_environment_layers(env)?;
+            let crate::heap::EnvironmentRecord { parent, .. } =
+                self.heap.reachable_environment(env)?;
+            env = self.skip_with_environment_layers(*parent)?;
         }
         Some(env)
     }

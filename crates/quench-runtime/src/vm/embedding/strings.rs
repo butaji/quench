@@ -192,7 +192,7 @@ impl Vm {
         // atom's shared string value (strings have no identity), else a fresh copy.
         let value = match self.lookup_atom(text) {
             Some(atom) => self.atom_string(atom),
-            None => self.heap.alloc_string(JsString::from_str(text)),
+            None => self.heap.alloc_string(JsString::from_text(text)),
         };
         self.root(value)
     }

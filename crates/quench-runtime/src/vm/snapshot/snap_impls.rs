@@ -259,8 +259,8 @@ const DICTIONARY_MODULE_NAMESPACE: u8 = DictionaryTrigger::ModuleNamespace as u8
 
 fn data_bits(attributes: DataAttributes) -> u8 {
     u8::from(attributes.writable)
-        | u8::from(attributes.enumerable) * ENUMERABLE_FLAG
-        | u8::from(attributes.configurable) * CONFIGURABLE_FLAG
+        | (u8::from(attributes.enumerable) * ENUMERABLE_FLAG)
+        | (u8::from(attributes.configurable) * CONFIGURABLE_FLAG)
 }
 
 fn data_of_bits(bits: u8) -> DataAttributes {
@@ -353,9 +353,9 @@ fn delete_fields(key: property_key::PropertyKey, slot: u32) -> TransitionFields 
 /// The fields of a descriptor edit: the slot's attribute flags and accessor count.
 fn descriptor_fields(slot: u32, attributes: crate::vm::ShapeAttributes) -> TransitionFields {
     let bits = u8::from(attributes.writable)
-        | u8::from(attributes.enumerable) * ENUMERABLE_FLAG
-        | u8::from(attributes.configurable) * CONFIGURABLE_FLAG
-        | u8::from(attributes.accessor) * ACCESSOR_FLAG;
+        | (u8::from(attributes.enumerable) * ENUMERABLE_FLAG)
+        | (u8::from(attributes.configurable) * CONFIGURABLE_FLAG)
+        | (u8::from(attributes.accessor) * ACCESSOR_FLAG);
     (
         transition_tag::DESCRIPTOR,
         bits,

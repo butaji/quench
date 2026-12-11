@@ -116,7 +116,7 @@ impl Vm {
             .get(WellKnownSymbol::ToStringTag)
             .is_some()
         {
-            let value = self.heap.alloc_string(JsString::from_str(tag));
+            let value = self.heap.alloc_string(JsString::from_text(tag));
             self.define_builtin_symbol_value(object, WellKnownSymbol::ToStringTag, value)?;
         }
         Ok(())

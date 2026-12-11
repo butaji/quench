@@ -124,24 +124,7 @@ pub(super) fn schedule_rejection_warning(
     let mut roots = vec![emit_warning];
     let result = (|| {
         let object_warning = matches!(payload_kind, WarningPayload::Error { .. });
-        let payload = if let WarningPayload::Error { stack, id } = payload_kind {
-            let warning = runtime
-                .error_rooted(message)
-                .map_err(|error| rooted_error_message(runtime, program, error))?;
-            roots.push(warning);
-            set_rooted_text_property(runtime, program, warning, "name", name)?;
-            if let Some(stack) = stack {
-                set_rooted_text_property(runtime, program, warning, "stack", stack)?;
-            }
-            if let Some(id) = id {
-                set_shared_property(runtime, program, warning, "id", Value::number(id as f64))?;
-            }
-            warning
-        } else {
-            let message = runtime.string_rooted(message);
-            roots.push(message);
-            message
-        };
+        let payload = warning_payload(runtime, program, name, message, payload_kind, &mut roots)?;
         let args = if object_warning {
             vec![payload]
         } else {
@@ -159,6 +142,33 @@ pub(super) fn schedule_rejection_warning(
         runtime.release_root(root);
     }
     result
+}
+
+fn warning_payload(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+    name: &str,
+    message: &str,
+    payload_kind: WarningPayload<'_>,
+    roots: &mut Vec<RootId>,
+) -> Result<RootId, String> {
+    let WarningPayload::Error { stack, id } = payload_kind else {
+        let message = runtime.string_rooted(message);
+        roots.push(message);
+        return Ok(message);
+    };
+    let warning = runtime
+        .error_rooted(message)
+        .map_err(|error| rooted_error_message(runtime, program, error))?;
+    roots.push(warning);
+    set_rooted_text_property(runtime, program, warning, "name", name)?;
+    if let Some(stack) = stack {
+        set_rooted_text_property(runtime, program, warning, "stack", stack)?;
+    }
+    if let Some(id) = id {
+        set_shared_property(runtime, program, warning, "id", Value::number(id as f64))?;
+    }
+    Ok(warning)
 }
 
 /// Native startup state and the configured SDK own the warning listener together.

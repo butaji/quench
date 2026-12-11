@@ -367,8 +367,8 @@ pub(crate) fn region_handler() -> Handler {
 mod exec;
 use exec::Exec;
 
-/// What an admitted instruction is to a run: the admission decision, with the record's staged
-/// operation decoded once (`decode_row`) where a row computes it.
+// What an admitted instruction is to a run: the admission decision, with the record's staged
+// operation decoded once (`decode_row`) where a row computes it.
 
 #[path = "vector_region/plan.rs"]
 mod plan;

@@ -2,6 +2,8 @@
 //! of units, the byte where a unit starts (`Cursor`), and, for a matcher, its units decoded in one pass that copies
 //! the ASCII runs between its other characters a word at a time.
 
+use super::utf8::{CONTINUATION_MASK, CONTINUATION_TAG};
+
 /// The bytes one ASCII test reads at once, and the high bit of each, which no ASCII byte sets.
 const ASCII_RUN: usize = core::mem::size_of::<u64>();
 const NON_ASCII_BITS: u64 = u64::from_ne_bytes([0x80; ASCII_RUN]);
@@ -20,10 +22,6 @@ pub(super) fn unit_count(text: &str) -> usize {
 /// The first UTF-8 lead byte of a four-byte character, a character of two UTF-16 units.
 const FOUR_BYTE_LEAD: u8 = 0xF0;
 
-/// The top two bits of a UTF-8 byte, and their value in a byte that continues a character (`10xxxxxx`).
-const CONTINUATION_MASK: u8 = 0xC0;
-const CONTINUATION_TAG: u8 = 0x80;
-
 /// Whether `byte` continues a UTF-8 character.
 fn is_continuation(byte: u8) -> bool {
     byte & CONTINUATION_MASK == CONTINUATION_TAG
@@ -35,15 +33,22 @@ pub(super) fn units(text: &str) -> Vec<u16> {
     let mut units = Vec::with_capacity(bytes.len());
     let mut at = 0;
     while at < bytes.len() {
-        let word = bytes.get(at..at + ASCII_RUN).map(|word| {
-            u64::from_ne_bytes(word.try_into().expect("a word of bytes"))
-        });
+        let word = bytes
+            .get(at..at + ASCII_RUN)
+            .map(|word| u64::from_ne_bytes(word.try_into().expect("a word of bytes")));
         if word.is_some_and(|word| word & NON_ASCII_BITS == 0) {
-            units.extend(bytes[at..at + ASCII_RUN].iter().map(|byte| u16::from(*byte)));
+            units.extend(
+                bytes[at..at + ASCII_RUN]
+                    .iter()
+                    .map(|byte| u16::from(*byte)),
+            );
             at += ASCII_RUN;
             continue;
         }
-        let character = text[at..].chars().next().expect("a character at a boundary");
+        let character = text[at..]
+            .chars()
+            .next()
+            .expect("a character at a boundary");
         units.extend_from_slice(character.encode_utf16(&mut [0; MOST_UNITS]));
         at += character.len_utf8();
     }
@@ -59,7 +64,11 @@ pub(super) struct Cursor<'a> {
 
 impl<'a> Cursor<'a> {
     pub(super) fn new(text: &'a str) -> Self {
-        Self { text, unit: 0, byte: 0 }
+        Self {
+            text,
+            unit: 0,
+            byte: 0,
+        }
     }
 
     /// The byte of the character holding unit `unit` (at or past the cursor's), and which of its units it is (0, or

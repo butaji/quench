@@ -30,7 +30,7 @@ impl Vm {
     }
 
     /// Writes the header flags, the atom table, and the heap.
-    fn write_atoms_and_heap(&self, mut writer: &mut Writer) -> SnapshotResult<()> {
+    fn write_atoms_and_heap(&self, writer: &mut Writer) -> SnapshotResult<()> {
         let Self {
             specialized,
             proto,
@@ -48,15 +48,15 @@ impl Vm {
         // hashing it again: the hash is a function of the text alone.
         for offset in 0..atom.sequence.appended_len() {
             let name = atom.sequence.appended(offset);
-            name.write_snapshot(&mut writer);
+            name.write_snapshot(writer);
             writer.u32(name.units().text_hash());
         }
-        heap.write_snapshot(&mut writer)?;
+        heap.write_snapshot(writer)?;
         Ok(())
     }
 
     /// Writes the realm's globals and lexical state, the builtin prototypes, and the promise state.
-    fn write_realm(&self, mut writer: &mut Writer) -> SnapshotResult<()> {
+    fn write_realm(&self, writer: &mut Writer) -> SnapshotResult<()> {
         let Self { realm, .. } = self;
         let Realm {
             globals,
@@ -71,14 +71,14 @@ impl Vm {
             promise,
         } = realm;
         writer.value(*globals);
-        global_lexical_declarations.snap(&mut writer)?;
-        global_lexical_bindings.snap(&mut writer)?;
-        immutable_global_lexical_bindings.snap(&mut writer)?;
-        global_lexical_states.snap(&mut writer)?;
-        parked.snap(&mut writer)?;
-        intrinsics.snap(&mut writer)?;
-        template_objects.snap(&mut writer)?;
-        promise.write_snapshot(&mut writer)?;
+        global_lexical_declarations.snap(writer)?;
+        global_lexical_bindings.snap(writer)?;
+        immutable_global_lexical_bindings.snap(writer)?;
+        global_lexical_states.snap(writer)?;
+        parked.snap(writer)?;
+        intrinsics.snap(writer)?;
+        template_objects.snap(writer)?;
+        promise.write_snapshot(writer)?;
         macro_rules! write_prototypes {
             ($($field:ident),*) => { $( writer.value(self.proto.$field); )* };
         }
@@ -91,7 +91,7 @@ impl Vm {
     }
 
     /// Writes the native table, kept atom strings, startup intrinsics, and the programs.
-    fn write_runtime_tables(&self, mut writer: &mut Writer) -> SnapshotResult<()> {
+    fn write_runtime_tables(&self, writer: &mut Writer) -> SnapshotResult<()> {
         let Self {
             native,
             startup_intrinsics,
@@ -99,19 +99,19 @@ impl Vm {
             programs,
             ..
         } = self;
-        native.table.snap(&mut writer)?;
+        native.table.snap(writer)?;
         self.heap
             .kept_atom_strings()
             .collect::<Vec<_>>()
-            .snap(&mut writer)?;
-        startup_intrinsics.write_snapshot(&mut writer)?;
+            .snap(writer)?;
+        startup_intrinsics.write_snapshot(writer)?;
         writer.bool(scope.with_entered);
-        programs.write_snapshot(&mut writer)?;
+        programs.write_snapshot(writer)?;
         Ok(())
     }
 
     /// Writes the shape table, the symbol registries, the fixed atoms, and the descriptors.
-    fn write_shapes_and_symbols(&self, mut writer: &mut Writer) -> SnapshotResult<()> {
+    fn write_shapes_and_symbols(&self, writer: &mut Writer) -> SnapshotResult<()> {
         let Self {
             shapes,
             shape,
@@ -123,12 +123,12 @@ impl Vm {
         // The shape table and its transition index as they stand: fixed-width records and raw
         // slots, which a restore copies back with no shape made again.
         writer.records(shapes.iter().map(snap_impls::shape_record));
-        shape.constructors.snap(&mut writer)?;
-        shape.accessors.snap(&mut writer)?;
+        shape.constructors.snap(writer)?;
+        shape.accessors.snap(writer)?;
         writer.u64s(shape.transitions.slots());
-        shape_lookup::owned_dictionaries(shapes).snap(&mut writer)?;
-        atom.symbol_registry.snap(&mut writer)?;
-        well_known_symbols.snap(&mut writer)?;
+        shape_lookup::owned_dictionaries(shapes).snap(writer)?;
+        atom.symbol_registry.snap(writer)?;
+        well_known_symbols.snap(writer)?;
         for fixed in [
             atom.length,
             atom.prototype,
@@ -137,29 +137,22 @@ impl Vm {
         ] {
             writer.u32(fixed);
         }
-        atom.runtime.snap(&mut writer)?;
-        descriptors.snap(&mut writer)?;
+        atom.runtime.snap(writer)?;
+        descriptors.snap(writer)?;
         Ok(())
     }
 
     /// Writes the function values, module functions, private homes, and the host payload.
     fn write_functions_and_modules(
         &self,
-        mut writer: &mut Writer,
+        writer: &mut Writer,
         write_host: impl FnOnce(&dyn Host, &mut crate::SnapshotWriter<'_>) -> Result<(), String>,
     ) -> SnapshotResult<()> {
         self.write_function_values(writer)?;
         self.write_module_functions(writer)?;
         self.write_private_and_wasm_state(writer)?;
         let Self { heap, host, .. } = self;
-        write_host(
-            &**host,
-            &mut crate::SnapshotWriter {
-                writer: &mut writer,
-                heap,
-            },
-        )
-        .map_err(SnapshotError)?;
+        write_host(&**host, &mut crate::SnapshotWriter { writer, heap }).map_err(SnapshotError)?;
         Ok(())
     }
 

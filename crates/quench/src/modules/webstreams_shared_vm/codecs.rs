@@ -4,8 +4,8 @@
 
 use super::transform::{controller_enqueue, create_transform, side};
 use super::{
-    arg, attach, class_with, custom_inspect, get, install, is_undefined, literal, put, record,
-    slots, this_state, throw, Brand, ClassMember, Context, Done, Outcome, WebError,
+    Brand, ClassMember, Context, Done, Outcome, WebError, arg, attach, class_with, custom_inspect,
+    get, install, is_undefined, literal, put, record, slots, this_state, throw,
 };
 use crate::modules::host_members::{captured, current, function, members};
 use quench_runtime::{RootId, RootedError};

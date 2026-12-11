@@ -8,8 +8,8 @@
 //! callee with its own calls already unfolded (`splice`): no cycle unfolds (`inline::inlines`), so it terminates.
 use quench_runtime::bytecode::unfold;
 use quench_runtime::bytecode::{
-    ConstructArguments, FieldSite, ImmediateLayout, Initialized, InitializedSlot,
-    ResidualProgram, Traits, WideInstruction,
+    ConstructArguments, FieldSite, ImmediateLayout, Initialized, InitializedSlot, ResidualProgram,
+    Traits, WideInstruction,
 };
 use quench_runtime::compile::aot_facts::truncated;
 use quench_runtime::staged::{Allocation, InlineEmpty};
@@ -20,9 +20,8 @@ mod rewrites;
 
 use index::Index;
 pub(super) use index::landed;
-pub(super) use relocation::{relocate, retargeted, starts_of};
 use relocation::body_of;
-
+pub(super) use relocation::{relocate, retargeted, starts_of};
 
 /// The instructions and register count of every function.
 #[derive(Clone)]
@@ -136,7 +135,6 @@ impl Bodies {
                 .collect(),
         }
     }
-
 
     /// The functions: the program's own, then the copies.
     pub(super) fn count(&self) -> usize {
@@ -411,7 +409,11 @@ fn closure_bodies(
     own: usize,
     origin: &mut Vec<u32>,
     body: impl Fn(u32) -> (Vec<WideInstruction>, Vec<ProgramPc>),
-) -> (Vec<Vec<WideInstruction>>, Vec<Vec<ProgramPc>>, Vec<Option<u32>>) {
+) -> (
+    Vec<Vec<WideInstruction>>,
+    Vec<Vec<ProgramPc>>,
+    Vec<Option<u32>>,
+) {
     let (mut code, mut sites): (Vec<Vec<WideInstruction>>, Vec<Vec<ProgramPc>>) =
         origin.iter().map(|index| body(*index)).unzip();
     let mut makers: Vec<Option<u32>> = vec![None; origin.len()];
@@ -435,8 +437,7 @@ fn closure_bodies(
 /// function each copy copies, before any closure copy is added: the program's own functions have no count, and a copy's
 /// is its group's.
 fn copy_functions(own: usize, copies: &[Specialized]) -> (Vec<Option<u16>>, Vec<u32>) {
-    let argc = std::iter::repeat(None)
-        .take(own)
+    let argc = std::iter::repeat_n(None, own)
         .chain(copies.iter().map(|copy| copy.argc))
         .collect();
     let origin = (0..own as u32)

@@ -178,7 +178,7 @@ pub(crate) fn element_at(index: f64, length: usize) -> Option<usize> {
     } else {
         index
     };
-    (position >= 0.0 && position < length as f64).then(|| position as usize)
+    (position >= 0.0 && position < length as f64).then_some(position as usize)
 }
 
 /// Writes `element` at `target`, which need not be aligned.

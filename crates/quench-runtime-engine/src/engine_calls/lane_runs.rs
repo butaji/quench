@@ -34,7 +34,7 @@ fn quench_engine_vm_run_compiled(
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_run_compiled =
     quench_engine_vm_run_compiled;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_materialize_deferred_lane(this: &mut Vm) -> () {
+fn quench_engine_vm_materialize_deferred_lane(this: &mut Vm) {
     <Vm as DispatchFastVm2>::materialize_deferred_lane(this)
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_materialize_deferred_lane =
@@ -122,8 +122,9 @@ fn quench_engine_vm_hot_loop_lane_view(
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_hot_loop_lane_view =
     quench_engine_vm_hot_loop_lane_view;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_runs_call_in_lane(view: *const LaneView) -> bool {
-    <Vm as DispatchFastVm6>::runs_call_in_lane(view)
+unsafe fn quench_engine_vm_runs_call_in_lane(view: *const LaneView) -> bool {
+    // SAFETY: the core passes the view its entry took (`runs_call_in_lane`).
+    unsafe { <Vm as DispatchFastVm6>::runs_call_in_lane(view) }
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_runs_call_in_lane =
     quench_engine_vm_runs_call_in_lane;
@@ -144,13 +145,14 @@ fn quench_engine_vm_view_any_in_lane(
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_view_any_in_lane =
     quench_engine_vm_view_any_in_lane;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_runs_in_lane(view: *const LaneView, pc: usize) -> bool {
-    <Vm as DispatchFastVm6>::runs_in_lane(view, pc)
+unsafe fn quench_engine_vm_runs_in_lane(view: *const LaneView, pc: usize) -> bool {
+    // SAFETY: the core passes the view its entry took (`runs_in_lane`).
+    unsafe { <Vm as DispatchFastVm6>::runs_in_lane(view, pc) }
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_runs_in_lane =
     quench_engine_vm_runs_in_lane;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_run_fast_lane(
+unsafe fn quench_engine_vm_run_fast_lane(
     this: &mut Vm,
     code: &ResidualProgram,
     program: ProgramId,
@@ -166,17 +168,20 @@ fn quench_engine_vm_run_fast_lane(
     // An execution-only build runs the image's body at the entry, not the records (`run_ahead_frame`).
     #[cfg(not(feature = "jit"))]
     let run = <Vm as crate::ahead_runner::AheadRunnerVm>::run_ahead_frame;
-    run(
-        this,
-        code,
-        program,
-        view,
-        frame,
-        pc,
-        pending,
-        executing,
-        inline_calls,
-    )
+    // SAFETY: the core passes the view its entry took (`run_fast_lane`).
+    unsafe {
+        run(
+            this,
+            code,
+            program,
+            view,
+            frame,
+            pc,
+            pending,
+            executing,
+            inline_calls,
+        )
+    }
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_run_fast_lane =
     quench_engine_vm_run_fast_lane;
@@ -221,7 +226,7 @@ fn quench_engine_vm_completed_call_value(
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_completed_call_value =
     quench_engine_vm_completed_call_value;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_record_native_execution_rejection(this: &mut Vm) -> () {
+fn quench_engine_vm_record_native_execution_rejection(this: &mut Vm) {
     <Vm as CompiledJsTierVm>::record_native_execution_rejection(this)
 }
 const _:

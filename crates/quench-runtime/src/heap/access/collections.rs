@@ -189,8 +189,7 @@ impl Heap {
         let Ok(record_id) = self.wasm_gc_records.try_insert(record) else {
             panic!("Wasm GC records exhausted: the space holds 2^28 records");
         };
-        let value = Value::direct_wasm_gc(record_id);
-        value
+        Value::direct_wasm_gc(record_id)
     }
 
     /// A new Symbol, as a symbol record. Its description is external bytes, charged as a
@@ -205,7 +204,6 @@ impl Heap {
         let Ok(record_id) = self.symbol_records.try_insert(symbol) else {
             panic!("symbol records exhausted: the symbol space holds 2^27 records");
         };
-        let value = Value::direct_symbol(record_id);
-        value
+        Value::direct_symbol(record_id)
     }
 }

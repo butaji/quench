@@ -11,7 +11,7 @@ impl Vm {
         value: Value,
     ) -> Result<Option<bool>, JsError> {
         let name = self.atom_name(atom);
-        let Some(index) = canonical_numeric_index(&name) else {
+        let Some(index) = canonical_numeric_index(name) else {
             return Ok(None);
         };
         let key = self.heap.alloc_string(name.into());

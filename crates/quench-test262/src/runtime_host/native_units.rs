@@ -7,8 +7,8 @@ use std::path::Path;
 use quench_layers::engine::NativeJsProgramOps1 as _;
 use quench_runtime::{Host, ModuleSource, ResidualProgram};
 
-use super::errors::{CompilationSite, NativePreparationError};
 use super::Test262RuntimeHost;
+use super::errors::{CompilationSite, NativePreparationError};
 
 /// A declared module of the static graph and its compiled residual program.
 pub(super) type NativeDependency = (ModuleSource, ResidualProgram);

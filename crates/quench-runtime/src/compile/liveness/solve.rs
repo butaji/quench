@@ -227,16 +227,17 @@ fn exit_and_pair_edges<P: Pc, M: LiveMask>(
     let end_of = |block: usize| heads.get(count - block).copied().unwrap_or(length);
     let mut exits = vec![(M::default(), M::default()); count];
     let mut pairs: Vec<(usize, usize, bool)> = Vec::new();
-    for block in 0..count {
+    for (block, exit) in exits.iter_mut().enumerate() {
         let last = end_of(block) - 1;
-        for edge in starts[last].index()..starts[last + 1].index() {
-            let target = successors[edge].index();
+        let edges = starts[last].index()..starts[last + 1].index();
+        for (edge, successor) in edges.clone().zip(&successors[edges]) {
+            let target = successor.index();
             if target < length {
                 pairs.push((block_of(target), block, is_handler(edge)));
             } else if target == length {
-                exits[block].0 |= live[length];
+                exit.0 |= live[length];
                 if is_handler(edge) {
-                    exits[block].1 |= live[length];
+                    exit.1 |= live[length];
                 }
             }
         }

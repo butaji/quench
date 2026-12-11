@@ -81,7 +81,7 @@ impl<'a> ChunkWindow<'a> {
         program: &mut Program<'_>,
         private_name_ids: &mut FxHashMap<(u32, u32), u32>,
         private_name_labels: &mut FxHashMap<(u32, u32), String>,
-        prototype_unobservable: &mut Starts,
+        prototype_unobservable: &mut StartSet,
     ) {
         let delta = self.start;
         oxc_ast_visit::VisitMut::visit_program(&mut ShiftSpans(delta), program);
@@ -114,7 +114,7 @@ impl<'a> ChunkWindow<'a> {
         program: &mut Program<'_>,
         mut private_name_ids: FxHashMap<(u32, u32), u32>,
         private_name_labels: &mut FxHashMap<(u32, u32), String>,
-        prototype_unobservable: &mut Starts,
+        prototype_unobservable: &mut StartSet,
     ) -> Compiler<'a> {
         self.place(
             program,

@@ -58,11 +58,11 @@ impl FunctionCompiler<'_, '_> {
     pub(super) fn direct_eval_spread_call(&mut self, value: &CallExpression<'_>) -> Register {
         let (callee, this) = self.callee(&value.callee);
         let expanded_arguments = self.spread_arguments(&value.arguments);
-        let base = self.next_reg;
+        let base = self.regs.next_reg;
         let argument_array = self.reg();
         self.emit(Op::Move, argument_array, expanded_arguments, 0, 0);
         let result = self.reg();
-        let parameter_eval = self.parameter_context;
+        let parameter_eval = self.parameters.context;
         let pc = self.emit(
             Op::CallArray,
             result,
@@ -111,7 +111,7 @@ impl FunctionCompiler<'_, '_> {
             }
             _ => (Op::CallArray, self.spread_arguments(values)),
         };
-        let base = self.next_reg;
+        let base = self.regs.next_reg;
         let argument_array = self.reg();
         self.emit(Op::Move, argument_array, arguments, 0, 0);
         let result = self.reg();

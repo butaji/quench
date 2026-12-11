@@ -29,7 +29,7 @@ impl Vm {
                     ExternalKind::Tag => self.wasm_tag(instance, export.index)?,
                 };
                 let exports = self.heap.root_value(exports_root).expect("rooted exports");
-                let key = self.heap.alloc_string(JsString::from_str(&export.name));
+                let key = self.heap.alloc_string(JsString::from_text(&export.name));
                 let key = self.to_property_key(p, key)?;
                 let record = DescriptorFields::<Value>::data(value);
                 self.define_own_property_record(p, exports, key, record)?;

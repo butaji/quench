@@ -1,7 +1,7 @@
 //! embedding API: property inspection.
 
-use crate::api::DescriptorFields;
 use super::*;
+use crate::api::DescriptorFields;
 
 impl Vm {
     pub(crate) fn embedding_prototype(&mut self, root: RootId) -> Result<Value, JsError> {
@@ -89,7 +89,7 @@ impl Vm {
             if descriptor.is_undefined() {
                 Ok(None)
             } else {
-                Ok(Some(self.to_property_descriptor(program, descriptor)?))
+                Ok(Some(self.property_descriptor_fields(program, descriptor)?))
             }
         } else {
             Ok(self

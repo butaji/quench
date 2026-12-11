@@ -103,56 +103,58 @@ fn compact_binary_stores(
     let mut changed = false;
     let mut pc = 0;
     while pc < function.code.len() {
-        let first = function.code[pc];
-        if first.op() == NOP {
+        if function.code[pc].op() == NOP {
             pc += 1;
             continue;
         }
-        // The window is the next instructions that are not `Nop`s, each fused one left in place
-        // as a `Nop` by an earlier rewrite falling through.
-        let second = next_live(&function.code, pc);
-        let third = second.and_then(|second| next_live(&function.code, second));
-        let triple_window = match (second, third) {
-            (Some(second), Some(third)) if !(pc + 1..=third).any(|at| protected.contains(at)) => {
-                Some((second, third))
+        match fuse_at(function, pc, live, rules, triple_rules, &protected) {
+            Some(next) => {
+                changed = true;
+                pc = next;
             }
-            _ => None,
-        };
-        let triple = triple_window.and_then(|(second_pc, third_pc)| {
-            triple_rewrite(
-                &function.code,
-                live,
-                triple_rules,
-                first,
-                second_pc,
-                third_pc,
-            )
-            .map(|replacement| (replacement, second_pc, third_pc))
-        });
-        if let Some((replacement, second_pc, third_pc)) = triple {
-            function.code[pc] = replacement;
-            function.code[second_pc] = Instr::new(NOP, 0, 0, 0, 0);
-            function.code[third_pc] = Instr::new(NOP, 0, 0, 0, 0);
-            changed = true;
-            pc = third_pc + 1;
-            continue;
-        }
-        let pair = second
-            .filter(|&second_pc| !(pc + 1..=second_pc).any(|at| protected.contains(at)))
-            .and_then(|second_pc| {
-                pair_rewrite(&function.code, live, rules, first, second_pc)
-                    .map(|replacement| (replacement, second_pc))
-            });
-        if let Some((replacement, second_pc)) = pair {
-            function.code[pc] = replacement;
-            function.code[second_pc] = Instr::new(NOP, 0, 0, 0, 0);
-            changed = true;
-            pc = second_pc + 1;
-        } else {
-            pc += 1;
+            None => pc += 1,
         }
     }
     changed
+}
+
+/// Fuses the instruction at `pc` with the live instructions after it, by the first triple rule that
+/// matches or else the first pair rule, leaving `Nop`s behind. Returns the PC past the fused window.
+fn fuse_at(
+    function: &mut Function,
+    pc: usize,
+    live: &[RegisterSet],
+    rules: &[CompactRule],
+    triple_rules: &[TripleCompactRule],
+    protected: &crate::bitset::BitSet,
+) -> Option<usize> {
+    // The window is the next instructions that are not `Nop`s, each fused one left in place
+    // as a `Nop` by an earlier rewrite falling through.
+    let first = function.code[pc];
+    let second = next_live(&function.code, pc);
+    let third = second.and_then(|second| next_live(&function.code, second));
+    if let (Some(second_pc), Some(third_pc)) = (second, third)
+        && !(pc + 1..=third_pc).any(|at| protected.contains(at))
+        && let Some(replacement) = triple_rewrite(
+            &function.code,
+            live,
+            triple_rules,
+            first,
+            second_pc,
+            third_pc,
+        )
+    {
+        function.code[pc] = replacement;
+        function.code[second_pc] = Instr::new(NOP, 0, 0, 0, 0);
+        function.code[third_pc] = Instr::new(NOP, 0, 0, 0, 0);
+        return Some(third_pc + 1);
+    }
+    let second_pc =
+        second.filter(|&second_pc| !(pc + 1..=second_pc).any(|at| protected.contains(at)))?;
+    let replacement = pair_rewrite(&function.code, live, rules, first, second_pc)?;
+    function.code[pc] = replacement;
+    function.code[second_pc] = Instr::new(NOP, 0, 0, 0, 0);
+    Some(second_pc + 1)
 }
 
 /// The replacement of the three instructions `first` and the live instructions at `second_pc`

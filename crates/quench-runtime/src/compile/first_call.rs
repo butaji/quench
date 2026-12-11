@@ -104,9 +104,6 @@ pub(super) fn stub_is_method(header: &crate::bytecode::FunctionHeader) -> bool {
 /// The rest parameter that holds a stub's arguments.
 pub(in crate::compile) const STUB_ARGUMENTS: &str = "\0quench:first-call-args";
 
-/// Functions by their starts in the program's text: sparse offsets, so a set hashes them.
-type Starts = FxHashSet<u32>;
-
 impl ParsedProgramShape<'_> {
     /// The starts of the function declarations of `program`, of this shape, that may compile
     /// as first-call stubs: an eval's whose functions compile again from their text alone
@@ -119,7 +116,7 @@ impl ParsedProgramShape<'_> {
         replayable: bool,
         program: &Program<'_>,
         inherited_strict: bool,
-    ) -> Starts {
+    ) -> StartSet {
         let (strict, lexical) = top_level_mode(program, inherited_strict);
         let script = matches!(self, Self::FirstCallScript)
             && self
@@ -130,7 +127,7 @@ impl ParsedProgramShape<'_> {
                 )
                 .functions;
         if !replayable || !(matches!(self, Self::Eval(..)) || script) || strict || lexical {
-            return FxHashSet::default();
+            return StartSet::default();
         }
         TopLevelFunctions::of(program)
     }
@@ -145,7 +142,7 @@ impl ParsedProgramShape<'_> {
         replayable: bool,
         program: &Program<'_>,
         inherited_strict: bool,
-    ) -> Starts {
+    ) -> StartSet {
         let (strict, lexical) = top_level_mode(program, inherited_strict);
         let shaped = match self {
             Self::Any | Self::FirstCallScript => !program.source_type.is_module(),
@@ -153,7 +150,7 @@ impl ParsedProgramShape<'_> {
             _ => false,
         };
         if !replayable || strict || !shaped {
-            return FxHashSet::default();
+            return StartSet::default();
         }
         program
             .body
@@ -187,13 +184,13 @@ fn top_level_mode(program: &Program<'_>, inherited_strict: bool) -> (bool, bool)
 /// The anonymous function expressions of a top-level statement's expressions, outside every
 /// function and class: their free names are the root's, all global. Anonymous, a chunk tells
 /// one from a declaration by its text (`specialize_first_call_chunk`).
-struct TopLevelFunctions(Starts);
+struct TopLevelFunctions(StartSet);
 
 impl TopLevelFunctions {
     /// The starts of `program`'s named function declarations and of the anonymous function
     /// expressions of its expression statements and variable initializers.
-    fn of(program: &Program<'_>) -> Starts {
-        let mut roots = Self(FxHashSet::default());
+    fn of(program: &Program<'_>) -> StartSet {
+        let mut roots = Self(StartSet::default());
         for statement in &program.body {
             match statement {
                 Statement::FunctionDeclaration(function) if function.id.is_some() => {
@@ -232,7 +229,7 @@ impl<'a> oxc_ast_visit::Visit<'a> for TopLevelFunctions {
 #[derive(Default)]
 pub(super) struct Stubs<'a> {
     /// The starts of the root's function declarations that may compile as stubs.
-    pub(super) roots: Starts,
+    pub(super) roots: StartSet,
     /// The source of the program a chunk compiles from, which the chunk shares.
     pub(super) kept_source: Option<&'a crate::bytecode::ProgramSource>,
     /// Nested functions may compile as stubs: the source is an indirect eval's. Its lazily
@@ -246,7 +243,7 @@ pub(super) struct Stubs<'a> {
     /// The starts of the root's named function declarations that compile as stubs where
     /// their bodies stream, their first call then running the body a run at a time
     /// (`Vm::call_streamed_runs`).
-    pub(super) streamed_roots: Starts,
+    pub(super) streamed_roots: StartSet,
     /// The free names of the lazily parsed functions (`BodyFacts::check`).
     pub(super) free_names: FreeNames,
     /// The nested stubs by id, in order, with the scopes their chunks compile against.
@@ -325,23 +322,21 @@ impl Compiler<'_> {
         function: &oxc_ast::ast::Function<'_>,
         context: &replay::PlainFunctionContext,
     ) -> bool {
-        self.first_call
-            .streamed_roots
-            .contains(&function.span.start)
+        self.first_call.streamed_roots.contains(function.span.start)
             && self.replays.replay_target.is_none()
             && self.lazy.stream_run.is_none()
-            && (self.lazy.streamed.contains(&function.span.start)
-                || self.lazy.stream_candidates.contains(&function.span.start)
+            && (self.lazy.streamed.contains(function.span.start)
+                || self.lazy.stream_candidates.contains(function.span.start)
                     && self.body_streams(function, context))
     }
 
     /// Whether `function`, whose body was parsed lazily, compiles as a first-call stub.
     fn stubs_first_call(&self, function: &oxc_ast::ast::Function<'_>) -> bool {
-        self.first_call.roots.contains(&function.span.start)
+        self.first_call.roots.contains(function.span.start)
             && self.replays.replay_target.is_none()
             && !function.r#async
             && !function.generator
-            && !self.names.invoked_functions.contains(&function.span.start)
+            && !self.names.invoked_functions.contains(function.span.start)
     }
 
     /// `function` compiled as its first-call stub: a function of its name, length,

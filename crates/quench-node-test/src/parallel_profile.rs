@@ -1,7 +1,7 @@
 //! The checked-in Node `test/parallel` manifest is the profile selection authority.
 
 use crate::case_process::{
-    cleanup_adopted_children, observe_parallel_case, RunResult, NODE_PARALLEL_DIR,
+    CaseObservation, NODE_PARALLEL_DIR, RunResult, cleanup_adopted_children, observe_parallel_case,
 };
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
@@ -25,39 +25,9 @@ pub fn run(profile: Option<&str>, filter: Option<&str>, timeout_secs: u64) -> Ex
     for fixture in &fixtures {
         let observation =
             observe_parallel_case(&executable, fixture, Duration::from_secs(timeout_secs));
-        let (result, reason) = match observation {
-            Ok(observation) => {
-                let reason = match observation.worker.as_ref() {
-                    Some(crate::NodeOutcome::Fail { reason }) => Some(reason.clone()),
-                    Some(crate::NodeOutcome::GuestExit { code }) => Some(format!(
-                        "guest exit status {code} requires harness classification"
-                    )),
-                    _ => observation.signal.map(|signal| {
-                        let stderr = String::from_utf8_lossy(&observation.stderr);
-                        format!(
-                            "worker terminated by signal {}; stderr: {}",
-                            signal,
-                            stderr.trim()
-                        )
-                    }),
-                };
-                let result = observation.outcome();
-                if result != RunResult::Pass {
-                    print_failure_output(&observation.stdout, &observation.stderr);
-                }
-                (result, reason)
-            }
-            Err(error) => (RunResult::Unclassified, Some(error)),
-        };
+        let (result, reason) = classify(observation);
         counts[result as usize] += 1;
-        match reason {
-            Some(reason) => println!(
-                "{}  {}: {reason}",
-                result.label().to_uppercase(),
-                fixture.display()
-            ),
-            None => println!("{}  {}", result.label().to_uppercase(), fixture.display()),
-        }
+        print_fixture_line(result, reason, fixture);
     }
     cleanup_adopted_children();
     println!(
@@ -74,6 +44,46 @@ pub fn run(profile: Option<&str>, filter: Option<&str>, timeout_secs: u64) -> Ex
         ExitCode::SUCCESS
     } else {
         ExitCode::from(1)
+    }
+}
+
+/// Map one fixture observation to its result and the reason shown beside it.
+fn classify(observation: Result<CaseObservation, String>) -> (RunResult, Option<String>) {
+    match observation {
+        Ok(observation) => {
+            let reason = match observation.worker.as_ref() {
+                Some(crate::NodeOutcome::Fail { reason }) => Some(reason.clone()),
+                Some(crate::NodeOutcome::GuestExit { code }) => Some(format!(
+                    "guest exit status {code} requires harness classification"
+                )),
+                _ => observation.signal.map(|signal| {
+                    let stderr = String::from_utf8_lossy(&observation.stderr);
+                    format!(
+                        "worker terminated by signal {}; stderr: {}",
+                        signal,
+                        stderr.trim()
+                    )
+                }),
+            };
+            let result = observation.outcome();
+            if result != RunResult::Pass {
+                print_failure_output(&observation.stdout, &observation.stderr);
+            }
+            (result, reason)
+        }
+        Err(error) => (RunResult::Unclassified, Some(error)),
+    }
+}
+
+/// Print the one-line verdict for a fixture, with its reason when it has one.
+fn print_fixture_line(result: RunResult, reason: Option<String>, fixture: &std::path::Path) {
+    match reason {
+        Some(reason) => println!(
+            "{}  {}: {reason}",
+            result.label().to_uppercase(),
+            fixture.display()
+        ),
+        None => println!("{}  {}", result.label().to_uppercase(), fixture.display()),
     }
 }
 
@@ -169,7 +179,7 @@ fn validate(entries: &[Entry], parallel_root: &std::path::Path) -> Result<(), St
 
 #[cfg(test)]
 mod tests {
-    use super::{validate, Entry};
+    use super::{Entry, validate};
     use std::fs;
 
     fn entry(name: &str) -> Entry {

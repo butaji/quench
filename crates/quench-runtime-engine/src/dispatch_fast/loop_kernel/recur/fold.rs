@@ -253,7 +253,7 @@ impl Fold {
                 int_math::int_subtract(entry, int_math::int_multiply(x, count as i32))
             }
             (NumberArithmetic::Subtract, false) => {
-                if count % ALTERNATION_PERIOD == 0 {
+                if count.is_multiple_of(ALTERNATION_PERIOD) {
                     entry
                 } else {
                     int_math::int_subtract(x, entry)

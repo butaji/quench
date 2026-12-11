@@ -17,6 +17,8 @@ pub(crate) const REFERENCE_ERROR: usize = 3;
 pub(crate) const TYPE_ERROR: usize = 1;
 /// The words of an error's record: its class word (`ERROR_NAMES`), its message's bytes and their length.
 pub(crate) const ERROR_WORDS: usize = 3;
+/// The word of an error's record that holds its message's length.
+const MESSAGE_LENGTH_WORD: usize = 2;
 
 /// A function's span: its code's address, its code's bytes (with `FRAMED` where it keeps a frame record, clear for a
 /// leaf that runs on its caller's), and the end of its sites, which follow the previous span's
@@ -59,7 +61,10 @@ impl Table {
     /// A non-zero `address` must be a site table the build wrote, live for the run.
     pub(crate) unsafe fn at(address: usize) -> Self {
         if address == 0 {
-            return Self { spans: &[], sites: &[] };
+            return Self {
+                spans: &[],
+                sites: &[],
+            };
         }
         // SAFETY: the caller's contract: the counts, then the spans and the sites.
         unsafe {
@@ -67,7 +72,10 @@ impl Table {
             let first = (address + HEADER_BYTES) as *const Span;
             let spans = core::slice::from_raw_parts(first, spans as usize);
             let first_site = first.add(spans.len()) as *const Site;
-            Self { spans, sites: core::slice::from_raw_parts(first_site, sites as usize) }
+            Self {
+                spans,
+                sites: core::slice::from_raw_parts(first_site, sites as usize),
+            }
         }
     }
 
@@ -88,7 +96,11 @@ impl Table {
             .and_then(|before| self.spans.get(before))
             .map_or(0, |before| before.end as usize);
         let offset = (pc - span.function) as u32;
-        let site = self.sites.get(start..span.end as usize)?.iter().find(|site| site.ret == offset);
+        let site = self
+            .sites
+            .get(start..span.end as usize)?
+            .iter()
+            .find(|site| site.ret == offset);
         Some((site, span))
     }
 
@@ -108,10 +120,14 @@ impl Table {
     ///
     /// # Safety
     /// `pc` and `fp` must be a live call's return address and frame pointer in the image's code.
-    pub(crate) unsafe fn from_call(&self, mut pc: usize, mut fp: usize) -> Option<Resume> {
+    pub(crate) unsafe fn resume_call(&self, mut pc: usize, mut fp: usize) -> Option<Resume> {
         while self.holds(pc) {
             if let Some((Some(site), span)) = self.site(pc) {
-                return Some(Resume { pc: span.function + site.handler as usize, sp: fp - site.frame as usize, fp });
+                return Some(Resume {
+                    pc: span.function + site.handler as usize,
+                    sp: fp - site.frame as usize,
+                    fp,
+                });
             }
             // SAFETY: a frame that calls keeps its frame record at its frame pointer: the caller's frame pointer,
             // then the return address into the caller.
@@ -130,7 +146,7 @@ impl Table {
     ///
     /// # Safety
     /// `pc`, `leaf_return` and `fp` must be a faulting instruction's in the image's code.
-    pub(crate) unsafe fn from_fault(
+    pub(crate) unsafe fn resume_fault(
         &self,
         pc: usize,
         leaf_return: usize,
@@ -139,13 +155,15 @@ impl Table {
         if !self.holds(pc) {
             return None;
         }
-        let framed = self.span(pc).is_none_or(|(_, span)| span.code & FRAMED != 0);
+        let framed = self
+            .span(pc)
+            .is_none_or(|(_, span)| span.code & FRAMED != 0);
         // SAFETY: the caller's contract; the frame record is live where the function keeps one.
         unsafe {
             if !framed {
-                self.from_call(leaf_return, fp)
+                self.resume_call(leaf_return, fp)
             } else {
-                self.from_call(*(fp as *const usize).add(1), *(fp as *const usize))
+                self.resume_call(*(fp as *const usize).add(1), *(fp as *const usize))
             }
         }
     }
@@ -191,7 +209,7 @@ pub(crate) unsafe extern "C" fn quench_throw(_error: usize) -> ! {
 /// run ends with the uncaught error (`super::uncaught`).
 extern "C" fn throw_from(error: usize, pc: usize, fp: usize) -> ! {
     // SAFETY: the throw edge passes its own call's return address and frame pointer.
-    match unsafe { table().from_call(pc, fp) } {
+    match unsafe { table().resume_call(pc, fp) } {
         // SAFETY: the handler's frame is live: every frame above it is abandoned.
         Some(resume) => unsafe { resume_at(&resume, error) },
         None => super::uncaught(error),
@@ -284,7 +302,7 @@ pub(crate) unsafe fn resume_fault(context: *mut u8, error: usize) -> bool {
             Some(link) => *word(link),
             None => *(sp as *const usize),
         };
-        let Some(resume) = table().from_fault(pc, leaf_return, fp) else {
+        let Some(resume) = table().resume_fault(pc, leaf_return, fp) else {
             return false;
         };
         *word(context::PC) = resume.pc;
@@ -313,7 +331,7 @@ pub(crate) unsafe fn describe(error: usize) -> (&'static [u8], &'static [u8]) {
     unsafe {
         let words = error as *const usize;
         let name = ERROR_NAMES.get(*words).copied().unwrap_or(ERROR_NAMES[0]);
-        let (bytes, length) = (*words.add(1) as *const u8, *words.add(2));
+        let (bytes, length) = (*words.add(1) as *const u8, *words.add(MESSAGE_LENGTH_WORD));
         let message = if bytes.is_null() {
             &[][..]
         } else {

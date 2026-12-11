@@ -3,8 +3,7 @@
 use super::*;
 use crate::core_tests::vm::tests::function_named;
 
-/// The index of the function named `name` in `program`.
-
+// The index of the function named `name` in `program`.
 /// The program source of `shared_osr_bounded_entries_prove_products_and_widen_beyond_their_bound`.
 const SHARED_OSR_BOUNDED_ENTRIES_PROVE_PRODUCTS_AND_WIDEN_BEYOND_THEIR_BOUND_SOURCE: &str = r#"
 (function () {

@@ -1,4 +1,4 @@
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) fn structured_clone(
@@ -27,22 +27,31 @@ pub(crate) fn structured_clone(
         None => Vec::new(),
     };
     if transfers.is_empty() {
-        // A KeyObject or CryptoKey travels by the crypto module's own operation, which an image
-        // links with the module that makes keys.
-        #[cfg(quench_openssl_provider)]
-        if let Some(cloned) = crypto_key_clone(context, value)? {
-            return Ok(cloned);
-        }
-        if let Some(clone) = clone_dom_exception(context, global, value)? {
-            return Ok(clone);
-        }
-        if let Some(clone) = super::blob_shared_vm::clone(context, value)? {
+        if let Some(clone) = special_clone(context, global, value)? {
             return Ok(clone);
         }
     }
     context
         .structured_clone_with_transfers_rooted(value, &transfers)
         .map_err(|error| as_dom_exception(context, error))
+}
+
+/// Clones the values that travel by their own module's operation rather than structured clone.
+fn special_clone(
+    context: &mut NativeContext<'_>,
+    global: RootId,
+    value: RootId,
+) -> Result<Option<RootId>, RootedError> {
+    // A KeyObject or CryptoKey travels by the crypto module's own operation, which an image
+    // links with the module that makes keys.
+    #[cfg(quench_openssl_provider)]
+    if let Some(cloned) = crypto_key_clone(context, value)? {
+        return Ok(Some(cloned));
+    }
+    if let Some(clone) = clone_dom_exception(context, global, value)? {
+        return Ok(Some(clone));
+    }
+    super::blob_shared_vm::clone(context, value)
 }
 
 fn reject_file_backed_blob(

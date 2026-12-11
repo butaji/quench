@@ -2,9 +2,7 @@
 
 use super::*;
 
-#[test]
-fn process_kill_matches_node_coercion_errors_and_mutable_native_hook() {
-    let source = r#"const result=[];const original=process._kill;
+const PROCESS_KILL_MATCHES_NODE_COERCION_ERRORS_AND_MUTABLE_NATIVE_HOOK_SOURCE: &str = r#"const result=[];const original=process._kill;
 function attempt(pid,signal){const trace=[];process._kill=function(actual,number){trace.push(['native',actual===pid,number,this===process]);return 0};
  try{result.push(['success',typeof pid,typeof signal,process.kill(pid,signal),trace]);}
  catch(error){result.push(['error',error.name,error.code,error.message,trace]);}}
@@ -22,14 +20,18 @@ const marker={};process._kill=()=>{throw marker};try{process.kill(7,0)}catch(err
 process._kill=()=>-3;try{process.kill(7,0)}catch(error){result.push(['errno',error.name,error.code,error.message,error.errno,error.syscall])}
 process._kill=original;console.log(JSON.stringify(result));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(10)).unwrap()
-    });
+
+#[test]
+fn process_kill_matches_node_coercion_errors_and_mutable_native_hook() {
+    let observations = compare_node_command(
+        |command| {
+            command.args([
+                "-e",
+                PROCESS_KILL_MATCHES_NODE_COERCION_ERRORS_AND_MUTABLE_NATIVE_HOOK_SOURCE,
+            ]);
+        },
+        Duration::from_secs(10),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -58,14 +60,12 @@ const marker={};process.on('uncaughtException',error=>result.push(['uncaught',er
 process.once('SIGWINCH',()=>{throw marker});process.kill(process.pid,'SIGWINCH');
 setImmediate(()=>{result.push(['immediate']);console.log(JSON.stringify(result))});
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(10)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command.args(["-e", source]);
+        },
+        Duration::from_secs(10),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -87,26 +87,55 @@ fn exit_from_timer_abandons_remaining_callbacks_without_uncaught_exception() {
     let source = r#"process.on('uncaughtException',()=>console.log('unexpected uncaught'));
 process.on('exit',code=>console.log('exit',code));
 setTimeout(()=>process.exit(0),0);setTimeout(()=>console.log('unexpected timer'),5);"#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
+    compare_node_command(
+        |command| {
+            command.args(["-e", source]);
+        },
+        Duration::from_secs(5),
+    );
+}
+
+fn ignore_signal_and_disable_cores(signal: libc::c_int) -> impl FnMut() -> std::io::Result<()> {
+    move || {
+        // SAFETY: `signal` and `setrlimit` only change this child before exec.
+        if unsafe { libc::signal(signal, libc::SIG_IGN) } == libc::SIG_ERR {
+            return Err(std::io::Error::last_os_error());
         }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(observation.exit_code, Some(0));
-        assert!(observation.stderr.is_empty());
+        let limit = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        if unsafe { libc::setrlimit(libc::RLIMIT_CORE, &limit) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(())
     }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+}
+
+fn observe_signal_exit(
+    executable: &std::path::Path,
+    name: &str,
+    signal: libc::c_int,
+) -> quench_node_test::case_process::CaseObservation {
+    use std::os::unix::process::CommandExt;
+    let mut command = Command::new(executable);
+    command.args([
+        "-e",
+        "process.kill(process.pid,process.argv[1]);console.log('survived')",
+        name,
+    ]);
+    if executable != std::path::Path::new("node") {
+        command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
+    }
+    unsafe {
+        command.pre_exec(ignore_signal_and_disable_cores(signal));
+    }
+    quench_node_test::case_process::observe_command(command, Duration::from_secs(10)).unwrap()
 }
 
 #[cfg(target_os = "linux")]
 #[test]
 fn cli_signal_defaults_reset_inherited_ignores_before_vm_workers_start() {
-    use std::os::unix::process::CommandExt;
     let runner = std::path::PathBuf::from(env!("CARGO_BIN_EXE_run-parallel"));
     let cli = runner.with_file_name("quench");
     for (name, signal) in [
@@ -119,33 +148,7 @@ fn cli_signal_defaults_reset_inherited_ignores_before_vm_workers_start() {
             runner.clone(),
             cli.clone(),
         ] {
-            let mut command = Command::new(&executable);
-            command.args([
-                "-e",
-                "process.kill(process.pid,process.argv[1]);console.log('survived')",
-                name,
-            ]);
-            if executable != std::path::Path::new("node") {
-                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-            }
-            unsafe {
-                command.pre_exec(move || {
-                    if libc::signal(signal, libc::SIG_IGN) == libc::SIG_ERR {
-                        return Err(std::io::Error::last_os_error());
-                    }
-                    let limit = libc::rlimit {
-                        rlim_cur: 0,
-                        rlim_max: 0,
-                    };
-                    if libc::setrlimit(libc::RLIMIT_CORE, &limit) != 0 {
-                        return Err(std::io::Error::last_os_error());
-                    }
-                    Ok(())
-                });
-            }
-            let observation =
-                quench_node_test::case_process::observe_command(command, Duration::from_secs(10))
-                    .unwrap();
+            let observation = observe_signal_exit(&executable, name, signal);
             assert!(!observation.timed_out, "{executable:?} {name}");
             assert_eq!(
                 observation.signal,

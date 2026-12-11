@@ -63,10 +63,6 @@ impl Vm {
 
     /// `String.fromCharCode` of Numbers, whose ToNumber runs no guest code; `None` when any
     /// argument is another value.
-    #[expect(
-        clippy::wrong_self_convention,
-        reason = "named for `String.fromCharCode`; allocates its result on the VM heap"
-    )]
     pub fn from_char_code_numbers(&mut self, args: &[Value]) -> Option<Value> {
         // One code unit, as `fromCharCode(byte)` in a decode loop: its string with no list.
         if let [value] = args {

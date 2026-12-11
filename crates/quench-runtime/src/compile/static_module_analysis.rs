@@ -4,7 +4,7 @@ mod exports;
 
 impl Engine {
     pub(crate) fn eval_single_regexp_literal(source: &str) -> Option<EvalRegExpLiteral> {
-        source_routes::routes().map_or(None, |routes| (routes.eval_single_regexp_literal)(source))
+        source_routes::routes().and_then(|routes| (routes.eval_single_regexp_literal)(source))
     }
 
     pub(crate) fn eval_single_regexp_literal_source(source: &str) -> Option<EvalRegExpLiteral> {
@@ -45,9 +45,8 @@ impl Engine {
     }
 
     pub(crate) fn class_eval_references_arguments(source: &str) -> bool {
-        source_routes::routes().map_or(false, |routes| {
-            (routes.class_eval_references_arguments)(source)
-        })
+        source_routes::routes()
+            .is_some_and(|routes| (routes.class_eval_references_arguments)(source))
     }
 
     pub(crate) fn class_eval_references_arguments_source(source: &str) -> bool {
@@ -146,7 +145,12 @@ impl Engine {
         let (mut parsed, type_only_imports) =
             match checked_module_parse(&allocator, &normalized, typescript) {
                 Ok(checked) => checked,
-                Err(analysis) => return analysis,
+                Err(early_error) => {
+                    return StaticModuleAnalysis {
+                        early_error,
+                        plan: None,
+                    };
+                }
             };
         Self::admit_typescript(&allocator, &mut parsed.program);
         typescript::elide_type_only_imports(
@@ -154,12 +158,17 @@ impl Engine {
             &type_only_imports,
             &mut crate::bytecode::DeclaredTypes::default(),
         );
+        Self::module_analysis(&parsed.program.body, module_name)
+    }
+
+    /// The analysis of an admitted module body: its link plan, its requests and its top-level await.
+    fn module_analysis(body: &[Statement<'_>], module_name: &str) -> StaticModuleAnalysis {
         StaticModuleAnalysis {
             early_error: None,
             plan: Some(StaticModulePlan {
-                link_plan: Self::module_link_plan(&parsed.program.body, module_name),
-                requests: module_requests(&parsed.program.body),
-                has_top_level_await: has_top_level_await(&parsed.program.body),
+                link_plan: Self::module_link_plan(body, module_name),
+                requests: module_requests(body),
+                has_top_level_await: has_top_level_await(body),
             }),
         }
     }
@@ -182,7 +191,7 @@ impl Engine {
     /// are declarations, not module syntax): a `.ts` file's goal when no package scope
     /// declares one. None when it does not parse.
     pub fn typescript_has_module_syntax(source: &str) -> Option<bool> {
-        source_routes::routes().map_or(None, |routes| (routes.typescript_has_module_syntax)(source))
+        source_routes::routes().and_then(|routes| (routes.typescript_has_module_syntax)(source))
     }
 
     pub(crate) fn typescript_has_module_syntax_source(source: &str) -> Option<bool> {
@@ -220,7 +229,7 @@ impl Engine {
     /// The functions of TypeScript `source` a checker can give parameter types for, as UTF-8
     /// offsets into `source`; `None` when it does not parse.
     pub fn typescript_parameter_sites(source: &str) -> Option<Vec<typescript::ParameterSite>> {
-        source_routes::routes().map_or(None, |routes| (routes.typescript_parameter_sites)(source))
+        source_routes::routes().and_then(|routes| (routes.typescript_parameter_sites)(source))
     }
 
     pub(crate) fn typescript_parameter_sites_source(
@@ -391,14 +400,14 @@ fn push_specifier_exports(specifiers: &[ExportSpecifier<'_>], exports: &mut Vec<
     }
 }
 
-/// The module's parse, checked as its analysis needs: an `Err` analysis when the tree exhausts
-/// the stack or the parse or semantic check reports an error, else the parse with the spans of
-/// its type-only imports.
+/// The module's parse, checked as its analysis needs: an `Err` with the early error (none when
+/// the tree exhausts the stack) when the parse or semantic check reports an error, else the parse
+/// with the spans of its type-only imports.
 fn checked_module_parse<'a>(
     allocator: &'a Allocator,
     normalized: &'a str,
     typescript: bool,
-) -> Result<(oxc_parser::ParserReturn<'a>, Vec<Span>), StaticModuleAnalysis> {
+) -> Result<(oxc_parser::ParserReturn<'a>, Vec<Span>), Option<String>> {
     let parsed = Parser::new(
         allocator,
         normalized,
@@ -406,25 +415,16 @@ fn checked_module_parse<'a>(
     )
     .parse();
     if stack::validate_parsed(&parsed).is_err() {
-        return Err(StaticModuleAnalysis {
-            early_error: None,
-            plan: None,
-        });
+        return Err(None);
     }
     if let Some(error) = parsed.diagnostics.first() {
-        return Err(StaticModuleAnalysis {
-            early_error: Some(syntax_message::parse_failure(normalized, error)),
-            plan: None,
-        });
+        return Err(Some(syntax_message::parse_failure(normalized, error)));
     }
     let semantic = oxc_semantic::SemanticBuilder::new()
         .with_check_syntax_error(true)
         .build(&parsed.program);
     if let Some(error) = semantic.diagnostics.first() {
-        return Err(StaticModuleAnalysis {
-            early_error: Some(error.message.to_string()),
-            plan: None,
-        });
+        return Err(Some(error.message.to_string()));
     }
     let type_only_imports =
         typescript::type_only_imports(&parsed.program, semantic.semantic.scoping(), &|_| false);

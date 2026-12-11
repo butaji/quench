@@ -122,13 +122,28 @@ pub(crate) fn facade(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     // writer's index. Called directly: compiling a helper would fault the compiler back in
     // after the entry's compilation released it.
     let write = context.host_function(crate::host::shared_vm::operation!("consoleWrite"))?;
+    bind_writers(context, console, write)?;
+    let initializer = context.host_function(crate::host::shared_vm::operation!("consoleLoad"))?;
+    context.define_lazy_holder_keys_rooted(console, &CONSOLE_KEYS[WRITERS.len()..], initializer)?;
     let global = context.global_root()?;
-    let function_key = context.string_rooted("Function");
-    let function = context.get_property_rooted(global, function_key)?;
-    let prototype_key = context.string_rooted("prototype");
-    let function_prototype = context.get_property_rooted(function, prototype_key)?;
-    let bind_key = context.string_rooted("bind");
-    let bind = context.get_property_rooted(function_prototype, bind_key)?;
+    let symbol = lookup_property(context, global, "Symbol")?;
+    let tag = lookup_property(context, symbol, "toStringTag")?;
+    let tag_value = context.string_rooted("console");
+    context.define_data_property_rooted(console, tag, tag_value, false, false, true)?;
+    cache(context, CONSOLE, console)?;
+    Ok(console)
+}
+
+/// Defines each writer on the console, bound to the console and to its own index.
+fn bind_writers(
+    context: &mut NativeContext<'_>,
+    console: RootId,
+    write: RootId,
+) -> Result<(), RootedError> {
+    let global = context.global_root()?;
+    let function = lookup_property(context, global, "Function")?;
+    let function_prototype = lookup_property(context, function, "prototype")?;
+    let bind = lookup_property(context, function_prototype, "bind")?;
     let name = context.string_rooted("name");
     let length = context.string_rooted("length");
     let variadic = context.number(0.0);
@@ -140,16 +155,16 @@ pub(crate) fn facade(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         context.define_data_property_rooted(method, name, key, false, false, true)?;
         context.define_data_property_rooted(method, length, variadic, false, false, true)?;
     }
-    let initializer = context.host_function(crate::host::shared_vm::operation!("consoleLoad"))?;
-    context.define_lazy_holder_keys_rooted(console, &CONSOLE_KEYS[WRITERS.len()..], initializer)?;
-    let symbol_key = context.string_rooted("Symbol");
-    let symbol = context.get_property_rooted(global, symbol_key)?;
-    let tag_key = context.string_rooted("toStringTag");
-    let tag = context.get_property_rooted(symbol, tag_key)?;
-    let tag_value = context.string_rooted("console");
-    context.define_data_property_rooted(console, tag, tag_value, false, false, true)?;
-    cache(context, CONSOLE, console)?;
-    Ok(console)
+    Ok(())
+}
+
+fn lookup_property(
+    context: &mut NativeContext<'_>,
+    object: RootId,
+    name: &str,
+) -> Result<RootId, RootedError> {
+    let key = context.string_rooted(name);
+    context.get_property_rooted(object, key)
 }
 
 /// The lazy members' initializer: the global console's members after its writers.

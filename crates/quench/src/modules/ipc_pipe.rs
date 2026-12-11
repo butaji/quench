@@ -155,13 +155,20 @@ impl<T> Pipe<T> {
     }
     pub(crate) fn progress(&mut self) -> Progress<T> {
         let mut progress = Progress::default();
+        self.drain_writes(&mut progress);
+        if progress.error.is_some() {
+            progress.writes.extend(self.close());
+            return progress;
+        }
+        if self.reading {
+            self.read_available(&mut progress);
+        }
+        progress
+    }
+    fn drain_writes(&mut self, progress: &mut Progress<T>) {
         while let Some(write) = self.writes.front_mut() {
             if write.bytes.is_empty() {
-                let write = self.writes.pop_front().unwrap();
-                progress.writes.push(Completion {
-                    request: write.request,
-                    error: None,
-                });
+                self.complete_front(progress);
                 continue;
             }
             let socket = match &self.phase {
@@ -179,11 +186,7 @@ impl<T> Pipe<T> {
                 Ok(bytes) => {
                     write.offset += bytes;
                     if write.offset == write.bytes.len() {
-                        let write = self.writes.pop_front().unwrap();
-                        progress.writes.push(Completion {
-                            request: write.request,
-                            error: None,
-                        });
+                        self.complete_front(progress);
                     }
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
@@ -194,40 +197,42 @@ impl<T> Pipe<T> {
                 }
             }
         }
-        if progress.error.is_some() {
-            progress.writes.extend(self.close());
-            return progress;
-        }
-        if self.reading {
-            while let Some(socket) = self.socket() {
-                let mut bytes = vec![0; IPC_READ_BYTES];
-                match rights::receive(socket.as_fd(), &mut bytes) {
-                    Ok(read) if read.bytes == 0 => {
-                        progress.eof = true;
-                        self.reading = false;
-                        // The unchanged SDK onread policy decides whether to
-                        // close the write side; native EOF only stops reading.
-                        break;
-                    }
-                    Ok(read) => {
-                        bytes.truncate(read.bytes);
-                        progress.reads.push(Chunk {
-                            bytes,
-                            descriptor: read.descriptor,
-                        });
-                        // Return demand to guest readStop/close before another recvmsg.
-                        break;
-                    }
-                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
-                    Err(error) => {
-                        progress.error = Some(error);
-                        progress.writes.extend(self.close());
-                        break;
-                    }
+    }
+    fn complete_front(&mut self, progress: &mut Progress<T>) {
+        let write = self.writes.pop_front().unwrap();
+        progress.writes.push(Completion {
+            request: write.request,
+            error: None,
+        });
+    }
+    fn read_available(&mut self, progress: &mut Progress<T>) {
+        while let Some(socket) = self.socket() {
+            let mut bytes = vec![0; IPC_READ_BYTES];
+            match rights::receive(socket.as_fd(), &mut bytes) {
+                Ok(read) if read.bytes == 0 => {
+                    progress.eof = true;
+                    self.reading = false;
+                    // The unchanged SDK onread policy decides whether to
+                    // close the write side; native EOF only stops reading.
+                    break;
+                }
+                Ok(read) => {
+                    bytes.truncate(read.bytes);
+                    progress.reads.push(Chunk {
+                        bytes,
+                        descriptor: read.descriptor,
+                    });
+                    // Return demand to guest readStop/close before another recvmsg.
+                    break;
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) => {
+                    progress.error = Some(error);
+                    progress.writes.extend(self.close());
+                    break;
                 }
             }
         }
-        progress
     }
 }

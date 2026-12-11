@@ -390,21 +390,21 @@ impl DeclaredTypes {
         let inside = |position: u32| (start..end).contains(&position);
         DeclaredTypes {
             type_names: None,
-            declared: items_within(&self.declared, |entry| entry.start, &inside),
+            declared: items_within(&self.declared, |entry| entry.start, inside),
             enum_constants: Vec::new(),
-            fields: items_within(&self.fields, |field| field.class_start, &inside),
-            signatures: items_within(&self.signatures, |signature| signature.start, &inside),
-            locals: items_within(&self.locals, |local| local.function, &inside),
-            local_members: items_within(&self.local_members, |member| member.function, &inside),
-            members: items_within(&self.members, |member| member.function, &inside),
+            fields: items_within(&self.fields, |field| field.class_start, inside),
+            signatures: items_within(&self.signatures, |signature| signature.start, inside),
+            locals: items_within(&self.locals, |local| local.function, inside),
+            local_members: items_within(&self.local_members, |member| member.function, inside),
+            members: items_within(&self.members, |member| member.function, inside),
             parameter_classes: items_within(
                 &self.parameter_classes,
                 |entry| entry.function,
-                &inside,
+                inside,
             ),
-            parameters: items_within(&self.parameters, |entry| entry.function, &inside),
-            layouts: items_within(&self.layouts, |layout| layout.class_start, &inside),
-            docs: items_within(&self.docs, |doc| doc.function, &inside),
+            parameters: items_within(&self.parameters, |entry| entry.function, inside),
+            layouts: items_within(&self.layouts, |layout| layout.class_start, inside),
+            docs: items_within(&self.docs, |doc| doc.function, inside),
         }
     }
 

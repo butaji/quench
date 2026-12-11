@@ -241,7 +241,7 @@ pub(super) fn raised_exit_in_lane(cx: *mut LaneContext, record: Ip) -> Ip {
     }
     if vm.lane_stack.has_frames() {
         // SAFETY: `record` is one of the running function's records.
-        let call_pc = unsafe { record_pc(cx, record) } as usize;
+        let call_pc = unsafe { record_pc(cx, record) };
         vm.lane.deferred = Some(DeferredLaneCall {
             cx: cx.cast(),
             call_pc,

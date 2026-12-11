@@ -103,21 +103,30 @@ fn wide_environment_clones_store_only_the_slots_they_do_not_share() {
     *heap.environment_slot_mut(first, 7).unwrap() = Value::number(70.0);
     assert_eq!(heap.environment_slot(owner, 3), Some(Value::number(3.0)));
     assert_eq!(heap.environment_slot(owner, 7), Some(Value::number(70.0)));
-    // A copy of a copy shares the first copy's own slots and the original's others.
-    let second = heap
-        .clone_environment_slots(first, &[], crate::bytecode::Resets::listed(&[]))
-        .unwrap();
-    assert_eq!(second.0.len(), 6);
-    let second = environment(&mut heap, second);
-    assert_eq!(heap.environment_slot_owner(second, 3), Some(first));
-    assert_eq!(heap.environment_slot_owner(second, 7), Some(owner));
-    assert_eq!(heap.environment_slot(second, 3), Some(Value::number(30.0)));
+    let second = copy_of_copy_shares_slots(&mut heap, owner, first);
     // The copies keep the original and its values alive.
     heap.collect_with_object_roots([second], |_, _, _, _, _| {}, None, None, true);
     assert_eq!(heap.environment_slot(second, width - 1), Some(kept));
     assert!(matches!(heap.get(kept), Some(Cell::Error(_))));
-    // A narrow environment's copy stays dense.
-    let narrow = environment(&mut heap, vec![Value::TRUE; 2].into());
+    narrow_copy_stays_dense(&mut heap);
+}
+
+/// A copy of `first`, which copied `owner`, shares `first`'s own slots and `owner`'s others.
+fn copy_of_copy_shares_slots(heap: &mut Heap, owner: Value, first: Value) -> Value {
+    let second = heap
+        .clone_environment_slots(first, &[], crate::bytecode::Resets::listed(&[]))
+        .unwrap();
+    assert_eq!(second.0.len(), 6);
+    let second = environment(heap, second);
+    assert_eq!(heap.environment_slot_owner(second, 3), Some(first));
+    assert_eq!(heap.environment_slot_owner(second, 7), Some(owner));
+    assert_eq!(heap.environment_slot(second, 3), Some(Value::number(30.0)));
+    second
+}
+
+/// A narrow environment's copy stays dense.
+fn narrow_copy_stays_dense(heap: &mut Heap) {
+    let narrow = environment(heap, vec![Value::TRUE; 2].into());
     assert_eq!(
         heap.clone_environment_slots(narrow, &[0], crate::bytecode::Resets::listed(&[]))
             .unwrap()

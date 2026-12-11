@@ -39,6 +39,10 @@ use quench_symbols::RUST_SYMBOL_PREFIX;
 
 use quench_symbols::CODE_KINDS;
 
+#[path = "bolt-profile/counts.rs"]
+mod counts;
+use counts::counts_of;
+
 /// The `nm` kind of local code, whose BOLT name carries a disambiguating count.
 const LOCAL_CODE_KIND: &str = "t";
 
@@ -103,44 +107,6 @@ fn code_symbols(binary: &str) -> Result<Vec<Symbol>, String> {
         });
     }
     Ok(symbols)
-}
-
-/// Adds each executed instruction's count from a callgrind profile. A position is absolute
-/// (`0x...`), relative to the previous one (`+n`, `-n`) or the same (`*`); the cost line after
-/// `calls=` is a call's inclusive cost, not its instruction's.
-fn add_counts(profile: &str, counts: &mut HashMap<u64, u64>) -> Result<(), String> {
-    let file = fs::File::open(profile).map_err(|error| format!("{profile}: {error}"))?;
-    let mut address = 0u64;
-    let mut call_cost = false;
-    for line in BufReader::new(file).lines() {
-        let line = line.map_err(|error| format!("{profile}: {error}"))?;
-        if line.starts_with("calls=") {
-            call_cost = true;
-            continue;
-        }
-        let mut fields = line.split_whitespace();
-        let Some(position) = fields.next() else {
-            continue;
-        };
-        address = if let Some(hex) = position.strip_prefix("0x") {
-            u64::from_str_radix(hex, HEX_RADIX).map_err(|error| format!("{profile}: {error}"))?
-        } else if let Some(delta) = position.strip_prefix('+') {
-            address + delta.parse::<u64>().map_err(|error| error.to_string())?
-        } else if let Some(delta) = position.strip_prefix('-') {
-            address - delta.parse::<u64>().map_err(|error| error.to_string())?
-        } else if position == "*" {
-            address
-        } else {
-            continue;
-        };
-        if std::mem::take(&mut call_cost) {
-            continue;
-        }
-        if let Some(count) = fields.next().and_then(|count| count.parse::<u64>().ok()) {
-            *counts.entry(address).or_default() += count;
-        }
-    }
-    Ok(())
 }
 
 /// A callgrind position: absolute (`0x...`), relative to `address` (`+n`, `-n`) or the same
@@ -219,17 +185,20 @@ fn instructions(binary: &str, mut visit: impl FnMut(u64)) -> Result<(), String> 
 /// the function by any of its names, so the first symbol of an address is the one located.
 struct Locator<'a> {
     symbols: &'a [Symbol],
-    by_address: BTreeMap<u64, usize>,
+    /// Each sized symbol's (address, index), sorted by address with one entry per address.
+    by_address: Vec<(u64, usize)>,
 }
 
 impl<'a> Locator<'a> {
     fn new(symbols: &'a [Symbol]) -> Self {
-        let mut by_address = BTreeMap::new();
+        let mut by_address = Vec::new();
         for (index, symbol) in symbols.iter().enumerate() {
             if symbol.size > 0 {
-                by_address.entry(symbol.address).or_insert(index);
+                by_address.push((symbol.address, index));
             }
         }
+        by_address.sort_by_key(|&(address, _)| address);
+        by_address.dedup_by_key(|&mut (address, _)| address);
         Self {
             symbols,
             by_address,
@@ -238,33 +207,19 @@ impl<'a> Locator<'a> {
 
     /// The index of the symbol containing `address`, if one does.
     fn containing(&self, address: u64) -> Option<usize> {
-        let (_, &index) = self.by_address.range(..=address).next_back()?;
+        let position = self
+            .by_address
+            .partition_point(|&(start, _)| start <= address);
+        let (_, index) = self.by_address[position.checked_sub(1)?];
         let symbol = &self.symbols[index];
         (address < symbol.address + symbol.size).then_some(index)
     }
 }
 
-/// The executed counts of `profiles`, with the `late` profiles' instructions that no other
-/// profile executes counted once (`LATE_SAMPLE_COUNT`).
-fn counts_of(profiles: &[String], late: &[String]) -> Result<HashMap<u64, u64>, String> {
-    let mut counts = HashMap::new();
-    for profile in profiles {
-        add_counts(profile, &mut counts)?;
-    }
-    let mut late_counts = HashMap::new();
-    for profile in late {
-        add_counts(profile, &mut late_counts)?;
-    }
-    for address in late_counts.into_keys() {
-        counts.entry(address).or_insert(LATE_SAMPLE_COUNT);
-    }
-    Ok(counts)
-}
-
 /// The executed counts of the addresses inside a symbol, by (symbol, offset).
-fn samples_of(counts: &HashMap<u64, u64>, locator: &Locator) -> BTreeMap<(usize, u64), u64> {
+fn samples_of(counts: &[(u64, u64)], locator: &Locator) -> BTreeMap<(usize, u64), u64> {
     let mut samples = BTreeMap::new();
-    for (&address, &count) in counts {
+    for &(address, count) in counts {
         if let Some(index) = locator.containing(address) {
             *samples
                 .entry((index, address - locator.symbols[index].address))

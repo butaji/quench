@@ -3,7 +3,7 @@ use std::borrow::Cow;
 
 /// The mapped text, and whether the receiver itself was the result.
 fn mapped(text: &str, upper: bool) -> Option<(String, bool)> {
-    let string = JsString::from_str(text);
+    let string = JsString::from_text(text);
     string.default_case(upper).map(|result| {
         (
             result.host_string().to_owned(),
@@ -74,6 +74,6 @@ fn default_case_keeps_lone_surrogates_and_defers_a_capital_sigma_lowering() {
         upper.units().to_vec(),
         [0xD800, u16::from(b'A'), 0xDC00, 0x00C9]
     );
-    assert!(JsString::from_str("ΟΔΟΣ").default_case(false).is_none());
+    assert!(JsString::from_text("ΟΔΟΣ").default_case(false).is_none());
     assert_eq!(mapped("οδοσ", true), Some(("ΟΔΟΣ".to_owned(), false)));
 }

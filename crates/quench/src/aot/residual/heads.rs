@@ -17,9 +17,14 @@ pub(super) struct Heads {
 impl Heads {
     /// The loop heads of `code`, with the `indexed` registers its array accesses name; the entry and the `handlers`'
     /// targets are entered besides the code's edges.
-    pub(super) fn new(code: &[WideInstruction], handlers: impl Iterator<Item = usize>, indexed: Vec<usize>) -> Self {
+    pub(super) fn new(
+        code: &[WideInstruction],
+        handlers: impl Iterator<Item = usize>,
+        indexed: Vec<usize>,
+    ) -> Self {
         let words = code.len().div_ceil(u64::BITS as usize);
-        let (mut bits, mut entered, mut again) = (vec![0; words], vec![0u64; words], vec![0u64; words]);
+        let (mut bits, mut entered, mut again) =
+            (vec![0; words], vec![0u64; words], vec![0u64; words]);
         let mut enter = |next: usize| {
             let (word, mask) = (next / u64::BITS as usize, 1 << (next % u64::BITS as usize));
             if let (Some(seen), Some(twice)) = (entered.get_mut(word), again.get_mut(word)) {
@@ -37,8 +42,16 @@ impl Heads {
                 enter(next);
             });
         }
-        let once = entered.iter().zip(&again).map(|(seen, twice)| seen & !twice).collect();
-        Self { bits, indexed, once }
+        let once = entered
+            .iter()
+            .zip(&again)
+            .map(|(seen, twice)| seen & !twice)
+            .collect();
+        Self {
+            bits,
+            indexed,
+            once,
+        }
     }
 
     /// Whether one edge alone enters `pc`, so the state it brings is the state there, with nothing to join.

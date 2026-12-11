@@ -1,9 +1,9 @@
 //! One residual definition compiled as it is emitted (`memory::build`): its leaves spliced in, then compiled at the
 //! level its size takes (`tier_policy::RESIDUAL_LARGE_BODY_INSTRUCTIONS`).
 use quench_layers::engine::closed_code::ir::{self, TargetIsa};
+use quench_runtime::vm::jit_backend::CompileLevel;
 use quench_runtime::vm::jit_backend::code_sites::CodeSites;
 use quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode;
-use quench_runtime::vm::jit_backend::CompileLevel;
 
 /// A definition compiled as it was emitted (`build`): its declaration index, symbol, code and call sites.
 pub(super) struct Compiled {
@@ -30,16 +30,34 @@ pub(super) fn compiled(
     super::memory::release_compiler_pages();
     let large_isa = large_isa(&function);
     let isa = large_isa.as_deref().unwrap_or(isa);
-    let (code, sites, alignment) = quench_runtime::vm::jit_backend::compile_function(function, isa, None, |compiled, function| {
-        let code = RelocatableCode::extract(compiled, function).ok_or(Relocations)?;
-        Ok((code, CodeSites::of(compiled).ok_or(Relocations)?, compiled.buffer.min_alignment as usize))
-    })
+    let (code, sites, alignment) = quench_runtime::vm::jit_backend::compile_function(
+        function,
+        isa,
+        None,
+        |compiled, function| {
+            let code = RelocatableCode::extract(compiled, function).ok_or(Relocations)?;
+            Ok((
+                code,
+                CodeSites::of(compiled).ok_or(Relocations)?,
+                compiled.buffer.min_alignment as usize,
+            ))
+        },
+    )
     .map_err(|_| "a function Cranelift rejects")?;
-    Ok(Compiled { index, name, code, sites, alignment })
+    Ok(Compiled {
+        index,
+        name,
+        code,
+        sites,
+        alignment,
+    })
 }
 
 /// The one-pass compiler a body over `tier_policy::RESIDUAL_LARGE_BODY_INSTRUCTIONS` compiles with; `None` for any other.
 fn large_isa(function: &ir::Function) -> Option<std::sync::Arc<dyn TargetIsa>> {
-    let large = function.dfg.num_insts() > quench_runtime::vm::tier_policy::RESIDUAL_LARGE_BODY_INSTRUCTIONS;
-    large.then(|| quench_runtime::vm::jit_backend::target_isa_level(CompileLevel::Large)).flatten()
+    let large = function.dfg.num_insts()
+        > quench_runtime::vm::tier_policy::RESIDUAL_LARGE_BODY_INSTRUCTIONS;
+    large
+        .then(|| quench_runtime::vm::jit_backend::target_isa_level(CompileLevel::Large))
+        .flatten()
 }

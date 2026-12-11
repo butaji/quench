@@ -85,7 +85,10 @@ impl Step {
     pub fn operand(self, instruction: WideInstruction, registers: u16) -> u16 {
         match self {
             Self::Simd(simd) => simd.operand(instruction),
-            Self::Table(table) => table.bindings(instruction).0.unwrap_or(instruction.b()),
+            Self::Table(table) => table
+                .bindings(instruction)
+                .0
+                .unwrap_or_else(|| instruction.b()),
             Self::Instance(Instance::LoadLocal) => local_register(registers, instruction.imm()),
             Self::Instance(Instance::StoreLocal) => instruction.a(),
             _ => instruction.b(),

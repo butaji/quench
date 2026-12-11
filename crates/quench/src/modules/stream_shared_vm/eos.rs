@@ -4,7 +4,7 @@
 use super::errors;
 use super::utils::{self, is_readable_node_stream, is_writable_node_stream};
 use super::{intrinsic, next_tick, on, put_bool};
-use crate::modules::js::{arg, closure, get, is_nullish, is_undefined, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, closure, get, is_nullish, is_undefined, put};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "eos/events.rs"]
@@ -18,7 +18,7 @@ pub(crate) use events::{
     abort, cleanup, on_close, on_closed, on_end, on_error, on_finish, on_legacy_finish, on_request,
 };
 pub(crate) use promises::{
-    dispose_settle, promises_finished, promises_finished_settle, settle_when_finished, Tolerated,
+    Tolerated, dispose_settle, promises_finished, promises_finished_settle, settle_when_finished,
 };
 use web::eos_web;
 pub(crate) use web::{web_abort, web_deliver, web_settled};
@@ -81,23 +81,11 @@ pub(crate) fn eos(
     }
     let signal = get(c, options, "signal")?;
     super::super::util_shared_vm::validate_abort_signal(c, signal, "options.signal")?;
-    let record = c.null_object_rooted()?;
-    put(c, record, "stream", stream)?;
-    put(c, record, "callback", callback)?;
-    put_bool(c, record, "called", false)?;
-    put_bool(c, record, "cleaned", false)?;
+    let record = new_record(c, stream, callback)?;
     if utils::is_readable_stream(c, stream)? || utils::is_writable_stream(c, stream)? {
         return eos_web(c, record, stream, signal);
     }
-    if !utils::is_node_stream(c, stream)? {
-        let error = errors::invalid_argument_type(
-            c,
-            stream,
-            "stream",
-            "an instance of ReadableStream, WritableStream, or Stream",
-        )?;
-        return Err(c.throw(error));
-    }
+    ensure_node_stream(c, stream)?;
     let facts = node_facts(c, record, stream, options)?;
     attach_listeners(c, record, stream, options, &facts)?;
     settle_if_finished(c, record, stream, &facts)?;
@@ -112,6 +100,32 @@ pub(crate) fn eos(
         arm_signal(c, record, signal, operation)?;
     }
     Ok(cleanup)
+}
+
+fn new_record(
+    c: &mut Context<'_>,
+    stream: RootId,
+    callback: RootId,
+) -> Result<RootId, RootedError> {
+    let record = c.null_object_rooted()?;
+    put(c, record, "stream", stream)?;
+    put(c, record, "callback", callback)?;
+    put_bool(c, record, "called", false)?;
+    put_bool(c, record, "cleaned", false)?;
+    Ok(record)
+}
+
+fn ensure_node_stream(c: &mut Context<'_>, stream: RootId) -> Result<(), RootedError> {
+    if utils::is_node_stream(c, stream)? {
+        return Ok(());
+    }
+    let error = errors::invalid_argument_type(
+        c,
+        stream,
+        "stream",
+        "an instance of ReadableStream, WritableStream, or Stream",
+    )?;
+    Err(c.throw(error))
 }
 
 /// `options` as `eos` takes them: an object, or none (an empty one).

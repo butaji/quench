@@ -187,7 +187,7 @@ fn assert_root_only_compiled_trap_entry(function: &quench_runtime::WasmI32Functi
 }
 
 fn lower_unreachable_trap_module() -> quench_runtime::WasmI32Function {
-    let module = quench_runtime::Engine::lower_wasm_i32_module(
+    quench_runtime::Engine::lower_wasm_i32_module(
         "compiled-wasm-unreachable-trap",
         0,
         [
@@ -202,8 +202,7 @@ fn lower_unreachable_trap_module() -> quench_runtime::WasmI32Function {
         .into_iter()
         .map(|(params, locals, result, ops)| (params, locals, result, ops.into_iter().map(Ok))),
     )
-    .unwrap();
-    module
+    .unwrap()
 }
 
 #[test]

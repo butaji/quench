@@ -3,29 +3,37 @@
 use super::*;
 use crate::{modules::js::node_state, modules::node_errors_shared_vm::throw_with_code};
 
+/// Integer `pid` and `signal` after the shared bitwise coercion, as Linux's
+/// `process.kill` native reads them.
+#[cfg(target_os = "linux")]
+fn linux_kill_arguments(
+    context: &mut NativeContext<'_>,
+    args: &[RootId],
+) -> Result<(i32, i32), RootedError> {
+    let undefined = context.undefined();
+    let zero = context.number(0.0);
+    let pid = args.first().copied().unwrap_or(undefined);
+    let signal = args.get(1).copied().unwrap_or(undefined);
+    let pid = context.bitwise_or_rooted(pid, zero)?;
+    let signal = context.bitwise_or_rooted(signal, zero)?;
+    let pid = context
+        .rooted_value(pid)
+        .and_then(|value| value.as_number())
+        .expect("bitwise number") as i32;
+    let signal = context
+        .rooted_value(signal)
+        .and_then(|value| value.as_number())
+        .expect("bitwise number") as i32;
+    Ok((pid, signal))
+}
+
 pub(crate) fn kill_native(
     context: &mut NativeContext<'_>,
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     #[cfg(target_os = "linux")]
-    let (pid, signal) = {
-        let undefined = context.undefined();
-        let zero = context.number(0.0);
-        let pid = args.first().copied().unwrap_or(undefined);
-        let signal = args.get(1).copied().unwrap_or(undefined);
-        let pid = context.bitwise_or_rooted(pid, zero)?;
-        let signal = context.bitwise_or_rooted(signal, zero)?;
-        let pid = context
-            .rooted_value(pid)
-            .and_then(|value| value.as_number())
-            .expect("bitwise number") as i32;
-        let signal = context
-            .rooted_value(signal)
-            .and_then(|value| value.as_number())
-            .expect("bitwise number") as i32;
-        (pid, signal)
-    };
+    let (pid, signal) = linux_kill_arguments(context, args)?;
     #[cfg(not(target_os = "linux"))]
     let (pid, signal) = (
         integer_argument(context, args.first().copied(), "pid")?,
@@ -85,6 +93,33 @@ fn signal_start_error(
     Ok(throw_with_code(context, error, &code))
 }
 
+/// Listeners receive the signal's name and number (src/signal_wrap.cc).
+fn signal_listener_args(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    name: &str,
+) -> Vec<RootId> {
+    let event = runtime.string_rooted(name);
+    let signal = runtime.string_rooted(name);
+    [event, signal]
+        .into_iter()
+        .chain(signal_number_root(runtime, name))
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn signal_number_root(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    name: &str,
+) -> Option<RootId> {
+    crate::modules::process_signals_state::signal_number(name)
+        .map(|number| runtime.root(quench_runtime::Value::number(f64::from(number))))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn signal_number_root(_: &mut quench_runtime::Runtime<NodeHost>, _: &str) -> Option<RootId> {
+    None
+}
+
 pub(super) fn poll_process_signals(
     runtime: &mut quench_runtime::Runtime<NodeHost>,
     program: &quench_runtime::ResidualProgram,
@@ -108,15 +143,7 @@ pub(super) fn poll_process_signals(
             .rooted_value(process)
             .ok_or("process root is unavailable")?;
         let receiver = runtime.root(value);
-        let event = runtime.string_rooted(&name);
-        let signal = runtime.string_rooted(&name);
-        // Listeners receive the signal's name and number (src/signal_wrap.cc).
-        #[allow(unused_mut)]
-        let mut args = vec![event, signal];
-        #[cfg(target_os = "linux")]
-        if let Some(number) = crate::modules::process_signals_state::signal_number(&name) {
-            args.push(runtime.root(quench_runtime::Value::number(f64::from(number))));
-        }
+        let args = signal_listener_args(runtime, &name);
         state.borrow_mut().scheduler.queue_shared_next_tick(
             crate::modules::shared_event_loop::SharedCallback {
                 execution: None,

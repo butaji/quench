@@ -15,22 +15,11 @@ pub(crate) fn join_strings(parts: &[String]) -> String {
 }
 
 pub(crate) fn resolve_strings(paths: &[String], cwd: &str) -> String {
-    let mut resolved = String::new();
-    let mut absolute = false;
     let single_dot = paths.len() == 1 && (paths[0].is_empty() || paths[0] == ".");
     if (paths.is_empty() || single_dot) && cwd.starts_with('/') {
         return cwd.to_owned();
     }
-    for s in paths.iter().rev() {
-        if s.is_empty() {
-            continue;
-        }
-        resolved = format!("{s}/{resolved}");
-        absolute = s.starts_with('/');
-        if absolute {
-            break;
-        }
-    }
+    let (mut resolved, mut absolute) = join_from_right(paths);
     if !absolute {
         resolved = format!("{cwd}/{resolved}");
         absolute = cwd.starts_with('/');
@@ -44,6 +33,24 @@ pub(crate) fn resolve_strings(paths: &[String], cwd: &str) -> String {
     } else {
         normalized
     }
+}
+
+/// Joins path segments right to left until an absolute one, returning the joined text and
+/// whether it is absolute.
+fn join_from_right(paths: &[String]) -> (String, bool) {
+    let mut resolved = String::new();
+    let mut absolute = false;
+    for s in paths.iter().rev() {
+        if s.is_empty() {
+            continue;
+        }
+        resolved = format!("{s}/{resolved}");
+        absolute = s.starts_with('/');
+        if absolute {
+            break;
+        }
+    }
+    (resolved, absolute)
 }
 
 pub(crate) fn normalize_str(path: &str) -> String {

@@ -15,19 +15,54 @@ pub fn round_temporal_nanoseconds(value: i128, quantum: i128, mode: &str) -> i12
     let distance = remainder.abs();
     let tie = distance * ROUNDING_TIE_FACTOR == quantum;
     let above_tie = distance * ROUNDING_TIE_FACTOR > quantum;
-    let adjust = match mode {
+    let adjust = directed_adjust(mode, sign)
+        .or_else(|| half_adjust(mode, sign, quotient, above_tie, tie))
+        .unwrap_or(false);
+    quotient + if adjust { sign } else { 0 }
+}
+
+fn directed_adjust(mode: &str, sign: i128) -> Option<bool> {
+    Some(match mode {
         "trunc" => false,
         "floor" => sign < 0,
         "ceil" => sign > 0,
         "expand" => true,
-        "halfTrunc" => above_tie,
-        "halfExpand" => above_tie || tie,
-        "halfFloor" => above_tie || tie && sign < 0,
-        "halfCeil" => above_tie || tie && sign > 0,
-        "halfEven" => above_tie || tie && quotient % ROUNDING_TIE_FACTOR != 0,
-        _ => false,
+        _ => return None,
+    })
+}
+
+/// How an exact half-way remainder is broken.
+#[derive(Clone, Copy)]
+enum TieBreak {
+    Toward0,
+    Away,
+    Floor,
+    Ceil,
+    Even,
+}
+
+impl TieBreak {
+    fn adjusts(self, sign: i128, quotient: i128) -> bool {
+        match self {
+            Self::Toward0 => false,
+            Self::Away => true,
+            Self::Floor => sign < 0,
+            Self::Ceil => sign > 0,
+            Self::Even => quotient % ROUNDING_TIE_FACTOR != 0,
+        }
+    }
+}
+
+fn half_adjust(mode: &str, sign: i128, quotient: i128, above_tie: bool, tie: bool) -> Option<bool> {
+    let tie_break = match mode {
+        "halfTrunc" => TieBreak::Toward0,
+        "halfExpand" => TieBreak::Away,
+        "halfFloor" => TieBreak::Floor,
+        "halfCeil" => TieBreak::Ceil,
+        "halfEven" => TieBreak::Even,
+        _ => return None,
     };
-    quotient + if adjust { sign } else { 0 }
+    Some(above_tie || tie && tie_break.adjusts(sign, quotient))
 }
 
 #[cfg(test)]

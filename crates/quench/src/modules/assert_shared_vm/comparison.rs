@@ -1,9 +1,9 @@
 //! The comparison assertions: `equal`, `strictEqual` and `deepEqual` with their negations, and
 //! `match`/`doesNotMatch`, with the `RegExp` test they share with `throws`.
 use super::error_object::{assertion_error, fail_with};
-use super::{type_of, Assertion, Invocation, MESSAGE_ARG, OPERAND_COUNT};
+use super::{Assertion, Invocation, MESSAGE_ARG, OPERAND_COUNT, type_of};
 use crate::modules::console_format_shared_vm::{self as format, Options};
-use crate::modules::js::{arg, get, put, Context};
+use crate::modules::js::{Context, arg, get, put};
 use crate::modules::util_comparisons_shared_vm::{self as comparisons, Mode};
 use quench_runtime::{RootId, RootedError, ValueType};
 

@@ -1,7 +1,7 @@
 //! Object spread of a plain source into an empty literal: the target adopts the source's shape.
+use super::object_symbols::PLAIN_COPY_INLINE_PROPERTIES;
 use super::property_key::PropertyKey;
 use super::*;
-use super::object_symbols::PLAIN_COPY_INLINE_PROPERTIES;
 
 impl Vm {
     /// `copy_plain_data_properties` for `{...source}` into an empty ordinary target. Holds when
@@ -133,7 +133,7 @@ impl Vm {
         let Some(slots) = self.shape.enumerable_keys.get(source_shape) else {
             return false;
         };
-        if slots.len() == 0 {
+        if slots.is_empty() {
             return true;
         }
         let Some(source_data) = self.object_data(source) else {

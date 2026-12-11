@@ -17,7 +17,7 @@ impl Vm {
 
     /// The program a materialized activation's caller ran in, set aside when the activation runs another
     /// program (`SavedProgram`), with the executing program taking the activation's.
-    fn activation_caller_program(
+    unsafe fn activation_caller_program(
         &mut self,
         executing_program: *mut quench_runtime::vm::dispatch_frame::ExecutingProgram,
         activation: &Activation,

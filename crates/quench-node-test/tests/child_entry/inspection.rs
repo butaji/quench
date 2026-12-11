@@ -2,9 +2,7 @@
 
 use super::*;
 
-#[test]
-fn util_type_predicates_match_node_internal_brands() {
-    let source = r#"
+const UTIL_TYPE_PREDICATES_MATCH_NODE_INTERNAL_BRANDS_SOURCE: &str = r#"
       const types = require('util').types;
       const names = ['isDate','isRegExp','isNativeError','isPromise','isMap','isSet',
         'isWeakMap','isWeakSet','isProxy','isArrayBuffer','isSharedArrayBuffer',
@@ -36,15 +34,18 @@ fn util_type_predicates_match_node_internal_brands() {
         types[name].length,values.map(value=>types[name](value))])));
       console.log(require('util/types')===types);
     "#;
+
+#[test]
+fn util_type_predicates_match_node_internal_brands() {
     let directory = tempfile::tempdir().unwrap();
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.current_dir(directory.path()).args(["-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command
+                .current_dir(directory.path())
+                .args(["-e", UTIL_TYPE_PREDICATES_MATCH_NODE_INTERNAL_BRANDS_SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -61,9 +62,7 @@ fn util_type_predicates_match_node_internal_brands() {
     );
 }
 
-#[test]
-fn deep_comparison_modes_match_node_values_keys_and_prototypes() {
-    let source = r#"
+const DEEP_COMPARISON_MODES_MATCH_NODE_VALUES_KEYS_AND_PROTOTYPES_SOURCE: &str = r#"
       const assert = require('assert'), util = require('util');
       const symbol = Symbol();
       class A { constructor(){this.x=1} } class B { constructor(){this.x=1} }
@@ -111,15 +110,19 @@ fn deep_comparison_modes_match_node_values_keys_and_prototypes() {
       console.log(outcome(()=>assert.deepStrictEqual({x:1},{x:1})),
         outcome(()=>assert.deepStrictEqual([1],[1])));
     "#;
+
+#[test]
+fn deep_comparison_modes_match_node_values_keys_and_prototypes() {
     let directory = tempfile::tempdir().unwrap();
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.current_dir(directory.path()).args(["-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command.current_dir(directory.path()).args([
+                "-e",
+                DEEP_COMPARISON_MODES_MATCH_NODE_VALUES_KEYS_AND_PROTOTYPES_SOURCE,
+            ]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -147,14 +150,12 @@ for(const constructor of [Number,String]){
 result.push((42).constructor.name,'value'.constructor.name,new Number(1).constructor.name,new String('x').constructor.name);
 console.log(JSON.stringify(result));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -182,14 +183,12 @@ process.emitWarning=warning=>result.push([warning.name,warning.message,warning.e
 const errorValue={};errorValue[Symbol.for('nodejs.util.inspect.custom')]=function(depth,options,fn){calls.push([depth,fn===original]);return 'payload'};try{new EE().emit('error',errorValue)}catch(error){result.push([error.code,error.message,error.context===errorValue])}
 console.log(JSON.stringify({result,calls}));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
