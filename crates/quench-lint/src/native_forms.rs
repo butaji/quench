@@ -1,8 +1,11 @@
 //! One semantics per opcode: the interpreter's handler defines it and a native lowering only
 //! specialises it. Two measures keep native code from drifting into its own semantics:
 //! - `native_form <Class>`: an opcode family of the catalog (`bytecode::op_catalog::Class`)
-//!   that no lane lowering (`vm/compiled/lane_region*`) names, so every instruction of it is
-//!   handed back to the interpreter at compile time. Wasm families belong to the Wasm lane.
+//!   that no native lowering lowers, so every instruction of it is handed back to the
+//!   interpreter at compile time. The lowering driver (`compiled/closed/step.rs`) runs a row's
+//!   staged operation on the `Emit` stage for every staged decoder its admission names
+//!   (`Decoder::X`), so a family with a row of such a decoder is lowered. Wasm families belong
+//!   to the Wasm lane.
 //!   The families the catalog gives a generic value step (`step LaneResult`, read from the same
 //!   catalog rows as the census, `catalog::table`) need no lowering of their own. A lowering
 //!   that dispatches on a row's denotation (`JsDenotation::X`, the `js` column) names every
@@ -38,7 +41,9 @@ use crate::shape::{Measures, is_test};
 const CATALOG: &str = "bytecode/op_catalog.rs";
 /// The file of the `opcodes!` table.
 const TABLE: &str = "quench-runtime/src/bytecode/opcode_rows.rs";
-const LANE_LOWERING: &str = "quench-runtime-engine/src/compiled/lane_region";
+/// The native lowering driver: the staged decoder families its admission names (`Decoder::X`)
+/// are lowered by running the staged operation on the `Emit` stage.
+const LANE_LOWERING: &str = "quench-runtime-engine/src/compiled/closed/step.rs";
 /// Where a tier builds native code: the JIT's directory and the file beside it, and the residual
 /// (AOT) compiler's directory and its module root.
 const JIT_DIRECTORIES: &[&str] = &[
@@ -110,6 +115,10 @@ struct Facts {
     classes: BTreeMap<String, String>,
     /// The families whose staged decoder the lane steps.
     decoded: BTreeSet<String>,
+    /// The staged decoders of each family's rows (the table's `staged` column).
+    staged: BTreeMap<String, BTreeSet<String>>,
+    /// The staged decoder families the native lowering driver admits.
+    lowered_decoders: BTreeSet<String>,
 }
 
 impl Facts {
@@ -131,6 +140,9 @@ impl Facts {
         } else {
             for (owner, name) in path_names(syntax) {
                 match owner.as_str() {
+                    "Decoder" if file.ends_with(LANE_LOWERING) => {
+                        self.lowered_decoders.insert(name);
+                    }
                     "Class" => {
                         self.named.insert(name);
                     }
@@ -156,6 +168,12 @@ impl Facts {
                     .or_default()
                     .push(class.to_owned());
             }
+            if let Some(decoder) = row.value(catalog::STAGED) {
+                self.staged
+                    .entry(class.to_owned())
+                    .or_default()
+                    .insert(decoder.to_owned());
+            }
             if row
                 .value(catalog::STAGED)
                 .is_some_and(|decoder| catalog::LANE_DECODERS.contains(&decoder))
@@ -174,6 +192,9 @@ impl Facts {
             .flatten()
             .chain(self.ops.iter().filter_map(|op| self.classes.get(op)))
             .chain(&self.decoded)
+            .chain(self.staged.iter().filter_map(|(class, decoders)| {
+                (!decoders.is_disjoint(&self.lowered_decoders)).then_some(class)
+            }))
             .collect();
         self.families
             .iter()
