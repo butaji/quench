@@ -35,6 +35,7 @@ impl Vm {
             self.realm.globals,
             self.proto.object,
             self.proto.function,
+            self.proto.string,
             self.proto.promise,
             self.proto.promise_constructor,
             self.proto.array,

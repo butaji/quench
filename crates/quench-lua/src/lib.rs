@@ -4,6 +4,8 @@
 
 mod ast;
 mod bitset;
+#[cfg(feature = "runtime")]
+mod direct;
 mod emit;
 mod facts;
 #[cfg(feature = "runtime")]
@@ -18,6 +20,8 @@ mod resolve;
 #[cfg(target_arch = "wasm32")]
 mod wasm_api;
 
+#[cfg(feature = "runtime")]
+pub use direct::{run_file, try_run_direct};
 #[cfg(feature = "runtime")]
 pub use host::LuaHost;
 #[cfg(feature = "runtime")]

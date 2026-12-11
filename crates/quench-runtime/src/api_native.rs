@@ -232,6 +232,17 @@ impl<'a> NativeContext<'a> {
     pub(crate) fn new(vm: &'a mut Vm) -> Self {
         Self::with_new_target(vm, None)
     }
+
+    /// Return the active realm's `String.prototype`, allocating one on `Object.prototype` in core realms.
+    pub fn string_prototype_rooted(&mut self) -> RootId {
+        if self.vm.proto.string.is_null() {
+            self.vm.proto.string = self
+                .vm
+                .heap
+                .alloc_object(Vm::empty_object(self.vm.proto.object));
+        }
+        self.scoped_value(self.vm.proto.string)
+    }
 }
 
 /// The largest root list a finished native call returns for reuse; a call that scoped more

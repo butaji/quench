@@ -7,7 +7,7 @@ use smallvec::SmallVec;
 
 const MAKE_OBJECT2_LEN: usize = 2;
 
-impl<'p> FunctionBuilder<'p> {
+impl<'p, 'a> FunctionBuilder<'p, 'a> {
     /// Allocates a fresh temporary register.
     pub fn alloc_reg(&mut self) -> Reg {
         let reg = self.next_reg;
@@ -306,7 +306,7 @@ impl<'p> FunctionBuilder<'p> {
             simple_parameters: !self.rest,
             strict: true,
             constructible: false,
-            prototype_unobservable: true,
+            prototype_unobservable: false,
             locals,
             local_atoms: self.local_atoms.into(),
             declared_functions: self.declared_functions.into(),

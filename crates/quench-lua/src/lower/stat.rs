@@ -12,7 +12,7 @@ const FOR_CTRL_INDEX: usize = 2;
 const FOR_STEP_ARGC: u16 = 2;
 const MAX_IPAIRS_VARS: usize = 2;
 
-impl<'a, 'p> FnCx<'a, 'p> {
+impl<'a, 'p, 'b> FnCx<'a, 'p, 'b> {
     /// Lowers a sequence of statements and an optional trailing `return`.
     pub(super) fn lower_block(&mut self, block: &'a Block) {
         for stat in &block.stats {

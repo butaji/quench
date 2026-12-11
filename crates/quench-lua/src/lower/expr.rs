@@ -4,7 +4,7 @@ use super::{lua_bytes_to_string, FnCx, ZERO};
 use crate::ast::{BinOp, Expr, UnOp};
 use quench_runtime::{IrBinOp, IrConst, IrUnOp, Reg};
 
-impl<'a, 'p> FnCx<'a, 'p> {
+impl<'a, 'p, 'b> FnCx<'a, 'p, 'b> {
     /// Evaluates `expr` into a freshly allocated temporary register.
     pub(super) fn eval_expr(&mut self, expr: &'a Expr) -> Reg {
         let reg = self.fb.alloc_reg();

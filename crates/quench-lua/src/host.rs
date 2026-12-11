@@ -2,6 +2,7 @@
 
 mod builtins;
 mod format;
+mod modules;
 mod stdlib;
 
 use builtins::{
@@ -13,12 +14,13 @@ use quench_runtime::{
     Host, HostFunction, HostFunctionId, NativeContext, RootId, RootedError, ValueType,
     host_functions,
 };
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 const MS_PER_SEC: f64 = 1000.0;
 const MIN_RADIX: u32 = 2;
 const MAX_RADIX: u32 = 36;
-const LUA_NAMESPACES: &[&str] = &["string", "table", "os", "io"];
+const LUA_NAMESPACES: &[&str] = &["string", "table", "os", "io", "bit32"];
 
 const MATH_METHODS: &[&str] = &[
     "abs", "acos", "asin", "atan", "atan2", "ceil", "cos", "exp", "floor", "log", "log10", "max",
@@ -28,7 +30,11 @@ const MATH_METHODS: &[&str] = &[
 /// Host state for direct Lua execution inside `RealmScope::Core`.
 pub struct LuaHost {
     mt_sym: Option<RootId>,
+    package_loaded: Option<RootId>,
     multi: Vec<RootId>,
+    base_dir: PathBuf,
+    script_name: String,
+    cli_args: Vec<String>,
     pub(super) start: Instant,
 }
 
@@ -43,8 +49,27 @@ impl LuaHost {
     pub fn new() -> Self {
         Self {
             mt_sym: None,
+            package_loaded: None,
             multi: Vec::new(),
+            base_dir: PathBuf::from("."),
+            script_name: String::new(),
+            cli_args: Vec::new(),
             start: Instant::now(),
+        }
+    }
+
+    /// Creates a Lua host configured for a script path and CLI arguments.
+    pub fn for_file(path: &Path, cli_args: &[String]) -> Self {
+        let base_dir = path
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."))
+            .to_path_buf();
+        Self {
+            base_dir,
+            script_name: path.to_string_lossy().into_owned(),
+            cli_args: cli_args.to_vec(),
+            ..Self::new()
         }
     }
 }
@@ -96,6 +121,7 @@ static LUA_FUNCTIONS: &[HostFunction] = host_functions! {
     global "rawget" (2) => lua_rawget,
     global "rawset" (3) => lua_rawset,
     global "rawequal" (2) => lua_rawequal,
+    global "require" (1) => modules::lua_require,
     global "$len" (1) => lua_len,
     global "$mret" (0) => lua_mret,
     global "$mget" (1) => lua_mget,
@@ -120,11 +146,17 @@ static LUA_FUNCTIONS: &[HostFunction] = host_functions! {
     method "os.clock" (0) => stdlib::os_clock,
     method "os.exit" (0) => stdlib::os_exit,
     method "io.write" (0) => stdlib::io_write,
+    method "io.stdout_write" (1) => modules::io_stdout_write,
+    method "bit32.band" (0) => modules::bit32_band,
+    method "bit32.bor" (0) => modules::bit32_bor,
+    method "bit32.bxor" (0) => modules::bit32_bxor,
+    method "bit32.bnot" (1) => modules::bit32_bnot,
+    method "bit32.lshift" (2) => modules::bit32_lshift,
+    method "bit32.rshift" (2) => modules::bit32_rshift,
+    method "bit32.arshift" (2) => modules::bit32_arshift,
     method "$ipairs_next" (2) => stdlib::ipairs_next,
     method "$pairs_next" (2) => stdlib::pairs_next,
 };
-
-const BESIDE_START: usize = 0;
 
 impl Host for LuaHost {
     fn write_line(&mut self, text: &str) {
@@ -136,8 +168,9 @@ impl Host for LuaHost {
     }
 
     fn host_function_runs_beside_activations(&self, index: usize) -> bool {
-        let name = LUA_FUNCTIONS.get(index).map_or("", |f| f.name);
-        index >= BESIDE_START && !matches!(name, "pcall" | "$mcall" | "table.sort" | "assert")
+        LUA_FUNCTIONS.get(index).is_some_and(|f| {
+            !matches!(f.name, "pcall" | "$mcall" | "table.sort" | "assert" | "require")
+        })
     }
 
     fn functions(&self) -> &[HostFunction] {
@@ -151,6 +184,7 @@ impl Host for LuaHost {
         for &ns in LUA_NAMESPACES {
             install_namespace(cx, global, ns)?;
         }
+        modules::install_lua_env(cx, global)?;
         Ok(())
     }
 }

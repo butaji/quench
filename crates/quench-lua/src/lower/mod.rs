@@ -44,15 +44,15 @@ pub(super) struct PendingFn<'a> {
 }
 
 /// Shared lowering state across all functions of a Lua chunk.
-struct LowerCx<'a> {
-    builder: ProgramBuilder,
+struct LowerCx<'a, 'b, 'p> {
+    builder: &'p mut ProgramBuilder<'b>,
     facts: &'a Facts,
     pending: Vec<PendingFn<'a>>,
 }
 
 /// Per-function lowering context borrowing the active `FunctionBuilder`.
-pub(super) struct FnCx<'a, 'p> {
-    pub(super) fb: FunctionBuilder<'p>,
+pub(super) struct FnCx<'a, 'p, 'b> {
+    pub(super) fb: FunctionBuilder<'p, 'b>,
     pub(super) fn_id: FuncId,
     pub(super) depth: usize,
     pub(super) scope: ScopeTable,
@@ -68,9 +68,43 @@ pub fn compile_lua(source: &[u8], name: &str) -> Result<ResidualProgram, Error> 
     let tokens = lex::tokenize(source)?;
     let (chunk, slots) = parse::parse_chunk(tokens, source)?;
     let facts = Facts::analyze(&chunk, slots);
+    compile_parsed(&chunk, slots, &facts, name)
+}
+
+/// Lexes, parses, analyzes, and lowers Lua source into an existing `ProgramBuilder`.
+pub(crate) fn compile_lua_into(
+    source: &[u8],
+    name: &str,
+    builder: &mut ProgramBuilder<'_>,
+) -> Result<(), Error> {
+    let tokens = lex::tokenize(source)?;
+    let (chunk, slots) = parse::parse_chunk(tokens, source)?;
+    let facts = Facts::analyze(&chunk, slots);
+    lower_into(&chunk, slots, &facts, name, builder)
+}
+
+/// Lowers an already-parsed and analyzed Lua chunk into a validated `ResidualProgram`.
+pub(crate) fn compile_parsed(
+    chunk: &Function,
+    slots: u32,
+    facts: &Facts,
+    name: &str,
+) -> Result<ResidualProgram, Error> {
+    let mut builder = ProgramBuilder::new(name);
+    lower_into(chunk, slots, facts, name, &mut builder)?;
+    builder.finish().map_err(|msg| Error::new(0, &msg))
+}
+
+fn lower_into(
+    chunk: &Function,
+    slots: u32,
+    facts: &Facts,
+    name: &str,
+    builder: &mut ProgramBuilder<'_>,
+) -> Result<(), Error> {
     let mut cx = LowerCx {
-        builder: ProgramBuilder::new(name),
-        facts: &facts,
+        builder,
+        facts,
         pending: Vec::new(),
     };
     let root_id = cx.builder.reserve_function();
@@ -78,17 +112,17 @@ pub fn compile_lua(source: &[u8], name: &str) -> Result<ResidualProgram, Error> 
         id: root_id,
         parent: None,
         name: Some(name.to_owned()),
-        func: &chunk,
+        func: chunk,
         depth: 0,
         scope: ScopeTable::with_slots(slots as usize),
     });
     while let Some(job) = cx.pending.pop() {
         lower_one_function(&mut cx, job).map_err(|msg| Error::new(0, &msg))?;
     }
-    cx.builder.finish().map_err(|msg| Error::new(0, &msg))
+    Ok(())
 }
 
-fn lower_one_function<'a>(cx: &mut LowerCx<'a>, mut job: PendingFn<'a>) -> Result<(), String> {
+fn lower_one_function<'a>(cx: &mut LowerCx<'a, '_, '_>, mut job: PendingFn<'a>) -> Result<(), String> {
     let param_names: Vec<&str> = job.func.params.iter().map(|v| v.name.as_str()).collect();
     let mut fb = cx.builder.begin_function(
         job.id,
@@ -100,7 +134,7 @@ fn lower_one_function<'a>(cx: &mut LowerCx<'a>, mut job: PendingFn<'a>) -> Resul
     for (idx, param) in job.func.params.iter().enumerate() {
         job.scope.insert(param.slot, (job.depth, Local(idx as u16)));
     }
-    let vararg_local = job.func.vararg.then(|| Local(param_names.len() as u16));
+    let vararg_local = job.func.vararg.then_some(Local(param_names.len() as u16));
     let undef_reg = fb.alloc_reg();
     fb.set_undefined_reg(undef_reg);
     let mut fcx = FnCx {
@@ -122,7 +156,7 @@ fn lower_one_function<'a>(cx: &mut LowerCx<'a>, mut job: PendingFn<'a>) -> Resul
     fcx.fb.finish()
 }
 
-fn init_vararg_compat(fcx: &mut FnCx<'_, '_>, func: &Function) {
+fn init_vararg_compat(fcx: &mut FnCx<'_, '_, '_>, func: &Function) {
     if let Some(compat) = &func.compat_arg {
         let local = fcx.declare_var(&compat.var);
         let reg = fcx.fb.alloc_reg();
@@ -136,7 +170,7 @@ fn init_vararg_compat(fcx: &mut FnCx<'_, '_>, func: &Function) {
     }
 }
 
-impl<'a, 'p> FnCx<'a, 'p> {
+impl<'a, 'p, 'b> FnCx<'a, 'p, 'b> {
     /// Declares a local variable slot in the current function and binds its unique slot id.
     pub(super) fn declare_var(&mut self, var: &Var) -> Local {
         let local = self.fb.declare_local(&var.name);

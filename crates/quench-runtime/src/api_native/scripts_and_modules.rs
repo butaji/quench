@@ -415,4 +415,17 @@ impl<'a> NativeContext<'a> {
             .module_namespace_with_export_rooted(namespace, name, value);
         self.completion(result)
     }
+
+    /// Build and execute a `ResidualProgram` sharing the active VM's atom table.
+    pub fn compile_and_execute_program_rooted<E>(
+        &mut self,
+        name: &str,
+        build: impl FnOnce(&mut crate::ProgramBuilder<'_>) -> Result<(), E>,
+    ) -> Result<Result<RootId, E>, RootedError> {
+        match self.vm.build_embedding_residual_program(name, build) {
+            Ok(Ok(val)) => Ok(Ok(self.scoped_value(val))),
+            Ok(Err(err)) => Ok(Err(err)),
+            Err(err) => Err(self.error(err)),
+        }
+    }
 }

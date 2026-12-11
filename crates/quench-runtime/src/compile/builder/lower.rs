@@ -6,7 +6,7 @@ use crate::compile::capture_layout::{self, FunctionFacts, InstanceInitializer};
 use crate::compile::lower_helpers::{LoweringTables, lower_settled};
 use crate::compile::{CompileScratch, liveness, rewrite};
 
-impl ProgramBuilder {
+impl<'a> ProgramBuilder<'a> {
     /// Runs capture layout, peephole rewrites, register promotion, and validation.
     pub fn finish(mut self) -> Result<ResidualProgram, String> {
         let mut functions = take_functions(&mut self.functions)?;
@@ -146,7 +146,7 @@ fn lower_all_functions(
 }
 
 fn assemble_program(
-    builder: ProgramBuilder,
+    builder: ProgramBuilder<'_>,
     functions: Vec<BcFunction>,
     field_sites: Vec<FieldSite>,
     superinstructions: Vec<Superinstruction>,
@@ -168,7 +168,7 @@ fn assemble_program(
 
 fn empty_script_program(
     source_name: String,
-    atoms: CompilerAtoms<'static>,
+    atoms: CompilerAtoms<'_>,
     constants: Vec<Constant>,
 ) -> ResidualProgram {
     ResidualProgram {

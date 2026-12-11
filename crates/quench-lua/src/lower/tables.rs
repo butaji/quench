@@ -6,7 +6,7 @@ use quench_runtime::{IrConst, Reg};
 
 const MAX_LITERAL_ARRAY_LEN: usize = 8;
 
-impl<'a, 'p> FnCx<'a, 'p> {
+impl<'a, 'p, 'b> FnCx<'a, 'p, 'b> {
     /// Lowers a Lua `{ ... }` table literal into `dst`.
     pub(super) fn lower_table(&mut self, fields: &'a [Field], dst: Reg) {
         if fields.is_empty() {
@@ -61,6 +61,10 @@ impl<'a, 'p> FnCx<'a, 'p> {
     }
 
     fn lower_mixed_or_array_table(&mut self, fields: &'a [Field], dst: Reg) {
+        if has_named_length_field(fields) {
+            self.lower_object_indexed_table(fields, dst);
+            return;
+        }
         let positional_count = fields
             .iter()
             .filter(|f| matches!(f, Field::Positional(_)))
@@ -75,6 +79,28 @@ impl<'a, 'p> FnCx<'a, 'p> {
                 Field::Positional(expr) => {
                     self.expr_into(expr, val);
                     self.fb.define_array_element(dst, val, next_index);
+                    next_index += 1;
+                }
+                Field::Named(key_expr, val_expr) => {
+                    self.store_table_field(dst, key_expr, val_expr, val);
+                }
+            }
+        }
+        self.fb.free_regs_to(mark);
+    }
+
+    fn lower_object_indexed_table(&mut self, fields: &'a [Field], dst: Reg) {
+        self.fb.make_object(dst);
+        let mark = self.fb.reg_mark();
+        let key_reg = self.fb.alloc_reg();
+        let val = self.fb.alloc_reg();
+        let mut next_index = 1u32;
+        for field in fields {
+            match field {
+                Field::Positional(expr) => {
+                    self.fb.load_const(key_reg, IrConst::Number(f64::from(next_index)));
+                    self.expr_into(expr, val);
+                    self.fb.set_index(dst, key_reg, val);
                     next_index += 1;
                 }
                 Field::Named(key_expr, val_expr) => {
@@ -163,6 +189,15 @@ fn literal_field_name(expr: &Expr) -> Option<String> {
         }
     }
     None
+}
+
+fn has_named_length_field(fields: &[Field]) -> bool {
+    fields.iter().any(|field| match field {
+        Field::Named(key_expr, _) => {
+            matches!(strip_parens(key_expr), Expr::Str(bytes) if bytes == b"length")
+        }
+        Field::Positional(_) => false,
+    })
 }
 
 fn extract_named_record(fields: &[Field]) -> Option<Vec<(String, &Expr)>> {

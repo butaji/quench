@@ -145,9 +145,9 @@ struct HandlerPatch {
 }
 
 /// Builder for a whole [`ResidualProgram`] and its function table.
-pub struct ProgramBuilder {
+pub struct ProgramBuilder<'a> {
     source_name: String,
-    atoms: CompilerAtoms<'static>,
+    atoms: CompilerAtoms<'a>,
     constants: Vec<Constant>,
     const_index: FxHashMap<ConstKey, u32>,
     functions: Vec<Option<BcFunction>>,
@@ -160,8 +160,8 @@ pub struct ProgramBuilder {
 }
 
 /// Builder for a single function body targeting a [`ProgramBuilder`].
-pub struct FunctionBuilder<'p> {
-    program: &'p mut ProgramBuilder,
+pub struct FunctionBuilder<'p, 'a> {
+    program: &'p mut ProgramBuilder<'a>,
     id: FuncId,
     parent: Option<u32>,
     name: Option<Atom>,
@@ -183,12 +183,22 @@ pub struct FunctionBuilder<'p> {
 static EMPTY_ATOM_PREFIX: NoAtomPrefix = NoAtomPrefix;
 const INITIAL_ATOM_CAPACITY: usize = 64;
 
-impl ProgramBuilder {
-    /// Starts building a specialized [`ResidualProgram`] named `source_name`.
+impl ProgramBuilder<'static> {
+    /// Starts building a standalone [`ResidualProgram`] named `source_name`.
     pub fn new(source_name: impl Into<String>) -> Self {
+        Self::with_atom_prefix(source_name, &EMPTY_ATOM_PREFIX)
+    }
+}
+
+impl<'a> ProgramBuilder<'a> {
+    /// Starts building a [`ResidualProgram`] whose atom ids extend `prefix`.
+    pub(crate) fn with_atom_prefix(
+        source_name: impl Into<String>,
+        prefix: &'a dyn AtomPrefix,
+    ) -> Self {
         let mut builder = Self {
             source_name: source_name.into(),
-            atoms: CompilerAtoms::new(&EMPTY_ATOM_PREFIX, INITIAL_ATOM_CAPACITY),
+            atoms: CompilerAtoms::new(prefix, INITIAL_ATOM_CAPACITY),
             constants: Vec::new(),
             const_index: FxHashMap::default(),
             functions: Vec::new(),
@@ -250,7 +260,7 @@ impl ProgramBuilder {
         name: Option<&str>,
         fixed_params: &[&str],
         rest_param: Option<&str>,
-    ) -> FunctionBuilder<'_> {
+    ) -> FunctionBuilder<'_, 'a> {
         let fn_name = name.map(|n| self.atom(n));
         let rest = rest_param.is_some();
         let total_params = fixed_params.len() + usize::from(rest);

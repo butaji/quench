@@ -35,10 +35,17 @@ pub struct Facts {
     /// environments when it names a function in `ENVIRONMENT_SETTERS` (as a global or a
     /// string constant, as in `_G.setfenv`).
     pub modes: Modes,
+    /// Uses `goto`/labels or globals not implemented in `LuaHost`.
+    direct_blocked: bool,
 }
 
 /// The library functions that give a function another environment (5.1 §5.1, §5.3).
 const ENVIRONMENT_SETTERS: [&str; 2] = ["setfenv", "module"];
+/// Globals not yet implemented in `LuaHost` (trigger fallback to JS-lowering path).
+const DIRECT_BLOCKED_GLOBALS: [&str; 10] = [
+    "load", "loadstring", "loadfile", "dofile", "debug", "getfenv", "setfenv", "collectgarbage",
+    "newproxy", "xpcall",
+];
 
 /// A value that may flow into a slot.
 #[derive(Clone, Copy)]
@@ -66,6 +73,7 @@ struct Flows<'a> {
     multi: bool,
     assigned_globals: Vec<String>,
     modes: Modes,
+    direct_blocked: bool,
 }
 
 impl Facts {
@@ -76,6 +84,7 @@ impl Facts {
             multi: false,
             assigned_globals: Vec::new(),
             modes: Modes::default(),
+            direct_blocked: false,
         };
         flows.function(chunk, true);
         Facts {
@@ -86,7 +95,13 @@ impl Facts {
             multi_possible: flows.multi || flows.modes.has(Modes::TWINS),
             assigned_globals: flows.assigned_globals,
             modes: flows.modes,
+            direct_blocked: flows.direct_blocked,
         }
+    }
+
+    /// Whether this chunk can execute directly via `LuaHost` without JS lowering.
+    pub fn supports_direct(&self) -> bool {
+        self.modes == Modes::default() && !self.direct_blocked
     }
 
     pub fn global_assigned(&self, name: &str) -> bool {
@@ -250,6 +265,7 @@ impl<'a> Flows<'a> {
                 vars.iter().for_each(|v| self.flow(v, Source::Unknown));
                 self.block(body);
             }
+            Stat::Goto(_) | Stat::Label(_) => self.direct_blocked = true,
             _ => {}
         }
     }
@@ -297,6 +313,9 @@ impl Flows<'_> {
                 self.multi |= MULTI_RESULT_NAMES.contains(&name.as_str());
                 if name == COROUTINE_LIBRARY {
                     self.modes |= Modes::TWINS;
+                }
+                if DIRECT_BLOCKED_GLOBALS.contains(&name.as_str()) {
+                    self.direct_blocked = true;
                 }
                 name.as_bytes()
             }
