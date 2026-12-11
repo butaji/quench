@@ -20,7 +20,7 @@ pub struct Calls {
     returned: Vec<Slot>,
     rounds: Vec<u32>,
     callers: Vec<Vec<u32>>,
-    dirty: Vec<bool>,
+    dirty: crate::bitset::BitSet,
 }
 
 impl Calls {
@@ -31,7 +31,7 @@ impl Calls {
             returned: vec![Slot::UNSET; functions],
             rounds: vec![0; functions],
             callers: vec![Vec::new(); functions],
-            dirty: vec![false; functions],
+            dirty: crate::bitset::BitSet::new(functions),
         }
     }
 
@@ -55,7 +55,9 @@ impl Calls {
                 true
             }
         };
-        self.dirty[index] |= grew;
+        if grew {
+            self.dirty.insert(index);
+        }
     }
 
     /// Joins `returned` into what function `index` returns; its callers run again where that grew.
@@ -72,15 +74,13 @@ impl Calls {
         }
         self.returned[index] = joined;
         for &caller in &self.callers[index] {
-            self.dirty[caller as usize] = true;
+            self.dirty.insert(caller as usize);
         }
     }
 
     /// The next function to solve: one whose entry grew, or whose callee's return did.
     fn next(&mut self) -> Option<usize> {
-        let index = self.dirty.iter().position(|&dirty| dirty)?;
-        self.dirty[index] = false;
-        Some(index)
+        self.dirty.pop_first()
     }
 }
 
@@ -94,6 +94,7 @@ pub fn solve(
 ) -> Vec<Option<Solved>> {
     let functions = program.functions.len();
     let mut calls = Calls::new(functions);
+    stage.bind_program(program);
     let mut solved: Vec<Option<Solved>> = (0..functions).map(|_| None).collect();
     calls.enter(stage, entry, frame);
     while let Some(index) = calls.next() {
@@ -106,8 +107,10 @@ pub fn solve(
         solved[index] = Some(function);
         // The store is the program's: a cell that grew may change what any solved function read.
         if stage.grew() {
-            for (dirty, done) in calls.dirty.iter_mut().zip(&solved) {
-                *dirty |= done.is_some();
+            for (index, done) in solved.iter().enumerate() {
+                if done.is_some() {
+                    calls.dirty.insert(index);
+                }
             }
         }
     }
@@ -148,6 +151,7 @@ pub(super) fn realize(
 
 /// The functions `callee` may be: the closures every site its word names makes, or the function
 /// the record names; `None` where any site it may name makes no closure, or it is a method.
+#[cold]
 fn callees(stage: &Abstract, frame: &AbstractFrame, callee: Callee) -> Option<Vec<u32>> {
     match callee {
         Callee::Register(register) => {

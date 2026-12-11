@@ -24,10 +24,24 @@ pub fn named(program: &ResidualProgram, name: &str) -> usize {
 /// The solve of `source`'s function `name`, entered with any word in every register, with the
 /// program's immediate constants (Numbers, Booleans, `null`, `undefined`) typed by their values.
 pub fn solved(source: &str, name: &str) -> Solved {
+    solve(source, Some(name), name)
+}
+
+/// The solve of `source`'s function `name` where the program runs from its script: the script's
+/// own bindings and calls reach it.
+pub fn solved_from_script(source: &str, name: &str) -> Solved {
+    solve(source, None, name)
+}
+
+/// The solve of function `name`, the program entered at function `entry` (the script where none).
+fn solve(source: &str, entry: Option<&str>, name: &str) -> Solved {
     let program =
         Engine::specialize(source, "abstract.js").unwrap_or_else(|errors| panic!("{errors:?}"));
-    let index = named(&program, name);
-    let function = program.function(index);
+    let (start, index) = (
+        entry.map_or(0, |entry| named(&program, entry)),
+        named(&program, name),
+    );
+    let function = program.function(start);
     let mut entry = AbstractFrame::new(usize::from(function.registers), Slot::ANY);
     entry.slots.fill(Slot::ANY);
     let constant_at = |index: usize| {
@@ -46,13 +60,18 @@ pub fn solved(source: &str, name: &str) -> Solved {
     };
     let mut stage = Abstract::default();
     let mut functions =
-        abstract_program::solve(&mut stage, &program, context, (index as u32, entry));
-    functions[index].take().expect("the entry is solved")
+        abstract_program::solve(&mut stage, &program, context, (start as u32, entry));
+    functions[index].take().expect("the function is solved")
 }
 
 /// `name` in `source` returns one word: an int32 or a binary64 as the number `expected`.
 pub fn returns(source: &str, name: &str, expected: i32) {
-    let returned = solved(source, name).returned;
+    returns_number(solved(source, name), name, expected);
+}
+
+/// `solved` returns one word: an int32 or a binary64 as the number `expected`.
+pub fn returns_number(solved: Solved, name: &str, expected: i32) {
+    let returned = solved.returned;
     let word = returned.value.word.as_constant();
     let int = u64::from(expected as u32);
     let number = f64::from(expected).to_bits();

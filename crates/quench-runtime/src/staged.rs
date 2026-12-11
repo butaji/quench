@@ -24,6 +24,8 @@ use crate::typed_ir::Type;
 #[cfg(not(stencil_build))]
 pub mod abstract_frame;
 #[cfg(not(stencil_build))]
+pub mod abstract_bindings;
+#[cfg(not(stencil_build))]
 pub mod abstract_flow;
 #[cfg(not(stencil_build))]
 pub mod abstract_program;

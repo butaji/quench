@@ -9,7 +9,7 @@
 //! what makes a row's own shape test decide where every record of a site has one shape.
 
 use super::abstract_word::{AbstractCond, AbstractWord};
-use super::region::{Access, Region};
+use super::region::Access;
 use super::{Stage, Table};
 use std::collections::HashMap;
 
@@ -17,24 +17,10 @@ use std::collections::HashMap;
 mod numeric;
 #[path = "abstract_stage/points.rs"]
 mod points;
+#[path = "abstract_stage/store.rs"]
+mod store;
 pub use points::{AbstractValue, Points, Site, SiteSet};
-
-/// The key of one abstract store cell: a site's word in an alias region, at a field.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-struct Cell {
-    site: Site,
-    region: Region,
-    field: Field,
-}
-
-/// Which word of a record a cell is: the property a sealed field word holds, else its byte offset
-/// from the record's address, or any word of the region where the offset is not known.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Field {
-    Property(u32),
-    Offset(i64),
-    Any,
-}
+use store::Cell;
 
 /// The abstract stage: the site sets it interned, the abstract store, and how many undecided arms
 /// it is inside (a frame write there is a weak update: the arm may not run).
@@ -54,6 +40,8 @@ pub struct Abstract {
     site_index: HashMap<(u32, u32), Site>,
     /// How many times each cell grew: past `WIDENING_ROUNDS` a growing cell holds any word.
     rounds: HashMap<Cell, u8>,
+    /// The program's bindings (`abstract_bindings`).
+    bindings: super::abstract_bindings::Bindings,
 }
 
 crate::projection!(Abstract => Emit);
@@ -67,6 +55,31 @@ impl Abstract {
     /// Whether the store grew since the last call, which resets the answer.
     pub fn grew(&mut self) -> bool {
         std::mem::take(&mut self.grew)
+    }
+
+    /// The program's bindings.
+    pub(super) fn bindings(&self) -> &super::abstract_bindings::Bindings {
+        &self.bindings
+    }
+
+    pub(super) fn bindings_mut(&mut self) -> &mut super::abstract_bindings::Bindings {
+        &mut self.bindings
+    }
+
+    /// Starts the solve of `program`: its bindings, none stored yet.
+    #[cold]
+    pub fn bind_program(&mut self, program: &crate::ResidualProgram) {
+        self.bindings = super::abstract_bindings::Bindings::of(program);
+    }
+
+    /// Whether a step the stage does not run may have written any cell.
+    pub(super) fn escaped(&self) -> bool {
+        self.escaped
+    }
+
+    /// Records that a program store grew.
+    pub(super) fn mark_grown(&mut self) {
+        self.grew = true;
     }
 
     /// Records that a step the stage did not run may have written any cell.
@@ -102,86 +115,6 @@ impl Abstract {
     /// The sites `value` may name.
     pub fn sites(&self, value: AbstractValue) -> &[Site] {
         self.sets.members(value.points.set())
-    }
-
-    /// The cells a store or load names: the analysis's, run once per compilation (`#[cold]` off the
-    /// per-operation path).
-    #[cold]
-    fn cells(&self, at: Access, base: AbstractValue, offset: i32) -> Vec<Cell> {
-        let field = match (at.property, base.points.delta()) {
-            (Some(property), _) => Field::Property(property),
-            (None, Some(delta)) => Field::Offset(delta + i64::from(offset)),
-            (None, None) => Field::Any,
-        };
-        self.sets
-            .members(base.points.set())
-            .iter()
-            .map(|&site| Cell {
-                site,
-                region: at.region,
-                field,
-            })
-            .collect()
-    }
-
-    /// The join of every cell `base + offset` may read; every word where a cell is unknown.
-    fn load(
-        &mut self,
-        at: Access,
-        base: AbstractValue,
-        offset: i32,
-        width: AbstractWord,
-    ) -> AbstractValue {
-        let cells = self.cells(at, base, offset);
-        if cells.is_empty() || self.escaped {
-            return AbstractValue::plain(width);
-        }
-        let mut loaded = AbstractValue::BOTTOM;
-        for cell in cells {
-            let any = Cell {
-                field: Field::Any,
-                ..cell
-            };
-            let (one, other) = (
-                self.store.get(&cell).copied(),
-                self.store.get(&any).copied(),
-            );
-            if one.is_none() && other.is_none() {
-                return AbstractValue::plain(width);
-            }
-            let held = one
-                .into_iter()
-                .chain(other)
-                .fold(AbstractValue::BOTTOM, |a, b| self.join(a, b));
-            loaded = self.join(loaded, held);
-        }
-        AbstractValue {
-            word: loaded.word.meet(width),
-            points: loaded.points,
-        }
-    }
-
-    /// Joins `value` into every cell `base + offset` may write (a weak update: the store is one
-    /// for every run of the program).
-    #[cold]
-    fn store(&mut self, at: Access, base: AbstractValue, offset: i32, value: AbstractValue) {
-        for cell in self.cells(at, base, offset) {
-            let old = self
-                .store
-                .get(&cell)
-                .copied()
-                .unwrap_or(AbstractValue::BOTTOM);
-            let mut new = self.join(old, value);
-            if new != old {
-                let rounds = self.rounds.entry(cell).or_default();
-                *rounds += 1;
-                if *rounds > crate::typed_ir::WIDENING_ROUNDS {
-                    new.word = AbstractWord::TOP;
-                }
-                self.store.insert(cell, new);
-                self.grew = true;
-            }
-        }
     }
 
     /// The values either of two paths reaches.

@@ -100,6 +100,9 @@ pub struct AbstractFrame {
     pub at: (u32, u32),
     /// The call site the running row reached, for the driver to realize (`CallFrame::call_helper`).
     pub called: Option<super::Invocation>,
+    /// The register whose tagged word a row read last, for a store that takes only the word
+    /// (`Frame::store_capture`) to keep its type.
+    pub tagged: Option<Slot>,
 }
 
 /// A function's constant operands, indexed by pool index, shared by every frame of its solve.
@@ -131,6 +134,7 @@ impl AbstractFrame {
             constants: Constants::default(),
             at: (0, 0),
             called: None,
+            tagged: None,
         }
     }
 
@@ -255,6 +259,29 @@ impl Frame<Abstract> for AbstractFrame {
     }
     fn read(&mut self, _stage: &mut Abstract, register: Register) -> AbstractValue {
         self.slot(register).value
+    }
+    fn tagged(&mut self, _stage: &mut Abstract, register: Register) -> AbstractValue {
+        let slot = self.slot(register);
+        self.tagged = Some(slot);
+        slot.value
+    }
+    fn capture_slot(
+        &mut self,
+        stage: &mut Abstract,
+        depth: u16,
+        slot: u16,
+        _root: bool,
+    ) -> Option<(AbstractValue, Type)> {
+        super::abstract_bindings::read_capture(self, stage, (depth, slot))
+    }
+    fn store_capture(
+        &mut self,
+        stage: &mut Abstract,
+        depth: u16,
+        slot: u16,
+        value: AbstractValue,
+    ) -> Option<()> {
+        self.capture_store(stage, (depth, slot), value)
     }
     /// A write inside an arm the stage did not decide may not happen: it joins the old value.
     fn write(
@@ -470,5 +497,4 @@ impl super::CallFrame<Abstract> for AbstractFrame {
     }
 }
 impl super::EnvironmentFrame<Abstract> for AbstractFrame {}
-impl super::HostStepFrame<Abstract> for AbstractFrame {}
 impl super::NumericFrame<Abstract> for AbstractFrame {}
