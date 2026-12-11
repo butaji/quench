@@ -7,8 +7,8 @@ use super::ops;
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
 use quench_runtime::staged::{Domain, NumberOperation};
 use quench_runtime::typed_ir::IntRange;
-use quench_runtime::vm::operations::NumberUnary;
 use quench_runtime::vm::operations::NumberArithmetic;
+use quench_runtime::vm::operations::NumberUnary;
 
 /// The open bounds a binary64's truncation is its ToInt32 within: a finite number strictly between them truncates to
 /// an int32 (`staged::int32`'s exact range), so its truncation needs no range or exactness test.
@@ -38,18 +38,37 @@ fn interval(kind: &Val) -> Option<(f64, f64, bool, bool)> {
 }
 
 /// The join of an interval with an interval or an int32: their hull, a Number bounded by both, `-0` or NaN a member
-/// where either holds one. `None` unless one side is an interval.
-pub(super) fn hull(left: &Val, right: &Val) -> Option<Val> {
+/// where either holds one. A bound that grew past `left`'s moves out as `widen` moves the integers around it (to a
+/// program constant or a wider power, then to an infinity), so a chain of joins ends as an int32 range's does.
+/// `None` unless one side is an interval.
+pub(super) fn hull(left: &Val, right: &Val, widen: kinds::Widen) -> Option<Val> {
     if !matches!(left, Val::Real(..)) && !matches!(right, Val::Real(..)) {
         return None;
     }
     let ((a, b, z, n), (c, d, y, m)) = (interval(left)?, interval(right)?);
-    Some(Val::Real(
-        kinds::total_min(a, c),
-        kinds::total_max(b, d),
-        z || y,
-        n || m,
-    ))
+    let (low, high) = (kinds::total_min(a, c), kinds::total_max(b, d));
+    let integers = |low: f64, high: f64| IntRange {
+        min: low.floor() as i64,
+        max: high.ceil() as i64,
+    };
+    let widened = widen(integers(a, b), integers(low, high));
+    let low = match low < a {
+        true => end(widened.min, f64::NEG_INFINITY).min(low),
+        false => low,
+    };
+    let high = match high > b {
+        true => end(widened.max, f64::INFINITY).max(high),
+        false => high,
+    };
+    Some(Val::Real(low, high, z || y, n || m))
+}
+
+/// A widened integer bound as a Number: an infinity where it reached `i64`'s end.
+fn end(bound: i64, infinity: f64) -> f64 {
+    match bound == i64::MIN || bound == i64::MAX {
+        true => infinity,
+        false => bound as f64,
+    }
 }
 
 /// `state` with each Number side of a comparison jump (`ops::bounded` decides it is one) narrowed to the interval its edge leaves it (`refine`). The
@@ -113,50 +132,6 @@ fn refine(
             Val::Real(low, high, zero, nan)
         },
     )
-}
-
-/// The interval an int32 range `+`, `-` or `*` a finite constant defines (`Val::Real`): each endpoint is the exact
-/// operation on the range's end (a monotone map of it), so the two ends bound every result. `None` for another
-/// operator, or operands that are not an integer and a constant.
-pub(super) fn scaled(
-    operation: NumberArithmetic,
-    (left, right): (&Val, &Val),
-    constants: [Option<f64>; 2],
-) -> Option<Val> {
-    let (range, constant, reversed) = match constants {
-        [None, Some(constant)] => (left.integer()?, constant, false),
-        [Some(constant), None] => (right.integer()?, constant, true),
-        _ => return None,
-    };
-    if !constant.is_finite() {
-        return None;
-    }
-    let (min, max) = super::integral::bounds(range);
-    let (a, b) = (
-        scaled_endpoint(operation, reversed, constant, min)?,
-        scaled_endpoint(operation, reversed, constant, max)?,
-    );
-    if a.is_nan() || b.is_nan() {
-        return None;
-    }
-    let (low, high) = (a.min(b), a.max(b));
-    Some(Val::Real(low, high, low <= 0.0 && high >= 0.0, false))
-}
-
-/// The image of `x` under the operation with the constant (`reversed`: the constant is the left operand).
-fn scaled_endpoint(
-    operation: NumberArithmetic,
-    reversed: bool,
-    constant: f64,
-    x: f64,
-) -> Option<f64> {
-    match (operation, reversed) {
-        (NumberArithmetic::Add, _) => Some(x + constant),
-        (NumberArithmetic::Subtract, false) => Some(x - constant),
-        (NumberArithmetic::Subtract, true) => Some(constant - x),
-        (NumberArithmetic::Multiply, _) => Some(x * constant),
-        _ => None,
-    }
 }
 
 /// A product with a factor that is exactly 1 (a constant, or a kind that holds 1 alone: a parameter of a copy a site

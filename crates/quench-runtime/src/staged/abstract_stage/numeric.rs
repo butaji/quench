@@ -15,8 +15,25 @@ fn concrete() -> Concrete {
     Concrete::new(core::ptr::null())
 }
 
+/// The int32s an int32 value may hold: what its word's low 32 bits allow, met with its signed range.
+pub fn int_range(value: AbstractValue) -> IntRange {
+    let word = word_ints(value.word);
+    word.intersect(value.ints).unwrap_or(word)
+}
+
+/// The int32 value of every int32 in `range`.
+pub fn int_value(range: IntRange) -> AbstractValue {
+    match range.fits_int32() {
+        true => AbstractValue {
+            ints: range,
+            ..AbstractValue::plain(int_word(range))
+        },
+        false => AbstractValue::plain(int_word(range)),
+    }
+}
+
 /// The int32 an int32 word's low 32 bits may hold.
-fn int_range(word: AbstractWord) -> IntRange {
+fn word_ints(word: AbstractWord) -> IntRange {
     let low = word.low32();
     let sign = u64::from(u32::MAX >> 1);
     let (from, to) = (low.low(), low.high());
@@ -178,9 +195,7 @@ impl NumericStage for super::Abstract {
             return AbstractCond::of(known);
         }
         let cond = match domain {
-            Domain::Int32 => {
-                relation.apply(&mut Intervals, int_range(left.word), int_range(right.word))
-            }
+            Domain::Int32 => relation.apply(&mut Intervals, int_range(left), int_range(right)),
             Domain::Float64 => relation.apply(&mut Intervals, left.reals(), right.reals()),
         };
         self.pending = (cond == AbstractCond::Unknown).then_some(super::refine::Pending {
@@ -225,8 +240,8 @@ impl NumericStage for super::Abstract {
         }) {
             return (AbstractValue::constant(word), AbstractCond::of(overflowed));
         }
-        match operation.apply(&mut Intervals, int_range(left.word), int_range(right.word)) {
-            Some(range) => (AbstractValue::plain(int_word(range)), AbstractCond::False),
+        match operation.apply(&mut Intervals, int_range(left), int_range(right)) {
+            Some(range) => (int_value(range), AbstractCond::False),
             None => (
                 AbstractValue::plain(AbstractWord::width(u32::BITS)),
                 AbstractCond::Unknown,
@@ -295,7 +310,7 @@ impl NumericStage for super::Abstract {
         AbstractValue::plain(value.word.low32())
     }
     fn i32_to_f64(&mut self, value: AbstractValue) -> AbstractValue {
-        let range = int_range(value.word);
+        let range = int_range(value);
         number_unary(
             value,
             |bits| concrete().i32_to_f64(bits),
@@ -317,11 +332,9 @@ impl NumericStage for super::Abstract {
     fn to_int32(&mut self, number: AbstractValue, _miss: ()) -> Option<AbstractValue> {
         Some(match number.word.as_constant() {
             Some(bits) => AbstractValue::constant(concrete().to_int32(bits, ())?),
-            None => AbstractValue::plain(
-                number
-                    .reals()
-                    .truncated()
-                    .map_or_else(|| AbstractWord::width(u32::BITS), int_word),
+            None => number.reals().truncated().map_or_else(
+                || AbstractValue::plain(AbstractWord::width(u32::BITS)),
+                int_value,
             ),
         })
     }
@@ -350,7 +363,7 @@ impl NumericStage for super::Abstract {
         value.word.low32().eq(AbstractWord::constant(0))
     }
     fn i32_is_negative(&mut self, value: AbstractValue) -> AbstractCond {
-        let range = int_range(value.word);
+        let range = int_range(value);
         AbstractCond::decided(range.max < 0, range.min >= 0)
     }
     fn both(&mut self, a: AbstractCond, b: AbstractCond) -> AbstractCond {

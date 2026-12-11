@@ -2,7 +2,7 @@
 //! may be, or only its type. These are how a tier that keeps its own facts per register hands them
 //! to the product stage (`guided::GuidedFrame`), so its rows read them as the solve's.
 
-use super::super::abstract_stage::{AbstractValue, int_word};
+use super::super::abstract_stage::{AbstractValue, int_value};
 use super::Slot;
 use crate::typed_ir::{IntRange, Reals, Type};
 
@@ -10,7 +10,7 @@ impl Slot {
     /// An int32 register in `range`: its word is the int32's bits.
     pub fn of_ints(range: IntRange) -> Self {
         Self {
-            value: AbstractValue::plain(int_word(range)),
+            value: int_value(range),
             ty: Type::int(range),
         }
     }
