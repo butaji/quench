@@ -14,6 +14,11 @@
 //!   every layer but the last, so a second call path, inliner or specializer, or semantics
 //!   lowered by hand for one backend, is a twin.
 //!
+//! A stage's implementation of a trait the staged interface declares (`quench-runtime/src/staged/`,
+//! `impl NumericStage for Guided<S>`) is no twin: the trait is the concept's one definition and
+//! each stage is a projection of it (Futamura), so its methods are not counted. A free function
+//! or an inherent method of the same name still is.
+//!
 //! A merge that removes a twin or a run shrinks the measure; a new one fails the lint.
 
 use std::{fs, path::PathBuf};
@@ -27,9 +32,12 @@ use crate::shape::{Measures, is_test};
 enum Mark {
     /// A function item of this name.
     Function(&'static str),
+    /// A function item of this name with a parameter of this type: a name too common to mark a
+    /// concept alone (`widened` of a packed `Instr`, not of a range or a lane exit).
+    Taking(&'static str, &'static str),
     /// This token text (whitespace removed) in a production item.
     Spelled(&'static str),
-    /// A function item whose name contains one of these parts.
+    /// A function item whose name holds one of these parts naming the act (`names_act`).
     Named(&'static [&'static str]),
 }
 
@@ -42,6 +50,8 @@ struct Concept {
 
 /// The stencil sources, which compile without the runtime and so keep checked copies.
 const STENCILS: &str = "quench-bjit/stencils/";
+/// The staged interface: the traits declared here are the semantics every stage projects.
+const STAGED: &str = "quench-runtime/src/staged/";
 /// This lint's own sources, which spell every mark as data.
 const LINT_SOURCES: &str = "quench-lint/src/";
 
@@ -64,7 +74,8 @@ const CONCEPTS: &[Concept] = &[
         homes: &[
             "quench-runtime/src/value/number_conversion.rs",
             "quench-runtime/src/lib.rs",
-            "quench-runtime/src/staged/numeric.rs",
+            // The numeric stage: its module root and the files it splits into.
+            "quench-runtime/src/staged/numeric",
             "quench-runtime-engine/src/compiled/object_slots/emit.rs",
             STENCILS,
         ],
@@ -131,7 +142,7 @@ const CONCEPTS: &[Concept] = &[
         marks: &[
             Mark::Function("decoded_instruction"),
             Mark::Function("instruction_at"),
-            Mark::Function("widened"),
+            Mark::Taking("widened", "Instr"),
             Mark::Spelled(".wide_index()]"),
         ],
     },
@@ -238,19 +249,25 @@ const ANALYSES: &[(&str, &[&str])] = &[
 
 /// Records the concept measures of the production files among `files`.
 pub fn scan(files: &[PathBuf], measures: &mut Measures) {
+    let parsed: Vec<(String, syn::File)> = files
+        .iter()
+        .filter_map(|path| {
+            let file = path.display().to_string();
+            if crate::in_test_path(&file) || file.contains(LINT_SOURCES) {
+                return None;
+            }
+            let source = fs::read_to_string(path).ok()?;
+            Some((file, syn::parse_file(&source).ok()?))
+        })
+        .collect();
+    let staged_traits: Vec<String> = parsed
+        .iter()
+        .filter(|(file, _)| file.contains(STAGED))
+        .flat_map(|(_, syntax)| trait_names(syntax))
+        .collect();
     let mut found = Found::default();
-    for path in files {
-        let file = path.display().to_string();
-        if crate::in_test_path(&file) || file.contains(LINT_SOURCES) {
-            continue;
-        }
-        let Some(syntax) = fs::read_to_string(path)
-            .ok()
-            .and_then(|source| syn::parse_file(&source).ok())
-        else {
-            continue;
-        };
-        found.read(&file, &syntax);
+    for (file, syntax) in &parsed {
+        found.read(file, syntax, &staged_traits);
     }
     for (concept, count) in CONCEPTS.iter().zip(found.twins) {
         measures.insert(format!("concept_twin {}", concept.name), count);
@@ -276,8 +293,11 @@ impl Default for Found {
 }
 
 impl Found {
-    fn read(&mut self, file: &str, syntax: &syn::File) {
-        let mut items = Items::default();
+    fn read(&mut self, file: &str, syntax: &syn::File, staged_traits: &[String]) {
+        let mut items = Items {
+            staged_traits,
+            ..Items::default()
+        };
         items.visit_file(syntax);
         for (concept, twins) in CONCEPTS.iter().zip(self.twins.iter_mut()) {
             if !concept.homes.iter().any(|home| file.contains(home)) {
@@ -297,14 +317,40 @@ impl Found {
     }
 }
 
-/// A file's production items: the names of its functions and its token text.
-#[derive(Default)]
-struct Items {
-    functions: Vec<String>,
-    text: String,
+/// Whether `name` holds `part` naming the act: `specialize_body` and `respecialize` name a
+/// specializer, while the participle (`specialized`, `is_specialized_view`, `construct_activated`)
+/// names what one made and is read, not done.
+fn names_act(name: &str, part: &str) -> bool {
+    name.match_indices(part)
+        .any(|(at, _)| !name[at + part.len()..].starts_with('d'))
 }
 
-impl Items {
+/// The names of the traits `syntax` declares, at any depth of modules.
+fn trait_names(syntax: &syn::File) -> Vec<String> {
+    #[derive(Default)]
+    struct Traits(Vec<String>);
+    impl<'ast> Visit<'ast> for Traits {
+        fn visit_item_trait(&mut self, item: &'ast syn::ItemTrait) {
+            self.0.push(item.ident.to_string());
+        }
+    }
+    let mut traits = Traits::default();
+    traits.visit_file(syntax);
+    traits.0
+}
+
+/// A file's production items: the names of its functions and its token text. The methods of an
+/// implementation of a staged trait (`staged_traits`) are projections, not definitions.
+#[derive(Default)]
+struct Items<'a> {
+    functions: Vec<String>,
+    /// Each function of `functions` with the last path segment of each parameter type.
+    parameters: Vec<(String, Vec<String>)>,
+    text: String,
+    staged_traits: &'a [String],
+}
+
+impl Items<'_> {
     fn count(&self, mark: &Mark) -> usize {
         match mark {
             Mark::Function(name) => self
@@ -312,13 +358,35 @@ impl Items {
                 .iter()
                 .filter(|function| function == name)
                 .count(),
+            Mark::Taking(name, ty) => self
+                .parameters
+                .iter()
+                .filter(|(function, types)| function == name && types.iter().any(|t| t == ty))
+                .count(),
             Mark::Spelled(text) => self.text.matches(text).count(),
             Mark::Named(parts) => self
                 .functions
                 .iter()
-                .filter(|function| parts.iter().any(|part| function.contains(part)))
+                .filter(|function| parts.iter().any(|part| names_act(function, part)))
                 .count(),
         }
+    }
+
+    fn define(&mut self, signature: &syn::Signature) {
+        let name = signature.ident.to_string();
+        let types = signature
+            .inputs
+            .iter()
+            .filter_map(|input| match input {
+                syn::FnArg::Typed(typed) => match &*typed.ty {
+                    syn::Type::Path(path) => path.path.segments.last().map(|s| s.ident.to_string()),
+                    _ => None,
+                },
+                syn::FnArg::Receiver(_) => None,
+            })
+            .collect();
+        self.parameters.push((name.clone(), types));
+        self.functions.push(name);
     }
 
     fn take(&mut self, tokens: impl ToTokens) {
@@ -332,7 +400,7 @@ impl Items {
     }
 }
 
-impl<'ast> Visit<'ast> for Items {
+impl<'ast> Visit<'ast> for Items<'_> {
     fn visit_item(&mut self, item: &'ast syn::Item) {
         let attrs = match item {
             syn::Item::Fn(function) => &function.attrs,
@@ -345,28 +413,87 @@ impl<'ast> Visit<'ast> for Items {
         }
         match item {
             syn::Item::Fn(function) => {
-                self.functions.push(function.sig.ident.to_string());
+                self.define(&function.sig);
                 self.take(function);
             }
             _ => syn::visit::visit_item(self, item),
         }
     }
 
+    fn visit_item_impl(&mut self, block: &'ast syn::ItemImpl) {
+        let projects_staged = block.trait_.as_ref().is_some_and(|(_, path, _)| {
+            path.segments
+                .last()
+                .is_some_and(|last| self.staged_traits.iter().any(|name| last.ident == name))
+        });
+        if projects_staged {
+            return self.take(block);
+        }
+        syn::visit::visit_item_impl(self, block);
+    }
+
     fn visit_impl_item_fn(&mut self, function: &'ast syn::ImplItemFn) {
         if !is_test(&function.attrs) {
-            self.functions.push(function.sig.ident.to_string());
+            self.define(&function.sig);
             self.take(function);
         }
     }
 
     fn visit_trait_item_fn(&mut self, function: &'ast syn::TraitItemFn) {
         if function.default.is_some() {
-            self.functions.push(function.sig.ident.to_string());
+            self.define(&function.sig);
             self.take(function);
         }
     }
 
     fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
         self.take(item);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn items_of<'a>(source: syn::File, staged_traits: &'a [String]) -> Items<'a> {
+        let mut items = Items {
+            staged_traits,
+            ..Items::default()
+        };
+        items.visit_file(&source);
+        items
+    }
+
+    #[test]
+    fn participles_name_no_act() {
+        assert!(names_act("specialize_body", "specialize"));
+        assert!(names_act("respecialize", "specialize"));
+        assert!(!names_act("is_specialized_view", "specialize"));
+        assert!(!names_act("construct_activated", "activate"));
+    }
+
+    #[test]
+    fn staged_trait_projections_are_no_definitions() {
+        let traits = vec!["NumericStage".to_string()];
+        let items = items_of(
+            syn::parse_quote! {
+                impl NumericStage for Guided { fn to_int32(&mut self) {} }
+                impl Guided { fn to_int32(&mut self) {} }
+            },
+            &traits,
+        );
+        assert_eq!(items.count(&Mark::Function("to_int32")), 1);
+    }
+
+    #[test]
+    fn taking_marks_the_parameter_type() {
+        let items = items_of(
+            syn::parse_quote! {
+                fn widened(packed: Instr) {}
+                fn widened(a: IntRange, b: IntRange) {}
+            },
+            &[],
+        );
+        assert_eq!(items.count(&Mark::Taking("widened", "Instr")), 1);
     }
 }
