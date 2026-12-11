@@ -275,7 +275,13 @@ impl NumericStage for super::Abstract {
         operation: super::super::math::FloatUnary,
         value: AbstractValue,
     ) -> AbstractValue {
-        float_unary_word(value, |bits| concrete().float_unary(operation, bits))
+        match (
+            value.word.as_constant(),
+            super::math_reals::unary(operation, value.reals()),
+        ) {
+            (None, Some(reals)) => AbstractValue::number(reals),
+            _ => float_unary_word(value, |bits| concrete().float_unary(operation, bits)),
+        }
     }
     fn float_extreme(
         &mut self,
@@ -286,7 +292,16 @@ impl NumericStage for super::Abstract {
         both_constant(left, right, |stage, a, b| {
             stage.float_extreme(maximum, a, b)
         })
-        .map_or(AbstractValue::TOP, AbstractValue::constant)
+        .map_or_else(
+            || {
+                AbstractValue::number(super::math_reals::extreme(
+                    maximum,
+                    left.reals(),
+                    right.reals(),
+                ))
+            },
+            AbstractValue::constant,
+        )
     }
     fn int_multiply(&mut self, left: AbstractValue, right: AbstractValue) -> AbstractValue {
         both_constant(left, right, |stage, a, b| stage.int_multiply(a, b)).map_or_else(
@@ -403,7 +418,11 @@ fn shifted(shift: NumberBitwise, a: AbstractWord, count: AbstractWord) -> Abstra
 /// The int32s a truncated remainder of a dividend in `dividend` by a nonzero divisor in `divisor`
 /// may be: the dividend's sign, below the divisor's largest magnitude and within the dividend's.
 fn remainder_range(dividend: IntRange, divisor: IntRange) -> IntRange {
-    let below = divisor.min.unsigned_abs().max(divisor.max.unsigned_abs()).saturating_sub(1);
+    let below = divisor
+        .min
+        .unsigned_abs()
+        .max(divisor.max.unsigned_abs())
+        .saturating_sub(1);
     let reach = |bound: i64| (bound.unsigned_abs().min(below)) as i64;
     IntRange {
         min: match dividend.min < 0 {

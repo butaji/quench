@@ -54,7 +54,7 @@ pub(super) use narrow::*;
 #[path = "ops/operators.rs"]
 mod operators;
 #[path = "ops/rows.rs"]
-mod rows;
+pub(super) mod rows;
 pub(super) use operators::*;
 
 /// The value `instruction` at `pc` defines in its result register.

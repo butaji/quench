@@ -3,16 +3,18 @@
 //! no rule restates it. A row whose operands leave a guard undecided may leave at its miss, which a
 //! closed image has no edge for: it defines no kind.
 
-use super::super::kind_slots::{kind_of, operand_slot};
+use super::super::kind_slots::{kind_of, number_kind, number_reals, operand_slot};
 use super::super::kinds::Val;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::NumberOperation;
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
-use quench_runtime::staged::abstract_stage::Abstract;
+use quench_runtime::staged::abstract_stage::{Abstract, AbstractValue, int_range, int_value};
+use quench_runtime::staged::call_native::{MathCall, math_of_operands, math_operands};
 use quench_runtime::staged::numeric::{
     ArithmeticOperation, BitwiseNotOperation, BitwiseOperation, Domain, NegativeZero, Overflow,
     RemainderOperation, UnaryOperation, kind, step_of,
 };
+use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberUnary};
 
 /// Where the row reads its operands and writes its result.
@@ -127,4 +129,24 @@ fn in_domain(domain: Domain, kind: Val) -> Option<Val> {
         (Domain::Int32, kind @ Val::Int(_)) | (Domain::Float64, kind) => Some(kind),
         (Domain::Int32, _) => None,
     }
+}
+
+/// The kind the Math row `call` defines on operands of `kinds`: the row run over their words in its
+/// domain, as the residual emits it (an Int's Number widened; ToInt32 for `Math.imul`).
+pub(in crate::aot::residual) fn math(call: MathCall, kinds: &[Val]) -> Option<Val> {
+    let word = |kind: &Val| match math_operands(call) {
+        Domain::Int32 => int_value(
+            kind.range()
+                .filter(IntRange::fits_int32)
+                .unwrap_or(IntRange::FULL),
+        ),
+        _ => AbstractValue::number(number_reals(kind)),
+    };
+    let words = kinds.iter().map(word).collect::<Vec<_>>();
+    Some(
+        match math_of_operands(&mut Abstract::default(), call, &words)? {
+            (Domain::Int32, result) => Val::Int(int_range(result)),
+            (_, result) => number_kind(result.reals()),
+        },
+    )
 }
