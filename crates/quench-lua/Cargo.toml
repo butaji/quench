@@ -1,0 +1,16 @@
+[package]
+name = "quench-lua"
+version = "0.1.0"
+edition = "2021"
+description = "Lua 5.1 frontend for Quench: parse, resolve, and lower Lua programs onto the shared engine"
+license = "MIT"
+
+[lib]
+doctest = false
+# `cdylib` is the WebAssembly build the Lua library's `load` instantiates (`wasm_api`).
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -118,7 +118,9 @@ impl ProgramStore {
     /// gets it at its first entry; any other once its deferred runs are complete
     /// (`LANE_VIEW_DEFERRED_RUNS`), so code that runs a few times without looping (a module
     /// body) runs on the general path instead of first deriving a view of every instruction,
-    /// which costs more than those runs.
+    /// which costs more than those runs. A function still unlowered derives from its unlowered
+    /// record once a live frame of it blocked its lowering (`ResidualProgram::tier0_blocked`), as
+    /// a lane call does: a recursion entered from the general loop otherwise never reaches the lane.
     pub fn entry_lane_view<'s>(
         &'s self,
         id: ProgramId,
@@ -143,6 +145,10 @@ impl ProgramStore {
         let code = entry.residual.function_get(function as usize)?;
         if !deferred_run_completes(entry.lane_deferred.get(function as usize)?) && !may_loop(code)
             || entry.residual.runs_tier0(function as usize)
+                && !entry.residual.tier0_blocked(
+                    function as usize,
+                    crate::vm::tier_policy::TIER0_BLOCKED_RUNS,
+                )
         {
             return None;
         }

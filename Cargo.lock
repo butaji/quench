@@ -2123,6 +2123,7 @@ dependencies = [
  "pkg-config",
  "quench-alloc",
  "quench-layers",
+ "quench-lua",
  "quench-regexp",
  "quench-runtime",
  "quench-stack",
@@ -2223,6 +2224,10 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "quench-lua"
+version = "0.1.0"
 
 [[package]]
 name = "quench-macros"

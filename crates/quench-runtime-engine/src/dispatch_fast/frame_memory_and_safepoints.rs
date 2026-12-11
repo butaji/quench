@@ -222,8 +222,7 @@ fn install_running_frame(
         r.set_this(this);
         r.set_env(Value::DELETED);
         (*cx).registers.set_capture(std::ptr::null());
-        (*cx).walks.outer = NO_OUTER_WALK;
-        (*cx).walks.root_walk = NO_OUTER_WALK;
+        forget_environment_walks(&mut (*cx).walks);
     }
     view
 }

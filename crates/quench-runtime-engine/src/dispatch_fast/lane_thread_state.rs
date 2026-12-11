@@ -43,7 +43,16 @@ pub(super) const NO_LANE_WALKS: LaneWalks = LaneWalks {
     root_walk: NO_OUTER_WALK,
     frame_storage: NO_FRAME_STORAGE,
     instance_slots: (Value::DELETED, std::ptr::null()),
+    outer_store: NO_OUTER_WALK,
 };
+
+/// Forgets the walks a run found from its running activation's environment, which changed or
+/// whose storage a collection may have moved.
+pub(super) fn forget_environment_walks(walks: &mut LaneWalks) {
+    walks.outer = NO_OUTER_WALK;
+    walks.root_walk = NO_OUTER_WALK;
+    walks.outer_store = NO_OUTER_WALK;
+}
 
 /// A run's Wasm table state before any indirect call or signature read.
 pub(super) const NO_WASM_RUN_TABLE: WasmRunTable = WasmRunTable {

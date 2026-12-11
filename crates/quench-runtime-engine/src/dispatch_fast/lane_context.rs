@@ -20,8 +20,7 @@ pub(super) unsafe fn retire_lane_binding(context: *mut ()) {
     // live while it is the thread's running or a suspended outer one.
     unsafe {
         (*cx).registers.set_capture(std::ptr::null());
-        (*cx).walks.outer = NO_OUTER_WALK;
-        (*cx).walks.root_walk = NO_OUTER_WALK;
+        forget_environment_walks(&mut (*cx).walks);
         (*cx).walks.frame_storage = NO_FRAME_STORAGE;
         (*cx).walks.instance_slots = (Value::DELETED, std::ptr::null());
     }

@@ -88,7 +88,7 @@ pub(super) fn declared_source_kind(
     match path.extension().and_then(|extension| extension.to_str()) {
         // Node's `wasm` format is an ES module (`esm_wasm`).
         Some("mjs" | "mts" | "wasm") => return Ok(Some(quench_runtime::SourceKind::Module)),
-        Some("cjs" | "cts" | "json" | "node") => {
+        Some("cjs" | "cts" | "json" | "node" | "lua") => {
             return Ok(Some(quench_runtime::SourceKind::Script));
         }
         // Node ignores the package type for an unknown extension: its text's syntax decides.

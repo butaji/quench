@@ -52,12 +52,13 @@ impl Vm {
         if declared {
             self.note_global_lexical_names();
         }
-        self.realm.immutable_global_lexical_bindings.extend(
-            root.global_immutable_atoms()
-                .iter()
-                .copied()
-                .filter(|atom| root.global_lexical_atoms().contains(atom)),
-        );
+        for &atom in root.global_immutable_atoms() {
+            if root.global_lexical_atoms().contains(&atom) {
+                self.realm
+                    .immutable_global_lexical_bindings
+                    .insert_growing(atom as usize);
+            }
+        }
         self.check_global_var_conflicts(program, root)?;
         // A script's lexical bindings exist from instantiation, in their temporal dead zone until the
         // declaration initializes them (`StoreGlobalLexical` with `initialize`). They are created once
