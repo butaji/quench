@@ -1,39 +1,71 @@
 //! Row macros: the `staged` row definitions the lane handlers are generated from.
 
+/// The `LaneRow` of a handler: the handler with the kind that names its row
+/// (`quench_runtime::vm::engine_types::RowKind::of`), the row's name and the values of its const
+/// parameters. The one way a record takes a handler (`set_row`, `set_record_row`).
+///
+/// - `lane_row!(generated_row; OP, ACC, FLAG)`: an instance of a sharded family macro.
+/// - `lane_row!(exit_lane)`, `lane_row!(path::jump_row_impl::<OP, TAKEN>; OP, TAKEN)`: a handler
+///   function, its name the kind's, its const parameters listed after `;`.
+macro_rules! lane_row {
+    ($family:ident ; $($param:expr),+ $(,)?) => {
+        const {
+            quench_runtime::vm::engine_types::LaneRow::new(
+                $family!($($param),+) as *const (),
+                quench_runtime::vm::engine_types::RowKind::of(
+                    stringify!($family),
+                    &[$(($param) as u64),+],
+                ),
+            )
+        }
+    };
+    ($path:path $(; $($param:expr),+ $(,)?)?) => {
+        const {
+            quench_runtime::vm::engine_types::LaneRow::new(
+                $path as crate::dispatch_fast::Handler as *const (),
+                quench_runtime::vm::engine_types::RowKind::of_path(
+                    stringify!($path),
+                    &[$($(($param) as u64),+)?],
+                ),
+            )
+        }
+    };
+}
+
 /// The handler of opcode `$op`'s generated row at accumulator field `$acc` and site fact `$flag`
 /// (`lane_frame::generated_row_handler`), chosen at compile time so each use names one shard's instance.
 /// The instance of `row_jump` with these const parameters (`sharded_handler!`).
 macro_rules! row_jump {
-    ($($param:tt)*) => {
-        const { crate::dispatch_fast::lane_frame::row_jump_handler::<$($param)*>() }
+    ($($param:expr),+ $(,)?) => {
+        const { crate::dispatch_fast::lane_frame::row_jump_handler::<$({ $param }),+>() }
     };
 }
 
 /// The instance of `protocol_row` with these const parameters (`sharded_handler!`).
 macro_rules! protocol_row {
-    ($($param:tt)*) => {
-        const { crate::dispatch_fast::lane_frame::protocol_row_handler::<$($param)*>() }
+    ($($param:expr),+ $(,)?) => {
+        const { crate::dispatch_fast::lane_frame::protocol_row_handler::<$({ $param }),+>() }
     };
 }
 
 /// The instance of `returning_row` with these const parameters (`sharded_handler!`).
 macro_rules! returning_row {
-    ($($param:tt)*) => {
-        const { crate::dispatch_fast::lane_frame::returning_row_handler::<$($param)*>() }
+    ($($param:expr),+ $(,)?) => {
+        const { crate::dispatch_fast::lane_frame::returning_row_handler::<$({ $param }),+>() }
     };
 }
 
 /// The instance of `fused_rows` with these const parameters (`sharded_handler!`).
 macro_rules! fused_rows {
-    ($($param:tt)*) => {
-        const { crate::dispatch_fast::lane_frame::fused::fused_rows_handler::<$($param)*>() }
+    ($($param:expr),+ $(,)?) => {
+        const { crate::dispatch_fast::lane_frame::fused::fused_rows_handler::<$({ $param }),+>() }
     };
 }
 
 /// The instance of `chain_rows` with these const parameters (`sharded_handler!`).
 macro_rules! chain_rows {
-    ($($param:tt)*) => {
-        const { crate::dispatch_fast::lane_frame::fused::chain_rows_handler::<$($param)*>() }
+    ($($param:expr),+ $(,)?) => {
+        const { crate::dispatch_fast::lane_frame::fused::chain_rows_handler::<$({ $param }),+>() }
     };
 }
 
@@ -111,35 +143,43 @@ macro_rules! lane_return_value {
 /// (`protocol_misses::returning_code`): the record runs its staged row, then its miss body.
 macro_rules! return_row {
     ($op:expr, $code:expr) => {
-        protocol_row!({ $op as u16 }, ACC_NONE, {
-            protocol_family::RETURN | ($code as u16)
-        })
+        lane_row!(protocol_row; $op as u16, ACC_NONE, protocol_family::RETURN | ($code as u16))
     };
 }
 
-/// The lane handler of a returning record of opcode `$op` of kind `$kind` at leaf form `$leaf`
+/// The lane row of a returning record of opcode `$op` of kind `$kind` at leaf form `$leaf`
 /// (`returning_row`): its RETURN parameter is `returning_code($kind, $leaf)`, which its miss body
 /// (`returning_miss` of `$kind`) completes.
 macro_rules! returning_row_of {
     ($op:expr, $kind:expr, $leaf:expr) => {
-        returning_row!({ $op as u16 }, { $leaf }, {
+        lane_row!(
+            returning_row;
+            $op as u16,
+            $leaf,
             protocol_family::RETURN | (returning_code($kind, $leaf) as u16)
-        })
+        )
     };
 }
 
-/// The lane handler of a returning constant-right `Binary` of arithmetic operator `$op` at leaf form
+/// The lane row of a returning constant-right `Binary` of arithmetic operator `$op` at leaf form
 /// `$leaf`, whose constant is an int32 where `$int32` (`returning_operator_row`): its RETURN parameter is
 /// `operator_return_code($op, $leaf)`, which its miss body (`returning_operator_miss_of`) completes.
 macro_rules! returning_operator_row_of {
     ($op:expr, $leaf:expr, $int32:expr) => {
-        returning_operator_row::<
-            { quench_runtime::bytecode::BINARY_ROW as u16 },
-            { $op as u8 },
-            { $leaf },
-            { $int32 },
-            { operator_return_code($op as u8, $leaf) },
-        > as Handler
+        lane_row!(
+            returning_operator_row::<
+                { quench_runtime::bytecode::BINARY_ROW as u16 },
+                { $op as u8 },
+                { $leaf },
+                { $int32 },
+                { operator_return_code($op as u8, $leaf) },
+            >;
+            quench_runtime::bytecode::BINARY_ROW as u16,
+            $op as u8,
+            $leaf,
+            $int32,
+            operator_return_code($op as u8, $leaf)
+        )
     };
 }
 
@@ -220,38 +260,38 @@ macro_rules! forms {
             };
         }
         let returns = [
-            (return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(RETURN_KIND, NOT_LEAF)) as Handler,
-                return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(RETURN_KIND, $leaf)) as Handler),
-            (return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(CONSTANT_KIND, NOT_LEAF)) as Handler,
-                return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(CONSTANT_KIND, $leaf)) as Handler),
-            (returning_row_of!(quench_runtime::bytecode::UNARY_ROW, RETURNING_UNARY, NOT_LEAF) as Handler,
-                returning_row_of!(quench_runtime::bytecode::UNARY_ROW, RETURNING_UNARY, $leaf) as Handler),
-            (returning_row_of!(quench_runtime::bytecode::BINARY_ROW, RETURNING_BINARY, NOT_LEAF) as Handler,
-                returning_row_of!(quench_runtime::bytecode::BINARY_ROW, RETURNING_BINARY, $leaf) as Handler),
-            (row_returning_field_first::<NOT_LEAF>, row_returning_field_first::<{ $leaf }>),
-            (row_returning_field_miss::<NOT_LEAF>, row_returning_field_miss::<{ $leaf }>),
-            (generated_row!(FIELD_LEAF_READ, ACC_NONE, returning_site(true, NOT_LEAF)),
-                generated_row!(FIELD_LEAF_READ, ACC_NONE, returning_site(true, { $leaf }))),
-            (generated_row!(FIELD_LEAF_READ, ACC_NONE, returning_site(false, NOT_LEAF)),
-                generated_row!(FIELD_LEAF_READ, ACC_NONE, returning_site(false, { $leaf }))),
-            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD, NOT_LEAF) as Handler,
-                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD, $leaf) as Handler),
-            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_OWN, NOT_LEAF) as Handler,
-                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_OWN, $leaf) as Handler),
-            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_POLYMORPHIC, NOT_LEAF) as Handler,
-                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_POLYMORPHIC, $leaf) as Handler),
-            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_HOLDER, NOT_LEAF) as Handler,
-                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_HOLDER, $leaf) as Handler),
-            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_INHERITED, NOT_LEAF) as Handler,
-                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_INHERITED, $leaf) as Handler),
-            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_NESTED, NOT_LEAF) as Handler,
-                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_NESTED, $leaf) as Handler),
-            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_PRIVATE, NOT_LEAF) as Handler,
-                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_PRIVATE, $leaf) as Handler),
-            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_GETTER, NOT_LEAF) as Handler,
-                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_GETTER, $leaf) as Handler),
+            (return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(RETURN_KIND, NOT_LEAF)),
+                return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(RETURN_KIND, $leaf))),
+            (return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(CONSTANT_KIND, NOT_LEAF)),
+                return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(CONSTANT_KIND, $leaf))),
+            (returning_row_of!(quench_runtime::bytecode::UNARY_ROW, RETURNING_UNARY, NOT_LEAF),
+                returning_row_of!(quench_runtime::bytecode::UNARY_ROW, RETURNING_UNARY, $leaf)),
+            (returning_row_of!(quench_runtime::bytecode::BINARY_ROW, RETURNING_BINARY, NOT_LEAF),
+                returning_row_of!(quench_runtime::bytecode::BINARY_ROW, RETURNING_BINARY, $leaf)),
+            (lane_row!(row_returning_field_first::<NOT_LEAF>; NOT_LEAF), lane_row!(row_returning_field_first::<{ $leaf }>; $leaf)),
+            (lane_row!(row_returning_field_miss::<NOT_LEAF>; NOT_LEAF), lane_row!(row_returning_field_miss::<{ $leaf }>; $leaf)),
+            (lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(true, NOT_LEAF)),
+                lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(true, { $leaf }))),
+            (lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(false, NOT_LEAF)),
+                lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(false, { $leaf }))),
+            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD, NOT_LEAF),
+                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD, $leaf)),
+            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_OWN, NOT_LEAF),
+                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_OWN, $leaf)),
+            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_POLYMORPHIC, NOT_LEAF),
+                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_POLYMORPHIC, $leaf)),
+            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_HOLDER, NOT_LEAF),
+                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_HOLDER, $leaf)),
+            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_INHERITED, NOT_LEAF),
+                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_INHERITED, $leaf)),
+            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_NESTED, NOT_LEAF),
+                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_NESTED, $leaf)),
+            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_PRIVATE, NOT_LEAF),
+                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_PRIVATE, $leaf)),
+            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_GETTER, NOT_LEAF),
+                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_GETTER, $leaf)),
         ];
         returns.into_iter().chain(arithmetic_operators!(all pick).into_iter().flatten())
-            .chain(relation_operators!(all pick).into_iter().flatten()).collect::<Vec<(Handler, Handler)>>()
+            .chain(relation_operators!(all pick).into_iter().flatten()).collect::<Vec<(LaneRow, LaneRow)>>()
     }};
 }

@@ -71,8 +71,8 @@ impl InPlaceBody<Concrete> for ReplaceLength<'_> {
 
 /// The handler of a `String.prototype.replace` site whose result only `.length` reads
 /// (`native_call_handler`): `string_replace_length_miss`.
-pub(crate) fn replace_length_handler() -> Handler {
-    string_replace_length_miss as Handler
+pub(crate) fn replace_length_handler() -> LaneRow {
+    lane_row!(string_replace_length_miss)
 }
 
 /// The record after a `Call`'s that reads its result (`length_read`).

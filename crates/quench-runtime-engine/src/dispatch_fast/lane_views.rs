@@ -173,7 +173,7 @@ impl LaneView {
             && !method.is_published()
         {
             // SAFETY: as `claim_for_tier`; the prologue's handler runs no more for this entry.
-            unsafe { (*self.prologue.get()).handler = *tier_prologue };
+            unsafe { (*self.prologue.get()).set_detached_handler(*tier_prologue) };
             self.drop_body(body);
         }
     }
@@ -230,21 +230,18 @@ impl LaneView {
     /// Starts the function's frameless activations at the tier prologue, which enters the
     /// JavaScript tier with its `params` parameters (the tier prologue row (`PrologueFrame::tier_prologue`)). Its fields: `imm`
     /// the function, `a` its parameter count, `b` whether it binds `this` (the body entry row (`PrologueFrame::body_entry`)).
-    fn claim_for_tier(&self, handler: Handler, function: u32, params: u16, binds_this: bool) {
+    fn claim_for_tier(&self, row: LaneRow, function: u32, params: u16, binds_this: bool) {
         let prologue = self.prologue.get();
+        let mut record = LaneInstruction::detached(
+            row.handler(),
+            params,
+            LaneOperand { imm: function },
+            NO_CALL_LINK,
+        );
+        record.b = u16::from(binds_this);
         // SAFETY: the lane runs on the view's thread, and nothing reads the prologue while
         // the start does not name it.
-        unsafe {
-            *prologue = LaneInstruction {
-                handler: handler as *const (),
-                operand: LaneOperand { imm: function },
-                a: params,
-                b: u16::from(binds_this),
-                c: 0,
-                call_link: std::cell::Cell::new(NO_CALL_LINK),
-                mode: 0,
-            };
-        }
+        unsafe { *prologue = record };
         self.start.set(prologue.cast_const());
     }
 
@@ -261,7 +258,7 @@ impl LaneView {
     fn reclaim_for_tier(&self) {
         // A function no call claimed (`LaneView::claim_for_tier`) has no prologue to start at.
         // SAFETY: as `claim_for_tier`.
-        if unsafe { (*self.prologue.get()).handler }.is_null() {
+        if unsafe { (*self.prologue.get()).handler() }.is_null() {
             return;
         }
         self.start.set(self.prologue.get().cast_const());

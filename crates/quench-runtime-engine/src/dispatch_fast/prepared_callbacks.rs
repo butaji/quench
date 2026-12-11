@@ -88,15 +88,15 @@ impl CallbackTrampoline {
     /// the words a callback's header names: its call record and its result window. The call
     /// record is never dispatched; it holds the handler too.
     fn bind(&mut self) -> (u64, u64) {
-        let handler = callback_trampoline_returned as Handler as *const ();
+        let handler = lane_row!(callback_trampoline_returned).handler();
         for record in &mut self.records {
-            record.handler = handler;
+            record.set_detached_handler(handler);
         }
         // The array steps' pair, bound with it: a step's header is its shape's with the call
         // record replaced (`step_call`).
-        let stepping = array_step_returned as Handler as *const ();
+        let stepping = lane_row!(array_step_returned).handler();
         for record in &mut self.steps {
-            record.handler = stepping;
+            record.set_detached_handler(stepping);
         }
         (
             self.records.as_ptr().expose_provenance() as u64,

@@ -265,7 +265,7 @@ impl LaneView {
             late_calls: 0,
             ..history
         });
-        unsafe { (*self.prologue.get()).handler = *tier_prologue };
+        unsafe { (*self.prologue.get()).set_detached_handler(*tier_prologue) };
         let next = LaneBody::Unspecialized {
             entries: u32::from(self.tiers.lane_body.warmup_entries) - 1,
             recompiles: *recompiles,

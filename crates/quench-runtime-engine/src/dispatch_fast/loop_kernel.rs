@@ -60,7 +60,7 @@ pub(crate) struct LoopKernel {
     pub slot: u16,
     /// The test record's handler before the kernel took it, which runs where the kernel runs
     /// nothing.
-    pub original: std::cell::Cell<*const ()>,
+    pub original: std::cell::Cell<LaneRow>,
     pub declines: std::cell::Cell<u32>,
     /// The loop's parked site (`install_loop_sites`), null where it has none or the kernel stood
     /// down: the kernel places it at the loop's jump where it stands down (`stand_down`).
@@ -205,7 +205,7 @@ impl LoopKernel {
         constants: &[Value],
         function: &Function,
         (header, backedge): (usize, usize),
-        original: *const (),
+        original: LaneRow,
         live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
     ) -> Option<Box<Self>> {
         // The tiers judge the same shape and pass (`shaped`, `beats_rows`).
@@ -225,15 +225,14 @@ impl LoopKernel {
     }
 
     fn original(&self) -> Handler {
-        // SAFETY: `original` is the record's handler for this VM type (`install_loop_kernels`).
-        unsafe { std::mem::transmute::<*const (), Handler>(self.original.get()) }
+        self.original.get().dispatch()
     }
 
-    /// Gives the head record at `ip` back its own handler for good, and the loop's jump its parked
+    /// Gives the head record at `ip` back its own row for good, and the loop's jump its parked
     /// site, if it has one: the tiers take the loop from here on.
-    fn stand_down(&self, ip: Ip) {
-        // SAFETY: as `requicken`; the record holds this kernel.
-        unsafe { (*ip.cast_mut()).handler = self.original.get() };
+    fn stand_down(&self, base: Ip, ip: Ip) {
+        // SAFETY: as `requicken_at`; the record holds this kernel, in the view `base` starts.
+        unsafe { set_record_row(base, ip, self.original.get()) };
         let site = self.parked.replace(std::ptr::null());
         if !site.is_null() {
             // SAFETY: the site is its view's (`install_loop_kernels`), which outlives the kernel, and
@@ -270,7 +269,7 @@ pub(crate) fn install_loop_kernels(
     constants: &[Value],
     function: &Function,
     exits: &BitSet,
-    (records, loops): (&mut [LaneInstruction], &[LoopSite]),
+    (records, loops): (&mut [RecordDraft], &[LoopSite]),
     live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
 ) -> Box<[Box<LoopKernel>]> {
     let mut kernels = Vec::new();
@@ -283,12 +282,12 @@ pub(crate) fn install_loop_kernels(
             constants,
             function,
             (header, backedge),
-            records[header].handler,
+            records[header].row(),
             live,
         ) else {
             continue;
         };
-        records[header].handler = loop_kernel_head as Handler as *const ();
+        records[header].set_row(lane_row!(loop_kernel_head));
         records[header].call_link.set(kernel.slot);
         kernel.parked.set(parked_site(loops, backedge));
         kernels.push(kernel);
@@ -302,7 +301,7 @@ pub(crate) fn install_loop_kernels(
 fn kernel_header(
     decoded: &[WideInstruction],
     exits: &BitSet,
-    records: &[LaneInstruction],
+    records: &[RecordDraft],
     backedge: usize,
 ) -> Option<usize> {
     let jump = decoded[backedge];
@@ -330,7 +329,7 @@ fn parked_site(loops: &[LoopSite], backedge: usize) -> *const LoopSite {
 /// Unparks each parked site no kernel holds (`install_loop_sites`): no kernel took its loop, so the
 /// tiers take it from the start.
 fn place_unkerneled_sites(
-    records: &[LaneInstruction],
+    records: &[RecordDraft],
     loops: &[LoopSite],
     kernels: &[Box<LoopKernel>],
 ) {
@@ -344,21 +343,24 @@ fn place_unkerneled_sites(
     }
 }
 
-/// `requicken` of a record holding a kernel (`kernel_at`): the record's own handler (which the kernel runs after
+/// `requicken_at` of a record holding a kernel (`kernel_at`): the record's own handler (which the kernel runs after
 /// itself) becomes `handler`, and the record keeps the kernel. `false` for any other record.
 #[inline(always)]
-pub(crate) unsafe fn requicken_kernel(ip: Ip, handler: Handler) -> bool {
-    unsafe { kernel_at(ip) }
-        .map(|kernel| kernel.original.set(handler as *const ()))
+pub(crate) unsafe fn requicken_kernel(base: Ip, ip: Ip, row: LaneRow) -> bool {
+    unsafe { kernel_at(base, ip) }
+        .map(|kernel| kernel.original.set(row))
         .is_some()
 }
 
-/// The kernel the live record `ip` of the running view holds (`loop_kernel_head`), if it holds one.
-pub(crate) unsafe fn kernel_at<'a>(ip: Ip) -> Option<&'a LoopKernel> {
+/// The kernel the live record `ip` of the view whose first record is `base` holds (`loop_kernel_head`), if it holds one.
+///
+/// # Safety
+/// `base` is the first record of the view holding `ip`, and `ip` is a live record of it.
+pub(crate) unsafe fn kernel_at<'a>(base: Ip, ip: Ip) -> Option<&'a LoopKernel> {
     // SAFETY: the caller's contract; a record holding the head names a live kernel of its view (`install_loop_kernels`).
-    let record = unsafe { &*ip };
-    (record.handler == loop_kernel_head as Handler as *const ())
-        .then(|| unsafe { &*(&*KERNELS.get())[usize::from(record.call_link.get())] })
+    let kind = unsafe { record_kind(base, ip) };
+    (kind == lane_row!(loop_kernel_head).kind())
+        .then(|| unsafe { &*(&*KERNELS.get())[usize::from((*ip).call_link.get())] })
 }
 
 /// Runs `kernel` at its head record `ip` (`LoopKernel::run`), the interpreter's head and the b-jit's entry edge
@@ -371,7 +373,7 @@ pub(crate) unsafe fn enter_kernel(
 ) -> bool {
     let ran = unsafe { kernel.run(cx, r, ip) };
     if kernel.declines.get() >= KERNEL_SHORT_DECLINES {
-        kernel.stand_down(ip);
+        kernel.stand_down(unsafe { (*cx).base }, ip);
     }
     ran
 }

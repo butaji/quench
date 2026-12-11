@@ -3,11 +3,11 @@
 use super::*;
 #[path = "handlers_and_fits/groups.rs"]
 mod groups;
+pub(crate) use groups::element_protocol_row;
 use groups::{
     call_and_delete_handler, construction_and_return_handler, element_and_step_handler,
     record_handler,
 };
-pub(crate) use groups::element_protocol_row;
 
 /// The liveness mask the record two past the call's `pc` reads (`call_awaited_marked_in_lane`).
 const MASK_AHEAD: usize = 2;
@@ -28,23 +28,10 @@ pub(super) const fn handler_for<const OP: u16, const BACKWARD: bool, const ACC: 
         return None;
     }
     if jumps_by_row(op) {
-        return Some(LaneHandler {
-            handler: row_jump!(
-                OP,
-                BACKWARD,
-                FLAG_UNREAD,
-                { quench_runtime::staged::NO_LINK },
-                { quench_runtime::staged::NO_LINK },
-                { quench_runtime::staged::NO_LINK }
-            ),
-            produces: false,
-        });
+        return Some(jump_handler::<OP, BACKWARD>());
     }
     if admits_row(op) {
-        return Some(LaneHandler {
-            handler: generated_row!(OP, ACC, FLAG_UNREAD),
-            produces: row_produces(op),
-        });
+        return Some(generated_handler::<OP, ACC>(op));
     }
     let Some(handler) = other_handler(op) else {
         return None;
@@ -55,41 +42,55 @@ pub(super) const fn handler_for<const OP: u16, const BACKWARD: bool, const ACC: 
     })
 }
 
+/// The jump row of opcode `OP`, backward or forward; none of its links is read.
+const fn jump_handler<const OP: u16, const BACKWARD: bool>() -> LaneHandler {
+    LaneHandler {
+        handler: lane_row!(
+            row_jump;
+            OP,
+            BACKWARD,
+            FLAG_UNREAD,
+            quench_runtime::staged::NO_LINK,
+            quench_runtime::staged::NO_LINK,
+            quench_runtime::staged::NO_LINK
+        ),
+        produces: false,
+    }
+}
+
+/// The generated row of opcode `OP` at accumulator field `ACC`, which produces a value where `op` does.
+const fn generated_handler<const OP: u16, const ACC: u8>(op: Op) -> LaneHandler {
+    LaneHandler {
+        handler: lane_row!(generated_row; OP, ACC, FLAG_UNREAD),
+        produces: row_produces(op),
+    }
+}
+
 /// The handlers of a class's private elements, none of which runs guest code: a field's
 /// definition, a method's brand, and the brand checks of a read and of `#x in`.
-pub(super) const fn private_element_handler(opcode: Op) -> Option<Handler> {
+pub(super) const fn private_element_handler(opcode: Op) -> Option<LaneRow> {
     match opcode {
-        _ if quench_runtime::staged::private_field_definition_family(opcode) => {
-            Some(protocol_row!(
-                { quench_runtime::bytecode::PRIVATE_FIELD_DEFINE as u16 },
-                ACC_NONE,
-                {
-                    protocol_family::PRIVATE | protocol_misses::private::DEFINE_PRIVATE_FIELD as u16
-                }
-            ) as Handler)
-        }
-        _ if quench_runtime::staged::private_name_family(opcode) => Some(protocol_row!(
-            { quench_runtime::bytecode::PRIVATE_NAME_MARK as u16 },
-            ACC_NONE,
-            { protocol_family::PRIVATE | protocol_misses::private::MARK_PRIVATE_NAME as u16 }
-        ) as Handler),
-        _ if quench_runtime::staged::private_check_family(opcode) => Some(protocol_row!(
-            { quench_runtime::bytecode::PRIVATE_CHECK as u16 },
-            ACC_NONE,
-            { protocol_family::PRIVATE | protocol_misses::private::CHECK_PRIVATE as u16 }
-        ) as Handler),
-        _ if quench_runtime::staged::private_in_family(opcode) => Some(protocol_row!(
-            { quench_runtime::bytecode::PRIVATE_IN as u16 },
-            ACC_NONE,
-            { protocol_family::PRIVATE | protocol_misses::private::PRIVATE_IN as u16 }
-        ) as Handler),
+        _ if quench_runtime::staged::private_field_definition_family(opcode) => Some(
+            lane_row!(protocol_row; quench_runtime::bytecode::PRIVATE_FIELD_DEFINE as u16, ACC_NONE, {
+               protocol_family::PRIVATE | protocol_misses::private::DEFINE_PRIVATE_FIELD as u16
+            }),
+        ),
+        _ if quench_runtime::staged::private_name_family(opcode) => Some(
+            lane_row!(protocol_row; quench_runtime::bytecode::PRIVATE_NAME_MARK as u16, ACC_NONE, protocol_family::PRIVATE | protocol_misses::private::MARK_PRIVATE_NAME as u16),
+        ),
+        _ if quench_runtime::staged::private_check_family(opcode) => Some(
+            lane_row!(protocol_row; quench_runtime::bytecode::PRIVATE_CHECK as u16, ACC_NONE, protocol_family::PRIVATE | protocol_misses::private::CHECK_PRIVATE as u16),
+        ),
+        _ if quench_runtime::staged::private_in_family(opcode) => Some(
+            lane_row!(protocol_row; quench_runtime::bytecode::PRIVATE_IN as u16, ACC_NONE, protocol_family::PRIVATE | protocol_misses::private::PRIVATE_IN as u16),
+        ),
         _ => None,
     }
 }
 
 /// Handlers that neither produce nor read the accumulator, apart from the
 /// branch tests, which read it. Its record groups (`groups`) are tried in this order.
-pub(super) const fn other_handler(opcode: Op) -> Option<Handler> {
+pub(super) const fn other_handler(opcode: Op) -> Option<LaneRow> {
     match opcode {
         // The lane's synthetic prologue records: their staged rows, which the lane's activations start at.
         quench_runtime::bytecode::TIER_PROLOGUE => Some(tier_prologue_row()),

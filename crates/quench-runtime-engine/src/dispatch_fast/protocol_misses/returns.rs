@@ -58,24 +58,24 @@ macro_rules! leaf_arms {
 /// The miss body of a record of this family with static parameters `parameters`
 /// (`protocol_row!(OP, ACC, { protocol_family::RETURN | parameters })`), where `parameters` is
 /// `returning_code(kind, leaf)`.
-pub(crate) const fn return_miss_of(parameters: u8) -> Handler {
+pub(crate) const fn return_miss_of(parameters: u8) -> LaneRow {
     let kind = parameters / LEAF_FORMS;
     let leaf = parameters % LEAF_FORMS;
     match kind {
-        RETURN_KIND => return_general_in_lane as Handler,
-        CONSTANT_KIND => leaf_arms!(leaf, |L| return_constant_miss::<L> as Handler),
+        RETURN_KIND => lane_row!(return_general_in_lane),
+        CONSTANT_KIND => leaf_arms!(leaf, |L| lane_row!(return_constant_miss::<L>; L)),
         kind if kind >= OPERATOR_KIND => leaf_arms!(
             leaf,
             |L| match returning_operator_miss_of::<L>(kind - OPERATOR_KIND) {
                 Some(handler) => handler,
-                None => general_step_in_lane,
+                None => lane_row!(general_step_in_lane),
             }
         ),
         _ => match returning_field_miss_of(kind, leaf) {
             Some(handler) => handler,
             None => match returning_value_miss_of(kind, leaf) {
                 Some(handler) => handler,
-                None => general_step_in_lane,
+                None => lane_row!(general_step_in_lane),
             },
         },
     }
@@ -83,34 +83,35 @@ pub(crate) const fn return_miss_of(parameters: u8) -> Handler {
 
 /// The miss of a returning field record (`RETURNING_FIELD*`) of `kind` at leaf form `leaf`, or `None`
 /// for another kind.
-const fn returning_field_miss_of(kind: u8, leaf: u8) -> Option<Handler> {
+const fn returning_field_miss_of(kind: u8, leaf: u8) -> Option<LaneRow> {
     Some(match kind {
-        RETURNING_FIELD => leaf_arms!(leaf, |L| returning_miss::<RETURNING_FIELD, L> as Handler),
-        RETURNING_FIELD_OWN => leaf_arms!(leaf, |L| returning_miss::<RETURNING_FIELD_OWN, L>
-            as Handler),
+        RETURNING_FIELD => leaf_arms!(leaf, |L| lane_row!(returning_miss::<RETURNING_FIELD, L>; RETURNING_FIELD, L)),
+        RETURNING_FIELD_OWN => leaf_arms!(leaf, |L| lane_row!(returning_miss::<RETURNING_FIELD_OWN, L>; RETURNING_FIELD_OWN, L)),
         RETURNING_FIELD_POLYMORPHIC => {
-            leaf_arms!(leaf, |L| returning_miss::<RETURNING_FIELD_POLYMORPHIC, L>
-                as Handler)
+            leaf_arms!(leaf, |L| lane_row!(returning_miss::<RETURNING_FIELD_POLYMORPHIC, L>; RETURNING_FIELD_POLYMORPHIC, L))
         }
         RETURNING_FIELD_HOLDER => {
-            leaf_arms!(leaf, |L| returning_miss::<RETURNING_FIELD_HOLDER, L>
-                as Handler)
+            leaf_arms!(leaf, |L| lane_row!(returning_miss::<RETURNING_FIELD_HOLDER, L>; RETURNING_FIELD_HOLDER, L))
         }
         RETURNING_FIELD_INHERITED => {
-            leaf_arms!(leaf, |L| returning_miss::<RETURNING_FIELD_INHERITED, L>
-                as Handler)
+            leaf_arms!(leaf, |L| lane_row!(returning_miss::<RETURNING_FIELD_INHERITED, L>; RETURNING_FIELD_INHERITED, L))
         }
+        _ => return returning_access_miss_of(kind, leaf),
+    })
+}
+
+/// The miss of a returning field record of a nested, private or getter read (`RETURNING_FIELD_*`)
+/// of `kind` at leaf form `leaf`, or `None` for another kind.
+const fn returning_access_miss_of(kind: u8, leaf: u8) -> Option<LaneRow> {
+    Some(match kind {
         RETURNING_FIELD_NESTED => {
-            leaf_arms!(leaf, |L| returning_miss::<RETURNING_FIELD_NESTED, L>
-                as Handler)
+            leaf_arms!(leaf, |L| lane_row!(returning_miss::<RETURNING_FIELD_NESTED, L>; RETURNING_FIELD_NESTED, L))
         }
         RETURNING_FIELD_PRIVATE => {
-            leaf_arms!(leaf, |L| returning_miss::<RETURNING_FIELD_PRIVATE, L>
-                as Handler)
+            leaf_arms!(leaf, |L| lane_row!(returning_miss::<RETURNING_FIELD_PRIVATE, L>; RETURNING_FIELD_PRIVATE, L))
         }
         RETURNING_FIELD_GETTER => {
-            leaf_arms!(leaf, |L| returning_miss::<RETURNING_FIELD_GETTER, L>
-                as Handler)
+            leaf_arms!(leaf, |L| lane_row!(returning_miss::<RETURNING_FIELD_GETTER, L>; RETURNING_FIELD_GETTER, L))
         }
         _ => return None,
     })
@@ -118,17 +119,16 @@ const fn returning_field_miss_of(kind: u8, leaf: u8) -> Option<Handler> {
 
 /// The miss of a returning value record (`RETURNING_UNARY`..`RETURNING_LITERAL`) of `kind` at leaf form
 /// `leaf`, or `None` for another kind.
-const fn returning_value_miss_of(kind: u8, leaf: u8) -> Option<Handler> {
+const fn returning_value_miss_of(kind: u8, leaf: u8) -> Option<LaneRow> {
     Some(match kind {
-        RETURNING_UNARY => leaf_arms!(leaf, |L| returning_miss::<RETURNING_UNARY, L> as Handler),
-        RETURNING_BINARY => leaf_arms!(leaf, |L| returning_miss::<RETURNING_BINARY, L> as Handler),
-        RETURNING_OBJECT => leaf_arms!(leaf, |L| returning_miss::<RETURNING_OBJECT, L> as Handler),
+        RETURNING_UNARY => leaf_arms!(leaf, |L| lane_row!(returning_miss::<RETURNING_UNARY, L>; RETURNING_UNARY, L)),
+        RETURNING_BINARY => leaf_arms!(leaf, |L| lane_row!(returning_miss::<RETURNING_BINARY, L>; RETURNING_BINARY, L)),
+        RETURNING_OBJECT => leaf_arms!(leaf, |L| lane_row!(returning_miss::<RETURNING_OBJECT, L>; RETURNING_OBJECT, L)),
         RETURNING_OBJECT_LITERAL => {
-            leaf_arms!(leaf, |L| returning_miss::<RETURNING_OBJECT_LITERAL, L>
-                as Handler)
+            leaf_arms!(leaf, |L| lane_row!(returning_miss::<RETURNING_OBJECT_LITERAL, L>; RETURNING_OBJECT_LITERAL, L))
         }
         RETURNING_LITERAL => {
-            leaf_arms!(leaf, |L| returning_miss::<RETURNING_LITERAL, L> as Handler)
+            leaf_arms!(leaf, |L| lane_row!(returning_miss::<RETURNING_LITERAL, L>; RETURNING_LITERAL, L))
         }
         _ => return None,
     })

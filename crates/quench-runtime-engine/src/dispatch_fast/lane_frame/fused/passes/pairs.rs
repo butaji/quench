@@ -7,8 +7,8 @@ use crate::ext_traits::*;
 
 use super::raw::{jump_targets, raw_out_link};
 
-/// The handler of `Binary` then the truth jump `jump` with fixed equality `code` (`equality_fusion`).
-fn equality_handler(jump: u16, code: ComparisonCode) -> Option<Handler> {
+/// The row of `Binary` then the truth jump `jump` with fixed equality `code` (`equality_fusion`).
+fn equality_handler(jump: u16, code: ComparisonCode) -> Option<LaneRow> {
     let table = quench_runtime::staged::EQUALITY_JUMP_ROWS
         .iter()
         .position(|row| *row == jump)?;
@@ -49,13 +49,13 @@ fn equality_fusion(
     Some((ComparisonCode::equality(a.binary_operator(), form)?, word))
 }
 
-// Pair entries' record handlers for their step family, expanded from `staged::with_fused_rows!`.
+// Pair entries' rows for their step family, expanded from `staged::with_fused_rows!`.
 macro_rules! pairs {
     ($(($a:path, $b:path, $mode:path)),* $(,)?) => {
         [$((
-            (|handler| plain_row::<{ $a as u16 }>(handler)) as fn(*const ()) -> bool,
-            (|handler| plain_row::<{ $b as u16 }>(handler)) as fn(*const ()) -> bool,
-            jump_row_backward::<{ $b as u16 }> as fn(*const ()) -> bool,
+            (|kind| plain_row::<{ $a as u16 }>(kind)) as fn(RowKind) -> bool,
+            (|kind| plain_row::<{ $b as u16 }>(kind)) as fn(RowKind) -> bool,
+            jump_row_backward::<{ $b as u16 }> as fn(RowKind) -> bool,
             $mode,
             // Both rows are Number operators: a raw `A` result is then only a Number's operand.
             const { quench_runtime::staged::number_operator($a)
@@ -72,9 +72,9 @@ macro_rules! pairs {
 macro_rules! window_pairs {
     ($($pair:expr),*) => {
         [$((
-            (|handler| is_window_row::<{ quench_runtime::staged::FUSED_ROWS[$pair].0 }>(handler)) as fn(*const ()) -> bool,
-            (|handler| plain_row::<{ quench_runtime::staged::FUSED_ROWS[$pair].1 }>(handler)) as fn(*const ()) -> bool,
-            jump_row_backward::<{ quench_runtime::staged::FUSED_ROWS[$pair].1 }> as fn(*const ()) -> bool,
+            (|kind| is_window_row::<{ quench_runtime::staged::FUSED_ROWS[$pair].0 }>(kind)) as fn(RowKind) -> bool,
+            (|kind| plain_row::<{ quench_runtime::staged::FUSED_ROWS[$pair].1 }>(kind)) as fn(RowKind) -> bool,
+            jump_row_backward::<{ quench_runtime::staged::FUSED_ROWS[$pair].1 }> as fn(RowKind) -> bool,
             [fused_row::<{ quench_runtime::staged::FUSED_ROWS[$pair].0 }, { quench_runtime::staged::FUSED_ROWS[$pair].1 }, { quench_runtime::staged::FUSED_WINDOW }>(false),
                 fused_row::<{ quench_runtime::staged::FUSED_ROWS[$pair].0 }, { quench_runtime::staged::FUSED_ROWS[$pair].1 }, { quench_runtime::staged::FUSED_WINDOW }>(true)],
         )),*]
@@ -117,7 +117,7 @@ fn equality_record(
     constants: &[Value],
     pc: usize,
     mode: u8,
-) -> Option<(Handler, u64)> {
+) -> Option<(LaneRow, u64)> {
     if mode != quench_runtime::staged::FUSED_PLAIN {
         return None;
     }
@@ -129,9 +129,9 @@ fn equality_record(
 /// window record at the second row's direction.
 fn window_pair_record(
     window_pairs: &[WindowPair],
-    first: *const (),
-    second: *const (),
-) -> Option<(Handler, u64)> {
+    first: RowKind,
+    second: RowKind,
+) -> Option<(LaneRow, u64)> {
     let (_, _, backward, window) = window_pairs
         .iter()
         .find(|(a, b, _, _)| a(first) && b(second))?;
@@ -165,7 +165,7 @@ struct PairInstall<'a> {
 /// truth jump takes its fixed-equality record (`equality_fusion`), its operator and int32 constant fixed at install.
 /// Returns each fused record's head and its last record, which `derive_lane_view` reads for the accumulator carry.
 pub(crate) fn fuse_rows(
-    records: &mut [LaneInstruction],
+    records: &mut [RecordDraft],
     decoded: &[quench_runtime::bytecode::WideInstruction],
     constants: &[Value],
     live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
@@ -184,11 +184,11 @@ pub(crate) fn fuse_rows(
     };
     let mut fused_records = Vec::new();
     for pc in 0..records.len().saturating_sub(1) {
-        let Some((handler, word)) = fused_pair_record(records, &install, &window_pairs, &pairs, pc)
+        let Some((row, word)) = fused_pair_record(records, &install, &window_pairs, &pairs, pc)
         else {
             continue;
         };
-        records[pc].handler = handler as *const ();
+        records[pc].set_row(row);
         records[pc].mode = word;
         fused_records.push((pc, pc + 1));
     }
@@ -198,12 +198,12 @@ pub(crate) fn fuse_rows(
 /// The fused record and its `mode` word of the pair at `pc`: a window pair's (`window_pair_record`), else a table
 /// pair's settings (`pair_settings`); `None` where the pair stays unfused.
 fn fused_pair_record(
-    records: &[LaneInstruction],
+    records: &[RecordDraft],
     install: &PairInstall<'_>,
     window_pairs: &[WindowPair],
     pairs: &[FusedPair],
     pc: usize,
-) -> Option<(Handler, u64)> {
+) -> Option<(LaneRow, u64)> {
     let candidates = quench_runtime::staged::pair_candidates(
         install.decoded[pc].op(),
         install.decoded[pc + 1].op(),
@@ -211,7 +211,7 @@ fn fused_pair_record(
     if candidates == 0 {
         return None;
     }
-    let (first, second) = (records[pc].handler, records[pc + 1].handler);
+    let (first, second) = (records[pc].kind(), records[pc + 1].kind());
     let window = candidates & WINDOW_PAIR_BITS != 0;
     let window = window.then(|| window_pair_record(window_pairs, first, second));
     window.flatten().or_else(|| {
@@ -233,7 +233,7 @@ pub(super) fn table_bits(mut bits: u128) -> impl Iterator<Item = usize> {
 
 /// Computes `(raw_first, raw_out)` bits for a pair whose table `mode` admits raw doubles.
 fn pair_raw_bits(
-    records: &[LaneInstruction],
+    records: &[RecordDraft],
     install: &PairInstall<'_>,
     pc: usize,
     mode: u8,
@@ -258,13 +258,13 @@ fn pair_raw_bits(
 /// The fused record and its settings for the pair at `pc`, `pc + 1` with table entry `pair`, or `None` where the
 /// pair stays unfused.
 fn pair_settings(
-    records: &[LaneInstruction],
+    records: &[RecordDraft],
     install: &PairInstall<'_>,
     pc: usize,
     pair: &FusedPair,
-) -> Option<(Handler, u64)> {
+) -> Option<(LaneRow, u64)> {
     let &(_, _, backward, mode, numbers, number_b, fused) = pair;
-    let (first, second) = (records[pc].handler, records[pc + 1].handler);
+    let (first, second) = (records[pc].kind(), records[pc + 1].kind());
     let direction = usize::from(backward(second));
     if pair_stays_unfused(
         records,
@@ -279,7 +279,7 @@ fn pair_settings(
     let dead_first = dead_first_pair(records, install.live, pc);
     let (raw, out) = pair_raw_bits(records, install, pc, mode, (numbers, number_b));
     let (fused, immediate) = match equality_record(install.decoded, install.constants, pc, mode) {
-        Some((handler, word)) => ([handler, handler], word),
+        Some((row, word)) => ([row, row], word),
         None => (fused, 0),
     };
     let word = pair_word(mode, direction, immediate, dead_first, raw, out);
@@ -290,16 +290,16 @@ fn pair_settings(
 /// dedicated operator row later, or a move/add of a constant at a hot OSR latch stays its own record
 /// (`install_loop_sites` reads the latch).
 fn pair_stays_unfused(
-    records: &[LaneInstruction],
+    records: &[RecordDraft],
     decoded: &[quench_runtime::bytecode::WideInstruction],
     pc: usize,
-    first: *const (),
+    first: RowKind,
     direction: usize,
     osr_loop: bool,
 ) -> bool {
     [pc, pc + 1]
         .into_iter()
-        .any(|at| super::super::super::uses_plain_operator_row(records[at].handler, decoded[at]))
+        .any(|at| super::super::super::uses_plain_operator_row(records[at].kind(), decoded[at]))
         || (osr_loop
             && direction == 1
             && (plain_row::<{ quench_runtime::staged::MOVE_ROW }>(first)
@@ -337,7 +337,7 @@ fn pair_word(
 /// Whether the pair at `pc`, `pc + 1` is a dead-first pair: `B` neither reads nor writes `A`'s register, and
 /// nothing after the pair reads it (`liveness`).
 fn dead_first_pair(
-    records: &[LaneInstruction],
+    records: &[RecordDraft],
     live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
     pc: usize,
 ) -> bool {
@@ -355,7 +355,7 @@ fn dead_first_pair(
 /// Whether the pair at `pc`, `pc + 1`'s `B` reads `A`'s register as an operand, with `A`'s register dead after the
 /// pair or overwritten by `B`.
 fn raw_pair_reads(
-    records: &[LaneInstruction],
+    records: &[RecordDraft],
     live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
     pc: usize,
 ) -> bool {

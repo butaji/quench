@@ -3,14 +3,12 @@
 //! its `PROVEN_STEP` form, at load (`prove_loop_steps`) or when the loop site holding it retires (`retired_step`);
 //! and what native code hands back that retires speculative kinds (`native_handed_doubles`).
 use super::{
-    Handler, Ip, LaneContext, LaneInstruction, LoopSite, Operand, checked_step, int_kinds,
-    proven_step_forms,
+    Ip, LaneContext, LaneInstruction, LoopSite, Operand, checked_step, int_kinds, proven_step_forms,
 };
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::meaning_facts as facts;
-use quench_runtime::vm::engine_types::LaneView;
+use quench_runtime::vm::engine_types::{LaneRow, LaneView, RecordDraft};
 
 /// The counter of `step` where it is a flagless `i++` in place, and its kind where that is an int32 one.
 fn int_counter(
@@ -38,9 +36,9 @@ fn int_counter(
 pub(crate) fn prove_loop_steps(
     decoded: &[WideInstruction],
     constants: &[quench_runtime::value::Value],
-    records: &mut [LaneInstruction],
+    records: &mut [RecordDraft],
     kinds: &int_kinds::IntKinds,
-    speculating: &mut Vec<(u32, *const (), *const ())>,
+    speculating: &mut Vec<(u32, LaneRow, LaneRow)>,
 ) -> Vec<(u32, u16, bool)> {
     let mut held = Vec::new();
     for head in 0..decoded.len().saturating_sub(1) {
@@ -51,9 +49,11 @@ pub(crate) fn prove_loop_steps(
             && decoded[head + 1].jump_target() <= head as u32 + 1
         {
             if speculative {
-                speculating.extend(proven_step_forms().into_iter().map(|(checked, proven)| {
-                    (head as u32, proven as *const (), checked as *const ())
-                }));
+                speculating.extend(
+                    proven_step_forms()
+                        .into_iter()
+                        .map(|(checked, proven)| (head as u32, proven, checked)),
+                );
             }
             held.push((head as u32, counter, speculative));
         }
@@ -77,12 +77,12 @@ fn prove_counter_step(
     counter: u16,
     speculative: bool,
     decoded: &[WideInstruction],
-    records: &mut [LaneInstruction],
+    records: &mut [RecordDraft],
     constants: &[quench_runtime::value::Value],
-    speculating: &mut Vec<(u32, *const (), *const ())>,
+    speculating: &mut Vec<(u32, LaneRow, LaneRow)>,
 ) {
     let record = std::mem::size_of::<LaneInstruction>() as isize;
-    let Some((checked, proven)) = checked_step(records[head].handler) else {
+    let Some((checked, proven)) = checked_step(records[head].kind()) else {
         return;
     };
     let Ok(target) = usize::try_from((head + 1) as isize + records[head + 1].jump() / record)
@@ -100,10 +100,10 @@ fn prove_counter_step(
         return;
     };
     if speculative {
-        speculating.push((head as u32, proven as *const (), checked as *const ()));
+        speculating.push((head as u32, proven, checked));
     }
     records[head].mode |= word;
-    records[head].handler = proven as *const ();
+    records[head].set_row(proven);
 }
 
 /// The view of `site`'s function, where it has one.
@@ -121,12 +121,12 @@ pub(crate) fn retired_step(
     site: &LoopSite,
     update: Ip,
     test: &LaneInstruction,
-    fused: Handler,
-) -> Handler {
+    fused: LaneRow,
+) -> LaneRow {
     let Some(view) = site_view(cx, site) else {
         return fused;
     };
-    let Some((_, proven)) = checked_step(fused as *const ()) else {
+    let Some((_, proven)) = checked_step(fused.kind()) else {
         return fused;
     };
     // SAFETY: the update is a record of the view.

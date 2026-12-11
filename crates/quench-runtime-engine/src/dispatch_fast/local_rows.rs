@@ -53,7 +53,7 @@ fn tests_done_flag(test: WideInstruction, done: u16, pc: usize) -> bool {
 
 /// The row of a `Binary` or `NumericAdd` record whose only result flag is a numeric local target
 /// (`FLAG_LOCAL_RESULT`), at accumulator field `acc`; `None` for any other record.
-pub(super) fn local_result_row(instruction: WideInstruction, acc: u8) -> Option<Handler> {
+pub(super) fn local_result_row(instruction: WideInstruction, acc: u8) -> Option<LaneRow> {
     if instruction.result_flags() != quench_runtime::bytecode::NUMERIC_LOCAL_TARGET
         || !instruction.writes_numeric_local()
     {
@@ -62,9 +62,9 @@ pub(super) fn local_result_row(instruction: WideInstruction, acc: u8) -> Option<
     macro_rules! at {
         ($op:expr) => {
             match acc {
-                ACC_NONE => generated_row!($op, ACC_NONE, lane_frame::FLAG_LOCAL_RESULT) as Handler,
-                ACC_B => generated_row!($op, ACC_B, lane_frame::FLAG_LOCAL_RESULT) as Handler,
-                _ => generated_row!($op, ACC_C, lane_frame::FLAG_LOCAL_RESULT) as Handler,
+                ACC_NONE => lane_row!(generated_row; $op, ACC_NONE, lane_frame::FLAG_LOCAL_RESULT),
+                ACC_B => lane_row!(generated_row; $op, ACC_B, lane_frame::FLAG_LOCAL_RESULT),
+                _ => lane_row!(generated_row; $op, ACC_C, lane_frame::FLAG_LOCAL_RESULT),
             }
         };
     }
@@ -77,8 +77,8 @@ pub(super) fn local_result_row(instruction: WideInstruction, acc: u8) -> Option<
     }
 }
 
-/// Whether `handler` is a numeric local target's row (`local_result_row`).
-pub(super) fn is_local_result_row(handler: *const ()) -> bool {
+/// Whether `kind` is a numeric local target's row's kind (`local_result_row`).
+pub(super) fn is_local_result_row(kind: RowKind) -> bool {
     [
         quench_runtime::staged::BINARY_ROW,
         quench_runtime::staged::NUMERIC_ADD_ROW,
@@ -93,7 +93,7 @@ pub(super) fn is_local_result_row(handler: *const ()) -> bool {
             0,
         );
         [ACC_NONE, ACC_B, ACC_C].into_iter().any(|acc| {
-            local_result_row(instruction, acc).is_some_and(|row| row as *const () == handler)
+            local_result_row(instruction, acc).is_some_and(|row| row.kind() == kind)
         })
     })
 }
@@ -157,36 +157,36 @@ pub(super) fn writes_in_lane(instruction: WideInstruction, register: u16) -> boo
     result || optional || filled
 }
 
-/// The handler of a returning record of `kind` (`returning_kind`) in a view that has no leaf form:
+/// The row of a returning record of `kind` (`returning_kind`) in a view that has no leaf form:
 /// each kind is one opcode's (its traits name it), so the record is that opcode's `returning_row`.
-pub(super) fn returning_handler(kind: u8) -> Handler {
+pub(super) fn returning_handler(kind: u8) -> LaneRow {
     match kind {
-        RETURNING_FIELD => row_returning_field_first::<NOT_LEAF>,
+        RETURNING_FIELD => lane_row!(row_returning_field_first::<NOT_LEAF>; NOT_LEAF),
         RETURNING_UNARY => returning_row_of!(
             quench_runtime::bytecode::UNARY_ROW,
             RETURNING_UNARY,
             NOT_LEAF
-        ) as Handler,
+        ),
         RETURNING_BINARY => returning_row_of!(
             quench_runtime::bytecode::BINARY_ROW,
             RETURNING_BINARY,
             NOT_LEAF
-        ) as Handler,
+        ),
         RETURNING_OBJECT => returning_row_of!(
             quench_runtime::bytecode::OBJECT_PAIR,
             RETURNING_OBJECT,
             NOT_LEAF
-        ) as Handler,
+        ),
         RETURNING_OBJECT_LITERAL => returning_row_of!(
             quench_runtime::bytecode::OBJECT_LITERAL_ROW,
             RETURNING_OBJECT_LITERAL,
             NOT_LEAF
-        ) as Handler,
+        ),
         _ => returning_row_of!(
             quench_runtime::bytecode::SUPER_CONST_ARRAY_OBJECT,
             RETURNING_LITERAL,
             NOT_LEAF
-        ) as Handler,
+        ),
     }
 }
 

@@ -50,7 +50,7 @@ script_handler! {
         let (Some(base), Some(key)) = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c)) else {
             sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
         };
-        if let Some(value) = indexed_rows::read_indexed_element(unsafe { vm(cx) }, ip, i, base, key) {
+        if let Some(value) = indexed_rows::read_indexed_element(cx, unsafe { vm(cx) }, ip, i, base, key) {
             r.set(i.a, value);
             next!(cx, r, following(ip), Carried { acc: Slot::of(value), ..Carried::script_in(cx, view) })
         }
@@ -169,7 +169,7 @@ script_handler! {
         // A walk that settles on a root binding requickens the record to its root row (`FLAG_ROOT`),
         // which reads the binding through the same reads the walk takes.
         if capture_settles_on_root(cx, depth) {
-            requicken(ip, generated_row!(quench_runtime::staged::LOAD_CAPTURE_ROW, ACC_NONE, FLAG_ROOT) as Handler);
+            requicken(cx, ip, lane_row!(generated_row; quench_runtime::staged::LOAD_CAPTURE_ROW, ACC_NONE, FLAG_ROOT));
         }
         r.set(i.a, value);
         next!(cx, r, following(ip), Carried::script_in(cx, view))
@@ -200,7 +200,7 @@ script_handler! {
             let first = !vm.own_constant_probed(ip.addr());
             if let Some(index) = vm.probe_own_constant(ip.addr(), i.imm(), object, value, NO_CALL_LINK) {
                 set_record_hint(ip, OWN_CONSTANT_HINT, index);
-                requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, OWN_CONSTANT_REGISTER));
+                requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, OWN_CONSTANT_REGISTER));
                 resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
             }
             if first {
@@ -210,7 +210,7 @@ script_handler! {
         // The hit proved the entry an own one of the receiver's shape.
         let hint = vm.form_hint(vm.field_cache_entry(i.c), object);
         set_field_hint(ip, hint);
-        requicken(ip, own_formed_handler::<THIS>(Some(hint.receiver)));
+        requicken(cx, ip, own_formed_handler::<THIS>(Some(hint.receiver)));
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }

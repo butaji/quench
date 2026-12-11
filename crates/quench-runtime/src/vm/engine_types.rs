@@ -72,6 +72,8 @@ mod lane_frames;
 pub use lane_frames::*;
 mod lane_instructions;
 pub use lane_instructions::*;
+mod lane_rows;
+pub use lane_rows::*;
 mod lane_methods;
 pub use lane_methods::*;
 mod lane_stack;

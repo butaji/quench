@@ -60,20 +60,20 @@ pub(crate) const FRAME: u8 = 25;
 
 /// The miss body of a record of this family with static parameters `parameters`
 /// (`protocol_row!(OP, ACC, { protocol_family::SCRIPT_CALL | parameters })`).
-pub(crate) const fn script_call_miss_of(parameters: u8) -> Handler {
+pub(crate) const fn script_call_miss_of(parameters: u8) -> LaneRow {
     let parameters = parameters & !RETURNS;
     match argc_miss_of(parameters) {
         Some(handler) => handler,
         None => match family_miss_of(parameters) {
             Some(handler) => handler,
-            None => general_step_in_lane,
+            None => lane_row!(general_step_in_lane),
         },
     }
 }
 
 /// The miss body of the script-call forms that name their argument count, plain or not, of
 /// `parameters` (its `RETURNS` cleared), or `None` for the other forms.
-const fn argc_miss_of(parameters: u8) -> Option<Handler> {
+const fn argc_miss_of(parameters: u8) -> Option<LaneRow> {
     match counted_argc_miss_of(parameters) {
         Some(handler) => Some(handler),
         None => plain_argc_miss_of(parameters),
@@ -82,53 +82,53 @@ const fn argc_miss_of(parameters: u8) -> Option<Handler> {
 
 /// The miss body of the script-call forms that name their argument count without `PLAIN`
 /// (`parameters`' `RETURNS` cleared), or `None` for the other forms.
-const fn counted_argc_miss_of(parameters: u8) -> Option<Handler> {
+const fn counted_argc_miss_of(parameters: u8) -> Option<LaneRow> {
     Some(match parameters {
-        ARGC_0 => script_call_prove_miss::<0, false> as Handler,
-        ARGC_1 => script_call_prove_miss::<1, false> as Handler,
-        ARGC_2 => script_call_prove_miss::<{ ARGC_2 as u16 }, false> as Handler,
-        ARGC_3 => script_call_prove_miss::<{ ARGC_3 as u16 }, false> as Handler,
-        ARGC_4 => script_call_prove_miss::<{ ARGC_4 as u16 }, false> as Handler,
-        ARGC_ANY => script_call_prove_miss::<ANY_ARGC, false> as Handler,
+        ARGC_0 => lane_row!(script_call_prove_miss::<0, false>; 0, false),
+        ARGC_1 => lane_row!(script_call_prove_miss::<1, false>; 1, false),
+        ARGC_2 => lane_row!(script_call_prove_miss::<{ ARGC_2 as u16 }, false>; ARGC_2 as u16, false),
+        ARGC_3 => lane_row!(script_call_prove_miss::<{ ARGC_3 as u16 }, false>; ARGC_3 as u16, false),
+        ARGC_4 => lane_row!(script_call_prove_miss::<{ ARGC_4 as u16 }, false>; ARGC_4 as u16, false),
+        ARGC_ANY => lane_row!(script_call_prove_miss::<ANY_ARGC, false>; ANY_ARGC, false),
         _ => return None,
     })
 }
 
 /// The miss body of the `PLAIN` script-call forms that name their argument count, or `None` for the
 /// other forms.
-const fn plain_argc_miss_of(parameters: u8) -> Option<Handler> {
+const fn plain_argc_miss_of(parameters: u8) -> Option<LaneRow> {
     Some(match parameters {
-        PLAIN_ARGC_0 => script_call_prove_miss::<0, true> as Handler,
-        PLAIN_ARGC_1 => script_call_prove_miss::<1, true> as Handler,
-        PLAIN_ARGC_2 => script_call_prove_miss::<{ ARGC_2 as u16 }, true> as Handler,
-        PLAIN_ARGC_3 => script_call_prove_miss::<{ ARGC_3 as u16 }, true> as Handler,
-        PLAIN_ARGC_4 => script_call_prove_miss::<{ ARGC_4 as u16 }, true> as Handler,
-        PLAIN_ARGC_ANY => script_call_prove_miss::<ANY_ARGC, true> as Handler,
+        PLAIN_ARGC_0 => lane_row!(script_call_prove_miss::<0, true>; 0, true),
+        PLAIN_ARGC_1 => lane_row!(script_call_prove_miss::<1, true>; 1, true),
+        PLAIN_ARGC_2 => lane_row!(script_call_prove_miss::<{ ARGC_2 as u16 }, true>; ARGC_2 as u16, true),
+        PLAIN_ARGC_3 => lane_row!(script_call_prove_miss::<{ ARGC_3 as u16 }, true>; ARGC_3 as u16, true),
+        PLAIN_ARGC_4 => lane_row!(script_call_prove_miss::<{ ARGC_4 as u16 }, true>; ARGC_4 as u16, true),
+        PLAIN_ARGC_ANY => lane_row!(script_call_prove_miss::<ANY_ARGC, true>; ANY_ARGC, true),
         _ => return None,
     })
 }
 
 /// The miss body of the script-call forms of `parameters` (its `RETURNS` cleared) that are not
 /// counted by their arguments: the full, environment, settling and frame forms, then the cross-program ones.
-const fn family_miss_of(parameters: u8) -> Option<Handler> {
+const fn family_miss_of(parameters: u8) -> Option<LaneRow> {
     Some(match parameters {
-        FULL => script_call_full_miss as Handler,
-        ENVIRONMENT => script_call_environment_miss as Handler,
-        SETTLES => script_call_settles_miss as Handler,
-        FRAME => script_call_frame_miss as Handler,
+        FULL => lane_row!(script_call_full_miss),
+        ENVIRONMENT => lane_row!(script_call_environment_miss),
+        SETTLES => lane_row!(script_call_settles_miss),
+        FRAME => lane_row!(script_call_frame_miss),
         _ => return cross_miss_of(parameters),
     })
 }
 
 /// The miss body of the cross-program script-call forms of `parameters`, or `None` for the other forms.
-const fn cross_miss_of(parameters: u8) -> Option<Handler> {
+const fn cross_miss_of(parameters: u8) -> Option<LaneRow> {
     Some(match parameters {
-        CROSS => script_call_cross_miss as Handler,
-        CROSS_PLAIN_0 => script_call_cross_plain_miss::<0> as Handler,
-        CROSS_PLAIN_1 => script_call_cross_plain_miss::<1> as Handler,
-        CROSS_PLAIN_2 => script_call_cross_plain_miss::<{ ARGC_2 as u16 }> as Handler,
-        CROSS_PLAIN_3 => script_call_cross_plain_miss::<{ ARGC_3 as u16 }> as Handler,
-        CROSS_PLAIN_4 => script_call_cross_plain_miss::<{ ARGC_4 as u16 }> as Handler,
+        CROSS => lane_row!(script_call_cross_miss),
+        CROSS_PLAIN_0 => lane_row!(script_call_cross_plain_miss::<0>; 0),
+        CROSS_PLAIN_1 => lane_row!(script_call_cross_plain_miss::<1>; 1),
+        CROSS_PLAIN_2 => lane_row!(script_call_cross_plain_miss::<{ ARGC_2 as u16 }>; ARGC_2 as u16),
+        CROSS_PLAIN_3 => lane_row!(script_call_cross_plain_miss::<{ ARGC_3 as u16 }>; ARGC_3 as u16),
+        CROSS_PLAIN_4 => lane_row!(script_call_cross_plain_miss::<{ ARGC_4 as u16 }>; ARGC_4 as u16),
         _ => return None,
     })
 }

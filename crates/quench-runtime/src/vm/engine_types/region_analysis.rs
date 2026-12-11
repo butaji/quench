@@ -18,14 +18,18 @@ pub enum RegionRejection {
     ArrayRedefined,
 }
 
-/// A view's records, with the feedback bytes of its sites in front of them: one byte per record,
-/// counted back from the first.
+/// A view's records, with the header of their kinds just in front of them and the feedback bytes
+/// of its sites in front of that: one byte per record, counted back from the header
+/// (`Records::new`).
 pub struct Records {
-    pub cells: Box<[std::cell::UnsafeCell<LaneInstruction>]>,
-    /// The records of `cells` before the first record, which hold the feedback bytes.
-    pub front: usize,
+    pub(super) cells: Box<[std::cell::UnsafeCell<LaneInstruction>]>,
+    /// The records of `cells` before the first record, which hold the header and feedback bytes.
+    pub(super) front: usize,
     /// The first record, kept so each activation's entry reads it with one load (`base`).
-    pub first: Ip,
+    pub(super) first: Ip,
+    pub(super) feedback: bool,
+    /// Per record, the kind of the row it runs (`LaneRow`), written with its handler.
+    pub(super) kinds: Box<[std::cell::Cell<RowKind>]>,
 }
 
 /// A run of records one record executes (`vector_region_row`).

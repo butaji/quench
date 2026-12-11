@@ -23,12 +23,12 @@ use crate::ext_traits::*;
 
 /// The miss body of a record of this family with static parameters `parameters`
 /// (`protocol_row!(OP, ACC, { protocol_family::PRIVATE | parameters })`).
-pub(crate) const fn private_miss_of(parameters: u8) -> Handler {
+pub(crate) const fn private_miss_of(parameters: u8) -> LaneRow {
     match parameters {
-        CHECK_PRIVATE => check_private_miss as Handler,
-        MARK_PRIVATE_NAME => mark_private_name_miss as Handler,
-        DEFINE_PRIVATE_FIELD => define_private_field_miss as Handler,
-        _ => general_step_in_lane,
+        CHECK_PRIVATE => lane_row!(check_private_miss),
+        MARK_PRIVATE_NAME => lane_row!(mark_private_name_miss),
+        DEFINE_PRIVATE_FIELD => lane_row!(define_private_field_miss),
+        _ => lane_row!(general_step_in_lane),
     }
 }
 

@@ -87,12 +87,17 @@ pub(super) fn loop_native_in_lane(
     if site.skips_entry() {
         return LoopAttempt::Declined;
     }
+    // The view's first record, read before native code runs, which may leave the context naming
+    // another view's.
+    // SAFETY: `cx` is the running lane's context.
+    let base = unsafe { (*cx).base };
     // The record is filled where it lives, so its words are neither cleared nor copied.
     let mut entry = crate::compiled::LoopEntry::new();
     let Some(continuation) = loop_run_native_in_lane(cx, r, site, region, &mut entry) else {
         return LoopAttempt::Declined;
     };
-    loop_hold_header_in_lane(header, site);
+    // SAFETY: `cx` is the running lane's context, whose base holds `header`.
+    loop_hold_header_in_lane(base, header, site);
     continuation_attempt(cx, r, record, header, site, region, &entry, continuation)
 }
 
@@ -260,18 +265,20 @@ fn counted_leave(op: quench_runtime::bytecode::Op) -> Option<(bool, bool)> {
 }
 
 /// Gives `site` its `header` record (`LoopSite::hookable`) once its region has code: the
-/// record runs `loop_header_miss`, and the site keeps the record's own handler.
-pub(super) fn loop_hold_header_in_lane(header: Ip, site: &LoopSite) {
+/// record runs `loop_header_miss`, and the site keeps the record's own row.
+pub(super) fn loop_hold_header_in_lane(base: Ip, header: Ip, site: &LoopSite) {
     // A retired site (`RETIRED_HEADER`) never holds its header again: its jump record is a plain
     // jump and the header's `call_link` a field hint, so `header_site_in_lane` would read garbage.
-    if !site.hookable || !site.header_handler.get().is_null() || !site.tier.borrow().is_published()
+    if !site.hookable
+        || site.header_row.get().kind() != RowKind::NONE
+        || !site.tier.borrow().is_published()
     {
         return;
     }
-    // SAFETY: as `requicken`: the record lives in an `UnsafeCell` of the running view.
+    // SAFETY: as `requicken_at`: the record lives in an `UnsafeCell` of the view `base` starts.
     unsafe {
-        site.header_handler.set((*header).handler);
-        (*header.cast_mut()).handler = loop_header_miss as Handler as *const ();
+        site.header_row.set(record_row(base, header));
+        set_record_row(base, header, lane_row!(loop_header_miss));
     }
 }
 
@@ -298,10 +305,11 @@ pub(super) fn loop_retire_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite)
     // the jump reads its distance from the operand, which the site kept (`LoopSite::jump`).
     // A header record the site holds gets its own handler back.
     let header = unsafe { ip.byte_offset(site.jump) };
-    loop_release_header_in_lane(header, site);
+    // SAFETY: `cx` is the running lane's context, whose base holds `header`.
+    loop_release_header_in_lane(unsafe { (*cx).base }, header, site);
     // A run of this site still on the stack (a native attempt that retired it) must not hold
     // the header again on its way out (`loop_hold_header_in_lane`).
-    site.header_handler.set(RETIRED_HEADER);
+    site.header_row.set(RETIRED_HEADER);
     // A retired loop enters no native code, so the loops inside it take their own regions (`LoopSite::inside_admitted_loop`).
     site.entering.set(false);
     // No site holds the header from now on, so its record, which linked this site alone, takes
@@ -312,7 +320,7 @@ pub(super) fn loop_retire_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite)
     unsafe {
         (*ip.cast_mut()).operand = LaneOperand { jump: site.jump };
     }
-    requicken(ip, jump_row::<JUMP>(true));
+    requicken(cx, ip, jump_row::<JUMP>(true));
     // The site kept the update before the jump from fusing with it (`install_loop_sites`
     // runs before `fuse_rows`): the plain jump takes the loader's pair fusion now, with the
     // `FUSED_TARGET` record where the header's target run holds (`update_fusion`'s `target`).
@@ -361,29 +369,29 @@ fn refuse_fused_back_edge(cx: *mut LaneContext, site: &LoopSite, ip: Ip, header:
     // which no target run names: it goes back to its plain row (and its record's `mode` to the zero of an
     // unfused record), as the loader's `fuse_rows` saw it, so the back edge fuses the test again.
     // SAFETY: the header is a record of the running view, on this thread.
-    if let Some(plain) = lane_frame::unformed_compare_jump(unsafe { (*header).handler }) {
+    let kind = unsafe { record_kind((*cx).base, header) };
+    if let Some(plain) = lane_frame::unformed_compare_jump(kind) {
         unsafe { (*header.cast_mut()).mode = 0 };
-        requicken(header, plain);
+        requicken(cx, header, plain);
     }
     // SAFETY: the record before the backedge is the loop body's, in the same view as the jump.
     let update = unsafe { ip.sub(1) };
-    if let Some((fused, mode)) = update_fusion(unsafe { &*update }, unsafe { &*ip }, Some(header)) {
+    if let Some((fused, mode)) = update_fusion(unsafe { (*cx).base }, unsafe { &*update }, unsafe { &*ip }, Some(header)) {
         // SAFETY: the record is the running view's, on this thread; its handler is requickened next.
         unsafe { (*update.cast_mut()).mode = mode };
         requicken(
+            cx,
             update,
             int_steps::retired_step(cx, site, update, unsafe { &*header }, fused),
         );
     }
 }
 
-pub(super) fn loop_release_header_in_lane(header: Ip, site: &LoopSite) {
-    let held = site.header_handler.replace(std::ptr::null());
-    if !held.is_null() && held != RETIRED_HEADER {
-        // SAFETY: the validated site owns this record on the running view's thread.
-        unsafe {
-            (*header.cast_mut()).handler = held;
-        }
+pub(super) fn loop_release_header_in_lane(base: Ip, header: Ip, site: &LoopSite) {
+    let held = site.header_row.replace(LaneRow::NONE);
+    if held.kind() != RowKind::NONE && held.kind() != RETIRED_HEADER.kind() {
+        // SAFETY: the validated site owns this record on the view `base` starts, on this thread.
+        unsafe { set_record_row(base, header, held) };
     }
 }
 

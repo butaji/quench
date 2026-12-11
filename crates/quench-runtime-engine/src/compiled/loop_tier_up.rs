@@ -5,7 +5,7 @@ use crate::dispatch_fast::{LaneView, LoopSite, vm};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::vm::Vm;
-use quench_runtime::vm::engine_types::{LaneContext, LoopBody};
+use quench_runtime::vm::engine_types::{LaneContext, LoopBody, RowKind};
 
 /// The running regions leave at their next backward jump (`left_for_tier_up`), and the header
 /// dispatch (`enter_loop_body`) takes the body that published.
@@ -78,8 +78,8 @@ pub(crate) fn header_for_tier_up(cx: *mut LaneContext, own: &LaneView, pc: usize
         site.header,
         site.backedge,
         pc,
-        !site.header_handler.get().is_null()
-            && site.header_handler.get() != crate::dispatch_fast::RETIRED_HEADER,
+        site.header_row.get().kind() != RowKind::NONE
+            && site.header_row.get().kind() != crate::dispatch_fast::RETIRED_HEADER.kind(),
         ready,
     )
     .map(|header| header as usize)

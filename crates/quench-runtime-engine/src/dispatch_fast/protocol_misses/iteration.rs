@@ -22,12 +22,12 @@ pub(crate) const BINDING: u8 = 3;
 
 /// The miss body of a record of this family with static parameters `parameters`
 /// (`protocol_row!(OP, ACC, { protocol_family::ITERATION | parameters })`).
-pub(crate) const fn iteration_miss_of(parameters: u8) -> Handler {
+pub(crate) const fn iteration_miss_of(parameters: u8) -> LaneRow {
     match parameters {
-        READS_EMITTED => iteration_step_miss::<READS_EMITTED> as Handler,
-        READS_THREADED => iteration_step_miss::<READS_THREADED> as Handler,
-        BINDING => iteration_step_miss::<BINDING> as Handler,
-        _ => general_step_in_lane,
+        READS_EMITTED => lane_row!(iteration_step_miss::<READS_EMITTED>; READS_EMITTED),
+        READS_THREADED => lane_row!(iteration_step_miss::<READS_THREADED>; READS_THREADED),
+        BINDING => lane_row!(iteration_step_miss::<BINDING>; BINDING),
+        _ => lane_row!(general_step_in_lane),
     }
 }
 

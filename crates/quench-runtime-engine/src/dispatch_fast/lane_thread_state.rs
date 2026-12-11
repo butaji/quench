@@ -90,7 +90,7 @@ const _: () = assert!(std::mem::align_of::<usize>() > CAPTURE_STORES);
 /// (V8-v7 no-JIT, static production build, pinned, 3 interleaved runs, x86_64 4 vCPU,
 /// 2026-11-01: Score DeltaBlue 1936 -> 2097, NavierStokes 4638 -> 4963, RayTrace 5083 -> 5348,
 /// Richards within spread).
-pub(super) type Handler = extern "rust-preserve-none" fn(
+pub(crate) type Handler = extern "rust-preserve-none" fn(
     Registers,
     Ip,
     *mut u8,
@@ -156,3 +156,13 @@ pub(super) const COLLECTION_DUE_FLOOR: usize =
 pub(super) const EXIT_TAG: usize = 1;
 
 const _: () = assert!(std::mem::align_of::<LaneInstruction>() > EXIT_TAG);
+
+#[quench_macros::ext(LaneRowDispatch)]
+impl quench_runtime::vm::engine_types::LaneRow {
+    /// The row's handler as the lane calls it.
+    #[inline(always)]
+    fn dispatch(self) -> Handler {
+        // SAFETY: every `LaneRow` the engine builds holds a `Handler` (`lane_row!`).
+        unsafe { std::mem::transmute::<*const (), Handler>(self.handler()) }
+    }
+}
