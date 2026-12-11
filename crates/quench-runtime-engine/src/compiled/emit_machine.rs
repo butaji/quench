@@ -6,6 +6,8 @@
 
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+#[path = "emit_machine/edges.rs"]
+mod edges;
 #[path = "emit_machine/flow.rs"]
 pub(crate) mod flow;
 #[path = "emit_machine/memory.rs"]
