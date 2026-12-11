@@ -146,10 +146,20 @@ impl Abstract {
 
     /// Runs `arm` as an arm that may not run.
     fn undecided_arm<T>(&mut self, arm: impl FnOnce(&mut Self) -> T) -> T {
-        self.undecided += 1;
+        self.enter_undecided();
         let result = arm(self);
-        self.undecided -= 1;
+        self.leave_undecided();
         result
+    }
+
+    /// Enters an arm that may not run: its frame writes are weak until `leave_undecided`.
+    pub fn enter_undecided(&mut self) {
+        self.undecided += 1;
+    }
+
+    /// Leaves the arm `enter_undecided` entered.
+    pub fn leave_undecided(&mut self) {
+        self.undecided -= 1;
     }
 
     fn word_op(
