@@ -264,6 +264,22 @@ impl HostStepFrame<Abstract> for AbstractFrame {
         answer(value)
     }
 
+    /// A field definition is the abstract VM's definition (`Abstract::define`).
+    fn protocol(
+        &mut self,
+        stage: &mut Abstract,
+        step: super::Protocol,
+        [value, object]: [Option<Register>; 2],
+    ) -> Option<(AbstractValue, Type)> {
+        match step {
+            super::Protocol::Class(super::protocol_classes::ClassStep::DefineField { atom, .. }) => {
+                stage.define(self.operand(object), atom, self.operand(value));
+                answer(Slot::ANY)
+            }
+            _ => None,
+        }
+    }
+
     /// `LoadNameCall` of a global: its binding, called with an `undefined` receiver.
     fn name_call(
         &mut self,

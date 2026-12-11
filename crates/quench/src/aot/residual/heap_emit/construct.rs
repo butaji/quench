@@ -34,22 +34,24 @@ impl Emitter<'_, '_> {
         };
         // The object is the class of the copy that runs (`heap::construct`), whose origin's prototype holds its defaults.
         let body = self.module.analysis.bodies.callee(self.index, pc, class);
-        // A bound construction runs its own constructor: its record is the forwarded method's maker, not the class's.
-        let constructor = record.map_or_else(
-            || {
-                super::super::call_emit::forwarded_constructor(
-                    self.module.program,
-                    self.module.analysis,
-                    body,
-                )
-                .unwrap_or(body)
-            },
-            |_| body,
-        );
+        let constructor = self.constructor_of(body, record.is_some());
         let object = self.constructed(pc, body, (constructor, record.is_none()));
         self.null_defaults(object, body)?;
-        self.call_function(state, constructor, record, Some(object), window)?;
+        // A construction whose constructor's body follows it unfolded only allocates (`Bodies::allocates_only`).
+        if !self.module.analysis.bodies.allocates_only(self.index, pc) {
+            self.call_function(state, constructor, record, Some(object), window)?;
+        }
         Ok(Held::Pointer(object))
+    }
+
+    /// The function a construction of the class `body` runs: a bound construction its own constructor (its record is the
+    /// forwarded method's maker, not the class's), else the method its forwarding runs (`forwarded_constructor`).
+    fn constructor_of(&self, body: u32, bound: bool) -> u32 {
+        let (program, analysis) = (self.module.program, self.module.analysis);
+        match bound {
+            true => body,
+            false => super::super::call_emit::forwarded_constructor(program, analysis, body).unwrap_or(body),
+        }
     }
 
     /// The fields a fresh object's prototype holds `null` for start as `null` (`heap::Facts::defaults`).

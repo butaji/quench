@@ -61,6 +61,9 @@ pub(super) struct Bodies {
     own: usize,
     /// The literal fields a callee overwrites before any read (`overwritten`): dead stores, defined but never written.
     overwrites: Vec<super::overwritten::Overwritten>,
+    /// Per function, the pcs of the constructions that only allocate their object, sorted: the splicing unfolds the
+    /// constructor's body after each (`splice`), on the object as its `this`.
+    allocating: Vec<Vec<u32>>,
 }
 
 /// The program function and instruction (pc) an instruction of a residual function's code is.
@@ -119,6 +122,7 @@ impl Bodies {
             overwrites: Vec::new(),
             argc,
             literals: literals(&code),
+            allocating: vec![Vec::new(); code.len()],
             truncated: code.iter().map(|code| truncated(code)).collect(),
             index: code.iter().map(|code| Index::of(code)).collect(),
             initialized: functions
@@ -134,6 +138,17 @@ impl Bodies {
                 .map(|index| program.function(index).registers)
                 .collect(),
         }
+    }
+
+    /// Whether the construction at `pc` of `function` only allocates its object: its constructor's body follows it,
+    /// unfolded on the object (`splice`).
+    pub(super) fn allocates_only(&self, function: u32, pc: usize) -> bool {
+        self.allocating(function).binary_search(&(pc as u32)).is_ok()
+    }
+
+    /// The pcs of `function`'s constructions that only allocate (`allocates_only`), sorted.
+    pub(super) fn allocating(&self, function: u32) -> &[u32] {
+        &self.allocating[function as usize]
     }
 
     /// The functions: the program's own, then the copies.

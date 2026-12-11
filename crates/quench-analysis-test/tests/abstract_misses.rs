@@ -95,7 +95,7 @@ fn a_negation_of_a_range_across_zero_keeps_it_signed() {
 
 #[test]
 fn a_sum_across_zero_never_overflows() {
-    use quench_runtime::staged::numeric::{ArithmeticOperation, NegativeZero, Overflow};
+    use quench_runtime::staged::numeric::{ArithmeticMode, ArithmeticOperation, NegativeZero, Overflow};
     use quench_runtime::vm::operations::NumberArithmetic;
     let add = NumberOperation::Arithmetic(ArithmeticOperation {
         destination: RESULT,
@@ -105,6 +105,7 @@ fn a_sum_across_zero_never_overflows() {
         domain: Domain::Int32,
         overflow: Overflow::Exit,
         zero: NegativeZero::Ignore,
+        mode: ArithmeticMode::Canonical,
     });
     let (missed, slot) = run(add, [ints(-5, 5), ints(-3, 7)]);
     assert!(!missed);
@@ -113,7 +114,7 @@ fn a_sum_across_zero_never_overflows() {
 
 #[test]
 fn a_remainder_by_a_positive_divisor_stays_below_it() {
-    use quench_runtime::staged::numeric::{NegativeZero, RemainderOperation};
+    use quench_runtime::staged::numeric::{ArithmeticMode, NegativeZero, RemainderOperation};
     let remainder = NumberOperation::Remainder(RemainderOperation {
         destination: RESULT,
         left: Operand::register(LEFT),
@@ -121,6 +122,7 @@ fn a_remainder_by_a_positive_divisor_stays_below_it() {
         domain: Domain::Int32,
         zero: NegativeZero::Ignore,
         divisor_nonzero: true,
+        mode: ArithmeticMode::Canonical,
     });
     let (missed, slot) = run(remainder, [ints(0, 1000), ints(1, 16)]);
     assert!(!missed);
