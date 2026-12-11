@@ -158,3 +158,9 @@ fn mode_reads_count_reader_calls_and_execution_mode_comparisons() {
     );
     assert_eq!(mode_reads(&file), 5);
 }
+
+#[test]
+fn code_lines_leave_out_what_a_file_split_adds() {
+    let text = "//! doc\nuse a::b;\npub(crate) use c::d;\nmod e;\npub mod f;\n#[inline]\n\nfn g() {\n    1\n}\n";
+    assert_eq!(code_lines(text), 3);
+}
