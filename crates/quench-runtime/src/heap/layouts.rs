@@ -44,15 +44,14 @@ const FIXED_TABLE: usize = crate::staged::layout_offsets::LAYOUT_TABLE_BASE as u
 /// displacement a row adds, and the 32 MiB mapping lies below the image's 4 GiB base.
 #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
 extern "C" fn map_fixed_table() {
-    // SAFETY: an anonymous private mapping requesting the address compiled code reads without
-    // `MAP_FIXED`, so the kernel does not overwrite an existing mapping; the check below aborts if
-    // the OS could not place the table at `FIXED_TABLE`.
+    // SAFETY: an anonymous private mapping at the address compiled code reads; the kernel
+    // replaces whatever the hint found, and the check below aborts on any other address.
     let mapped = unsafe {
         libc::mmap(
             FIXED_TABLE as *mut libc::c_void,
             LAYOUT_CAPACITY * size_of::<u64>(),
             libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_PRIVATE | libc::MAP_ANON,
+            libc::MAP_PRIVATE | libc::MAP_ANON | libc::MAP_FIXED,
             -1,
             0,
         )

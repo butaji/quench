@@ -57,6 +57,7 @@ pub trait Stage: crate::projection::Sealed {
     /// A shape id operand as this stage's `Imm`: a site operand (`site`), but in an ahead image's
     /// lowering a shape id tagged `ic::SYMBOLIC_SHAPE` names the image's shape recipe of that
     /// number, which the Cranelift stage emits as the symbol its loader resolves.
+    #[inline(always)]
     fn shape_site(&mut self, shape: u32) -> Self::Imm {
         self.site(u64::from(shape))
     }
@@ -171,10 +172,12 @@ pub trait Stage: crate::projection::Sealed {
     fn clamp_u8(&mut self, a: Self::Word) -> Self::Word;
     /// `store_u32` of a word no other thread observes (a loop's verified-integer slot write): a
     /// specializer may defer it to an exit. The interpreter has nothing to defer.
+    #[inline(always)]
     fn store_private_u32(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
         self.store_u32(at, base, offset, value);
     }
     /// `store_u64` of a word no other thread observes (`store_private_u32`).
+    #[inline(always)]
     fn store_private_u64(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
         self.store_u64(at, base, offset, value);
     }
@@ -330,6 +333,7 @@ pub trait Stage: crate::projection::Sealed {
     fn guard(&mut self, cond: Self::Cond, miss: Self::Miss) -> Option<()>;
     /// `guard` on a status the code already holds (a callee's end), which dispatches and
     /// speculates nothing: a forced-deopt switch has nothing to force here.
+    #[inline(always)]
     fn guard_status(&mut self, cond: Self::Cond, miss: Self::Miss) -> Option<()> {
         self.guard(cond, miss)
     }

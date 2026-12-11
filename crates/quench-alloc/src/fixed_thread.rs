@@ -7,6 +7,7 @@
 /// The stack's address: below the dump arena (`dump::DUMP_BASE`), above a no-PIE executable.
 pub const STACK_BASE: usize = 0x0e00_0000_0000;
 /// The guard below the stack, never mapped readable, so an overflow faults.
+#[cfg(target_os = "linux")]
 const GUARD_BYTES: usize = 64 << 10;
 
 /// The stack stays mapped once its thread ends, for the next call: unmapping 34 MiB of mostly

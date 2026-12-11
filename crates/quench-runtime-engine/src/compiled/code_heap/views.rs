@@ -10,6 +10,7 @@
 use crate::ext_traits::*;
 pub(crate) use quench_runtime::vm::engine_types::Views;
 /// The hints tried, one span apart, when a near free span is searched for.
+#[cfg(target_os = "linux")]
 const NEAR_TEXT_STEPS: usize = 16;
 
 #[quench_macros::ext(ViewsOps1)]

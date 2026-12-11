@@ -229,6 +229,11 @@ struct Mapping {
     size: usize,
 }
 
+#[cfg(target_os = "linux")]
+const MAP_FIXED_NOREPLACE: i32 = libc::MAP_FIXED_NOREPLACE;
+#[cfg(not(target_os = "linux"))]
+const MAP_FIXED_NOREPLACE: i32 = 0;
+
 impl Mapping {
     fn new(size: usize) -> Result<Self, String> {
         // SAFETY: fresh private anonymous mappings at addresses nothing else holds.
@@ -243,7 +248,7 @@ impl Mapping {
             )
         };
         // `IMAGE_BASE` where it is free; anywhere otherwise (valgrind places mappings itself).
-        let base = match map(IMAGE_BASE, libc::MAP_FIXED_NOREPLACE) {
+        let base = match map(IMAGE_BASE, MAP_FIXED_NOREPLACE) {
             libc::MAP_FAILED => map(0, 0),
             base => base,
         };

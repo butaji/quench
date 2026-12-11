@@ -180,7 +180,7 @@ pub(super) fn tls_lane_context() -> *mut () {
 #[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
 #[inline(always)]
 pub(super) fn tls_lane_context() -> *mut () {
-    LANE_CONTEXT.0.get()
+    LANE_CONTEXT.with(std::cell::Cell::get)
 }
 
 #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
@@ -197,7 +197,7 @@ pub(super) fn tls_lane_fuel() -> *mut u32 {
 #[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
 #[inline(always)]
 pub(super) fn tls_lane_fuel() -> *mut u32 {
-    LANE_FUEL.0.get()
+    LANE_FUEL.with(std::cell::Cell::get)
 }
 
 /// Spend one unit of the running lane's fuel; true when it was out, so the backward jump
@@ -227,7 +227,7 @@ pub(super) fn tls_lane_floor() -> *const std::sync::atomic::AtomicUsize {
 #[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
 #[inline(always)]
 pub(super) fn tls_lane_floor() -> *const std::sync::atomic::AtomicUsize {
-    LANE_FLOOR.0.get()
+    LANE_FLOOR.with(std::cell::Cell::get)
 }
 
 /// The running lane's floor.

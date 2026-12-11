@@ -46,6 +46,29 @@ pub(crate) fn kill_native(
     Ok(context.number(error as f64))
 }
 
+#[cfg(not(target_os = "linux"))]
+fn integer_argument(
+    context: &mut NativeContext<'_>,
+    value: Option<RootId>,
+    name: &str,
+) -> Result<i32, RootedError> {
+    let Some(value) = value else {
+        return Err(RootedError::host(format!("missing process.kill {name}")));
+    };
+    if let Some(number) = context
+        .rooted_value(value)
+        .and_then(|value| value.as_number())
+    {
+        return Ok(number as i32);
+    }
+    if let Some(text) = context.string_text(value)? {
+        if let Ok(number) = text.parse::<i32>() {
+            return Ok(number);
+        }
+    }
+    Err(RootedError::host(format!("invalid process.kill {name}")))
+}
+
 fn signal_start_error(
     context: &mut NativeContext<'_>,
     error: std::io::Error,

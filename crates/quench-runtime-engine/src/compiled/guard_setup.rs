@@ -12,21 +12,21 @@ pub(super) type Trampoline =
 
 /// The trampoline and its landing, once the fault handler is installed.
 pub(super) struct GuardSupport {
-    _code: Option<CodeMemory>,
-    trampoline: Trampoline,
+    pub(super) _code: Option<CodeMemory>,
+    pub(super) trampoline: Trampoline,
     #[cfg(any(
         all(target_arch = "x86_64", target_os = "linux"),
         all(target_arch = "aarch64", target_os = "linux"),
         all(target_arch = "aarch64", target_os = "macos")
     ))]
-    landing: usize,
+    pub(super) landing: usize,
     /// Where a fault on the poll page resumes: the terminated status.
     #[cfg(any(
         all(target_arch = "x86_64", target_os = "linux"),
         all(target_arch = "aarch64", target_os = "linux"),
         all(target_arch = "aarch64", target_os = "macos")
     ))]
-    termination: usize,
+    pub(super) termination: usize,
 }
 
 // SAFETY: immutable executable code, shared by every thread.
