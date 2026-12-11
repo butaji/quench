@@ -2,7 +2,7 @@
 //! and the tag its pointer carries.
 use super::*;
 use crate::compiled::emit_machine::{of_in_lane, raw};
-use cranelift_codegen::ir::{InstBuilder, MemFlagsData};
+use cranelift_codegen::ir::MemFlagsData;
 use cranelift_frontend::FunctionBuilder;
 use quench_runtime::staged::machine::{Binary, MachineAccess, MachineScalar};
 
@@ -12,7 +12,7 @@ pub fn slot_address(
     pointer: ir::Type,
     slot: ir::StackSlot,
 ) -> ir::Value {
-    builder.ins().stack_addr(pointer, slot, 0)
+    raw(builder).pointer_slot(pointer, slot)
 }
 
 /// The word an edge row wrote at `address`, a frame slot's (an out parameter, trusted: the frame owns it).
@@ -30,7 +30,7 @@ pub fn data_address(
     pointer: ir::Type,
     symbol: ir::GlobalValue,
 ) -> ir::Value {
-    builder.ins().symbol_value(pointer, symbol)
+    raw(builder).pointer_symbol(pointer, symbol)
 }
 
 /// The word of a closure set's member (`tag` in 1..=`CLOSURE_TAG_MASK`): the record address `word`

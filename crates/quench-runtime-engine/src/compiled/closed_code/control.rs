@@ -2,7 +2,6 @@
 //! the choice of a value by a test or an index, and the dispatch over a sealed class set.
 use super::*;
 use crate::compiled::emit_machine::raw;
-use cranelift_codegen::ir::InstBuilder;
 use cranelift_frontend::FunctionBuilder;
 use quench_runtime::staged::machine::{MachineFlow, MachineScalar, Relation};
 
@@ -84,9 +83,7 @@ pub fn ret(builder: &mut FunctionBuilder<'_>, values: &[ir::Value]) {
 
 /// Ends a block after a call that never returns (the throw edge): no run reaches the trap.
 pub fn unreachable(builder: &mut FunctionBuilder<'_>) {
-    let code = cranelift_codegen::ir::TrapCode::user(1)
-        .unwrap_or(cranelift_codegen::ir::TrapCode::STACK_OVERFLOW);
-    builder.ins().trap(code);
+    raw(builder).unreachable();
 }
 
 /// Dispatches on the class word `word` of a sealed class set: to each case's block where the word is its

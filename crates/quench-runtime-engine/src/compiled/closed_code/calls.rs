@@ -2,7 +2,6 @@
 use super::*;
 use crate::compiled::emit_machine::{of_in_lane, raw};
 use crate::compiled::slow_paths::EngineEntry;
-use cranelift_codegen::ir::InstBuilder;
 use cranelift_frontend::FunctionBuilder;
 use quench_runtime::staged::machine::{Binary, MachineAccess, MachineScalar};
 
@@ -83,7 +82,7 @@ pub fn protected_call(
             returned,
             [ExceptionTableItem::Default(caught)],
         ));
-    builder.ins().try_call(callee, arguments, table);
+    raw(builder).protected_call(callee, arguments, table);
     builder.switch_to_block(landing);
     (landing, normal)
 }

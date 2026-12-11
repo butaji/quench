@@ -41,6 +41,9 @@ const CACHE_WORDS: &[&str] = &["cache", "caches", "cached", "memo", "memos", "me
 /// Words that, after a cache word, name an inline-cache site (its index or its count): the
 /// address of the engine's inline cache, a domain term, not a memoized value.
 const INLINE_CACHE_SITE_WORDS: &[&str] = &["site", "sites"];
+/// Words that, after a cache word, name a statistic about a cache (`field_cache_hits`): a counter
+/// a report reads, which memoizes nothing.
+const CACHE_STATISTIC_WORDS: &[&str] = &["hits", "misses", "probes", "count"];
 const BOOL_CONTAINERS: &[&str] = &["Vec", "SmallVec", "Box", "Rc", "Arc"];
 
 pub fn scan(file: &str, syntax: &syn::File, measures: &mut Measures) {
@@ -103,7 +106,9 @@ fn word_is_cache(name: &str) -> bool {
         CACHE_WORDS.contains(word)
             && !words
                 .get(index + 1)
-                .is_some_and(|next| INLINE_CACHE_SITE_WORDS.contains(next))
+                .is_some_and(|next| {
+                    INLINE_CACHE_SITE_WORDS.contains(next) || CACHE_STATISTIC_WORDS.contains(next)
+                })
     })
 }
 
@@ -180,5 +185,13 @@ mod tests {
         assert!(!word_is_cache("cache_site"));
         assert!(!word_is_cache("cache_sites"));
         assert!(!word_is_cache("field_cache_site_index"));
+    }
+
+    #[test]
+    fn cache_statistics_are_not_caches() {
+        assert!(!word_is_cache("field_cache_hits"));
+        assert!(!word_is_cache("field_store_cache_probes"));
+        assert!(!word_is_cache("cache_count"));
+        assert!(word_is_cache("hits_cache"));
     }
 }

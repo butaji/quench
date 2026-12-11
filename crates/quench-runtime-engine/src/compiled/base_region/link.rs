@@ -463,16 +463,21 @@ fn certified_exits(
     leaves: &mut Leaves,
 ) -> Result<(Vec<Vec<Target>>, Vec<Vec<u8>>), String> {
     let (body_exits, routines) = exit_targets(layout, body, (g, g + n), leaves)?;
-    certify_exits(layout, &body_exits);
+    certify_exits(layout, &body_exits, n);
     Ok((body_exits, routines))
 }
 
-/// Certifies the body's exit count for the b-jit exits census (`checks_certificate::b_jit_exits`).
-fn certify_exits<T>(layout: &Layout, body_exits: &[Vec<T>]) {
+/// Certifies the body's exit count over its `rows` compiled rows for the b-jit exits census
+/// (`checks_certificate::b_jit_exits`), keyed by its function, kind and first PC.
+fn certify_exits<T>(layout: &Layout, body_exits: &[Vec<T>], rows: usize) {
     super::super::checks_certificate::b_jit_exits(
-        layout.id,
-        matches!(layout.ending, Ending::Region),
+        super::super::checks_certificate::CompiledCode {
+            function: layout.id,
+            region: matches!(layout.ending, Ending::Region),
+            head: layout.entries.first().map_or(0, |&(pc, _)| pc),
+        },
         body_exits.iter().map(Vec::len).sum(),
+        rows,
     );
 }
 
