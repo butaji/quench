@@ -414,6 +414,10 @@ pub(crate) fn truncate_i64(value: f64) -> i64 {
     unsafe { core::arch::x86_64::_mm_cvttsd_si64(core::arch::x86_64::_mm_set_sd(value)) }
 }
 
+/// The magnitude from which the portable truncation returns `i64::MIN`: just under 2^63, the i64 range's edge.
+#[cfg(not(target_arch = "x86_64"))]
+const PORTABLE_TRUNCATION_BOUND: f64 = 9.2e18;
+
 /// The truncation of a binary64 word to an i64, `i64::MIN` where it is out of range or NaN (the portable form).
 #[cfg(not(target_arch = "x86_64"))]
 #[inline(always)]

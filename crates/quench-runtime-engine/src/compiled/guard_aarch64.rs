@@ -254,8 +254,12 @@ mod tests {
                 std::array::from_fn::<_, 10, _>(|i| 0x1234_5678_9abc_0000_u64 + i as u64);
             let mut vectors = std::array::from_fn::<_, 8, _>(|i| 1.25_f64 + i as f64);
             let (expected_integers, expected_vectors) = (integers, vectors);
-            let status =
-                probe_callee_saved_registers(&mut context, page, &mut integers, &mut vectors);
+            let status = probe_callee_saved_registers(
+                &mut context,
+                page as u64,
+                &mut integers,
+                &mut vectors,
+            );
             ACTIVE_CONTEXT.with(|active| active.set(outer));
             assert_eq!(
                 status,
@@ -415,7 +419,7 @@ mod tests {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "vm::compiled::guard_aarch64::tests::unrelated_signals_reach_the_previous_handlers",
+                "compiled::guard_aarch64::tests::unrelated_signals_reach_the_previous_handlers",
                 "--test-threads=1",
             ])
             .env(marker, "1")
