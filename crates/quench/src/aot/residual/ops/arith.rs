@@ -21,16 +21,25 @@ pub(in crate::aot::residual) fn number(
     )?;
     match decoded {
         NumberOperation::Arithmetic(_) => arithmetic_kind(decoded, kinds, constants, truncated),
-        // `a % b` of a dividend in `0..` and a divisor in `1..`: an int32 below both, never `-0` nor NaN. Any other
-        // pair of Numbers takes the binary64 row, which never leaves.
-        NumberOperation::Remainder(numeric::RemainderOperation {
-            destination,
-            left,
-            right,
-            ..
-        }) => Some(
-            integral_remainder(destination, (left, right), kinds, constants)
-                .unwrap_or((decoded, Val::Number)),
+        // `a % b`: the int32 row where its operands rule out a zero divisor and a `-0` (so neither is tested),
+        // else the binary64 row, which never leaves.
+        NumberOperation::Remainder(op) => Some(
+            match super::rows::remainder(Domain::Int32, kinds, constants) {
+                Some(kind) => (
+                    NumberOperation::Remainder(numeric::RemainderOperation {
+                        domain: Domain::Int32,
+                        zero: NegativeZero::Ignore,
+                        divisor_nonzero: true,
+                        ..op
+                    }),
+                    kind,
+                ),
+                None => (
+                    decoded,
+                    super::rows::remainder(Domain::Float64, kinds, constants)
+                        .unwrap_or(Val::Number),
+                ),
+            },
         ),
         NumberOperation::Bitwise(numeric::BitwiseOperation { operation, .. }) => {
             Some((decoded, super::rows::bitwise(operation, kinds, constants)?))

@@ -109,13 +109,12 @@ fn logical_not_kind(value: &Val) -> Option<Val> {
     }
 }
 
-/// The kind of `~value`: an int32 is an int32 (ToInt32 is the identity on it), `-x - 1` over its range.
+/// The kind of `~value` of an int32 (ToInt32 is the identity on it): its row's.
 fn bitwise_not_kind(value: &Val) -> Option<Val> {
     if value.rank() != Some(RANK_INT32) || matches!(value, Val::Wrapped(_)) {
         return None;
     }
-    let range = value.range().unwrap_or(IntRange::FULL);
-    Some(IntRange::bounds(-range.max - 1, -range.min - 1).map_or(INT32, Val::Int))
+    super::rows::complement(value)
 }
 
 /// The name `typeof` yields for a value of `kind`, where the kind decides it.

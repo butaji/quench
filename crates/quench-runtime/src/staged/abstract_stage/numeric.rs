@@ -265,8 +265,8 @@ impl NumericStage for super::Abstract {
         )
     }
     fn int_remainder(&mut self, left: AbstractValue, right: AbstractValue) -> AbstractValue {
-        both_constant(left, right, |stage, a, b| stage.int_remainder(a, b)).map_or(
-            AbstractValue::plain(AbstractWord::width(u32::BITS)),
+        both_constant(left, right, |stage, a, b| stage.int_remainder(a, b)).map_or_else(
+            || int_value(remainder_range(int_range(left), int_range(right))),
             AbstractValue::constant,
         )
     }
@@ -332,10 +332,10 @@ impl NumericStage for super::Abstract {
     fn to_int32(&mut self, number: AbstractValue, _miss: ()) -> Option<AbstractValue> {
         Some(match number.word.as_constant() {
             Some(bits) => AbstractValue::constant(concrete().to_int32(bits, ())?),
-            None => number
-                .reals()
-                .truncated()
-                .map_or(AbstractValue::plain(AbstractWord::width(u32::BITS)), int_value),
+            None => number.reals().truncated().map_or(
+                AbstractValue::plain(AbstractWord::width(u32::BITS)),
+                int_value,
+            ),
         })
     }
     /// The bits of an int32 operation are the low 32 bits of the word operation on the
@@ -397,5 +397,22 @@ fn shifted(shift: NumberBitwise, a: AbstractWord, count: AbstractWord) -> Abstra
         NumberBitwise::ShiftRight => a.sar32(count),
         NumberBitwise::ShiftRightUnsigned => a.shr(AbstractWord::constant(u64::from(count))),
         _ => a.shl(count).low32(),
+    }
+}
+
+/// The int32s a truncated remainder of a dividend in `dividend` by a nonzero divisor in `divisor`
+/// may be: the dividend's sign, below the divisor's largest magnitude and within the dividend's.
+fn remainder_range(dividend: IntRange, divisor: IntRange) -> IntRange {
+    let below = divisor.min.unsigned_abs().max(divisor.max.unsigned_abs()).saturating_sub(1);
+    let reach = |bound: i64| (bound.unsigned_abs().min(below)) as i64;
+    IntRange {
+        min: match dividend.min < 0 {
+            true => -reach(dividend.min),
+            false => 0,
+        },
+        max: match dividend.max > 0 {
+            true => reach(dividend.max),
+            false => 0,
+        },
     }
 }
