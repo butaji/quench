@@ -51,14 +51,14 @@ impl Vm {
             .get(1)
             .copied()
             .filter(|value| !value.is_undefined())
-            .map(|value| self.to_relative_index(p, value, length))
+            .map(|value| self.coerce_relative_index(p, value, length))
             .transpose()?
             .unwrap_or(0);
         let end = args
             .get(END_ARGUMENT)
             .copied()
             .filter(|value| !value.is_undefined())
-            .map(|value| self.to_relative_index(p, value, length))
+            .map(|value| self.coerce_relative_index(p, value, length))
             .transpose()?
             .unwrap_or(length);
         if self.fill_plain_array_elements(object, start..end, value) {

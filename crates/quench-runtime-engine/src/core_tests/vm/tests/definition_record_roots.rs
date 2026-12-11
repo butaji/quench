@@ -243,7 +243,7 @@ fn assert_descriptor_record(
         getter
     };
     let weak = vm.heap.weak_handle(value).unwrap();
-    let projection = vm.from_property_descriptor(record).unwrap();
+    let projection = vm.descriptor_object_of(record).unwrap();
     assert_eq!(vm.heap.root_count_for_test(), roots);
     let projection = vm.heap.weak_handle(projection).unwrap();
     vm.collect_now(program);
@@ -259,7 +259,7 @@ fn check_descriptor_phase(compile: CompileFn, phase: &str) {
     let descriptor = vm.own_property(vm.realm.globals, atom).unwrap();
     let roots = vm.heap.root_count_for_test();
     let calls = vm.active.call_roots.len();
-    let result = vm.to_property_descriptor(&program, descriptor);
+    let result = vm.property_descriptor_fields(&program, descriptor);
     assert_eq!(result.is_ok(), phase.ends_with("success"), "{phase}");
     assert_eq!(vm.heap.root_count_for_test(), roots);
     assert_eq!(vm.active.call_roots.len(), calls);

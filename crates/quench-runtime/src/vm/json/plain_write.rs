@@ -53,7 +53,7 @@ impl Vm {
         let mut writer = self.json_writer(options);
         let text = self
             .json_write_root(p, value, &mut writer)
-            .map(|written| written.then(|| JsString::from_str(json_text_str(&writer.output))));
+            .map(|written| written.then(|| JsString::from_text(json_text_str(&writer.output))));
         self.json_keep_writer(writer);
         Ok(match text? {
             Some(text) => self.heap.alloc_string(text),

@@ -1,6 +1,6 @@
 //! EventEmitter inspection derives copies and counts from its listener store.
 
-use crate::modules::js::{arg, get, is_undefined, node_state, FOURTH_ARGUMENT, THIRD_ARGUMENT};
+use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, get, is_undefined, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 #[path = "event_emitter_shared_vm/dispatch.rs"]
@@ -205,29 +205,9 @@ pub(crate) fn emit_listeners(
     let count = context.get_property_rooted(record, key)?;
     let next = context.numeric_update_rooted(count, false)?;
     context.assign_property_rooted(record, key, next)?;
-    let result: Result<(), RootedError> = (|| {
-        let mut index = 0;
-        loop {
-            let length = get(context, record, "length")?;
-            let position = context.number(index as f64);
-            if !context.greater_than_rooted(length, position)? {
-                break;
-            }
-            let listener = context.get_property_rooted(record, position)?;
-            let result = context.call_rooted(listener, target, arguments)?;
-            super::event_constructor_shared_vm::capture_result(
-                context, data, target, result, event, arguments,
-            )?;
-            index += 1;
-        }
-        Ok(())
-    })();
+    let result = call_each_listener(context, data, target, event, arguments, record);
     // Like a JS finally block, a failing counter restoration supersedes the call.
-    let cleanup: Result<(), RootedError> = (|| {
-        let count = context.get_property_rooted(record, key)?;
-        let next = context.numeric_update_rooted(count, true)?;
-        context.assign_property_rooted(record, key, next)
-    })();
+    let cleanup = release_emitting(context, record, key);
     if let Err(cleanup) = cleanup {
         if let Err(error) = result {
             if let Some(exception) = error.exception {
@@ -238,6 +218,43 @@ pub(crate) fn emit_listeners(
     }
     result?;
     Ok(context.boolean(true))
+}
+
+/// Calls each listener of the array in order, as its length is read on every step.
+fn call_each_listener(
+    context: &mut NativeContext<'_>,
+    data: RootId,
+    target: RootId,
+    event: RootId,
+    arguments: &[RootId],
+    record: RootId,
+) -> Result<(), RootedError> {
+    let mut index = 0;
+    loop {
+        let length = get(context, record, "length")?;
+        let position = context.number(index as f64);
+        if !context.greater_than_rooted(length, position)? {
+            break;
+        }
+        let listener = context.get_property_rooted(record, position)?;
+        let result = context.call_rooted(listener, target, arguments)?;
+        super::event_constructor_shared_vm::capture_result(
+            context, data, target, result, event, arguments,
+        )?;
+        index += 1;
+    }
+    Ok(())
+}
+
+/// Decrements the listener array's emitting counter once an emit finishes.
+fn release_emitting(
+    context: &mut NativeContext<'_>,
+    record: RootId,
+    key: RootId,
+) -> Result<(), RootedError> {
+    let count = context.get_property_rooted(record, key)?;
+    let next = context.numeric_update_rooted(count, true)?;
+    context.assign_property_rooted(record, key, next)
 }
 
 /// The registry symbol a stream stores its owning stream under.

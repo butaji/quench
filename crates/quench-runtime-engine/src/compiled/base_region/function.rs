@@ -25,6 +25,7 @@ use quench_bjit::{HOLES, padded_holes};
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::Function;
 use quench_runtime::tier_surface::GlobalFact;
+use quench_runtime::vm::pinned::Pinned;
 
 pub(crate) mod calls;
 pub(crate) mod planning;
@@ -46,7 +47,7 @@ pub(crate) struct Body {
     /// Whether it jumps backward: a loop pays an entry's cost over its iterations.
     pub(crate) loops: bool,
     /// The records its direct call rows read, which its code must not outlive.
-    pub(crate) records: Vec<Box<CallRecord>>,
+    pub(crate) records: Vec<Pinned<CallRecord>>,
     /// The calls it runs as their callees' rows, by frame.
     pub(crate) frames: Vec<InlinedCall>,
     /// The Stable facts it folded, which its publication subscribes.
@@ -402,7 +403,8 @@ mod report;
 use report::*;
 fn process_statics() -> [(u64, crate::aot_image::Symbol); 2] {
     use crate::aot_image::Symbol;
-    let statics = [
+
+    [
         (
             quench_runtime::value::NarrowLayout::upper_words() as u64,
             Symbol::NarrowUpperWords,
@@ -411,8 +413,7 @@ fn process_statics() -> [(u64, crate::aot_image::Symbol); 2] {
             quench_runtime::execution_interrupt::attention_address(),
             Symbol::Attention,
         ),
-    ];
-    statics
+    ]
 }
 /// An element row no loop entry proves (`Heap::Index`, `Heap::Store` with no entry hole) whose interpreter
 /// record observed a native typed kind becomes that kind's typed row, which proves the array's view for

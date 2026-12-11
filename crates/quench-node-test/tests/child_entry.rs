@@ -104,25 +104,46 @@ mod tracing;
 #[path = "child_entry/zlib_streams.rs"]
 mod zlib_streams;
 
-fn compare_node_stream_source(
-    source: &str,
-) -> [quench_node_test::case_process::CaseObservation; 2] {
+type NodePair = [quench_node_test::case_process::CaseObservation; 2];
+
+fn compare_node_stream_source(source: &str) -> NodePair {
     compare_node_source_with_args(source, &[])
 }
 
-fn compare_node_source_with_args(
-    source: &str,
-    flags: &[&str],
-) -> [quench_node_test::case_process::CaseObservation; 2] {
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
+fn compare_node_source_with_args(source: &str, flags: &[&str]) -> NodePair {
+    compare_node_source_within(source, flags, Duration::from_secs(15))
+}
+
+fn compare_node_source_within(source: &str, flags: &[&str], timeout: Duration) -> NodePair {
+    compare_node_command(
+        |command| {
+            command.args(flags).args(["-e", source]);
+        },
+        timeout,
+    )
+}
+
+/// Runs the command built by `configure` under Node and under the shared worker, then asserts
+/// that both exit cleanly and print the same stdout.
+fn compare_node_command(configure: impl Fn(&mut Command), timeout: Duration) -> NodePair {
+    let observations = observe_node_pair(configure, timeout);
+    assert_node_pair_matches(&observations);
+    observations
+}
+
+fn observe_node_pair(configure: impl Fn(&mut Command), timeout: Duration) -> NodePair {
+    ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
         let mut command = Command::new(executable);
-        command.args(flags).args(["-e", source]);
+        configure(&mut command);
         if executable != "node" {
             command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
         }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(15)).unwrap()
-    });
-    for observation in &observations {
+        quench_node_test::case_process::observe_command(command, timeout).unwrap()
+    })
+}
+
+fn assert_node_pair_matches(observations: &NodePair) {
+    for observation in observations {
         assert!(!observation.timed_out);
         assert_eq!(
             observation.exit_code,
@@ -137,7 +158,6 @@ fn compare_node_source_with_args(
         );
     }
     assert_eq!(observations[0].stdout, observations[1].stdout);
-    observations
 }
 
 fn tls_peer_first_line(
@@ -194,21 +214,7 @@ fn compare_node_file_source_with_args(source: &str, flags: &[&str]) {
         }
         quench_node_test::case_process::observe_command(command, Duration::from_secs(15)).unwrap()
     });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(
-            observation.stderr.is_empty(),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    assert_node_pair_matches(&observations);
 }
 
 /// The buffer/library ordering parity script: each case reads files before anything

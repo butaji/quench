@@ -1,4 +1,4 @@
-use crate::{civil_from_days, days_from_civil, days_in_month, IsoDate};
+use crate::{IsoDate, civil_from_days, days_from_civil, days_in_month};
 
 use crate::units::{
     DAYS_PER_WEEK, MAX_SAFE_INTEGER_I128, NANOSECONDS_PER_DAY, NANOSECONDS_PER_SECOND,
@@ -73,16 +73,7 @@ fn relative_duration(
     if !temporal_date_in_range(start) {
         return None;
     }
-    let mut target = crate::add_iso_date(
-        start,
-        (
-            i64::try_from(fields[YEARS_FIELD]).ok()?,
-            i64::try_from(fields[MONTHS_FIELD]).ok()?,
-            i64::try_from(fields[WEEKS_FIELD]).ok()?,
-            i64::try_from(fields[DAYS_FIELD]).ok()?,
-        ),
-        true,
-    )?;
+    let mut target = add_calendar_fields(start, &fields)?;
     if !temporal_date_in_range(target) {
         return None;
     }
@@ -107,6 +98,19 @@ fn relative_duration(
         time_nanoseconds: time,
         total_nanoseconds: total,
     })
+}
+
+fn add_calendar_fields(start: IsoDate, fields: &[i128; DURATION_FIELD_COUNT]) -> Option<IsoDate> {
+    crate::add_iso_date(
+        start,
+        (
+            i64::try_from(fields[YEARS_FIELD]).ok()?,
+            i64::try_from(fields[MONTHS_FIELD]).ok()?,
+            i64::try_from(fields[WEEKS_FIELD]).ok()?,
+            i64::try_from(fields[DAYS_FIELD]).ok()?,
+        ),
+        true,
+    )
 }
 
 fn temporal_date_in_range(date: IsoDate) -> bool {
@@ -226,9 +230,5 @@ fn divide_duration(nanoseconds: i128, divisor: i128) -> f64 {
         }
     }
     let value = digits.parse::<f64>().unwrap_or(f64::INFINITY);
-    if nanoseconds < 0 {
-        -value
-    } else {
-        value
-    }
+    if nanoseconds < 0 { -value } else { value }
 }

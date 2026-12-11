@@ -65,14 +65,14 @@ const PAGE_MARK_WORDS: usize = PAGE_BYTES / WORD_BYTES / BITMAP_WORD_BITS;
 
 /// The cells of a page: how many, and which one holds an address.
 mod cells;
-/// The sweep: free runs and the pool rebuilt from the marks.
-mod sweep;
-/// Large objects: spans of whole pages.
-mod spans;
 /// The marking of a collection: the words of the roots and of each marked object.
 mod mark;
-pub(super) use cells::class_bytes;
+/// Large objects: spans of whole pages.
+mod spans;
+/// The sweep: free runs and the pool rebuilt from the marks.
+mod sweep;
 use cells::cells;
+pub(super) use cells::class_bytes;
 
 /// The collector's state: the reservation and its tables, the free lists and the roots. One thread owns it.
 struct Heap {

@@ -148,10 +148,10 @@ pub(super) fn is_bounded(function: &Function) -> bool {
             .chain(handler.return_target.map(|target| target as usize))
     }));
     while let Some(pc) = work.pop() {
-        if pc >= code.len() || reachable.contains(pc) {
-            if pc >= code.len() {
-                return false;
-            }
+        if pc >= code.len() {
+            return false;
+        }
+        if reachable.contains(pc) {
             continue;
         }
         reachable.insert(pc);

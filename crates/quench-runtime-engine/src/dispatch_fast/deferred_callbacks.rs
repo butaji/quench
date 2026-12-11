@@ -6,7 +6,7 @@ use super::*;
 impl Vm {
     /// Makes a deferred callback's run over the lane's copy and pushes its activation at `start` above the
     /// caller's `lower` activations; `None` when the push found no room, after the deferred call is abandoned.
-    fn start_deferred_callback(
+    unsafe fn start_deferred_callback(
         &mut self,
         cx: *mut LaneContext,
         deferred: DeferredLaneCall,
@@ -41,7 +41,7 @@ impl Vm {
 
     /// Runs a deferred callback's activation, started at `start` above its caller's `lower` activations, with
     /// the native's boundary open: it completes in the lane, or its exit finishes as frames.
-    fn run_deferred_callback(
+    unsafe fn run_deferred_callback(
         &mut self,
         cx: *mut LaneContext,
         deferred: DeferredLaneCall,
@@ -65,15 +65,18 @@ impl Vm {
         if let (Some(value), None) = (returned, boundary_frames) {
             return Ok(self.stay_deferred_in_lane(cx, run, deferred, window, registers, value));
         }
-        self.finish_deferred_callback(
-            cx,
-            &mut run,
-            deferred,
-            exit,
-            returned,
-            boundary_frames,
-            outer_boundary_frames,
-        )
+        // SAFETY: the deferred callback's context lives while its native runs.
+        unsafe {
+            self.finish_deferred_callback(
+                cx,
+                &mut run,
+                deferred,
+                exit,
+                returned,
+                boundary_frames,
+                outer_boundary_frames,
+            )
+        }
     }
 
     /// Opens the native boundary a deferred callback's run returns across: the activation floor `lower`, the
@@ -114,7 +117,7 @@ impl Vm {
 
     /// The frame a deferred callback's exit records, and the boundary's frames it made (`boundary_frames`), which
     /// its materialization counts from the frames it began with.
-    fn exit_deferred_callback(
+    unsafe fn exit_deferred_callback(
         &mut self,
         cx: *mut LaneContext,
         exit: Ip,
@@ -122,9 +125,10 @@ impl Vm {
         outer_boundary_frames: Option<usize>,
     ) -> usize {
         // SAFETY: handlers only return records of the active view.
-        let pc = unsafe { record_pc(cx, exit) } as usize;
+        let pc = unsafe { record_pc(cx, exit) };
         self.lane_stack.boundary_frames = None;
-        self.materialize_lane_exit(cx);
+        // SAFETY: the lane's context is live until its exit materializes.
+        unsafe { self.materialize_lane_exit(cx) };
         if let Some(made) =
             std::mem::replace(&mut self.lane_stack.boundary_frames, outer_boundary_frames)
         {
@@ -137,7 +141,12 @@ impl Vm {
 
     /// Makes the lane's context the caller frame's: the copy of the native's caller is restored before the general
     /// loop runs, as `native_callback_in_lane`'s is, and the frame's registers, root and receiver are then set.
-    fn restore_deferred_caller(&mut self, cx: *mut LaneContext, run: &CallbackRun, caller: usize) {
+    unsafe fn restore_deferred_caller(
+        &mut self,
+        cx: *mut LaneContext,
+        run: &CallbackRun,
+        caller: usize,
+    ) {
         // SAFETY: as above; the copy is restored before the general loop runs, as
         // `native_callback_in_lane`'s is, then made the caller frame's.
         unsafe {
@@ -186,7 +195,11 @@ impl Vm {
     /// Whether a deferred callback may run for `deferred` in `cx`: the native runs at its frame count
     /// above the lane's activations, with no boundary or scope of its own above them, and the lane's
     /// program is admitted with no collection due.
-    fn deferred_callback_admitted(&self, deferred: DeferredLaneCall, cx: *mut LaneContext) -> bool {
+    unsafe fn deferred_callback_admitted(
+        &self,
+        deferred: DeferredLaneCall,
+        cx: *mut LaneContext,
+    ) -> bool {
         deferred.frames == self.frames.len()
             && context_in_lane() == cx
             // Spills on purpose: the callback's trampoline header must be the only one, so a
@@ -202,7 +215,7 @@ impl Vm {
     /// The outcome of a deferred callback that left the lane above its caller's activations, or completed
     /// there with a materialization: the caller's activations are frames, and the lane continues in the
     /// innermost of them, the native's caller, once the callback's frames finish.
-    fn finish_deferred_callback(
+    unsafe fn finish_deferred_callback(
         &mut self,
         cx: *mut LaneContext,
         run: &mut CallbackRun,
@@ -214,7 +227,10 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let mut boundary_frames = boundary_frames;
         let exit_pc = returned.is_none().then(|| {
-            self.exit_deferred_callback(cx, exit, &mut boundary_frames, outer_boundary_frames)
+            // SAFETY: the deferred callback's context lives while its native runs.
+            unsafe {
+                self.exit_deferred_callback(cx, exit, &mut boundary_frames, outer_boundary_frames)
+            }
         });
         // The caller's activations are frames: the lane continues in the innermost,
         // the native's caller, once the callback's frames finish.
@@ -222,7 +238,8 @@ impl Vm {
             + boundary_frames.expect("the caller's activations became frames above the native's")
             - 1;
         self.lane_stack.native_boundary = None;
-        self.restore_deferred_caller(cx, run, caller);
+        // SAFETY: the deferred callback's context lives while its native runs.
+        unsafe { self.restore_deferred_caller(cx, run, caller) };
         let result = self.deferred_result(run, returned, exit_pc);
         run.pending.clear();
         self.reuse

@@ -38,12 +38,15 @@ impl Vm {
         // as a fact the store would retire each time.
         let slots = self.global_slots_in_lane(program, function, unit);
         // The first store of each name holds its slot.
-        let mut stored: std::collections::HashMap<quench_runtime::bytecode::Atom, GlobalRead> =
-            std::collections::HashMap::new();
+        let mut stored: Vec<Option<GlobalRead>> = Vec::new();
         for (pc, _, slot) in slots.iter().filter(|(_, store, _)| *store) {
-            stored
-                .entry(unit.instructions[*pc].atom_index())
-                .or_insert(*slot);
+            let atom = unit.instructions[*pc].atom_index() as usize;
+            if stored.len() <= atom {
+                stored.resize(atom + 1, None);
+            }
+            if stored[atom].is_none() {
+                stored[atom] = Some(*slot);
+            }
         }
         let reads = name_load_reads(self, program, function, unit, &stored);
         let members: Vec<(usize, GlobalRead)> = reads

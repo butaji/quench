@@ -94,6 +94,32 @@ pub(crate) fn resolves_to(module_name: &str, specifier: &str) -> bool {
         .is_some_and(|parent| normalize(&parent.join(specifier)) == normalize(module_path))
 }
 
+impl crate::snapshot::Snap for ModuleIdentity {
+    fn snap(&self, writer: &mut crate::snapshot::Writer) -> crate::snapshot::SnapshotResult<()> {
+        match self {
+            Self::File(path) => {
+                writer.u8(0);
+                path.snap(writer)
+            }
+            Self::Url(url) => {
+                writer.u8(1);
+                url.snap(writer)
+            }
+        }
+    }
+
+    fn unsnap(reader: &mut crate::snapshot::Reader<'_>) -> crate::snapshot::SnapshotResult<Self> {
+        use crate::snapshot::Snap;
+        match reader.u8()? {
+            0 => Ok(Self::File(Snap::unsnap(reader)?)),
+            1 => Ok(Self::Url(Snap::unsnap(reader)?)),
+            _ => Err(crate::snapshot::SnapshotError(
+                "invalid snapshot module identity".into(),
+            )),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,31 +161,5 @@ mod tests {
             normalize(Path::new("/tmp/sub/../a.mjs")),
             normalize(Path::new("/tmp/a.mjs"))
         );
-    }
-}
-
-impl crate::snapshot::Snap for ModuleIdentity {
-    fn snap(&self, writer: &mut crate::snapshot::Writer) -> crate::snapshot::SnapshotResult<()> {
-        match self {
-            Self::File(path) => {
-                writer.u8(0);
-                path.snap(writer)
-            }
-            Self::Url(url) => {
-                writer.u8(1);
-                url.snap(writer)
-            }
-        }
-    }
-
-    fn unsnap(reader: &mut crate::snapshot::Reader<'_>) -> crate::snapshot::SnapshotResult<Self> {
-        use crate::snapshot::Snap;
-        match reader.u8()? {
-            0 => Ok(Self::File(Snap::unsnap(reader)?)),
-            1 => Ok(Self::Url(Snap::unsnap(reader)?)),
-            _ => Err(crate::snapshot::SnapshotError(
-                "invalid snapshot module identity".into(),
-            )),
-        }
     }
 }

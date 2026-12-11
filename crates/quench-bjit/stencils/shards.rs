@@ -177,14 +177,14 @@ mod tests {
     fn units_and_shards_are_contiguous_within_weight_and_complete() {
         let items: Vec<usize> = (0..SHARD_WEIGHT * 3 + 5).collect();
         let weight = |item: &usize| {
-            if item % 7 == 0 {
+            if item.is_multiple_of(7) {
                 ELEMENT_WEIGHT
             } else {
                 NUMBER_WEIGHT
             }
         };
         let unit_weight = |item: &usize| {
-            if item % 7 == 0 {
+            if item.is_multiple_of(7) {
                 UNIT_ELEMENT
             } else {
                 UNIT_NUMBER

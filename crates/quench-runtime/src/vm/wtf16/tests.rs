@@ -81,14 +81,14 @@ fn preserves_lone_surrogates_until_host_conversion() {
 
 #[test]
 fn encodes_unicode_scalars_as_utf16_units() {
-    let value = JsString::from_str("A🦀");
+    let value = JsString::from_text("A🦀");
     assert_eq!(value.units(), &[u16::from(b'A'), 0xD83E, 0xDD80]);
 }
 
 #[test]
 fn concatenation_keeps_utf16_units_and_flattens_on_demand() {
     let mut value = JsString::from_units(&[0xD800, b'a' as u16]);
-    value.push_js_string(&JsString::from_str("bc"));
+    value.push_js_string(&JsString::from_text("bc"));
     assert_eq!(value.units().len(), 4);
     assert_eq!(
         value.units(),

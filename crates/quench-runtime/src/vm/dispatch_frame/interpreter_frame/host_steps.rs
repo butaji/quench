@@ -23,11 +23,19 @@ impl crate::staged::HostStepFrame<Concrete> for InterpreterFrame<'_> {
     }
 
     /// The VM's read of a call's name at the frame's site: the callee and its `this`.
-    fn name_call(&mut self, _stage: &mut Concrete, atom: u32, site: u16) -> Option<[(u64, InterpreterFact); 2]> {
+    fn name_call(
+        &mut self,
+        _stage: &mut Concrete,
+        atom: u32,
+        site: u16,
+    ) -> Option<[(u64, InterpreterFact); 2]> {
         let (program, call_site) = (self.program, self.site);
         let read = self.vm().name_call_step(program, call_site, (atom, site));
         crate::vm::call_out::stash_raise(&mut self.raised, read).map(|(callee, this)| {
-            [(callee.to_bits(), InterpreterFact::Value), (this.to_bits(), InterpreterFact::Value)]
+            [
+                (callee.to_bits(), InterpreterFact::Value),
+                (this.to_bits(), InterpreterFact::Value),
+            ]
         })
     }
 

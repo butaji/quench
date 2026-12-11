@@ -298,7 +298,11 @@ impl WasmTypes {
         if source.is_nullable() && !target.is_nullable() {
             return false;
         }
-        match (source.heap_type(), target.heap_type()) {
+        self.heap_subtype(source.heap_type(), other, target.heap_type())
+    }
+
+    fn heap_subtype(&self, source: HeapType, other: &Self, target: HeapType) -> bool {
+        match (source, target) {
             (
                 HeapType::Concrete(UnpackedIndex::Module(source))
                 | HeapType::Exact(UnpackedIndex::Module(source)),

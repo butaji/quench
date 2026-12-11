@@ -8,9 +8,9 @@ use quench_runtime::{
     Runtime, SourceKind,
 };
 
-use super::errors::{compile_failure, CompilationSite};
+use super::errors::{CompilationSite, compile_failure};
 use super::native_units::{compile_native_unit, native_output_directory};
-use super::{LinkedCasePrograms, ModuleInputAccess, Test262RuntimeHost, HARNESS_SCRIPT_NAME};
+use super::{HARNESS_SCRIPT_NAME, LinkedCasePrograms, ModuleInputAccess, Test262RuntimeHost};
 
 type NativeCatalog = std::collections::BTreeMap<
     quench_runtime::NativeSourceKey,
@@ -259,11 +259,12 @@ impl Test262RuntimeHost {
         &mut self,
         graph: LinkedCasePrograms,
         resolver: impl Fn(
-                &str,
-                &[&str],
-            )
-                -> Result<Option<quench_runtime::NativeJsProgram>, quench_runtime::NativeSourceError>
-            + 'static,
+            &str,
+            &[&str],
+        ) -> Result<
+            Option<quench_runtime::NativeJsProgram>,
+            quench_runtime::NativeSourceError,
+        > + 'static,
     ) -> Result<(), String> {
         self.execute_linked_programs_resolved(graph, Box::new(resolver))
     }

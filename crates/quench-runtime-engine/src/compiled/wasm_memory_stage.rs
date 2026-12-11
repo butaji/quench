@@ -27,10 +27,7 @@ impl Emitter<'_, '_> {
     /// passed): the current one (`memory_length`), so a callee sees a length a growing callee
     /// refreshed. `None` where the length is not passed.
     pub(crate) fn passed_length(&mut self) -> Option<ir::Value> {
-        match self.length {
-            Some(_) => Some(self.memory_length()),
-            None => None,
-        }
+        self.length.map(|_| self.memory_length())
     }
 }
 

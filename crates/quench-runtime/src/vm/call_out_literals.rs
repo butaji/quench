@@ -1,8 +1,8 @@
 //! The host's side of the literal, template, closure and object-construction call-out rows (`staged::protocol_literals`): each step runs
 //! the interpreter's own helper for its opcode.
 use super::*;
-use crate::bytecode::RegisterWindow;
 use crate::api::DescriptorFields;
+use crate::bytecode::RegisterWindow;
 use crate::staged::protocol_literals::LiteralStep;
 
 impl Vm {

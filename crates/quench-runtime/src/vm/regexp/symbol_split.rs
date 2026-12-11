@@ -221,7 +221,7 @@ impl Vm {
             let mut flags = vm.regexp_flags_text(p, receiver)?;
             let unicode = flags.host_string().contains('u') || flags.host_string().contains('v');
             if !flags.host_string().contains('y') {
-                flags.push_js_string(&JsString::from_str("y"));
+                flags.push_js_string(&JsString::from_text("y"));
             }
             let flags = vm.heap.alloc_string(flags);
             let splitter = vm.construct_value(p, constructor, &[receiver, flags])?;

@@ -164,7 +164,7 @@ impl Vm {
             module_record.track_evaluation_promise(evaluation);
             self.watch_module_evaluation(evaluation);
         } else if pending {
-            self.drain_jobs_until_promise(&residual, evaluation)?;
+            self.drain_jobs_until_promise(residual, evaluation)?;
         }
         Ok(())
     }

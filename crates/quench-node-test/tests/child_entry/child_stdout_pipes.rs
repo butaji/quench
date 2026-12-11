@@ -26,25 +26,12 @@ const server=net.createServer(socket=>{let received=0;
 });
 process.on('exit',()=>console.log(JSON.stringify(result.map(value=>JSON.stringify(value)).sort())));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["--expose-gc", "-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(10)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["--expose-gc", "-e", source]);
+        },
+        Duration::from_secs(10),
+    );
 }
 
 #[test]
@@ -98,32 +85,16 @@ Object.defineProperty(options,'end',{value:true});
 setImmediate(()=>setImmediate(()=>{events.push(['target',content,target.writableEnded,target.destroyed]);
 process.stdout.end=stdoutEnd;process.stdout.destroy=stdoutDestroy;process.stderr.end=stderrEnd;process.stderr.destroy=stderrDestroy;
 console.log(JSON.stringify(events));}));"#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    let observations = compare_node_command(
+        |command| {
+            command.args(["-e", source]);
+        },
+        Duration::from_secs(5),
+    );
     assert_eq!(observations[0].stderr, observations[1].stderr);
 }
 
-#[cfg(unix)]
-#[test]
-fn child_stdio_stream_forwarding_matches_node_pipe_ownership() {
-    const SOURCES: [&str; 2] = [
-        r#"
+const CHILD_STDIO_STREAM_FORWARDING_MATCHES_NODE_PIPE_OWNERSHIP_SOURCE: &str = r#"
 const assert=require('assert'),{spawn}=require('child_process');
 const sink=spawn('cat',{stdio:['pipe','pipe','inherit']});
 const first=spawn('cat',{stdio:['pipe',sink.stdin,'inherit']});
@@ -134,8 +105,9 @@ second.stdin.end('second\n');sink.stdout.once('data',chunk=>{assert.strictEqual(
 sink.stdin.end('direct\n');sink.stdout.once('data',chunk=>{assert.strictEqual(chunk,'direct\n');output+=chunk;});});});
 sink.on('close',code=>{assert.strictEqual(code,0);assert.strictEqual(output,'first\nsecond\ndirect\n');console.log('complete');});
 first.stdin.end('first\n');
-"#,
-        r#"
+"#;
+
+const CHILD_STDIO_STREAM_FORWARDING_MATCHES_NODE_PIPE_OWNERSHIP_SOURCE_2: &str = r#"
 const assert=require('assert'),{spawn}=require('child_process');
 const source=spawn('cat',{stdio:['pipe','pipe','inherit']});
 const head=spawn('head',['-n1'],{stdio:[source.stdout,'pipe','inherit']});
@@ -143,7 +115,14 @@ let first='',rest='';head.stdout.setEncoding('utf8');head.stdout.on('data',chunk
 head.on('exit',()=>{source.stdout.setEncoding('utf8');source.stdout.on('data',chunk=>rest+=chunk);source.stdin.end('rest\n');source.stdout.resume();});
 source.on('close',code=>{assert.strictEqual(code,0);assert.strictEqual(first,'first\n');assert.strictEqual(rest,'rest\n');console.log('complete');});
 source.stdin.write('first\n');
-"#,
+"#;
+
+#[cfg(unix)]
+#[test]
+fn child_stdio_stream_forwarding_matches_node_pipe_ownership() {
+    const SOURCES: [&str; 2] = [
+        CHILD_STDIO_STREAM_FORWARDING_MATCHES_NODE_PIPE_OWNERSHIP_SOURCE,
+        CHILD_STDIO_STREAM_FORWARDING_MATCHES_NODE_PIPE_OWNERSHIP_SOURCE_2,
     ];
     for source in SOURCES {
         for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
@@ -198,25 +177,12 @@ let gets=0;const source=new Stream(),destination=new Stream();source.readable=tr
 observations.push([gets,process.stdout._isStdio,process.stderr._isStdio]);
 console.log(JSON.stringify(observations));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
 }
 
 #[test]
@@ -255,11 +221,13 @@ process.on('exit',()=>console.log(JSON.stringify(out)));
 fn write_sync_reports_partial_nonblocking_pipe_progress_and_kernel_errors() {
     let directory = tempfile::tempdir().unwrap();
     let fifo = directory.path().join("pipe");
-    assert!(std::process::Command::new("mkfifo")
-        .arg(&fifo)
-        .status()
-        .unwrap()
-        .success());
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
     let source = format!(
         r#"
 const fs=require('node:fs'),assert=require('node:assert'),fd=fs.openSync({},fs.constants.O_RDWR|fs.constants.O_NONBLOCK);
@@ -284,11 +252,13 @@ fn filesystem_errors_use_platform_errno_names_for_loops_long_names_and_empty_pip
     let loop_path = directory.path().join("loop");
     std::os::unix::fs::symlink("loop", &loop_path).unwrap();
     let fifo = directory.path().join("pipe");
-    assert!(std::process::Command::new("mkfifo")
-        .arg(&fifo)
-        .status()
-        .unwrap()
-        .success());
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
     let source = format!(
         r#"
 const fs=require('node:fs'),path=require('node:path'),out=[];

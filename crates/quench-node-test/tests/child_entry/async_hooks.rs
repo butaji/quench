@@ -46,14 +46,12 @@ const throwing={};Object.defineProperty(throwing,key,{value(){throw marker}});tr
 const saved=inspect.custom;inspect.custom=Symbol('replacement');result.push(inspect(object));inspect.custom=saved;
 console.log(JSON.stringify({result,calls}));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
+    let observations = compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(
@@ -87,25 +85,12 @@ assert.strictEqual(hooks.executionAsyncResource(),outerResource);assert.strictEq
 Promise.resolve().then(()=>result.push('promise'));
 setImmediate(()=>{result.push('immediate');hook.disable();console.log(JSON.stringify(result))});
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
 }
 
 #[test]
@@ -121,25 +106,12 @@ Object.defineProperty(prototype,symbol,{configurable:true,set(value){copied++}})
 assert.throws(()=>createHook({promiseResolve(){},trackPromises:false}),{code:'ERR_INVALID_ARG_VALUE'});delete prototype[symbol];
 console.log(JSON.stringify([result,reads,copied]));
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["-e", SOURCE]);
+        },
+        Duration::from_secs(5),
+    );
 }
 
 #[test]
@@ -227,25 +199,12 @@ const t=internal.setUnrefTimeout(function(){out.push(['internal',this===t,argume
 require('timers/promises').setTimeout(1,'value',{ref:false}).then(value=>out.push(['promise',value]));
 setTimeout(()=>{hook.disable();out.push(phases);console.log(JSON.stringify(out));},30);
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["--expose-internals", "--no-warnings", "-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
+    compare_node_command(
+        |command| {
+            command.args(["--expose-internals", "--no-warnings", "-e", source]);
+        },
+        Duration::from_secs(5),
+    );
 }
 
 #[test]

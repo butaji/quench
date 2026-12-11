@@ -10,11 +10,11 @@ pub(crate) const fn the_op(role: Traits) -> Op {
     let mut found = None;
     let mut index = 0;
     while index < Op::COUNT {
-        if let Some(op) = Op::from_index(index) {
-            if op.traits().has(role) {
-                assert!(found.is_none(), "a role trait names exactly one op");
-                found = Some(op);
-            }
+        if let Some(op) = Op::from_index(index)
+            && op.traits().has(role)
+        {
+            assert!(found.is_none(), "a role trait names exactly one op");
+            found = Some(op);
         }
         index += 1;
     }
@@ -47,14 +47,13 @@ pub(crate) const fn negated_jump(op: Op) -> Option<Op> {
     let mut found = None;
     let mut index = 0;
     while index < Op::COUNT {
-        if let Some(candidate) = Op::from_index(index) {
-            if candidate.traits().0 == swapped
-                && candidate.traits().1 == op.traits().1
-                && same_encoding(candidate, op)
-            {
-                assert!(found.is_none(), "a jump has one negation");
-                found = Some(candidate);
-            }
+        if let Some(candidate) = Op::from_index(index)
+            && candidate.traits().0 == swapped
+            && candidate.traits().1 == op.traits().1
+            && same_encoding(candidate, op)
+        {
+            assert!(found.is_none(), "a jump has one negation");
+            found = Some(candidate);
         }
         index += 1;
     }
@@ -69,11 +68,12 @@ pub(crate) const fn strict_variant(op: Op) -> Option<Op> {
     let mut found = None;
     let mut index = 0;
     while index < Op::COUNT {
-        if let Some(candidate) = Op::from_index(index) {
-            if candidate.traits().has(Traits::STRICT_STORE) && same_encoding(candidate, op) {
-                assert!(found.is_none(), "a sloppy store has one strict form");
-                found = Some(candidate);
-            }
+        if let Some(candidate) = Op::from_index(index)
+            && candidate.traits().has(Traits::STRICT_STORE)
+            && same_encoding(candidate, op)
+        {
+            assert!(found.is_none(), "a sloppy store has one strict form");
+            found = Some(candidate);
         }
         index += 1;
     }

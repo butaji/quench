@@ -18,6 +18,30 @@ fn method_cache_entries(vm: &Vm) -> impl Iterator<Item = &MethodCache> {
 }
 
 fn field_cache_entries(vm: &Vm, program: &ResidualProgram, atom: Atom) -> Vec<FieldCache> {
+    field_cache_sites(program, atom)
+        .into_iter()
+        .flat_map(|site| {
+            let index = vm.field_cache_index(site);
+            let primary = (index < vm.field.caches.len())
+                .then(|| vm.field.caches.get(index))
+                .filter(|entry| entry.receiver != NO_FIELD_RECEIVER);
+            let table = (index < vm.field.megamorphic_indices.len())
+                .then(|| vm.field.megamorphic_indices.get(index))
+                .filter(|index| *index != NO_MEGAMORPHIC_FIELD)
+                .and_then(|index| vm.field.megamorphic.get(index as usize));
+            let entries = table.into_iter().flat_map(|table| {
+                table.overflow.as_ref().map_or_else(
+                    || table.entries[..usize::from(table.len)].to_vec(),
+                    |overflow| overflow.values().copied().collect(),
+                )
+            });
+            primary.into_iter().chain(entries)
+        })
+        .collect()
+}
+
+/// The cache sites of every `GetField` in `program` that reads `atom`.
+fn field_cache_sites(program: &ResidualProgram, atom: Atom) -> Vec<u16> {
     let mut sites = Vec::new();
     for function in &program.functions {
         for instruction in &function.code {
@@ -46,36 +70,12 @@ fn field_cache_entries(vm: &Vm, program: &ResidualProgram, atom: Atom) -> Vec<Fi
         }
     }
     sites
-        .into_iter()
-        .flat_map(|site| {
-            let index = vm.field_cache_index(site);
-            let primary = (index < vm.field.caches.len())
-                .then(|| vm.field.caches.get(index))
-                .filter(|entry| entry.receiver != NO_FIELD_RECEIVER);
-            let table = (index < vm.field.megamorphic_indices.len())
-                .then(|| vm.field.megamorphic_indices.get(index))
-                .filter(|index| *index != NO_MEGAMORPHIC_FIELD)
-                .and_then(|index| vm.field.megamorphic.get(index as usize));
-            let entries = table.into_iter().flat_map(|table| {
-                table.overflow.as_ref().map_or_else(
-                    || table.entries[..usize::from(table.len)].to_vec(),
-                    |overflow| overflow.values().copied().collect(),
-                )
-            });
-            primary.into_iter().chain(entries)
-        })
-        .collect()
 }
 
 // Exercise the supported residual CallMethod opcode directly. Optional-call
 // lowering now resolves the callee before arguments through GetField + Call.
-fn method_cache_program(mut program: ResidualProgram) -> ResidualProgram {
-    program.compile_released();
-    let atom = program
-        .atoms
-        .iter()
-        .position(|atom| atom == "method")
-        .unwrap() as Atom;
+/// A fresh method call site for `atom`, with its own cache site.
+fn new_method_site(program: &mut ResidualProgram, atom: Atom) -> u32 {
     let cache = program.cache_sites.get();
     program
         .cache_sites
@@ -88,6 +88,17 @@ fn method_cache_program(mut program: ResidualProgram) -> ResidualProgram {
         argument_count: 0,
         receiver_path: ReceiverPath::NONE,
     });
+    site
+}
+
+fn method_cache_program(mut program: ResidualProgram) -> ResidualProgram {
+    program.compile_released();
+    let atom = program
+        .atoms
+        .iter()
+        .position(|atom| atom == "method")
+        .unwrap() as Atom;
+    let site = new_method_site(&mut program, atom);
     let function = program
         .functions
         .iter_mut()

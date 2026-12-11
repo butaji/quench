@@ -50,7 +50,7 @@ impl Emitter<'_, '_> {
     ) -> Result<StoreAt, String> {
         let target = match super::super::heap::written_object(instruction) {
             Some(register) => kinds::register(state, register)?,
-            None => self.kinds.this.clone(),
+            None => self.kinds.this,
         };
         if let Some(at) = self.static_store(&target, instruction)? {
             return Ok(at);
@@ -60,11 +60,8 @@ impl Emitter<'_, '_> {
         if field.whole() {
             return Ok(StoreAt::Folded);
         }
-        let place = super::super::object_emit::property_place(
-            offset,
-            &field,
-            instruction.atom_index(),
-        )?;
+        let place =
+            super::super::object_emit::property_place(offset, &field, instruction.atom_index())?;
         let value = kinds::register(state, instruction.register_a())?;
         let holds = field_holds(&value, &field);
         if !holds {
@@ -76,7 +73,11 @@ impl Emitter<'_, '_> {
     /// The store a static fact decides, where it has one: a store to a prototype writes a method (`heap::Facts::methods`),
     /// a replaced prototype is a link of its class's chain (`heap::Facts::protos`), and a closure's own field is its
     /// static record's place, folded where the field holds a value whole.
-    fn static_store(&self, target: &Val, instruction: WideInstruction) -> Result<Option<StoreAt>, String> {
+    fn static_store(
+        &self,
+        target: &Val,
+        instruction: WideInstruction,
+    ) -> Result<Option<StoreAt>, String> {
         if matches!(target, Val::Prototype(_)) {
             return Ok(Some(StoreAt::Folded));
         }
@@ -93,10 +94,12 @@ impl Emitter<'_, '_> {
         let Some(record) = self.module.analysis.facts.record(target) else {
             return Ok(None);
         };
-        Ok(Some(match self.static_place(record, instruction.atom_index())? {
-            Some(place) => StoreAt::Sealed(place),
-            None => StoreAt::Folded,
-        }))
+        Ok(Some(
+            match self.static_place(record, instruction.atom_index())? {
+                Some(place) => StoreAt::Sealed(place),
+                None => StoreAt::Folded,
+            },
+        ))
     }
 
     /// The register a named store writes from into a field that holds its value in another form, and that form's
@@ -182,7 +185,7 @@ impl Emitter<'_, '_> {
     ) -> Result<Option<Val>, String> {
         let target = match super::super::heap::written_object(instruction) {
             Some(register) => kinds::register(state, register)?,
-            None => self.kinds.this.clone(),
+            None => self.kinds.this,
         };
         if target.class().is_none() && !matches!(target, Val::Union(..)) {
             return Ok(None);

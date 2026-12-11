@@ -65,7 +65,7 @@ fn lane_bodies_read_their_arguments_binding() {
     );
     assert_eq!(interpreted.len(), 1);
     assert_compiled_lane_prints_like_interpreter(kept, interpreted.clone());
-    assert_eager_prints_like_interpreter(kept, interpreted.clone());
+    assert_eager_prints_like_interpreter(kept, interpreted);
     // The binding is materialized before the loop reads it: the object's own data answers.
     let materialized = LANE_BODIES_READ_THEIR_ARGUMENTS_BINDING_MATERIALIZED;
     let interpreted = printed(
@@ -110,7 +110,7 @@ fn assert_eager_prints_like_interpreter(kept: &str, interpreted: Vec<String>) {
 }
 
 fn replace_length_source() -> &'static str {
-    let source = r#"
+    (r#"
       var inputs = ["abcabc", "xyz", "h\u00e9llo w\u00f6rld", "aaaa"];
       var total = 0;
       for (var i = 0; i < 3000; i++) {
@@ -119,8 +119,7 @@ fn replace_length_source() -> &'static str {
           + s.replace(/b/, "$&$&").length + s.replace(/l/g, "\u00e9\u00e9").length) | 0;
       }
       print(total);
-    "#;
-    source
+    "#) as _
 }
 
 /// `String.prototype.replace(...).length` whose string nothing else reads takes the replacement's

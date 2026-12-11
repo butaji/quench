@@ -62,10 +62,7 @@ fn malformed_position_tables(valid: &SourcePositions) -> [(&'static str, SourceP
             "mismatched",
             SourcePositions::from_encoded(bytes.clone(), Some(SourceOffset { pc: 1, offset: 9 })),
         ),
-        (
-            "missing-last",
-            SourcePositions::from_encoded(bytes.clone(), None),
-        ),
+        ("missing-last", SourcePositions::from_encoded(bytes, None)),
         ("truncated", SourcePositions::from_encoded(truncated, last)),
         (
             "overlong",
@@ -93,31 +90,7 @@ fn decoder_rejects_unknown_property_definition_modes() {
             .iter_mut()
             .find(|f| f.code.iter().any(|i| i.op() == Op::DefinePropertyRecord))
             .unwrap();
-        let instruction = function
-            .code
-            .iter_mut()
-            .find(|i| i.op() == Op::DefinePropertyRecord)
-            .unwrap();
-        let invalid = u32::try_from(PropertyDefinitionMode::ALL.len()).unwrap();
-        if wide {
-            let index = function.wide.len();
-            function.wide.push(WideInstruction::new(
-                Op::DefinePropertyRecord,
-                instruction.a(),
-                instruction.b(),
-                instruction.c(),
-                invalid,
-            ));
-            *instruction = Instr::wide(index).unwrap();
-        } else {
-            *instruction = Instr::new(
-                Op::DefinePropertyRecord,
-                instruction.a(),
-                instruction.b(),
-                instruction.c(),
-                invalid,
-            );
-        }
+        set_invalid_definition_mode(function, wide);
         program.write_binary(&path).unwrap();
         let result = ResidualProgram::read_binary(&path);
         std::fs::remove_file(path).unwrap();
@@ -126,6 +99,60 @@ fn decoder_rejects_unknown_property_definition_modes() {
                 .unwrap_err()
                 .contains("DefinePropertyRecord has an out-of-domain operand")
         );
+    }
+}
+
+/// Replaces the first `DefinePropertyRecord` mode operand of `function` with an out-of-domain
+/// value, inline or through a wide instruction.
+fn set_invalid_definition_mode(function: &mut Function, wide: bool) {
+    let instruction = function
+        .code
+        .iter_mut()
+        .find(|i| i.op() == Op::DefinePropertyRecord)
+        .unwrap();
+    let invalid = u32::try_from(PropertyDefinitionMode::ALL.len()).unwrap();
+    if wide {
+        let index = function.wide.len();
+        function.wide.push(WideInstruction::new(
+            Op::DefinePropertyRecord,
+            instruction.a(),
+            instruction.b(),
+            instruction.c(),
+            invalid,
+        ));
+        *instruction = Instr::wide(index).unwrap();
+    } else {
+        *instruction = Instr::new(
+            Op::DefinePropertyRecord,
+            instruction.a(),
+            instruction.b(),
+            instruction.c(),
+            invalid,
+        );
+    }
+}
+
+/// Corrupts the binding-site metadata of the first function that has binding sites, in the
+/// way `corrupt` names (0 to 3).
+fn corrupt_binding_sites(program: &mut ResidualProgram, corrupt: usize) {
+    let function = program
+        .functions
+        .iter_mut()
+        .find(|f| !f.binding_sites.is_empty())
+        .unwrap();
+    match corrupt {
+        0 => function.binding_sites[0].resume_pc = 0,
+        1 => function.binding_sites[0].resume_pc = function.code.len() as u32 + 1,
+        2 => {
+            function.binding_sites[0].bindings[0].location =
+                EvalBindingLocation::Local(function.locals)
+        }
+        3 => {
+            let mut sites = function.binding_sites.to_vec();
+            sites.insert(0, sites[0].clone());
+            function.binding_sites = sites.into();
+        }
+        _ => unreachable!(),
     }
 }
 
@@ -142,25 +169,7 @@ fn decoder_rejects_invalid_binding_site_metadata() {
     ));
     for corrupt in 0..4 {
         let mut invalid = program.clone();
-        let function = invalid
-            .functions
-            .iter_mut()
-            .find(|f| !f.binding_sites.is_empty())
-            .unwrap();
-        match corrupt {
-            0 => function.binding_sites[0].resume_pc = 0,
-            1 => function.binding_sites[0].resume_pc = function.code.len() as u32 + 1,
-            2 => {
-                function.binding_sites[0].bindings[0].location =
-                    EvalBindingLocation::Local(function.locals)
-            }
-            3 => {
-                let mut sites = function.binding_sites.to_vec();
-                sites.insert(0, sites[0].clone());
-                function.binding_sites = sites.into();
-            }
-            _ => unreachable!(),
-        }
+        corrupt_binding_sites(&mut invalid, corrupt);
         invalid.write_binary(&path).unwrap();
         let error = ResidualProgram::read_binary(&path).unwrap_err();
         assert!(

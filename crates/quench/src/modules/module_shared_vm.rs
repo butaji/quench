@@ -18,7 +18,7 @@ mod resolution_errors;
 mod search_paths;
 
 use builtins::builtin_named;
-pub(crate) use builtins::{is_builtin, BUILTIN_MODULES};
+pub(crate) use builtins::{BUILTIN_MODULES, is_builtin};
 pub(crate) use compile_cache::{enable_compile_cache, flush_compile_cache, get_compile_cache_dir};
 pub(crate) use extension_handlers::{extension_default, extensions, replaced_extension_handler};
 use install::{
@@ -27,8 +27,8 @@ use install::{
     install_prototype_methods,
 };
 use package_lookup::{
-    file_url_path, find_package_base, find_specifier_package, has_url_scheme, package_scope,
-    BasePathError,
+    BasePathError, PackageBase, file_url_path, find_package_base, find_specifier_package,
+    has_url_scheme, package_scope,
 };
 use resolution_errors::{coded_module_error, invalid_url, invalid_url_scheme, module_not_found};
 pub(crate) use search_paths::{
@@ -121,19 +121,7 @@ pub(crate) fn construct(
     let parent = args.get(1).copied().unwrap_or_else(|| context.undefined());
     let parents = context.host_function_data()?;
     call_method(context, parents, "set", &[receiver, parent])?;
-    if context
-        .rooted_value(parent)
-        .is_some_and(|v| !v.is_null() && !v.is_undefined())
-    {
-        let children = get(context, parent, "children")?;
-        if context.truthy_rooted(children)? {
-            let global = context.global_root()?;
-            let array = get(context, global, "Array")?;
-            let prototype = get(context, array, "prototype")?;
-            let push = get(context, prototype, "push")?;
-            context.call_rooted(push, children, &[receiver])?;
-        }
-    }
+    register_child(context, receiver, parent)?;
     let filename = context.null();
     set(context, receiver, "filename", filename)?;
     let loaded = context.boolean(false);
@@ -141,6 +129,29 @@ pub(crate) fn construct(
     let children = context.array_rooted(&[])?;
     set(context, receiver, "children", children)?;
     Ok(context.undefined())
+}
+
+/// Appends `receiver` to the parent's `children` when the parent has an array of them.
+fn register_child(
+    context: &mut NativeContext<'_>,
+    receiver: RootId,
+    parent: RootId,
+) -> Result<(), RootedError> {
+    if !context
+        .rooted_value(parent)
+        .is_some_and(|v| !v.is_null() && !v.is_undefined())
+    {
+        return Ok(());
+    }
+    let children = get(context, parent, "children")?;
+    if context.truthy_rooted(children)? {
+        let global = context.global_root()?;
+        let array = get(context, global, "Array")?;
+        let prototype = get(context, array, "prototype")?;
+        let push = get(context, prototype, "push")?;
+        context.call_rooted(push, children, &[receiver])?;
+    }
+    Ok(())
 }
 
 pub(crate) fn constructor_get(
@@ -200,75 +211,10 @@ pub(crate) fn find_package_json(
             "The \"specifier\" argument must be specified",
         )?);
     };
-    let specifier = if context.is_symbol_rooted(specifier_value)? {
-        return Err(super::util_shared_vm::argument_type_error(
-            context,
-            specifier_value,
-            "specifier",
-            "string",
-        )?);
-    } else {
-        match context.to_string(specifier_value) {
-            Ok(specifier) => specifier,
-            Err(error) => {
-                if let Some(exception) = error.exception {
-                    context.release_root(exception);
-                }
-                return Err(super::util_shared_vm::argument_type_error(
-                    context,
-                    specifier_value,
-                    "specifier",
-                    "string",
-                )?);
-            }
-        }
-    };
-    let base = if let Some(base_value) = args.get(1).copied() {
-        if context
-            .rooted_value(base_value)
-            .is_some_and(|value| value.is_undefined())
-        {
-            None
-        } else if let Some(base) = context.string_text(base_value)? {
-            Some(base)
-        } else if super::url_shared_vm::is_url_like(context, base_value)? {
-            Some(context.to_string(base_value)?)
-        } else {
-            return Err(super::util_shared_vm::argument_type_error(
-                context, base_value, "base", "string",
-            )?);
-        }
-    } else {
-        None
-    };
-
-    let base_path = match base.as_deref() {
-        Some(base) => match find_package_base(base) {
-            Ok(path) => Some(path),
-            Err(BasePathError::InvalidUrl) => return Err(invalid_url(context)?),
-            Err(BasePathError::InvalidScheme) => return Err(invalid_url_scheme(context)?),
-        },
-        None => None,
-    };
-    let package_json = if let Some(path) = file_url_path(&specifier) {
-        if !path.exists() {
-            return Err(module_not_found(
-                context,
-                &path,
-                base_path.as_ref().map(|base| base.path.as_path()),
-            )?);
-        }
-        package_scope(&path)
-    } else if has_url_scheme(&specifier) {
-        return if specifier.starts_with(crate::host::shared_vm::FILE_SCHEME) {
-            Err(invalid_url(context)?)
-        } else {
-            Err(invalid_url_scheme(context)?)
-        };
-    } else {
-        find_specifier_package(context, &specifier, base_path.as_ref())?
-    };
-
+    let specifier = specifier_text(context, specifier_value)?;
+    let base = base_text(context, args)?;
+    let base_path = base_package(context, base.as_deref())?;
+    let package_json = package_json_path(context, &specifier, base_path.as_ref())?;
     match package_json {
         Some(path) => {
             let path = std::fs::canonicalize(&path).unwrap_or(path);
@@ -278,52 +224,157 @@ pub(crate) fn find_package_json(
     }
 }
 
+/// The `specifier` argument as text; a symbol or an unconvertible value is a type error.
+fn specifier_text(
+    context: &mut NativeContext<'_>,
+    specifier_value: RootId,
+) -> Result<String, RootedError> {
+    if context.is_symbol_rooted(specifier_value)? {
+        return Err(super::util_shared_vm::argument_type_error(
+            context,
+            specifier_value,
+            "specifier",
+            "string",
+        )?);
+    }
+    match context.to_string(specifier_value) {
+        Ok(specifier) => Ok(specifier),
+        Err(error) => {
+            if let Some(exception) = error.exception {
+                context.release_root(exception);
+            }
+            Err(super::util_shared_vm::argument_type_error(
+                context,
+                specifier_value,
+                "specifier",
+                "string",
+            )?)
+        }
+    }
+}
+
+/// The optional `base` argument as text; `undefined` means none.
+fn base_text(
+    context: &mut NativeContext<'_>,
+    args: &[RootId],
+) -> Result<Option<String>, RootedError> {
+    let Some(base_value) = args.get(1).copied() else {
+        return Ok(None);
+    };
+    if context
+        .rooted_value(base_value)
+        .is_some_and(|value| value.is_undefined())
+    {
+        Ok(None)
+    } else if let Some(base) = context.string_text(base_value)? {
+        Ok(Some(base))
+    } else if super::url_shared_vm::is_url_like(context, base_value)? {
+        Ok(Some(context.to_string(base_value)?))
+    } else {
+        Err(super::util_shared_vm::argument_type_error(
+            context, base_value, "base", "string",
+        )?)
+    }
+}
+
+/// The package base of a `base` string, failing as Node does for a bad URL.
+fn base_package(
+    context: &mut NativeContext<'_>,
+    base: Option<&str>,
+) -> Result<Option<PackageBase>, RootedError> {
+    let Some(base) = base else {
+        return Ok(None);
+    };
+    match find_package_base(base) {
+        Ok(path) => Ok(Some(path)),
+        Err(BasePathError::InvalidUrl) => Err(invalid_url(context)?),
+        Err(BasePathError::InvalidScheme) => Err(invalid_url_scheme(context)?),
+    }
+}
+
+/// The package.json that governs `specifier`, resolved from the base package.
+fn package_json_path(
+    context: &mut NativeContext<'_>,
+    specifier: &str,
+    base_path: Option<&PackageBase>,
+) -> Result<Option<PathBuf>, RootedError> {
+    if let Some(path) = file_url_path(specifier) {
+        if !path.exists() {
+            return Err(module_not_found(
+                context,
+                &path,
+                base_path.map(|base| base.path.as_path()),
+            )?);
+        }
+        return Ok(package_scope(&path));
+    }
+    if has_url_scheme(specifier) {
+        return if specifier.starts_with(crate::host::shared_vm::FILE_SCHEME) {
+            Err(invalid_url(context)?)
+        } else {
+            Err(invalid_url_scheme(context)?)
+        };
+    }
+    find_specifier_package(context, specifier, base_path)
+}
+
+/// The file name `createRequire` receives: a file URL or an absolute path, as Node requires.
+fn require_filename(context: &mut NativeContext<'_>, input: RootId) -> Result<String, RootedError> {
+    // Node deliberately tests this URL-like shape before string coercion.
+    // Getter order and exceptions here are outside the conversion catch.
+    let url_like = super::url_shared_vm::is_url_like(context, input)?;
+    let text = context.string_text(input)?;
+    let relative = text
+        .as_ref()
+        .is_some_and(|text| !Path::new(text).is_absolute());
+    if url_like || relative {
+        return file_url_filename(context, input);
+    }
+    text.ok_or_else(|| invalid_filename(context, input))
+}
+
+/// Converts a file URL input to its path, mapping any failure to the Node argument error.
+fn file_url_filename(
+    context: &mut NativeContext<'_>,
+    input: RootId,
+) -> Result<String, RootedError> {
+    let conversion = (|| {
+        let text = context.to_string(input)?;
+        let text = context.string_rooted(&text);
+        let undefined = context.undefined();
+        let filename = super::url_shared_vm::file_url_to_path(context, undefined, &[text])?;
+        context.to_string(filename)
+    })();
+    match conversion {
+        Ok(filename) => Ok(filename),
+        Err(error) => {
+            if let Some(exception) = error.exception {
+                context.release_root(exception);
+            }
+            Err(invalid_filename(context, input))
+        }
+    }
+}
+
+/// The `ERR_INVALID_ARG_VALUE` error for a `createRequire` filename.
+fn invalid_filename(context: &mut NativeContext<'_>, input: RootId) -> RootedError {
+    match super::util_shared_vm::argument_value_error(
+        context,
+        input,
+        "filename",
+        "must be a file URL object, file URL string, or absolute path string",
+    ) {
+        Ok(error) | Err(error) => error,
+    }
+}
+
 pub(crate) fn create_require(
     context: &mut NativeContext<'_>,
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let input = args.first().copied().unwrap_or_else(|| context.undefined());
-    // Node deliberately tests this URL-like shape before string coercion.
-    // Getter order and exceptions here are outside the conversion catch.
-    let url_like = super::url_shared_vm::is_url_like(context, input)?;
-    let text = context.string_text(input)?;
-    let filename = if url_like
-        || text
-            .as_ref()
-            .is_some_and(|text| !Path::new(text).is_absolute())
-    {
-        let conversion = (|| {
-            let text = context.to_string(input)?;
-            let text = context.string_rooted(&text);
-            let undefined = context.undefined();
-            let filename = super::url_shared_vm::file_url_to_path(context, undefined, &[text])?;
-            context.to_string(filename)
-        })();
-        match conversion {
-            Ok(filename) => filename,
-            Err(error) => {
-                if let Some(exception) = error.exception {
-                    context.release_root(exception);
-                }
-                return Err(super::util_shared_vm::argument_value_error(
-                    context,
-                    input,
-                    "filename",
-                    "must be a file URL object, file URL string, or absolute path string",
-                )?);
-            }
-        }
-    } else if let Some(text) = text {
-        text
-    } else {
-        return Err(super::util_shared_vm::argument_value_error(
-            context,
-            input,
-            "filename",
-            "must be a file URL object, file URL string, or absolute path string",
-        )?);
-    };
+    let filename = require_filename(context, input)?;
     // A trailing separator gives the require a directory, rather than its parent.
     let trailing_separator = filename.ends_with('/') || (cfg!(windows) && filename.ends_with('\\'));
     let filename = if trailing_separator {

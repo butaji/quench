@@ -68,6 +68,15 @@ fn handle(context: &mut NativeContext<'_>, state: RootId) -> Result<u64, RootedE
         .map(|v| v as u64)
         .ok_or_else(|| RootedError::host("invalid native tracing handle"))
 }
+/// The current `length` of an array-like, re-read on every use as the guest may change it.
+fn array_length(context: &mut NativeContext<'_>, array: RootId) -> Result<usize, RootedError> {
+    let length = get(context, array, "length")?;
+    Ok(context
+        .rooted_value(length)
+        .and_then(|v| v.as_number())
+        .unwrap_or(0.0) as usize)
+}
+
 fn string_array(
     context: &mut NativeContext<'_>,
     array: RootId,
@@ -86,15 +95,7 @@ fn string_array(
     }
     let mut strings = Vec::new();
     let mut index = 0usize;
-    loop {
-        let length = get(context, array, "length")?;
-        let length = context
-            .rooted_value(length)
-            .and_then(|v| v.as_number())
-            .unwrap_or(0.0) as usize;
-        if index >= length {
-            break;
-        }
+    while index < array_length(context, array)? {
         let key = context.string_rooted(&index.to_string());
         let value = context.get_property_rooted(array, key)?;
         if validate && context.string_text(value)?.is_none() {
@@ -241,6 +242,37 @@ pub(crate) fn tty_wrap_get_window_size(
     Ok(context.number(UV_OK))
 }
 
+/// The `id` argument: `null` and `undefined` mean the event has no id.
+fn optional_id(
+    context: &mut NativeContext<'_>,
+    raw_id: RootId,
+) -> Result<Option<u64>, RootedError> {
+    if context
+        .rooted_value(raw_id)
+        .is_some_and(|v| v.is_null() || v.is_undefined())
+    {
+        return Ok(None);
+    }
+    Ok(Some(int32(context, raw_id, "id")? as i64 as u64))
+}
+
+/// The `data` argument as JSON; an absent or undefined value yields `{}`.
+fn event_data(
+    context: &mut NativeContext<'_>,
+    raw_data: RootId,
+) -> Result<serde_json::Value, RootedError> {
+    let mut data = serde_json::json!({});
+    if !is_undefined(context, raw_data) {
+        let serialized = context.stringify_json_rooted(raw_data)?;
+        if !is_undefined(context, serialized) {
+            let serialized = context.to_string(serialized)?;
+            data["data"] =
+                serde_json::from_str(&serialized).map_err(|e| RootedError::host(e.to_string()))?;
+        }
+    }
+    Ok(data)
+}
+
 pub(crate) fn record(
     context: &mut NativeContext<'_>,
     _: RootId,
@@ -259,28 +291,12 @@ pub(crate) fn record(
     let phase = int32(context, args.first().copied().unwrap_or(absent), "phase")? as u8;
     let name = required_string(context, args.get(2).copied().unwrap_or(absent), "name")?;
     let raw_id = args.get(3).copied().unwrap_or(absent);
-    let id = if context
-        .rooted_value(raw_id)
-        .is_some_and(|v| v.is_null() || v.is_undefined())
-    {
-        None
-    } else {
-        Some(int32(context, raw_id, "id")? as i64 as u64)
-    };
+    let id = optional_id(context, raw_id)?;
     if name.is_empty() {
         let error = context.type_error_rooted("Trace event name must not be an empty string.")?;
         return Err(context.throw(error));
     }
-    let mut data = serde_json::json!({});
-    let raw_data = args.get(4).copied().unwrap_or(absent);
-    if !is_undefined(context, raw_data) {
-        let serialized = context.stringify_json_rooted(raw_data)?;
-        if !is_undefined(context, serialized) {
-            let serialized = context.to_string(serialized)?;
-            data["data"] =
-                serde_json::from_str(&serialized).map_err(|e| RootedError::host(e.to_string()))?;
-        }
-    }
+    let data = event_data(context, args.get(4).copied().unwrap_or(absent))?;
     node_state(context).borrow_mut().trace.record(
         &category,
         &name,

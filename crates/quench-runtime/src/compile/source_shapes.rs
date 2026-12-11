@@ -139,18 +139,14 @@ fn unwrap_wrapped_eval<'a>(
 ) -> Result<(), Vec<Diagnostic>> {
     let body =
         eval_method_body(program, ordinary_private_context).expect("validated eval context shape");
-    let statements = std::mem::replace(
-        &mut body.statements,
-        oxc_allocator::Vec::new_in(&&*allocator),
-    );
-    let directives = std::mem::replace(
-        &mut body.directives,
-        oxc_allocator::Vec::new_in(&&*allocator),
-    );
+    let statements =
+        std::mem::replace(&mut body.statements, oxc_allocator::Vec::new_in(&allocator));
+    let directives =
+        std::mem::replace(&mut body.directives, oxc_allocator::Vec::new_in(&allocator));
     program.body = statements;
     program.directives = directives;
     if let Some(span) = checks::walk(
-        &program,
+        program,
         checks::Passes {
             eval_return: true,
             ..Default::default()

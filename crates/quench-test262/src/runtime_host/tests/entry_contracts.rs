@@ -128,9 +128,11 @@ fn strict_test_does_not_make_harness_functions_strict() {
 fn native_qualification_rejects_caught_missing_source_compilation() {
     let mut host = Test262RuntimeHost::new(ExecutionMode::NativeOnly);
     let result = host.execute("try { eval('1'); } catch (error) {} ", "caught-eval.js");
-    assert!(result
-        .unwrap_err()
-        .starts_with("quench AOT capability rejection:"));
+    assert!(
+        result
+            .unwrap_err()
+            .starts_with("quench AOT capability rejection:")
+    );
     assert_eq!(host.native_compilation.rejections, 1);
 }
 

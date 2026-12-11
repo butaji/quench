@@ -24,8 +24,8 @@ impl Heap {
         }
     }
 
-    /// The visit of a direct object (`mark_value`): a newly marked object pushes its children,
-    /// or, under the reference-counting mark, its aged ones; then its ephemerons are notified.
+    /// The visit of a direct object (`mark_value`): a newly marked object pushes its children;
+    /// then its ephemerons are notified.
     #[inline]
     pub(super) fn mark_direct_object<R>(
         &mut self,

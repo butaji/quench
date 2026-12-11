@@ -136,10 +136,10 @@ pub(crate) fn value_reads(region: &LoopRegion, offset: usize) -> Vec<(Register, 
     if reads_type(instruction) {
         reads.push((instruction.register_b(), Type::ANY));
     }
-    if let Some(register) = object_reads(instruction) {
-        if object_read_is_dynamic(region, instruction, offset, register) {
-            reads.push((register, Type::ANY));
-        }
+    if let Some(register) = object_reads(instruction)
+        && object_read_is_dynamic(region, instruction, offset, register)
+    {
+        reads.push((register, Type::ANY));
     }
     if admitted_store(instruction) {
         let store = region

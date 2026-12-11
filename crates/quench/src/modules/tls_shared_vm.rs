@@ -1,7 +1,7 @@
 //! Native TLS configuration, discovery, and certificate name authorization.
 use crate::{
     modules::js::node_state,
-    modules::node_errors_shared_vm::{throw_plain_coded, Plain},
+    modules::node_errors_shared_vm::{Plain, throw_plain_coded},
 };
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -327,21 +327,9 @@ fn parse_archive(
     };
     let parsed = unsafe {
         openssl::pkcs12::ParsedPkcs12_2 {
-            pkey: if key.is_null() {
-                None
-            } else {
-                Some(openssl::pkey::PKey::from_ptr(key))
-            },
-            cert: if cert.is_null() {
-                None
-            } else {
-                Some(openssl::x509::X509::from_ptr(cert))
-            },
-            ca: if ca.is_null() {
-                None
-            } else {
-                Some(openssl::stack::Stack::from_ptr(ca))
-            },
+            pkey: (!key.is_null()).then(|| openssl::pkey::PKey::from_ptr(key)),
+            cert: (!cert.is_null()).then(|| openssl::x509::X509::from_ptr(cert)),
+            ca: (!ca.is_null()).then(|| openssl::stack::Stack::from_ptr(ca)),
         }
     };
     if success == 1 {

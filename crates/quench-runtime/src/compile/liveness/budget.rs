@@ -85,8 +85,8 @@ mod tests {
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
         vm.execute(&Engine::specialize(source, "budget-run.js").unwrap())
             .unwrap();
-        let lines = output.borrow().clone();
-        lines
+
+        output.borrow().clone()
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! (`string_slice_edges`) and ended as a string value; a string it does not serve restarts the run as the engine's
 //! (`fallback`). A bound is an int32, or a Number read as the int32 it holds exactly.
 use super::emit::{Emitter, Held};
-use super::kinds::{self, Val, RANK_INT32, RANK_NUMBER};
+use super::kinds::{self, RANK_INT32, RANK_NUMBER, Val};
 use super::lower::Edge;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::RegisterWindow;
@@ -16,7 +16,11 @@ impl Emitter<'_, '_> {
         inline: impl FnOnce(&mut Self) -> ir::Value,
         (edge, arguments): (Edge, &[ir::Value]),
     ) -> ir::Value {
-        let (fast, slow, done) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        let (fast, slow, done) = (
+            self.b.create_block(),
+            self.b.create_block(),
+            self.b.create_block(),
+        );
         let joined = self.b.append_block_param(done, ir::types::I32);
         self.b.set_cold_block(slow);
         code::branch(self.b, holds, fast, slow);
@@ -31,7 +35,11 @@ impl Emitter<'_, '_> {
     }
 
     /// The int32 in `register`: an int32's own, or a Number's where it holds one exactly, else a restart.
-    pub(super) fn int32_register(&mut self, state: &[Val], register: u16) -> Result<ir::Value, String> {
+    pub(super) fn int32_register(
+        &mut self,
+        state: &[Val],
+        register: u16,
+    ) -> Result<ir::Value, String> {
         let kind = kinds::register(state, register)?;
         match self.read(usize::from(register), &kind) {
             Held::Number(int32, RANK_INT32) => Ok(int32),

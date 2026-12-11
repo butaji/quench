@@ -39,15 +39,15 @@ impl FunctionCompiler<'_, '_> {
         // The leading run of fields whose defines evaluate no code (`bytecode::ConstantField`):
         // nothing before them observes the receiver, so its allocation may hold them already.
         let mut leading = true;
-        self.constant_fields.clear();
+        self.bookkeeping.constant_fields.clear();
         // The skip over the run's first `PRESHAPED_FIELDS` defines, where it is taken: the jump to
         // patch, the first define's own cache site, which the test reads (`Op::ConstantFieldsHeld`),
         // and the PC after the last define it covers.
         let mut skip: Option<(usize, u16, u32)> = None;
         // A field's key, value and skip test are dead once its define runs.
-        let temporaries = self.next_reg;
+        let temporaries = self.regs.next_reg;
         for (index, field) in fields.iter().enumerate() {
-            self.next_reg = temporaries;
+            self.regs.next_reg = temporaries;
             let next = fields.get(index + 1).copied();
             self.emit_instance_field(
                 *field,
@@ -59,7 +59,7 @@ impl FunctionCompiler<'_, '_> {
                 &mut skip,
             );
         }
-        self.next_reg = temporaries;
+        self.regs.next_reg = temporaries;
         self.end_constant_skip(&mut skip);
     }
 
@@ -91,7 +91,7 @@ impl FunctionCompiler<'_, '_> {
         if constant.is_none() {
             *leading = false;
             self.end_constant_skip(skip);
-        } else if self.constant_fields.is_empty() && fresh_receiver {
+        } else if self.bookkeeping.constant_fields.is_empty() && fresh_receiver {
             *skip = self.open_constant_skip(this, next);
         }
         let value = self.instance_field_value(field, span, initializer, this);
@@ -121,7 +121,8 @@ impl FunctionCompiler<'_, '_> {
             0
         } else {
             let home_atom = self
-                .super_home_atom
+                .supers
+                .home_atom
                 .expect("class constructor carries its private home object");
             let home_name = self.owner.atoms[home_atom as usize].to_string();
             self.load_name(&home_name)
@@ -235,18 +236,22 @@ impl FunctionCompiler<'_, '_> {
     ) -> bool {
         // The run's first define takes the site its skip's test reads.
         let cache = match *skip {
-            Some((_, site, _)) if constant.is_some() && self.constant_fields.is_empty() => site,
+            Some((_, site, _))
+                if constant.is_some() && self.bookkeeping.constant_fields.is_empty() =>
+            {
+                site
+            }
             _ => self.owner.cache_site(),
         };
         self.emit(Op::DefineField, value, this, cache, field_atom);
         let Some(constant) = constant else {
             return false;
         };
-        self.constant_fields.push(constant);
+        self.bookkeeping.constant_fields.push(constant);
         if let Some((_, _, end)) = skip.as_mut() {
             *end = self.code.len() as u32;
         }
-        if self.constant_fields.len() == crate::bytecode::PRESHAPED_FIELDS {
+        if self.bookkeeping.constant_fields.len() == crate::bytecode::PRESHAPED_FIELDS {
             // A receiver holds no more of the run than this (`vm::preshaped_receiver`).
             self.end_constant_skip(skip);
         }
@@ -303,6 +308,7 @@ impl FunctionCompiler<'_, '_> {
         if key == "__proto__"
             || numeric_like_key(key)
             || self
+                .bookkeeping
                 .constant_fields
                 .iter()
                 .any(|constant| constant.atom == atom)

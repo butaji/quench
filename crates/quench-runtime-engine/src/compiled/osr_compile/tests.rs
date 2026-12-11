@@ -61,11 +61,11 @@ fn interpreted_lines(program: &quench_runtime::ResidualProgram) -> Vec<String> {
         &mut quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::writing_to(
             expected.clone(),
         )),
-        &program,
+        program,
     )
     .unwrap();
-    let lines = expected.borrow().clone();
-    lines
+
+    expected.borrow().clone()
 }
 
 /// Runs `program` compiled with lane OSR, and returns the VM and the lines it prints.
@@ -86,7 +86,7 @@ fn compiled_run(
     vm.programs.enable_js_jit_diagnostics();
     vm.programs.enable_js_lane_methods();
     vm.programs.disable_js_entry_specializations();
-    quench_runtime::test_support::execute(&mut vm, &program).unwrap();
+    quench_runtime::test_support::execute(&mut vm, program).unwrap();
     (vm, output)
 }
 
@@ -109,10 +109,10 @@ fn native_osr_diagnostics(
         .programs
         .views_in_lane(super::super::program_store::ProgramId::MAIN)
         .unwrap();
-    let osr = views
+
+    views
         .get(id)
         .and_then(super::super::program_store::derived_lane_view)
         .unwrap()
-        .osr_diagnostics();
-    osr
+        .osr_diagnostics()
 }

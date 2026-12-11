@@ -84,14 +84,14 @@ impl Vm {
             .first()
             .copied()
             .filter(|value| !value.is_undefined())
-            .map(|value| self.to_relative_index(p, value, length))
+            .map(|value| self.coerce_relative_index(p, value, length))
             .transpose()?
             .unwrap_or(0);
         let end = args
             .get(1)
             .copied()
             .filter(|value| !value.is_undefined())
-            .map(|value| self.to_relative_index(p, value, length))
+            .map(|value| self.coerce_relative_index(p, value, length))
             .transpose()?
             .unwrap_or(length);
         let count = end.saturating_sub(start);
@@ -190,7 +190,7 @@ impl Vm {
             vm.with_call_roots([object], |vm| {
                 let length = vm.array_like_length(p, object)?;
                 let separator = match args.first().copied() {
-                    None | Some(Value::UNDEFINED) => JsString::from_str(","),
+                    None | Some(Value::UNDEFINED) => JsString::from_text(","),
                     Some(value) => vm.coerce_js_string(p, value)?,
                 };
                 let mut output = super::super::wtf16::JsStringBuilder::default();

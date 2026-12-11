@@ -3,8 +3,8 @@
 
 use super::readable::field::HIGH_WATER_MARK;
 use super::{
-    arg, attach, custom_inspect, get, is_undefined, literal, put, put_num, record, throw,
-    validate_dictionary, Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError,
+    Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError, arg, attach, custom_inspect,
+    get, is_undefined, literal, put, put_num, record, throw, validate_dictionary,
 };
 use crate::modules::host_members::{current, function, members};
 use crate::modules::webstreams_shared_vm::publish_class;

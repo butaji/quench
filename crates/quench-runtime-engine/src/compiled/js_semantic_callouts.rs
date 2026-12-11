@@ -65,6 +65,13 @@ pub(super) unsafe fn js_semantic_callout<const OPCODE: usize>(
 }
 
 /// `js_semantic_callout`'s body, with the operation its opcode resolved (`None` for an invalid opcode).
+///
+/// # Safety
+/// `context` must be a live shared native-entry context for `H`, with its
+/// frame, program and adapter payload rooted through this call. `result` must
+/// point to a writable result word. `arguments` must point to an aligned,
+/// live `NativeJsOperands` from this compiler build, matching the instruction
+/// at the supplied PC.
 #[cfg(feature = "native-execution")]
 #[inline(never)]
 pub unsafe fn js_semantic_callout_with(
@@ -84,22 +91,33 @@ pub unsafe fn js_semantic_callout_with(
     // The program whose code called (a function of another program than the one running makes
     // its constants the active ones for the step), restored after it.
     let entered_from = std::cell::Cell::new(None);
-    let called = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        // SAFETY: forwarded from this callout's contract.
-        unsafe {
-            chain::run_callout(
-                operation.as_ref(),
-                context_ref,
-                function,
-                arguments,
-                &entered_from,
-            )
-        }
-    }));
+    let called = run_guarded(operation, context_ref, function, arguments, &entered_from);
     // SAFETY: the context's VM outlives the callout.
     unsafe { leave_callout(context_ref, &entered_from, &called, active) };
     // SAFETY: the callout's context and result word are live, as this callout's contract makes them.
     unsafe { settle_callout(called, context_ref, function, result) }
+}
+
+/// Runs the callout's chain, catching a panic so the caller can leave the callout either way.
+fn run_guarded(
+    operation: Option<StaticJsOperation>,
+    context: &mut CallContext,
+    function: u64,
+    arguments: *const u64,
+    entered_from: &std::cell::Cell<Option<ProgramId>>,
+) -> std::thread::Result<Result<JsCalloutStep, JsError>> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // SAFETY: forwarded from this callout's contract.
+        unsafe {
+            chain::run_callout(
+                operation.as_ref(),
+                context,
+                function,
+                arguments,
+                entered_from,
+            )
+        }
+    }))
 }
 
 /// Leaves the callout: the active native context is restored, then the program the activation

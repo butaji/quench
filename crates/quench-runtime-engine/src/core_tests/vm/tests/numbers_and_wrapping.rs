@@ -123,7 +123,7 @@ if(!threw)throw Error('strict synthetic self binding');
 }
 
 fn source_literal_of_json_parse_values_follow_layouts_strings_numbers_and_depth() -> &'static str {
-    let source = r##"
+    (r##"
 const out = [];
 const keys = (text) => JSON.parse(text).map((o) => Object.keys(o).join('|') + '=' + Object.values(o).join('|')).join(' ');
 out.push(keys('[{"ab":1},{"abc":2},{"ab":3},{"a":4},{"abc":5,"ab":6}]'));
@@ -159,8 +159,7 @@ value = JSON.parse(deep); depth = 0;
 while (value !== null) { value = value.a; depth++; }
 out.push(depth);
 print(JSON.stringify(out));
-"##;
-    source
+"##) as _
 }
 
 #[test]

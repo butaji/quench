@@ -69,7 +69,7 @@ impl crate::snapshot::Snap for RegExpIntrinsics {
             prototype,
             legacy,
             result_template,
-            exec_proof: ExecProofs::EMPTY,
+            exec_proof: ExecProofs::empty(),
             builtin_exec: std::cell::Cell::new(None),
         })
     }

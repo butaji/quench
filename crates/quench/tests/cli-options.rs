@@ -92,28 +92,37 @@ fn internal_options_matches_node_in_interpreter_and_jit() {
             String::from_utf8_lossy(&expected.stderr)
         );
         for mode in [Some("--no-jit"), None] {
-            let actual = Command::new(env!("CARGO_BIN_EXE_quench"))
-                .env_clear()
-                .args(mode)
-                .arg("--expose-internals")
-                .args(&arguments)
-                .args(["-e", SOURCE])
-                .output()
-                .unwrap();
-            assert!(
-                actual.status.success(),
-                "{mode:?}: {}",
-                String::from_utf8_lossy(&actual.stderr)
-            );
-            let actual_value: serde_json::Value = serde_json::from_slice(&actual.stdout).unwrap();
-            let expected_value: serde_json::Value =
-                serde_json::from_slice(&expected.stdout).unwrap();
-            for (key, value) in expected_value.as_object().unwrap() {
-                assert_eq!(&actual_value[key], value, "{mode:?} {arguments:?} {key}");
-            }
-            assert_eq!(actual.stderr, expected.stderr);
+            assert_quench_matches_node(&arguments, mode, &expected);
         }
     }
+}
+
+/// Runs quench in `mode` with `arguments` and checks its values and stderr against Node's
+/// `expected` run of the same arguments.
+fn assert_quench_matches_node(
+    arguments: &[&str],
+    mode: Option<&str>,
+    expected: &std::process::Output,
+) {
+    let actual = Command::new(env!("CARGO_BIN_EXE_quench"))
+        .env_clear()
+        .args(mode)
+        .arg("--expose-internals")
+        .args(arguments)
+        .args(["-e", SOURCE])
+        .output()
+        .unwrap();
+    assert!(
+        actual.status.success(),
+        "{mode:?}: {}",
+        String::from_utf8_lossy(&actual.stderr)
+    );
+    let actual_value: serde_json::Value = serde_json::from_slice(&actual.stdout).unwrap();
+    let expected_value: serde_json::Value = serde_json::from_slice(&expected.stdout).unwrap();
+    for (key, value) in expected_value.as_object().unwrap() {
+        assert_eq!(&actual_value[key], value, "{mode:?} {arguments:?} {key}");
+    }
+    assert_eq!(actual.stderr, expected.stderr);
 }
 
 #[test]

@@ -65,8 +65,10 @@ fn complete_by_kind_in_lane(
             .or_else(|| complete_activation_in_lane(cx, ip, value)),
         // Only a plain or crossing innermost can start a returning chain (`call_return::returning_chain`): any other
         // completion, read once above, skips its walk.
-        Some(Completion::Plain | Completion::Cross) => common_completion_in_lane(cx, ip, value, completion)
-            .or_else(|| complete_activation_in_lane(cx, ip, value)),
+        Some(Completion::Plain | Completion::Cross) => {
+            common_completion_in_lane(cx, ip, value, completion)
+                .or_else(|| complete_activation_in_lane(cx, ip, value))
+        }
         _ => common_completion_in_lane(cx, ip, value, completion)
             .or_else(|| complete_unchained_in_lane(cx, ip, value)),
     }
@@ -127,7 +129,7 @@ fn complete_trapped_read_in_lane(cx: *mut LaneContext, ip: Ip, value: Value) -> 
 /// the run ends any other way. Reads headers only.
 #[inline(always)]
 fn returning_plain_run(cx: *mut LaneContext, mut window: Registers) -> Option<usize> {
-    let depth = unsafe { vm(cx) }.lane_stack.plain.depth.get() as usize;
+    let depth = unsafe { vm(cx) }.lane_stack.plain.depth.get();
     let stage = &mut quench_runtime::staged::Concrete::new(std::ptr::null());
     for above in 0..depth {
         let packed = quench_runtime::staged::call_complete::frame_packed(

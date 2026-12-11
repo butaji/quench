@@ -2,12 +2,12 @@
 //! (`native_rows::holder_native`), and the residual answers a call from the argument kinds alone, at compile time.
 //! A call the kinds do not prove declines the compile: the residual has no fallback to the engine's conversion.
 
-use super::kinds::{Val, INT32, RANK_INT32};
+use super::kinds::{INT32, RANK_INT32, Val};
 use quench_runtime::staged::call_native::MathCall;
 use quench_runtime::staged::math::FloatUnary;
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
-use quench_runtime::vm::native_rows::{holder_native, Holder};
+use quench_runtime::vm::native_rows::{Holder, holder_native};
 use quench_runtime::vm::number;
 use quench_runtime::vm::string_extra::parse_integer;
 use std::cmp::Ordering;
@@ -155,7 +155,7 @@ fn rounding(operation: FloatUnary, argument: &Val) -> Option<Val> {
             FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc,
             Val::Int(_) | Val::Integer(_),
         ) => {
-            return Some(argument.clone());
+            return Some(*argument);
         }
         (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Real(..)) => {
             finite_interval(argument)?

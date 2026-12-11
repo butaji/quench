@@ -1,6 +1,6 @@
 //! The constructions of the heap: a construction of a known closure, an intrinsic constructor's record, an object
 //! literal's object, and the errors the residual builds.
-use super::super::kinds::{register, Call, Context, Intrinsic, Val};
+use super::super::kinds::{Call, Context, Intrinsic, Val, register};
 use super::arrays::sized_holes;
 use super::*;
 use quench_runtime::bytecode::{ConstructArguments, RegisterWindow, WideInstruction};
@@ -99,7 +99,10 @@ pub(in crate::aot::residual) const ERRORS: [Intrinsic; 3] = [
 
 /// `new Error(message)`, and `Error(message)`, which constructs as `new` does (ECMA-262 §20.5.1.1): an error record
 /// whose message is the message's text (`Emitter::failure`).
-pub(in crate::aot::residual) fn failure(state: &[Val], window: RegisterWindow) -> Result<Val, String> {
+pub(in crate::aot::residual) fn failure(
+    state: &[Val],
+    window: RegisterWindow,
+) -> Result<Val, String> {
     match (window.count, register(state, window.base)) {
         (0, _) => Ok(Val::Failure),
         (1, Ok(Val::Unset)) => Ok(Val::Unset),
@@ -120,7 +123,9 @@ fn seed_defaults(facts: &mut Facts, origin: usize, copy: u32) {
 }
 
 /// The shape site and value registers of an object literal of keys (`{a: x, b: y}`), in key order.
-pub(in crate::aot::residual) fn object_literal(instruction: WideInstruction) -> Option<(usize, Vec<u16>)> {
+pub(in crate::aot::residual) fn object_literal(
+    instruction: WideInstruction,
+) -> Option<(usize, Vec<u16>)> {
     match quench_runtime::staged::Allocation::decode(instruction, &[])?.1 {
         quench_runtime::staged::Allocation::ObjectPair {
             site,

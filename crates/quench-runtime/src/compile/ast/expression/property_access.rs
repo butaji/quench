@@ -121,18 +121,8 @@ impl FunctionCompiler<'_, '_> {
             self.emit(Op::LoadThis, receiver, 0, 0, 0);
         }
         let object = self.computed_object(object);
-        match self.static_property_key(key) {
-            Some(StaticKey::Index(index)) => {
-                let (dst, index) = (self.reg(), self.literal(Constant::Number(f64::from(index))));
-                self.emit(Op::GetIndex, dst, object, index, 0);
-                return dst;
-            }
-            Some(StaticKey::Name(_)) => {
-                let dst = self.reg();
-                self.static_field_read(dst, object, key);
-                return dst;
-            }
-            None => {}
+        if let Some(dst) = self.static_key_get(object, key) {
+            return dst;
         }
         if let Some(state) = self.enumerated_state(object_expression, key) {
             let key = self.expression(key);
@@ -148,10 +138,27 @@ impl FunctionCompiler<'_, '_> {
         dst
     }
 
+    /// A computed read of `object` whose key is static: an integer index read or a named field
+    /// read. `None` when the key is dynamic.
+    fn static_key_get(&mut self, object: Register, key: &Expression<'_>) -> Option<Register> {
+        match self.static_property_key(key)? {
+            StaticKey::Index(index) => {
+                let (dst, index) = (self.reg(), self.literal(Constant::Number(f64::from(index))));
+                self.emit(Op::GetIndex, dst, object, index, 0);
+                Some(dst)
+            }
+            StaticKey::Name(_) => {
+                let dst = self.reg();
+                self.static_field_read(dst, object, key);
+                Some(dst)
+            }
+        }
+    }
+
     /// The object a computed read addresses: a `super` base's prototype when the read has no
     /// static or home object of its own, else the object's value.
     fn computed_object(&mut self, object: &Expression<'_>) -> Register {
-        if matches!(object, Expression::Super(_)) && !self.super_static && !self.super_home {
+        if matches!(object, Expression::Super(_)) && !self.supers.static_ && !self.supers.home {
             let base = self.expression(object);
             let prototype = self.reg();
             let atom = self.owner.atom("prototype");
@@ -373,7 +380,10 @@ impl FunctionCompiler<'_, '_> {
         let source = self.owner.atom(name);
         let compiler_binding = self.is_compiler_binding(source);
         let lexical = self.active_lexical_binding(source);
-        if lexical.is_none() && !compiler_binding && self.with_depth != self.inherited_with_depth {
+        if lexical.is_none()
+            && !compiler_binding
+            && self.with_depth != self.modes.inherited_with_depth
+        {
             return None;
         }
         // Only a local held in a register: the lane reads no frame-slot operand, so a

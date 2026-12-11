@@ -56,8 +56,8 @@ mod tests {
             vm.load_ahead_images(AheadImages::from_bytes(file).unwrap());
         }
         quench_runtime::test_support::execute(&mut vm, &program).unwrap();
-        let lines = lines.borrow().clone();
-        lines
+
+        lines.borrow().clone()
     }
 
     /// An ahead-compiled numeric function and a property-reading function print what the

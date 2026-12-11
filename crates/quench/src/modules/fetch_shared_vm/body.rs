@@ -5,7 +5,7 @@
 use super::{form_data, headers, type_error};
 use crate::modules::blob_shared_vm;
 use crate::modules::host_members::{captured, current, function, members};
-use crate::modules::js::{arg, get, is_nullish, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, get, is_nullish, put};
 use crate::modules::webstreams_shared_vm::{self as web, byte, deferred, readable, record, slots};
 use quench_runtime::{RootId, RootedError, ValueType};
 
@@ -367,54 +367,10 @@ fn blob_type(mime: &str) -> String {
 pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let member: Member = current(c)?;
     match member {
-        Member::SourcePull => {
-            let [source, cell] = captured(c)?;
-            let controller = arg(c, args, 0);
-            let controller_state = slots(c, controller)?;
-            if !web::flag(c, cell, "pulled")? {
-                web::put_flag(c, cell, "pulled", true)?;
-                let bytes = c.view_bytes_rooted(source).unwrap_or_default();
-                if !bytes.is_empty() {
-                    let copy = c.uint8_array_from_rooted(bytes)?;
-                    byte::enqueue(c, controller_state, copy)?;
-                }
-                let close = function(c, Member::SourceClose, "", &[controller])?;
-                c.queue_microtask_rooted(close, &[])?;
-            }
-            web::resolved_undefined(c)
-        }
-        Member::SourceClose => {
-            let [controller] = captured(c)?;
-            let controller_state = slots(c, controller)?;
-            if byte::can_close(c, controller_state)? {
-                byte::close(c, controller_state)?;
-                let request = get(c, controller, "byobRequest")?;
-                if !is_nullish(c, request) {
-                    let respond = get(c, request, "respond")?;
-                    let zero = c.number(0.0);
-                    c.call_rooted(respond, request, &[zero])?;
-                }
-            }
-            Ok(c.undefined())
-        }
+        Member::SourcePull => source_pull(c, args),
+        Member::SourceClose => source_close(c),
         Member::Ignore => web::resolved_undefined(c),
-        Member::ReadChunk => {
-            let [state] = captured(c)?;
-            let chunk = arg(c, args, 0);
-            if !c.has_builtin_brand_rooted(chunk, quench_runtime::BuiltinBrand::Uint8Array)? {
-                let promise = get(c, state, read::PROMISE)?;
-                let error = c.type_error_rooted("Received non-Uint8Array chunk")?;
-                c.reject_promise_rooted(promise, error)?;
-                return Ok(c.undefined());
-            }
-            let chunks = get(c, state, read::CHUNKS)?;
-            let mut values = c.array_like_values_rooted(chunks)?;
-            values.push(chunk);
-            let chunks = c.array_rooted(&values)?;
-            put(c, state, read::CHUNKS, chunks)?;
-            read_next(c, state)?;
-            Ok(c.undefined())
-        }
+        Member::ReadChunk => read_chunk(c, args),
         Member::ReadClose => {
             let [state] = captured(c)?;
             finish(c, state)?;
@@ -428,4 +384,54 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
             Ok(c.undefined())
         }
     }
+}
+
+fn source_pull(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
+    let [source, cell] = captured(c)?;
+    let controller = arg(c, args, 0);
+    let controller_state = slots(c, controller)?;
+    if !web::flag(c, cell, "pulled")? {
+        web::put_flag(c, cell, "pulled", true)?;
+        let bytes = c.view_bytes_rooted(source).unwrap_or_default();
+        if !bytes.is_empty() {
+            let copy = c.uint8_array_from_rooted(bytes)?;
+            byte::enqueue(c, controller_state, copy)?;
+        }
+        let close = function(c, Member::SourceClose, "", &[controller])?;
+        c.queue_microtask_rooted(close, &[])?;
+    }
+    web::resolved_undefined(c)
+}
+
+fn source_close(c: &mut Context<'_>) -> Outcome {
+    let [controller] = captured(c)?;
+    let controller_state = slots(c, controller)?;
+    if byte::can_close(c, controller_state)? {
+        byte::close(c, controller_state)?;
+        let request = get(c, controller, "byobRequest")?;
+        if !is_nullish(c, request) {
+            let respond = get(c, request, "respond")?;
+            let zero = c.number(0.0);
+            c.call_rooted(respond, request, &[zero])?;
+        }
+    }
+    Ok(c.undefined())
+}
+
+fn read_chunk(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
+    let [state] = captured(c)?;
+    let chunk = arg(c, args, 0);
+    if !c.has_builtin_brand_rooted(chunk, quench_runtime::BuiltinBrand::Uint8Array)? {
+        let promise = get(c, state, read::PROMISE)?;
+        let error = c.type_error_rooted("Received non-Uint8Array chunk")?;
+        c.reject_promise_rooted(promise, error)?;
+        return Ok(c.undefined());
+    }
+    let chunks = get(c, state, read::CHUNKS)?;
+    let mut values = c.array_like_values_rooted(chunks)?;
+    values.push(chunk);
+    let chunks = c.array_rooted(&values)?;
+    put(c, state, read::CHUNKS, chunks)?;
+    read_next(c, state)?;
+    Ok(c.undefined())
 }

@@ -41,6 +41,22 @@ pub fn resolve(
     hints: i32,
     order: Order,
 ) -> Result<Vec<IpAddr>, ResolveError> {
+    let list = query(ascii_hostname, family, hints)?;
+    let mut addresses = list.addresses();
+    // Stable partition matches Node's two passes, preserving duplicates and OS order.
+    match order {
+        Order::Verbatim => {}
+        Order::V4First => addresses.sort_by_key(IpAddr::is_ipv6),
+        Order::V6First => addresses.sort_by_key(IpAddr::is_ipv4),
+    }
+    if addresses.is_empty() {
+        Err(ResolveError::NoData)
+    } else {
+        Ok(addresses)
+    }
+}
+
+fn query(ascii_hostname: &str, family: Family, hints: i32) -> Result<AddressList, ResolveError> {
     let hostname = CString::new(ascii_hostname).map_err(|_| ResolveError::InteriorNul)?;
     let mut options: libc::addrinfo = unsafe { std::mem::zeroed() };
     options.ai_family = match family {
@@ -55,45 +71,38 @@ pub fn resolve(
     if status != 0 {
         return Err(gai_error(status));
     }
-    let list = AddressList(head);
-    let mut cursor = list.0;
-    let mut addresses = Vec::new();
-    while !cursor.is_null() {
-        let item = unsafe { &*cursor };
-        if !item.ai_addr.is_null() {
-            let address = match item.ai_family {
-                libc::AF_INET
-                    if item.ai_addrlen as usize >= std::mem::size_of::<libc::sockaddr_in>() =>
-                {
-                    let socket = unsafe { &*(item.ai_addr as *const libc::sockaddr_in) };
-                    Some(IpAddr::V4(Ipv4Addr::from(
-                        socket.sin_addr.s_addr.to_ne_bytes(),
-                    )))
-                }
-                libc::AF_INET6
-                    if item.ai_addrlen as usize >= std::mem::size_of::<libc::sockaddr_in6>() =>
-                {
-                    let socket = unsafe { &*(item.ai_addr as *const libc::sockaddr_in6) };
-                    Some(IpAddr::V6(Ipv6Addr::from(socket.sin6_addr.s6_addr)))
-                }
-                _ => None,
-            };
-            if let Some(address) = address {
-                addresses.push(address);
-            }
+    Ok(AddressList(head))
+}
+
+impl AddressList {
+    fn addresses(&self) -> Vec<IpAddr> {
+        let mut addresses = Vec::new();
+        let mut cursor = self.0;
+        while !cursor.is_null() {
+            let item = unsafe { &*cursor };
+            addresses.extend(socket_address(item));
+            cursor = item.ai_next;
         }
-        cursor = item.ai_next;
+        addresses
     }
-    // Stable partition matches Node's two passes, preserving duplicates and OS order.
-    match order {
-        Order::Verbatim => {}
-        Order::V4First => addresses.sort_by_key(IpAddr::is_ipv6),
-        Order::V6First => addresses.sort_by_key(IpAddr::is_ipv4),
+}
+
+fn socket_address(item: &libc::addrinfo) -> Option<IpAddr> {
+    if item.ai_addr.is_null() {
+        return None;
     }
-    if addresses.is_empty() {
-        Err(ResolveError::NoData)
-    } else {
-        Ok(addresses)
+    match item.ai_family {
+        libc::AF_INET if item.ai_addrlen as usize >= std::mem::size_of::<libc::sockaddr_in>() => {
+            let socket = unsafe { &*(item.ai_addr as *const libc::sockaddr_in) };
+            Some(IpAddr::V4(Ipv4Addr::from(
+                socket.sin_addr.s_addr.to_ne_bytes(),
+            )))
+        }
+        libc::AF_INET6 if item.ai_addrlen as usize >= std::mem::size_of::<libc::sockaddr_in6>() => {
+            let socket = unsafe { &*(item.ai_addr as *const libc::sockaddr_in6) };
+            Some(IpAddr::V6(Ipv6Addr::from(socket.sin6_addr.s6_addr)))
+        }
+        _ => None,
     }
 }
 

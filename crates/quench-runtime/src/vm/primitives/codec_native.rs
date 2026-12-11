@@ -17,8 +17,8 @@ impl Vm {
             | Native::DecodeUri
             | Native::DecodeUriComponent => self.uri_codec_native(p, native, args),
             Native::GlobalEscape | Native::GlobalUnescape => self.escape_native(p, native, args),
-            Native::StringFromCharCode => self.from_char_code_native(p, args),
-            Native::StringFromCodePoint => self.from_code_point_native(p, args),
+            Native::StringFromCharCode => self.char_code_string_native(p, args),
+            Native::StringFromCodePoint => self.code_point_string_native(p, args),
             Native::ParseInt => self.parse_int_native(p, args),
             _ => unreachable!("non-primitive native routed to primitive library"),
         }
@@ -102,7 +102,7 @@ impl Vm {
     }
 
     /// `String.fromCharCode` of the arguments' code units.
-    fn from_char_code_native(
+    fn char_code_string_native(
         &mut self,
         p: &ResidualProgram,
         args: &[Value],
@@ -120,7 +120,7 @@ impl Vm {
     }
 
     /// `String.fromCodePoint` of the arguments, each a code point in range.
-    fn from_code_point_native(
+    fn code_point_string_native(
         &mut self,
         p: &ResidualProgram,
         args: &[Value],

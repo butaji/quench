@@ -254,7 +254,7 @@ impl Vm {
             owner: self.regexp_legacy_owner(receiver)?,
             regex,
             input,
-            range: matched.range.clone(),
+            range: matched.range,
         };
         Ok(self.steady_ascii_record(receiver, pending, (exec, store)))
     }

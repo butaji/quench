@@ -229,38 +229,51 @@ fn sweep_block(
     let mut pc = blocks.starts[block];
     while let Some(&instruction) = inputs.decoded.get(pc) {
         apply_instruction(inputs, pc, instruction, proven, &mut state, abrupt);
-        let falls_through = blocks
-            .successors
-            .at(pc)
-            .any(|(successor, edge)| blocks.continues(pc, successor, edge));
-        for (successor, edge) in blocks.successors.at(pc) {
-            if blocks.continues(pc, successor, edge) {
-                continue;
-            }
-            let Some(target) = blocks.at(successor) else {
-                continue;
-            };
-            let carried = if falls_through || edge == ControlEdge::Handler {
-                let offset = exits.snapshots.len();
-                let incoming = if edge == ControlEdge::Handler {
-                    abrupt.as_slice()
-                } else {
-                    state.as_slice()
-                };
-                exits.snapshots.extend_from_slice(incoming);
-                Some(offset)
-            } else {
-                None
-            };
-            exits.targets.push(target);
-            exits.carried.push(carried);
-        }
+        let falls_through = record_exits(blocks, pc, (&state, abrupt), exits);
         if !falls_through {
             break;
         }
         pc += 1;
     }
     state
+}
+
+/// Records into `exits` each edge leaving `pc` for another block, with a snapshot of the state
+/// it carries (the abrupt state on a handler edge, the normal one while the walk goes on);
+/// whether `pc` falls through to the next instruction.
+fn record_exits(
+    blocks: &BasicBlocks,
+    pc: usize,
+    (state, abrupt): (&[u64], &[u64]),
+    exits: &mut Exits,
+) -> bool {
+    let falls_through = blocks
+        .successors
+        .at(pc)
+        .any(|(successor, edge)| blocks.continues(pc, successor, edge));
+    for (successor, edge) in blocks.successors.at(pc) {
+        if blocks.continues(pc, successor, edge) {
+            continue;
+        }
+        let Some(target) = blocks.at(successor) else {
+            continue;
+        };
+        let carried = if falls_through || edge == ControlEdge::Handler {
+            let offset = exits.snapshots.len();
+            let incoming = if edge == ControlEdge::Handler {
+                abrupt
+            } else {
+                state
+            };
+            exits.snapshots.extend_from_slice(incoming);
+            Some(offset)
+        } else {
+            None
+        };
+        exits.targets.push(target);
+        exits.carried.push(carried);
+    }
+    falls_through
 }
 
 /// Applies the instruction at `pc` to the states: an abrupt exit takes the state it leaves,

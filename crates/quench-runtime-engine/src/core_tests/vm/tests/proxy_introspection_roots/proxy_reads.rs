@@ -239,7 +239,7 @@ fn proxy_read_error(
         phase,
         "invalid-trap" | "revoked" | "frozen-different" | "no-getter-value"
     ) {
-        assert!(vm.format_error(program, &error).contains("TypeError"));
+        assert!(vm.format_error(program, error).contains("TypeError"));
     } else {
         let atom = vm.intern_atom("kind");
         let kind = vm

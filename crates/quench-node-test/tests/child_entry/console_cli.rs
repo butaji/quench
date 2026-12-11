@@ -14,15 +14,12 @@ fn node_cli_separates_runtime_options_from_guest_arguments() {
         vec!["--no-warnings", "-e", EVAL, "extra"],
         vec!["--no-warnings", "-p", PRINT, "extra"],
     ] {
-        let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-            let mut command = Command::new(executable);
-            command.current_dir(directory.path()).args(&arguments);
-            if executable != "node" {
-                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-            }
-            quench_node_test::case_process::observe_command(command, Duration::from_secs(5))
-                .unwrap()
-        });
+        let observations = compare_node_command(
+            |command| {
+                command.current_dir(directory.path()).args(&arguments);
+            },
+            Duration::from_secs(5),
+        );
         for observation in &observations {
             assert!(!observation.timed_out);
             assert_eq!(observation.exit_code, Some(0));

@@ -89,14 +89,13 @@ fn an_equality_of_a_constant_the_frame_has_no_word_for_is_unresolved() {
 }
 
 fn nullish_values() -> [Value; 5] {
-    let values = [
+    [
         Value::NULL,
         Value::UNDEFINED,
         Value::integer(0),
         Value::TRUE,
         Value::number(0.5),
-    ];
-    values
+    ]
 }
 
 /// A strict test is identity with its constant, whichever nullish value it names; the edge where

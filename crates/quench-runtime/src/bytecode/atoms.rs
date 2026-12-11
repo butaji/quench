@@ -100,7 +100,7 @@ impl AtomTable {
     /// `prefix`, then `added` under the ids that follow it.
     pub(crate) fn extended(prefix: AtomTable, added: &[Rc<str>]) -> Self {
         let added = Self::from_rcs(added);
-        if prefix.len() == 0 {
+        if prefix.is_empty() {
             return added;
         }
         Self {
@@ -116,6 +116,10 @@ impl AtomTable {
             AtomNames::Shared { len, .. } => len.get(),
             AtomNames::Extended(parts) => parts.0.len() + parts.1.len(),
         }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 
     /// The atom's text, or `None` for an id outside the table.
@@ -209,6 +213,10 @@ impl AtomSequence {
         self.base.len() + self.appended_len()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     /// The number of names after the base.
     #[quench_macros::test_visible]
     pub(crate) fn appended_len(&self) -> usize {
@@ -272,8 +280,8 @@ mod tests {
         let source = Rc::new(AtomSequence::new(base.clone()));
         assert!(current.proves_prefix(&base));
         assert!(current.proves_prefix(&AtomTable::shared(source.clone(), 1)));
-        current.append(JsString::from_str("current"));
-        source.append(JsString::from_str("foreign"));
+        current.append(JsString::from_text("current"));
+        source.append(JsString::from_text("foreign"));
         assert!(current.proves_prefix(&AtomTable::shared(current.clone(), 3)));
         assert!(current.proves_prefix(&AtomTable::shared(source.clone(), 2)));
         assert!(!current.proves_prefix(&AtomTable::shared(source, 3)));
@@ -293,11 +301,11 @@ mod tests {
     #[test]
     fn shared_prefixes_keep_names_across_appends() {
         let sequence = Rc::new(AtomSequence::new(AtomTable::from_rcs(&[Rc::from("base")])));
-        sequence.append(JsString::from_str("first"));
+        sequence.append(JsString::from_text("first"));
         let prefix = AtomTable::shared(sequence.clone(), 2);
         let first = &prefix[1];
         for index in 0..64 {
-            sequence.append(JsString::from_str(&format!("later{index}")));
+            sequence.append(JsString::from_text(&format!("later{index}")));
         }
         assert_eq!(first, "first");
         assert_eq!(prefix.iter().collect::<Vec<_>>(), ["base", "first"]);

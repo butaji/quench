@@ -12,6 +12,7 @@ use crate::ext_traits::*;
 use quench_bjit::call_record::CallRecord;
 use quench_runtime::bytecode::{ResidualProgram, WideInstruction};
 use quench_runtime::code_dependencies::Invalidation;
+use quench_runtime::vm::pinned::Pinned;
 
 /// The callees the call sites of a region's function recorded, and the realm they were found in:
 /// what the region's build stitches in. The default has no call site: every call stays a call.
@@ -77,7 +78,11 @@ impl CallCode {
     /// The calls of a region of a function with `caller_registers` registers: `inlined` as their
     /// callees' rows, `direct` by their entries (`records`: those its rows read).
     pub(crate) fn of(
-        (inlined, direct, records): (Vec<InlinedCall>, Box<[DirectCallee]>, Vec<Box<CallRecord>>),
+        (inlined, direct, records): (
+            Vec<InlinedCall>,
+            Box<[DirectCallee]>,
+            Vec<Pinned<CallRecord>>,
+        ),
         caller_registers: u16,
         invalidation: Invalidation,
     ) -> Self {

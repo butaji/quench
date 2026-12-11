@@ -4,10 +4,10 @@
 //! A run-time string's `length` and `charCodeAt` read its bytes where it is ASCII, else its row past ASCII
 //! (`string_slice_edges`); `charAt` of a unit past ASCII restarts the run as the engine's (`fallback`).
 use super::emit::{Emitter, Held};
-use super::kinds::{self, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
+use super::kinds::{self, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL, Val};
 use super::lower::Edge;
 use quench_layers::engine::closed;
-use quench_layers::engine::closed_code::{self as code, ir, STRING_LENGTH_BYTES};
+use quench_layers::engine::closed_code::{self as code, STRING_LENGTH_BYTES, ir};
 use quench_runtime::bytecode::RegisterWindow;
 use quench_runtime::staged::code_units::WIDE_UNIT_BYTES;
 
@@ -226,5 +226,7 @@ impl Emitter<'_, '_> {
 /// Whether `kind` is an int32 whose range proves it an ASCII unit, a fact `String.fromCharCode` needs no check of.
 pub(super) fn ascii_unit_kind(kind: &Val) -> bool {
     kind.rank() == Some(super::kinds::RANK_INT32)
-        && kind.range().is_some_and(|range| range.min >= 0 && range.max <= i64::from(ASCII_MAX))
+        && kind
+            .range()
+            .is_some_and(|range| range.min >= 0 && range.max <= i64::from(ASCII_MAX))
 }

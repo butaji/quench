@@ -75,53 +75,57 @@ pub(crate) fn decode_units_limited(
     encoding: &str,
     maximum: usize,
 ) -> Option<Vec<u16>> {
-    let direct_length = match encoding {
+    if direct_unit_count(bytes, encoding)?.is_some_and(|length| length > maximum) {
+        return None;
+    }
+    match encoding {
+        "latin1" => Some(bytes.iter().map(|byte| u16::from(*byte)).collect()),
+        "ascii" => Some(bytes.iter().map(|byte| u16::from(byte & 0x7f)).collect()),
+        "utf16le" => Some(
+            bytes
+                .as_chunks::<{ std::mem::size_of::<u16>() }>()
+                .0
+                .iter()
+                .map(|pair| u16::from_le_bytes(*pair))
+                .collect(),
+        ),
+        "hex" => Some(hex::encode(bytes).encode_utf16().collect()),
+        "base64" => Some(base64_encode(bytes, true, false).encode_utf16().collect()),
+        "base64url" => Some(base64_encode(bytes, false, true).encode_utf16().collect()),
+        _ => utf8_units_limited(bytes, maximum),
+    }
+}
+
+/// The UTF-16 length an encoding produces, when it is known without encoding.
+/// `None` means the length overflows; `Some(None)` means the encoding has no direct length.
+fn direct_unit_count(bytes: &[u8], encoding: &str) -> Option<Option<usize>> {
+    Some(match encoding {
         "latin1" | "ascii" => Some(bytes.len()),
         "hex" => Some(bytes.len().checked_mul(HEX_CHARACTERS_PER_BYTE)?),
         "utf16le" => Some(bytes.len() / std::mem::size_of::<u16>()),
-        "base64" | "base64url" => {
-            // Each complete three-byte quantum becomes four characters.
-            const INPUT_QUANTUM: usize = 3;
-            const OUTPUT_QUANTUM: usize = 4;
-            let complete = (bytes.len() / INPUT_QUANTUM).checked_mul(OUTPUT_QUANTUM)?;
-            let remainder = bytes.len() % INPUT_QUANTUM;
-            Some(complete.checked_add(if remainder == 0 {
-                0
-            } else if encoding == "base64" {
-                OUTPUT_QUANTUM
-            } else {
-                remainder + 1
-            })?)
-        }
+        "base64" | "base64url" => Some(base64_unit_count(bytes.len(), encoding)?),
         _ => None,
+    })
+}
+
+fn base64_unit_count(length: usize, encoding: &str) -> Option<usize> {
+    // Each complete three-byte quantum becomes four characters.
+    const INPUT_QUANTUM: usize = 3;
+    const OUTPUT_QUANTUM: usize = 4;
+    let complete = (length / INPUT_QUANTUM).checked_mul(OUTPUT_QUANTUM)?;
+    let tail = match (length % INPUT_QUANTUM, encoding) {
+        (0, _) => 0,
+        (_, "base64") => OUTPUT_QUANTUM,
+        (remainder, _) => remainder + 1,
     };
-    if direct_length.is_some_and(|length| length > maximum) {
+    complete.checked_add(tail)
+}
+
+fn utf8_units_limited(bytes: &[u8], maximum: usize) -> Option<Vec<u16>> {
+    let text = String::from_utf8_lossy(bytes);
+    if bytes.len() > maximum && text.encode_utf16().count() > maximum {
         return None;
     }
-    let text = match encoding {
-        "hex" => hex::encode(bytes),
-        "latin1" => return Some(bytes.iter().map(|byte| u16::from(*byte)).collect()),
-        "ascii" => return Some(bytes.iter().map(|byte| u16::from(byte & 0x7f)).collect()),
-        "base64" => base64_encode(bytes, true, false),
-        "base64url" => base64_encode(bytes, false, true),
-        "utf16le" => {
-            return Some(
-                bytes
-                    .as_chunks::<{ std::mem::size_of::<u16>() }>()
-                    .0
-                    .iter()
-                    .map(|pair| u16::from_le_bytes(*pair))
-                    .collect(),
-            );
-        }
-        _ => {
-            let text = String::from_utf8_lossy(bytes);
-            if bytes.len() > maximum && text.encode_utf16().count() > maximum {
-                return None;
-            }
-            return Some(text.encode_utf16().collect());
-        }
-    };
     Some(text.encode_utf16().collect())
 }
 

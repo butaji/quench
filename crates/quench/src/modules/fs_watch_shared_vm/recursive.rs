@@ -3,6 +3,11 @@
 use crate::modules::js::{define, get, is_nullish, node_state};
 use quench_runtime::{BuiltinData, NativeContext, RootId, RootedError};
 pub(crate) mod iterator;
+mod notify;
+mod tree;
+
+pub(crate) use notify::notify;
+use tree::{close_child, emit, relative, unwatch_tree, watch_file, watch_folder};
 
 fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(context);
@@ -116,6 +121,28 @@ pub(crate) fn initialize(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let options = args.first().copied().unwrap_or_else(|| context.undefined());
+    let saved = saved_options(context, options)?;
+    let ignore = get(context, saved, "ignore")?;
+    let matcher = super::ignore_matcher(context, ignore)?;
+    let data = context.object_rooted()?;
+    define(context, data, "options", saved)?;
+    define(context, data, "matcher", matcher)?;
+    let api = api(context)?;
+    let constructor = get(context, api, "MapConstructor")?;
+    let map = context.construct_rooted(constructor, constructor, &[])?;
+    define(context, data, "files", map)?;
+    let no = context.boolean(false);
+    define(context, data, "closed", no)?;
+    define(context, data, "watchingFile", no)?;
+    let undefined = context.undefined();
+    let root = operation(context, "resolve", undefined, &[])?;
+    define(context, data, "rootPath", root)?;
+    Ok(data)
+}
+
+/// A copy of the watch options with `throwIfNoEntry` defaulted, validated as the recursive
+/// watcher's constructor does.
+fn saved_options(context: &mut NativeContext<'_>, options: RootId) -> Result<RootId, RootedError> {
     let saved = context.object_rooted()?;
     for name in [
         "persistent",
@@ -140,6 +167,14 @@ pub(crate) fn initialize(
         let yes = context.boolean(true);
         define(context, saved, "throwIfNoEntry", yes)?;
     }
+    validate_encoding_option(context, saved)?;
+    Ok(saved)
+}
+
+fn validate_encoding_option(
+    context: &mut NativeContext<'_>,
+    saved: RootId,
+) -> Result<(), RootedError> {
     let encoding = get(context, saved, "encoding")?;
     if !is_nullish(context, encoding) && context.string_text(encoding)?.is_none() {
         let inspect = crate::modules::util_shared_vm::internal_inspect(context)?;
@@ -156,23 +191,9 @@ pub(crate) fn initialize(
         )?;
         return Err(context.throw(error));
     }
-    let ignore = get(context, saved, "ignore")?;
-    let matcher = super::ignore_matcher(context, ignore)?;
-    let data = context.object_rooted()?;
-    define(context, data, "options", saved)?;
-    define(context, data, "matcher", matcher)?;
-    let api = api(context)?;
-    let constructor = get(context, api, "MapConstructor")?;
-    let map = context.construct_rooted(constructor, constructor, &[])?;
-    define(context, data, "files", map)?;
-    let no = context.boolean(false);
-    define(context, data, "closed", no)?;
-    define(context, data, "watchingFile", no)?;
-    let undefined = context.undefined();
-    let root = operation(context, "resolve", undefined, &[])?;
-    define(context, data, "rootPath", root)?;
-    Ok(data)
+    Ok(())
 }
+
 pub(super) fn watch(
     context: &mut NativeContext<'_>,
     filename: RootId,
@@ -208,6 +229,23 @@ pub(crate) fn promise_watch(
     {
         options = context.object_rooted()?;
     }
+    check_options_object(context, options)?;
+    let recursive = get(context, options, "recursive")?;
+    if !is_nullish(context, recursive) {
+        let recursive = get(context, options, "recursive")?;
+        boolean_option(context, recursive, "options.recursive")?;
+        let recursive = get(context, options, "recursive")?;
+        if context.truthy_rooted(recursive)? {
+            return recursive_async_iterator(context, filename, options);
+        }
+    }
+    super::promise::create(context, filename, options)
+}
+
+fn check_options_object(
+    context: &mut NativeContext<'_>,
+    options: RootId,
+) -> Result<(), RootedError> {
     if !context.is_object_rooted(options)?
         || context.is_callable_rooted(options)?
         || context.is_array_rooted(options)?
@@ -221,27 +259,28 @@ pub(crate) fn promise_watch(
             crate::modules::codes::INVALID_ARG_TYPE,
         )?);
     }
-    let recursive = get(context, options, "recursive")?;
-    if !is_nullish(context, recursive) {
-        let recursive = get(context, options, "recursive")?;
-        boolean_option(context, recursive, "options.recursive")?;
-        let recursive = get(context, options, "recursive")?;
-        if context.truthy_rooted(recursive)? {
-            let api = api(context)?;
-            let constructor = get(context, api, "FSWatcher")?;
-            let watcher = context.construct_rooted(constructor, constructor, &[options])?;
-            let symbol = get(context, api, "startSymbol")?;
-            let start = context.get_property_rooted(watcher, symbol)?;
-            context.call_rooted(start, watcher, &[filename])?;
-            let global = context.global_root()?;
-            let symbol = get(context, global, "Symbol")?;
-            let symbol = get(context, symbol, "asyncIterator")?;
-            let iterate = context.get_property_rooted(watcher, symbol)?;
-            return context.call_rooted(iterate, watcher, &[]);
-        }
-    }
-    super::promise::create(context, filename, options)
+    Ok(())
 }
+
+/// A recursive promise watch: a recursive FSWatcher, started, iterated as an async iterable.
+fn recursive_async_iterator(
+    context: &mut NativeContext<'_>,
+    filename: RootId,
+    options: RootId,
+) -> Result<RootId, RootedError> {
+    let api = api(context)?;
+    let constructor = get(context, api, "FSWatcher")?;
+    let watcher = context.construct_rooted(constructor, constructor, &[options])?;
+    let symbol = get(context, api, "startSymbol")?;
+    let start = context.get_property_rooted(watcher, symbol)?;
+    context.call_rooted(start, watcher, &[filename])?;
+    let global = context.global_root()?;
+    let symbol = get(context, global, "Symbol")?;
+    let symbol = get(context, symbol, "asyncIterator")?;
+    let iterate = context.get_property_rooted(watcher, symbol)?;
+    context.call_rooted(iterate, watcher, &[])
+}
+
 pub(crate) fn start(
     context: &mut NativeContext<'_>,
     _: RootId,
@@ -253,21 +292,7 @@ pub(crate) fn start(
     let (_, filename) = super::path(context, filename)?;
     let undefined = context.undefined();
     let filename = operation(context, "resolve", undefined, &[filename])?;
-    let result = (|| {
-        let stat = fs_call(context, "statSync", &[filename])?;
-        define(context, data, "rootPath", filename)?;
-        let no = context.boolean(false);
-        define(context, data, "closed", no)?;
-        let file = method(context, stat, "isFile")?;
-        define(context, data, "watchingFile", file)?;
-        watch_file(context, watcher, data, filename, false)?;
-        let directory = method(context, stat, "isDirectory")?;
-        if context.truthy_rooted(directory)? {
-            watch_folder(context, watcher, data, filename, true)?;
-        }
-        Ok(context.undefined())
-    })();
-    match result {
+    match scan_root(context, watcher, data, filename) {
         Ok(value) => Ok(value),
         Err(error) => {
             let options = get(context, data, "options")?;
@@ -285,268 +310,28 @@ pub(crate) fn start(
         }
     }
 }
-fn watch_file(
+
+/// Stats the root, records what it is, and arms its file or directory watchers.
+fn scan_root(
     context: &mut NativeContext<'_>,
     watcher: RootId,
     data: RootId,
-    file: RootId,
-    symbolic: bool,
-) -> Result<(), RootedError> {
-    if closed(context, data)? {
-        return Ok(());
-    }
-    let existing = map_get(context, data, file)?;
-    if !is_nullish(context, existing) {
-        return Ok(());
-    }
-    let stat = fs_call(context, "statSync", &[file])?;
-    let record = context.object_rooted()?;
-    define(context, record, "stats", stat)?;
-    let symbolic = context.boolean(symbolic);
-    define(context, record, "symbolic", symbolic)?;
-    map_set(context, data, file, record)?;
-    // Linux directory watches report events for their entries. Keep regular
-    // files in the same tree, but only arm directories, links and a file root.
-    let directory = method(context, stat, "isDirectory")?;
-    let root = get(context, data, "rootPath")?;
-    if !context.truthy_rooted(directory)?
-        && !context.truthy_rooted(symbolic)?
-        && !context.strict_equal_rooted(file, root)?
-    {
-        return Ok(());
-    }
-    let undefined = context.undefined();
-    let callback = operation(
-        context,
-        "makeCallback",
-        undefined,
-        &[watcher, data, file, record],
-    )?;
-    let options = get(context, data, "options")?;
-    let persistent = get(context, options, "persistent")?;
-    let child_options = context.object_rooted()?;
-    define(context, child_options, "persistent", persistent)?;
-    let child = fs_call(context, "watch", &[file, child_options, callback])?;
-    define(context, record, "watcher", child)?;
-    Ok(())
-}
-fn relative(
-    context: &mut NativeContext<'_>,
-    data: RootId,
-    file: RootId,
-) -> Result<RootId, RootedError> {
-    let root = get(context, data, "rootPath")?;
-    let undefined = context.undefined();
-    operation(context, "relative", undefined, &[root, file])
-}
-fn emit(
-    context: &mut NativeContext<'_>,
-    watcher: RootId,
-    kind: &str,
     filename: RootId,
-) -> Result<(), RootedError> {
-    let emit = get(context, watcher, "emit")?;
-    let change = context.string_rooted("change");
-    let kind = context.string_rooted(kind);
-    context.call_rooted(emit, watcher, &[change, kind, filename])?;
-    Ok(())
-}
-fn watch_folder(
-    context: &mut NativeContext<'_>,
-    watcher: RootId,
-    data: RootId,
-    folder: RootId,
-    initial: bool,
-) -> Result<(), RootedError> {
-    let result = (|| {
-        let options = context.object_rooted()?;
-        let yes = context.boolean(true);
-        define(context, options, "withFileTypes", yes)?;
-        let entries = fs_call(context, "readdirSync", &[folder, options])?;
-        let iterator = context.iterator_rooted(entries)?;
-        while let Some(entry) = context.iterator_step_rooted(&iterator)? {
-            if closed(context, data)? {
-                context.iterator_close_rooted(&iterator)?;
-                break;
-            }
-            let name = get(context, entry, "name")?;
-            let undefined = context.undefined();
-            let file = operation(context, "join", undefined, &[folder, name])?;
-            let relative = relative(context, data, file)?;
-            let matcher = get(context, data, "matcher")?;
-            if !is_nullish(context, matcher) {
-                let ignored = context.call_rooted(matcher, undefined, &[relative])?;
-                if context.truthy_rooted(ignored)? {
-                    continue;
-                }
-            }
-            let existing = map_get(context, data, file)?;
-            if !is_nullish(context, existing) {
-                continue;
-            }
-            if !initial {
-                emit(context, watcher, "rename", relative)?;
-            }
-            let symbolic = method(context, entry, "isSymbolicLink")?;
-            let symbolic = context.truthy_rooted(symbolic)?;
-            let result = (|| {
-                watch_file(context, watcher, data, file, symbolic)?;
-                let directory = method(context, entry, "isDirectory")?;
-                if context.truthy_rooted(directory)? {
-                    let symbolic = method(context, entry, "isSymbolicLink")?;
-                    if !context.truthy_rooted(symbolic)? {
-                        watch_folder(context, watcher, data, file, initial)?;
-                    }
-                }
-                Ok(())
-            })();
-            if let Err(error) = result {
-                if !is_enoent(context, &error)? {
-                    return Err(error);
-                }
-            }
-        }
-        Ok(())
-    })();
-    if let Err(error) = result {
-        if !is_enoent(context, &error)? {
-            let emit = get(context, watcher, "emit")?;
-            let event = context.string_rooted("error");
-            let exception = error
-                .exception
-                .ok_or_else(|| RootedError::host("recursive watch error lost exception"))?;
-            context.call_rooted(emit, watcher, &[event, exception])?;
-        }
-    }
-    Ok(())
-}
-fn close_child(context: &mut NativeContext<'_>, record: RootId) -> Result<(), RootedError> {
-    let child = get(context, record, "watcher")?;
-    if !is_nullish(context, child) {
-        method(context, child, "close")?;
-    }
-    Ok(())
-}
-fn unwatch_tree(
-    context: &mut NativeContext<'_>,
-    data: RootId,
-    file: RootId,
-) -> Result<(), RootedError> {
-    let path = context.to_string(file)?;
-    let prefix = format!("{path}{}", std::path::MAIN_SEPARATOR);
-    for (key, record) in files(context, data)? {
-        let name = context.to_string(key)?;
-        if name == path || name.starts_with(&prefix) {
-            map_delete(context, data, key)?;
-            close_child(context, record)?;
-        }
-    }
-    Ok(())
-}
-pub(crate) fn notify(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let watcher = args.first().copied().unwrap_or_else(|| context.undefined());
-    let data = args.get(1).copied().unwrap_or_else(|| context.undefined());
-    let mut file = args.get(2).copied().unwrap_or_else(|| context.undefined());
-    let mut captured = args.get(3).copied().unwrap_or_else(|| context.undefined());
-    if closed(context, data)? {
-        return Ok(context.undefined());
-    }
-    let stats = get(context, captured, "stats")?;
-    let directory = method(context, stats, "isDirectory")?;
-    let symbolic = get(context, captured, "symbolic")?;
-    let filename = args.get(5).copied().unwrap_or_else(|| context.undefined());
-    if context.truthy_rooted(directory)?
-        && !context.truthy_rooted(symbolic)?
-        && !is_nullish(context, filename)
-    {
-        let undefined = context.undefined();
-        let child = operation(context, "join", undefined, &[file, filename])?;
-        let record = map_get(context, data, child)?;
-        if is_nullish(context, record) {
-            // Rescanning registers newly discovered paths and their descendants
-            // through the same entry policy used during initial discovery.
-            let options = context.object_rooted()?;
-            let no = context.boolean(false);
-            define(context, options, "throwIfNoEntry", no)?;
-            let current = fs_call(context, "statSync", &[file, options])?;
-            if is_nullish(context, current) {
-                let name = relative(context, data, file)?;
-                emit(context, watcher, "rename", name)?;
-                unwatch_tree(context, data, file)?;
-            } else {
-                watch_folder(context, watcher, data, file, false)?;
-            }
-            return Ok(context.undefined());
-        }
-        file = child;
-        captured = record;
-    }
-    let existing = map_get(context, data, file)?;
-    let previous = if is_nullish(context, existing) {
-        context.undefined()
-    } else {
-        get(context, existing, "stats")?
-    };
-    let current = fs_call(context, "statSync", &[file]).ok();
-    if let Some(current) = current {
-        let record = if is_nullish(context, existing) {
-            context.object_rooted()?
-        } else {
-            existing
-        };
-        define(context, record, "stats", current)?;
-        map_set(context, data, file, record)?;
-    }
-    let deleted = if let Some(current) = current {
-        let zero = context.number(0.0);
-        let birth = get(context, current, "birthtimeMs")?;
-        if context.strict_equal_rooted(birth, zero)? {
-            let previous = get(context, previous, "birthtimeMs")?;
-            !context.strict_equal_rooted(previous, zero)?
-        } else {
-            false
-        }
-    } else {
-        true
-    };
-    let name = relative(context, data, file)?;
-    if deleted {
-        map_delete(context, data, file)?;
-        close_child(context, captured)?;
-        emit(context, watcher, "rename", name)?;
-        unwatch_tree(context, data, file)?;
-    } else {
-        let current = current.expect("successful current stat");
-        let root = get(context, data, "rootPath")?;
-        let watching_file = get(context, data, "watchingFile")?;
-        if context.strict_equal_rooted(file, root)? && context.truthy_rooted(watching_file)? {
-            let undefined = context.undefined();
-            let name = operation(context, "basename", undefined, &[file])?;
-            emit(context, watcher, "change", name)?;
-        } else {
-            let symbolic = if is_nullish(context, existing) {
-                context.boolean(false)
-            } else {
-                get(context, existing, "symbolic")?
-            };
-            if context.truthy_rooted(symbolic)? {
-                emit(context, watcher, "rename", name)?;
-            } else {
-                let directory = method(context, current, "isDirectory")?;
-                if context.truthy_rooted(directory)? {
-                    watch_folder(context, watcher, data, file, false)?;
-                } else {
-                    emit(context, watcher, "change", name)?;
-                }
-            }
-        }
+    let stat = fs_call(context, "statSync", &[filename])?;
+    define(context, data, "rootPath", filename)?;
+    let no = context.boolean(false);
+    define(context, data, "closed", no)?;
+    let file = method(context, stat, "isFile")?;
+    define(context, data, "watchingFile", file)?;
+    watch_file(context, watcher, data, filename, false)?;
+    let directory = method(context, stat, "isDirectory")?;
+    if context.truthy_rooted(directory)? {
+        watch_folder(context, watcher, data, filename, true)?;
     }
     Ok(context.undefined())
 }
+
 pub(crate) fn close(
     context: &mut NativeContext<'_>,
     _: RootId,

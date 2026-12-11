@@ -109,13 +109,9 @@ pub(crate) fn test_row(
     instruction: WideInstruction,
 ) -> Option<Decoded> {
     use quench_runtime::{staged::compare::Comparison, vm::operations::NumberBitwise};
-    let Some((comparison, left, right)) =
-        quench_runtime::staged::meaning_facts::negated_comparison_jump(
-            crate::compiled::decoded(instruction).as_ref(),
-        )
-    else {
-        return None;
-    };
+    let (comparison, left, right) = quench_runtime::staged::meaning_facts::negated_comparison_jump(
+        crate::compiled::decoded(instruction).as_ref(),
+    )?;
     match comparison {
         Comparison::Bitwise(NumberBitwise::And) => Some(Decoded::number(
             Kind::BitTest,
@@ -343,11 +339,9 @@ fn value_row(known: Known, instruction: WideInstruction) -> Option<Decoded> {
         constant_at: Some(&table),
         ..DecodeContext::EMPTY
     };
-    let Some((destination, constant)) = quench_runtime::staged::meaning_facts::load_const_parts(
+    let (destination, constant) = quench_runtime::staged::meaning_facts::load_const_parts(
         Operation::<(), ()>::decode(instruction, context).as_ref(),
-    ) else {
-        return None;
-    };
+    )?;
     (instruction.result_flags() == 0).then(|| {
         Decoded::number(
             Kind::Move,

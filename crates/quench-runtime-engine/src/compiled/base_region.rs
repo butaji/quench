@@ -240,7 +240,7 @@ thread_local! {
     /// they stand for, counted whether or not the trace channel is on: a test asks that an operation's
     /// fast row exists in the bodies it compiled. Per thread, as bodies compile on the thread that runs
     /// them, so a test counts its own rows and no test running beside it answers for it.
-    static FAST_ROWS: [std::cell::Cell<u64>; quench_runtime::bytecode::Op::COUNT] = [const { std::cell::Cell::new(0) }; quench_runtime::bytecode::Op::COUNT];
+    static FAST_ROWS: [std::cell::Cell<u64>; quench_runtime::bytecode::Op::COUNT] = const { [const { std::cell::Cell::new(0) }; quench_runtime::bytecode::Op::COUNT] };
 }
 
 /// The fast rows planned for `op` on this thread.

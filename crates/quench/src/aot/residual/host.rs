@@ -5,9 +5,6 @@
 mod arena;
 #[path = "../replay_support/collector.rs"]
 mod collector;
-#[cfg(target_arch = "x86_64")]
-#[path = "../replay_support/preserving.rs"]
-mod preserving;
 #[path = "../replay_support/edges.rs"]
 mod edges;
 #[path = "../../../../quench-runtime/src/staged/fdlibm_exponential.rs"]
@@ -20,6 +17,9 @@ mod frames;
 mod input;
 #[path = "../../../../quench-runtime/src/line_terminators.rs"]
 mod line_terminators;
+#[cfg(target_arch = "x86_64")]
+#[path = "../replay_support/preserving.rs"]
+mod preserving;
 /// Standard input's descriptor, which the support's input reads.
 use libc::STDIN_FILENO as STANDARD_INPUT;
 #[path = "../../../../quench-runtime/src/number_format.rs"]
@@ -32,6 +32,9 @@ mod number_radix;
 mod number_shortest;
 #[path = "../replay_support/number_text.rs"]
 mod number_text;
+/// The engine's `toFixed` and `toPrecision` texts, which the edge rows write as they are.
+#[path = "../../modules/readline_rules.rs"]
+mod readline_rules;
 /// The matcher edge rows (`regexp`), which only this process links.
 #[path = "regexp_edges.rs"]
 mod regexp_edges;
@@ -39,9 +42,6 @@ mod regexp_edges;
 mod string_slice_edges;
 #[path = "wide_text.rs"]
 mod wide_text;
-/// The engine's `toFixed` and `toPrecision` texts, which the edge rows write as they are.
-#[path = "../../modules/readline_rules.rs"]
-mod readline_rules;
 use quench_runtime::vm::jit_backend::site_layout;
 /// Where a throw resumes, as the support object resumes it.
 #[path = "unwind.rs"]
@@ -112,14 +112,38 @@ fn process_edges(name: &str) -> Option<usize> {
     find_row(
         name,
         &[
-            ("quench_ignore_sigpipe", quench_ignore_sigpipe as *const () as usize),
-            ("quench_argument_count", edges::quench_argument_count as *const () as usize),
-            ("quench_argument", edges::quench_argument as *const () as usize),
-            ("quench_string_number", edges::quench_string_number as *const () as usize),
-            ("quench_line_text", edges::quench_line_text as *const () as usize),
-            ("quench_line_integer", edges::quench_line_integer as *const () as usize),
-            ("quench_line_space", edges::quench_line_space as *const () as usize),
-            ("quench_line_end", edges::quench_line_end as *const () as usize),
+            (
+                "quench_ignore_sigpipe",
+                quench_ignore_sigpipe as *const () as usize,
+            ),
+            (
+                "quench_argument_count",
+                edges::quench_argument_count as *const () as usize,
+            ),
+            (
+                "quench_argument",
+                edges::quench_argument as *const () as usize,
+            ),
+            (
+                "quench_string_number",
+                edges::quench_string_number as *const () as usize,
+            ),
+            (
+                "quench_line_text",
+                edges::quench_line_text as *const () as usize,
+            ),
+            (
+                "quench_line_integer",
+                edges::quench_line_integer as *const () as usize,
+            ),
+            (
+                "quench_line_space",
+                edges::quench_line_space as *const () as usize,
+            ),
+            (
+                "quench_line_end",
+                edges::quench_line_end as *const () as usize,
+            ),
         ],
     )
 }
@@ -129,14 +153,38 @@ fn arena_edges(name: &str) -> Option<usize> {
     find_row(
         name,
         &[
-            ("quench_arena_allocate", frames::quench_arena_allocate as *const () as usize),
-            ("quench_arena_allocate_preserving", frames::quench_arena_allocate_preserving as *const () as usize),
-            ("quench_region_allocate", arena::quench_region_allocate as *const () as usize),
-            ("quench_arena_mark", arena::quench_arena_mark as *const () as usize),
-            ("quench_arena_release", arena::quench_arena_release as *const () as usize),
-            ("quench_array_push", arena::quench_array_push as *const () as usize),
-            ("quench_array_push_number", arena::quench_array_push_number as *const () as usize),
-            ("quench_time_value", edges::quench_time_value as *const () as usize),
+            (
+                "quench_arena_allocate",
+                frames::quench_arena_allocate as *const () as usize,
+            ),
+            (
+                "quench_arena_allocate_preserving",
+                frames::quench_arena_allocate_preserving as *const () as usize,
+            ),
+            (
+                "quench_region_allocate",
+                arena::quench_region_allocate as *const () as usize,
+            ),
+            (
+                "quench_arena_mark",
+                arena::quench_arena_mark as *const () as usize,
+            ),
+            (
+                "quench_arena_release",
+                arena::quench_arena_release as *const () as usize,
+            ),
+            (
+                "quench_array_push",
+                arena::quench_array_push as *const () as usize,
+            ),
+            (
+                "quench_array_push_number",
+                arena::quench_array_push_number as *const () as usize,
+            ),
+            (
+                "quench_time_value",
+                edges::quench_time_value as *const () as usize,
+            ),
         ],
     )
 }
@@ -146,12 +194,30 @@ fn number_edges(name: &str) -> Option<usize> {
     find_row(
         name,
         &[
-            ("quench_math_log", edges::quench_math_log as *const () as usize),
-            ("quench_math_pow", edges::quench_math_pow as *const () as usize),
-            ("quench_number_remainder", edges::quench_number_remainder as *const () as usize),
-            ("quench_number_fixed", frames::quench_number_fixed as *const () as usize),
-            ("quench_number_precision", frames::quench_number_precision as *const () as usize),
-            ("quench_number_radix", frames::quench_number_radix as *const () as usize),
+            (
+                "quench_math_log",
+                edges::quench_math_log as *const () as usize,
+            ),
+            (
+                "quench_math_pow",
+                edges::quench_math_pow as *const () as usize,
+            ),
+            (
+                "quench_number_remainder",
+                edges::quench_number_remainder as *const () as usize,
+            ),
+            (
+                "quench_number_fixed",
+                frames::quench_number_fixed as *const () as usize,
+            ),
+            (
+                "quench_number_precision",
+                frames::quench_number_precision as *const () as usize,
+            ),
+            (
+                "quench_number_radix",
+                frames::quench_number_radix as *const () as usize,
+            ),
             ("quench_sites", frames::quench_sites as *const () as usize),
         ],
     )
@@ -163,13 +229,34 @@ fn text_edges(name: &str) -> Option<usize> {
         name,
         &[
             ("quench_throw", unwind::quench_throw as *const () as usize),
-            ("quench_text_begin", edges::quench_text_begin as *const () as usize),
-            ("quench_text_bytes", edges::quench_text_bytes as *const () as usize),
-            ("quench_text_integer", edges::quench_text_integer as *const () as usize),
-            ("quench_text_end", edges::quench_text_end as *const () as usize),
-            ("quench_line_number", edges::quench_line_number as *const () as usize),
-            ("quench_text_number", edges::quench_text_number as *const () as usize),
-            ("quench_text_string", frames::quench_text_string as *const () as usize),
+            (
+                "quench_text_begin",
+                edges::quench_text_begin as *const () as usize,
+            ),
+            (
+                "quench_text_bytes",
+                edges::quench_text_bytes as *const () as usize,
+            ),
+            (
+                "quench_text_integer",
+                edges::quench_text_integer as *const () as usize,
+            ),
+            (
+                "quench_text_end",
+                edges::quench_text_end as *const () as usize,
+            ),
+            (
+                "quench_line_number",
+                edges::quench_line_number as *const () as usize,
+            ),
+            (
+                "quench_text_number",
+                edges::quench_text_number as *const () as usize,
+            ),
+            (
+                "quench_text_string",
+                frames::quench_text_string as *const () as usize,
+            ),
         ],
     )
 }
@@ -179,14 +266,38 @@ fn input_edges(name: &str) -> Option<usize> {
     find_row(
         name,
         &[
-            ("quench_array_reserve", arena::quench_array_reserve as *const () as usize),
-            ("quench_input_read", edges::quench_input_read as *const () as usize),
-            ("quench_input_line", input::quench_input_line as *const () as usize),
-            ("quench_input_line_end", edges::quench_input_line_end as *const () as usize),
-            ("quench_withhold", super::fallback::quench_withhold as *const () as usize),
-            ("quench_restart", super::fallback::quench_restart as *const () as usize),
-            ("quench_strings_equal", edges::quench_strings_equal as *const () as usize),
-            ("quench_strings_order", edges::quench_strings_order as *const () as usize),
+            (
+                "quench_array_reserve",
+                arena::quench_array_reserve as *const () as usize,
+            ),
+            (
+                "quench_input_read",
+                edges::quench_input_read as *const () as usize,
+            ),
+            (
+                "quench_input_line",
+                input::quench_input_line as *const () as usize,
+            ),
+            (
+                "quench_input_line_end",
+                edges::quench_input_line_end as *const () as usize,
+            ),
+            (
+                "quench_withhold",
+                super::fallback::quench_withhold as *const () as usize,
+            ),
+            (
+                "quench_restart",
+                super::fallback::quench_restart as *const () as usize,
+            ),
+            (
+                "quench_strings_equal",
+                edges::quench_strings_equal as *const () as usize,
+            ),
+            (
+                "quench_strings_order",
+                edges::quench_strings_order as *const () as usize,
+            ),
         ],
     )
 }
@@ -196,13 +307,34 @@ fn string_edges(name: &str) -> Option<usize> {
     find_row(
         name,
         &[
-            ("quench_regexp_find", regexp_edges::quench_regexp_find as *const () as usize),
-            ("quench_regexp_replace", regexp_edges::quench_regexp_replace as *const () as usize),
-            ("quench_regexp_reset", regexp_edges::quench_regexp_reset as *const () as usize),
-            ("quench_text_substring", string_slice_edges::quench_text_substring as *const () as usize),
-            ("quench_string_units", string_slice_edges::quench_string_units as *const () as usize),
-            ("quench_string_unit", string_slice_edges::quench_string_unit as *const () as usize),
-            (BUMP_SYMBOL, core::ptr::addr_of!(collector::quench_bump) as usize),
+            (
+                "quench_regexp_find",
+                regexp_edges::quench_regexp_find as *const () as usize,
+            ),
+            (
+                "quench_regexp_replace",
+                regexp_edges::quench_regexp_replace as *const () as usize,
+            ),
+            (
+                "quench_regexp_reset",
+                regexp_edges::quench_regexp_reset as *const () as usize,
+            ),
+            (
+                "quench_text_substring",
+                string_slice_edges::quench_text_substring as *const () as usize,
+            ),
+            (
+                "quench_string_units",
+                string_slice_edges::quench_string_units as *const () as usize,
+            ),
+            (
+                "quench_string_unit",
+                string_slice_edges::quench_string_unit as *const () as usize,
+            ),
+            (
+                BUMP_SYMBOL,
+                core::ptr::addr_of!(collector::quench_bump) as usize,
+            ),
         ],
     )
 }
@@ -323,49 +455,10 @@ pub(super) unsafe fn write_all(fd: i32, bytes: *const u8, length: usize) {
 #[path = "host/system.rs"]
 mod system;
 
-
 #[cfg(all(
     test,
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-mod tests {
-    use super::unwind::context;
-
-    #[cfg(target_arch = "x86_64")]
-    #[test]
-    fn verify_ucontext_offsets() {
-        let uc = std::mem::MaybeUninit::<libc::ucontext_t>::zeroed();
-        let base = uc.as_ptr() as usize;
-        // SAFETY: computing field offsets within a zeroed `ucontext_t` without reading values.
-        let greg = |index: libc::c_int| unsafe {
-            let gregs = &raw const (*uc.as_ptr()).uc_mcontext.gregs;
-            (gregs
-                .cast::<u8>()
-                .add((index as usize) * core::mem::size_of::<libc::greg_t>()) as usize)
-                - base
-        };
-        assert_eq!(greg(libc::REG_RBP), context::FP);
-        assert_eq!(greg(libc::REG_RSP), context::SP);
-        assert_eq!(greg(libc::REG_RIP), context::PC);
-        assert_eq!(greg(libc::REG_RAX), context::PAYLOAD);
-        assert_eq!(context::LINK, None);
-    }
-
-    #[cfg(target_arch = "aarch64")]
-    #[test]
-    fn verify_ucontext_offsets() {
-        let uc = std::mem::MaybeUninit::<libc::ucontext_t>::zeroed();
-        let base = uc.as_ptr() as usize;
-        // SAFETY: computing field offsets within a zeroed `ucontext_t` without reading values.
-        let reg = |index: usize| unsafe {
-            let regs = &raw const (*uc.as_ptr()).uc_mcontext.regs;
-            (regs.cast::<u8>().add(index * core::mem::size_of::<u64>()) as usize) - base
-        };
-        assert_eq!(reg(29), context::FP);
-        assert_eq!(reg(31), context::SP);
-        assert_eq!(reg(32), context::PC);
-        assert_eq!(reg(0), context::PAYLOAD);
-        assert_eq!(context::LINK, Some(reg(30)));
-    }
-}
+#[path = "host/tests.rs"]
+mod tests;

@@ -119,8 +119,8 @@ fn write_function_signature(out: &mut BinaryWriter, function: &Function) {
     out.u8(u8::from(function.prototype_unobservable));
     out.u8(u8::from(function.parameter_eval_arguments_error));
     out.u8(
-        u8::from(function.unaliased_arguments) * UNALIASED_ARGUMENTS_BIT
-            | u8::from(function.rest_alias) * REST_ALIAS_BIT,
+        (u8::from(function.unaliased_arguments) * UNALIASED_ARGUMENTS_BIT)
+            | (u8::from(function.rest_alias) * REST_ALIAS_BIT),
     );
     out.u8(u8::from(function.simple_parameters));
     out.u8(u8::from(function.strict));

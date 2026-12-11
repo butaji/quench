@@ -79,24 +79,8 @@ impl Kernel {
             return Ok(None);
         };
         let mut buffer = [0u8; EVENT_READ_BUFFER_BYTES];
-        let count = loop {
-            // SAFETY: buffer is writable for its full length and the descriptor is live.
-            let count = unsafe {
-                libc::read(
-                    descriptor.as_raw_fd(),
-                    buffer.as_mut_ptr().cast(),
-                    buffer.len(),
-                )
-            };
-            if count >= 0 {
-                break count as usize;
-            }
-            let error = io::Error::last_os_error();
-            match error.kind() {
-                io::ErrorKind::Interrupted => continue,
-                io::ErrorKind::WouldBlock => return Ok(None),
-                _ => return Err(error),
-            }
+        let Some(count) = read_events(descriptor, &mut buffer)? else {
+            return Ok(None);
         };
         if count == 0 {
             return Err(io::Error::new(
@@ -104,47 +88,19 @@ impl Kernel {
                 "inotify descriptor reached EOF",
             ));
         }
+        self.queue_events(&buffer, count)?;
+        Ok(self.pending.pop_front())
+    }
+
+    /// Decodes the inotify records in `buffer[..count]` onto the pending queue.
+    fn queue_events(&mut self, buffer: &[u8], count: usize) -> io::Result<()> {
         let mut offset = 0;
         while offset < count {
-            let header_end = offset
-                .checked_add(std::mem::size_of::<libc::inotify_event>())
-                .filter(|end| *end <= count)
-                .ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::InvalidData, "incomplete inotify header")
-                })?;
-            // SAFETY: header bounds were checked; the byte buffer need not be aligned.
-            let event = unsafe {
-                std::ptr::read_unaligned(buffer.as_ptr().add(offset).cast::<libc::inotify_event>())
-            };
-            let end = header_end
-                .checked_add(event.len as usize)
-                .filter(|end| *end <= count)
-                .ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::InvalidData, "incomplete inotify name")
-                })?;
-            let name = if event.len == 0 {
-                None
-            } else {
-                let name = &buffer[header_end..end];
-                let length = name
-                    .iter()
-                    .position(|byte| *byte == 0)
-                    .unwrap_or(name.len());
-                Some(name[..length].to_vec())
-            };
-            let kind = if event.mask & !CHANGE_EVENTS != 0 {
-                EventKind::Rename
-            } else {
-                EventKind::Change
-            };
-            self.pending.push_back(KernelEvent {
-                descriptor: WatchDescriptor(event.wd),
-                kind,
-                name,
-            });
+            let (event, end) = decode_event(buffer, offset, count)?;
+            self.pending.push_back(event);
             offset = end;
         }
-        Ok(self.pending.pop_front())
+        Ok(())
     }
 }
 
@@ -160,4 +116,64 @@ impl Kernel {
     pub(crate) fn snapshot_quiescent(&self) -> bool {
         self.descriptor.is_none() && self.pending.is_empty()
     }
+}
+
+/// Reads once from the inotify descriptor; `None` when no event is ready.
+fn read_events(descriptor: &OwnedFd, buffer: &mut [u8]) -> io::Result<Option<usize>> {
+    loop {
+        // SAFETY: buffer is writable for its full length and the descriptor is live.
+        let count = unsafe {
+            libc::read(
+                descriptor.as_raw_fd(),
+                buffer.as_mut_ptr().cast(),
+                buffer.len(),
+            )
+        };
+        if count >= 0 {
+            return Ok(Some(count as usize));
+        }
+        let error = io::Error::last_os_error();
+        match error.kind() {
+            io::ErrorKind::Interrupted => continue,
+            io::ErrorKind::WouldBlock => return Ok(None),
+            _ => return Err(error),
+        }
+    }
+}
+
+/// Decodes the inotify record at `offset`, returning it and the offset of the next one.
+fn decode_event(buffer: &[u8], offset: usize, count: usize) -> io::Result<(KernelEvent, usize)> {
+    let header_end = offset
+        .checked_add(std::mem::size_of::<libc::inotify_event>())
+        .filter(|end| *end <= count)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "incomplete inotify header"))?;
+    // SAFETY: header bounds were checked; the byte buffer need not be aligned.
+    let event = unsafe {
+        std::ptr::read_unaligned(buffer.as_ptr().add(offset).cast::<libc::inotify_event>())
+    };
+    let end = header_end
+        .checked_add(event.len as usize)
+        .filter(|end| *end <= count)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "incomplete inotify name"))?;
+    let name = if event.len == 0 {
+        None
+    } else {
+        let name = &buffer[header_end..end];
+        let length = name
+            .iter()
+            .position(|byte| *byte == 0)
+            .unwrap_or(name.len());
+        Some(name[..length].to_vec())
+    };
+    let kind = if event.mask & !CHANGE_EVENTS != 0 {
+        EventKind::Rename
+    } else {
+        EventKind::Change
+    };
+    let event = KernelEvent {
+        descriptor: WatchDescriptor(event.wd),
+        kind,
+        name,
+    };
+    Ok((event, end))
 }

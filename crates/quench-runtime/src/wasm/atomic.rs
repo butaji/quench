@@ -162,45 +162,15 @@ impl AtomicOperator {
         replacement: Option<WasmValue>,
     ) -> Result<Option<WasmValue>, WasmTrap> {
         let layout = self.layout();
-        match layout.kind {
-            AtomicKind::Notify => {
-                return memory
-                    .notify(address, integer_bits(value.expect("notify count")) as u32)
-                    .map(|count| Some(WasmValue::I32(count as i32)));
-            }
-            AtomicKind::Wait => {
-                let WasmValue::I64(timeout) = replacement.expect("wait timeout") else {
-                    unreachable!("validated timeout type")
-                };
-                return memory
-                    .wait(
-                        layout.load,
-                        address,
-                        value.expect("wait expected value"),
-                        timeout,
-                    )
-                    .map(|result| Some(WasmValue::I32(result as i32)));
-            }
-            _ => {}
+        if let Some(signalled) = signal(layout, memory, address, value, replacement) {
+            return signalled;
         }
         let width = layout.load.width();
         let _order = memory_order();
         let mut bytes = memory.lock();
         let loaded = layout.load.read_atomic(&bytes, address)?;
         let mask = u64::MAX >> ((std::mem::size_of::<u64>() - width) * u8::BITS as usize);
-        let updated = match layout.kind {
-            AtomicKind::Wait | AtomicKind::Notify => unreachable!("handled before byte mutation"),
-            AtomicKind::Load => None,
-            AtomicKind::Store | AtomicKind::Exchange => value,
-            AtomicKind::Modify(op) => Some(op.evaluate(
-                integer_bits(loaded) as i64,
-                integer_bits(value.expect("atomic value operand")) as i64,
-            )?),
-            AtomicKind::CompareExchange => (integer_bits(loaded)
-                == (integer_bits(value.expect("atomic expected operand")) & mask))
-                .then_some(replacement.expect("atomic replacement operand")),
-        };
-        if let Some(updated) = updated {
+        if let Some(updated) = updated_value(layout.kind, loaded, value, replacement, mask)? {
             let bits = integer_bits(updated);
             let value = match layout.store.value_type() {
                 WasmType::I32 => WasmValue::I32(bits as i32),
@@ -211,6 +181,61 @@ impl AtomicOperator {
         }
         Ok(layout.kind.returns_value().then_some(loaded))
     }
+}
+
+/// Notify and wait act on the waiter queue, not the bytes, so they answer before any byte access.
+fn signal(
+    layout: AtomicLayout,
+    memory: &MemoryStorage,
+    address: u64,
+    value: Option<WasmValue>,
+    replacement: Option<WasmValue>,
+) -> Option<Result<Option<WasmValue>, WasmTrap>> {
+    match layout.kind {
+        AtomicKind::Notify => Some(
+            memory
+                .notify(address, integer_bits(value.expect("notify count")) as u32)
+                .map(|count| Some(WasmValue::I32(count as i32))),
+        ),
+        AtomicKind::Wait => {
+            let WasmValue::I64(timeout) = replacement.expect("wait timeout") else {
+                unreachable!("validated timeout type")
+            };
+            Some(
+                memory
+                    .wait(
+                        layout.load,
+                        address,
+                        value.expect("wait expected value"),
+                        timeout,
+                    )
+                    .map(|result| Some(WasmValue::I32(result as i32))),
+            )
+        }
+        _ => None,
+    }
+}
+
+/// The value an atomic access writes back, if any.
+fn updated_value(
+    kind: AtomicKind,
+    loaded: WasmValue,
+    value: Option<WasmValue>,
+    replacement: Option<WasmValue>,
+    mask: u64,
+) -> Result<Option<WasmValue>, WasmTrap> {
+    Ok(match kind {
+        AtomicKind::Wait | AtomicKind::Notify => unreachable!("handled before byte mutation"),
+        AtomicKind::Load => None,
+        AtomicKind::Store | AtomicKind::Exchange => value,
+        AtomicKind::Modify(op) => Some(op.evaluate(
+            integer_bits(loaded) as i64,
+            integer_bits(value.expect("atomic value operand")) as i64,
+        )?),
+        AtomicKind::CompareExchange => (integer_bits(loaded)
+            == (integer_bits(value.expect("atomic expected operand")) & mask))
+            .then_some(replacement.expect("atomic replacement operand")),
+    })
 }
 
 impl super::Lowering<'_> {
@@ -233,6 +258,15 @@ impl super::Lowering<'_> {
         if self.path == super::Reachability::Dead {
             return Ok(true);
         }
+        self.emit_atomic_access(operator, arg)?;
+        Ok(true)
+    }
+
+    fn emit_atomic_access(
+        &mut self,
+        operator: AtomicOperator,
+        arg: wasmparser::MemArg,
+    ) -> Result<(), crate::Diagnostic> {
         let guest_count = operator.input_count() - 1;
         for _ in 0..guest_count {
             self.pop()?;
@@ -258,7 +292,7 @@ impl super::Lowering<'_> {
         if operator.returns_value() {
             self.push()?;
         }
-        Ok(true)
+        Ok(())
     }
 
     /// The memory binding at `window`, an atomic access's first input: a binding a register
@@ -290,9 +324,18 @@ mod tests {
 
     #[test]
     fn atomic_accesses_preserve_critical_sections_and_cross_memory_order() {
-        let shared = Arc::new(SharedMemory::new(crate::wasm::memory::LinearBytes::heap(
+        assert_serial_read_modify_writes();
+        assert_cross_memory_order();
+    }
+
+    fn i32_shared_memory() -> Arc<SharedMemory> {
+        Arc::new(SharedMemory::new(crate::wasm::memory::LinearBytes::heap(
             vec![0; std::mem::size_of::<i32>()],
-        )));
+        )))
+    }
+
+    fn assert_serial_read_modify_writes() {
+        let shared = i32_shared_memory();
         let memory = MemoryStorage::Shared(shared.clone());
         let mut observed = std::thread::scope(|scope| {
             let handles: Vec<_> = (0..4)
@@ -324,62 +367,84 @@ mod tests {
                 .unwrap(),
             Some(WasmValue::I32(400))
         );
-        let first = Arc::new(SharedMemory::new(crate::wasm::memory::LinearBytes::heap(
-            vec![0; std::mem::size_of::<i32>()],
-        )));
-        let second = Arc::new(SharedMemory::new(crate::wasm::memory::LinearBytes::heap(
-            vec![0; std::mem::size_of::<i32>()],
-        )));
-        let epoch = std::sync::Barrier::new(3);
-        let results = std::thread::scope(|scope| {
-            let handles: Vec<_> = [(&first, &second), (&second, &first)]
-                .into_iter()
-                .map(|(own, other)| {
-                    let epoch = &epoch;
-                    let own = MemoryStorage::Shared(own.clone());
-                    let other = MemoryStorage::Shared(other.clone());
-                    scope.spawn(move || {
-                        let mut reads = Vec::new();
-                        for _ in 0..100 {
-                            epoch.wait();
-                            AtomicOperator::I32AtomicStore
-                                .apply(&own, 0, Some(WasmValue::I32(1)), None)
-                                .unwrap();
-                            reads.push(
-                                AtomicOperator::I32AtomicLoad
-                                    .apply(&other, 0, None, None)
-                                    .unwrap(),
-                            );
-                            epoch.wait();
-                        }
-                        reads
-                    })
-                })
-                .collect();
-            for _ in 0..100 {
-                for memory in [&first, &second] {
-                    AtomicOperator::I32AtomicStore
-                        .apply(
-                            &MemoryStorage::Shared(memory.clone()),
-                            0,
-                            Some(WasmValue::I32(0)),
-                            None,
-                        )
-                        .unwrap();
-                }
-                epoch.wait();
-                epoch.wait();
-            }
-            handles
-                .into_iter()
-                .map(|handle| handle.join().unwrap())
-                .collect::<Vec<_>>()
-        });
+    }
+
+    fn assert_cross_memory_order() {
+        let first = i32_shared_memory();
+        let second = i32_shared_memory();
+        let results = cross_memory_reads(&first, &second);
         for (first, second) in results[0].iter().zip(&results[1]) {
             assert_ne!(
                 (first, second),
                 (&Some(WasmValue::I32(0)), &Some(WasmValue::I32(0)))
             );
+        }
+    }
+
+    /// Two threads each store then read the other memory, in lockstep epochs.
+    fn cross_memory_reads(
+        first: &Arc<SharedMemory>,
+        second: &Arc<SharedMemory>,
+    ) -> Vec<Vec<Option<WasmValue>>> {
+        let epoch = std::sync::Barrier::new(3);
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = [(first, second), (second, first)]
+                .into_iter()
+                .map(|(own, other)| {
+                    let epoch = &epoch;
+                    scope.spawn(move || store_then_read(own, other, epoch))
+                })
+                .collect();
+            reset_both_memories(first, second, &epoch);
+            handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap())
+                .collect::<Vec<_>>()
+        })
+    }
+
+    fn store_then_read(
+        own: &Arc<SharedMemory>,
+        other: &Arc<SharedMemory>,
+        epoch: &std::sync::Barrier,
+    ) -> Vec<Option<WasmValue>> {
+        let own = MemoryStorage::Shared(own.clone());
+        let other = MemoryStorage::Shared(other.clone());
+        let mut reads = Vec::new();
+        for _ in 0..100 {
+            epoch.wait();
+            AtomicOperator::I32AtomicStore
+                .apply(&own, 0, Some(WasmValue::I32(1)), None)
+                .unwrap();
+            reads.push(
+                AtomicOperator::I32AtomicLoad
+                    .apply(&other, 0, None, None)
+                    .unwrap(),
+            );
+            epoch.wait();
+        }
+        reads
+    }
+
+    /// The coordinating thread clears both memories at the start of each round.
+    fn reset_both_memories(
+        first: &Arc<SharedMemory>,
+        second: &Arc<SharedMemory>,
+        epoch: &std::sync::Barrier,
+    ) {
+        for _ in 0..100 {
+            for memory in [first, second] {
+                AtomicOperator::I32AtomicStore
+                    .apply(
+                        &MemoryStorage::Shared(memory.clone()),
+                        0,
+                        Some(WasmValue::I32(0)),
+                        None,
+                    )
+                    .unwrap();
+            }
+            epoch.wait();
+            epoch.wait();
         }
     }
 }

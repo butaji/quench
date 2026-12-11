@@ -4,7 +4,7 @@
 //! image restarts as the engine's run. A site keeps the
 //! `lastIndex` of its latest object, which each evaluation of the literal resets (`quench_regexp_reset`): a global or
 //! sticky search starts there and moves it as `RegExpBuiltinExec` does.
-use super::super::regexp::{Scan, FOUND, NOT_FOUND, UNSERVED};
+use super::super::regexp::{FOUND, NOT_FOUND, Scan, UNSERVED};
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
@@ -125,10 +125,20 @@ unsafe fn with_site<R>(
         if sites[site].is_none() {
             // SAFETY: the caller's contract.
             let (pattern, flags) = unsafe { (bytes(pattern), bytes(flags)) };
-            let (pattern, flags) = (std::str::from_utf8(pattern).ok()?, std::str::from_utf8(flags).ok()?);
-            let regex = quench_regexp::Regex::with_flags(pattern, quench_regexp::Flags::from(flags)).ok()?;
+            let (pattern, flags) = (
+                std::str::from_utf8(pattern).ok()?,
+                std::str::from_utf8(flags).ok()?,
+            );
+            let regex =
+                quench_regexp::Regex::with_flags(pattern, quench_regexp::Flags::from(flags))
+                    .ok()?;
             let (global, sticky) = (flags.contains('g'), flags.contains('y'));
-            sites[site] = Some(Site { regex, global, sticky, last_index: 0 });
+            sites[site] = Some(Site {
+                regex,
+                global,
+                sticky,
+                last_index: 0,
+            });
         }
         sites[site].as_mut().map(search)
     })
@@ -155,7 +165,11 @@ impl Site {
     fn search(&self, subject: &Text, start: usize, sticky: bool) -> Option<Option<Range<usize>>> {
         match subject {
             Text::Ascii(bytes) => self.regex.find_range_ascii(bytes, start, sticky),
-            Text::Wide(_, wide) => Some(self.regex.find_range_in_subject(&wide.subject, start, sticky)),
+            Text::Wide(_, wide) => Some(self.regex.find_range_in_subject(
+                &wide.subject,
+                start,
+                sticky,
+            )),
         }
     }
 
@@ -171,7 +185,10 @@ impl Site {
                 // Each search starts past the last match, one unit past an empty one (`AdvanceStringIndex`).
                 let mut start = 0;
                 while start <= wide.units.len() {
-                    let Some(range) = self.regex.find_range_in_subject(&wide.subject, start, false) else {
+                    let Some(range) = self
+                        .regex
+                        .find_range_in_subject(&wide.subject, start, false)
+                    else {
                         break;
                     };
                     start = range.end + usize::from(range.is_empty());
@@ -212,9 +229,14 @@ pub(super) unsafe extern "C" fn quench_regexp_find(
     let mut found = false;
     // SAFETY: the caller's contract.
     let served = unsafe {
-        with_site(site, (pattern, flags), |site| match scan == Scan::All as i32 {
-            true => site.all(&subject, |_| found = true),
-            false => site.first(&subject).map(|range| found = range.is_some()).is_some(),
+        with_site(site, (pattern, flags), |site| {
+            match scan == Scan::All as i32 {
+                true => site.all(&subject, |_| found = true),
+                false => site
+                    .first(&subject)
+                    .map(|range| found = range.is_some())
+                    .is_some(),
+            }
         })
     };
     let status = match (served, found) {
@@ -246,20 +268,27 @@ pub(super) unsafe extern "C" fn quench_regexp_replace(
     let served = unsafe {
         with_site(site, (pattern, flags), |site| match site.global {
             true => site.all(&subject, |range| ranges.push(range)),
-            false => site.first(&subject).map(|found| ranges.extend(found)).is_some(),
+            false => site
+                .first(&subject)
+                .map(|found| ranges.extend(found))
+                .is_some(),
         })
     };
-    let written = served == Some(true)
-        && match &subject {
-            Text::Ascii(bytes) => {
-                write_replaced(bytes, replacement, &ranges);
-                true
-            }
-            Text::Wide(text, _) => write_replaced_wide(text, replacement, &ranges),
-        };
+    let written = served == Some(true) && write_subject(&subject, replacement, &ranges);
     match written {
         true => NOT_FOUND as i32,
         false => UNSERVED as i32,
+    }
+}
+
+/// Writes the replacement of `ranges` into `subject`: whether it wrote it.
+fn write_subject(subject: &Text, replacement: &[u8], ranges: &[Range<usize>]) -> bool {
+    match subject {
+        Text::Ascii(bytes) => {
+            write_replaced(bytes, replacement, ranges);
+            true
+        }
+        Text::Wide(text, _) => write_replaced_wide(text, replacement, ranges),
     }
 }
 
@@ -267,7 +296,9 @@ pub(super) unsafe extern "C" fn quench_regexp_replace(
 /// which it does not where a range's end splits a surrogate pair.
 fn write_replaced_wide(text: &str, replacement: &[u8], ranges: &[Range<usize>]) -> bool {
     let mut cursor = super::wide_text::Cursor::new(text);
-    let bytes = ranges.iter().map(|range| Some(cursor.byte(range.start)?..cursor.byte(range.end)?));
+    let bytes = ranges
+        .iter()
+        .map(|range| Some(cursor.byte(range.start)?..cursor.byte(range.end)?));
     let Some(bytes) = bytes.collect::<Option<Vec<_>>>() else {
         return false;
     };

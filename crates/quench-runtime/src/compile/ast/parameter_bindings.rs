@@ -136,18 +136,23 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     /// local of that name exists (`source_binding_name` drops the suffix again).
     pub(in crate::compile) fn hidden_local(&mut self, name: &str) -> Atom {
         let base = self.owner.atom(name);
-        let mut suffix = self.hidden_local_suffixes.get(&base).copied().unwrap_or(0);
+        let mut suffix = self
+            .bookkeeping
+            .hidden_local_suffixes
+            .get(&base)
+            .copied()
+            .unwrap_or(0);
         let mut atom = base;
-        while self.local_slots.contains_key(&atom) {
+        while self.regs.local_slots.contains_key(&atom) {
             suffix += 1;
             atom = self.owner.atom(&format!(
                 "{name}{}{suffix}",
                 crate::bytecode::HIDDEN_LOCAL_SUFFIX
             ));
         }
-        self.hidden_local_suffixes.insert(base, suffix);
+        self.bookkeeping.hidden_local_suffixes.insert(base, suffix);
         let slot = self.locals.len() as u16;
-        Rc::get_mut(&mut self.local_slots)
+        Rc::get_mut(&mut self.regs.local_slots)
             .expect("function local scope is uniquely owned")
             .insert(atom, slot);
         self.locals.push(atom);
@@ -204,10 +209,10 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             Operand::register(undefined),
         );
         let skip = self.emit(Op::JumpFalse, missing, 0, 0, 0);
-        let previous = self.parameter_context;
-        self.parameter_context = true;
+        let previous = self.parameters.context;
+        self.parameters.context = true;
         let value = self.expression(initializer);
-        self.parameter_context = previous;
+        self.parameters.context = previous;
         if let BindingPattern::BindingIdentifier(identifier) = pattern
             && Self::anonymous_function_definition(initializer)
         {
@@ -230,25 +235,13 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         let parameter_names = Self::parameter_local_names(params);
         for name in Self::parameter_bound_names(params) {
             let atom = self.owner.atom(&name);
-            if let Some(slot) = self.local_slots.get(&atom).copied() {
+            if let Some(slot) = self.regs.local_slots.get(&atom).copied() {
                 self.emit(Op::InitializeTdz, 0, 0, 0, u32::from(slot));
             }
         }
         for (index, item) in params.items.iter().enumerate() {
             let atom = self.owner.atom(&parameter_names[index]);
-            let current = self.load_atom(atom);
-            if let Some(initializer) = &item.initializer {
-                self.emit_parameter_default(current, initializer, &item.pattern);
-            }
-            if matches!(&item.pattern, BindingPattern::BindingIdentifier(_)) {
-                let BindingPattern::BindingIdentifier(identifier) = &item.pattern else {
-                    unreachable!();
-                };
-                let binding = self.owner.atom(identifier.name.as_str());
-                self.initialize_atom(binding, current);
-            } else {
-                self.bind_pattern(&item.pattern, current);
-            }
+            self.emit_parameter_binding(item, atom);
         }
         if let Some(rest) = &params.rest {
             let atom = self.owner.atom(&Self::parameter_name(
@@ -258,6 +251,21 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             ));
             let current = self.load_atom(atom);
             self.bind_pattern(&rest.rest.argument, current);
+        }
+    }
+
+    /// Binds the formal parameter `item` from the local `atom` its argument arrives in, after
+    /// its default value.
+    fn emit_parameter_binding(&mut self, item: &oxc_ast::ast::FormalParameter<'_>, atom: Atom) {
+        let current = self.load_atom(atom);
+        if let Some(initializer) = &item.initializer {
+            self.emit_parameter_default(current, initializer, &item.pattern);
+        }
+        if let BindingPattern::BindingIdentifier(identifier) = &item.pattern {
+            let binding = self.owner.atom(identifier.name.as_str());
+            self.initialize_atom(binding, current);
+        } else {
+            self.bind_pattern(&item.pattern, current);
         }
     }
 }

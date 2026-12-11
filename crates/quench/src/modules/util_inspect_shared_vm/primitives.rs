@@ -118,7 +118,7 @@ fn add_numeric_separator(integer: &str) -> String {
     let start = usize::from(integer.starts_with('-'));
     let mut result = String::new();
     let mut index = integer.len();
-    while index >= start + NUMERIC_SEPARATOR_GROUP + 1 {
+    while index > start + NUMERIC_SEPARATOR_GROUP {
         result = format!(
             "_{}{result}",
             &integer[index - NUMERIC_SEPARATOR_GROUP..index]

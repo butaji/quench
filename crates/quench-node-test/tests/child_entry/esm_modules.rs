@@ -80,25 +80,33 @@ fn builtin_esm_cases() -> [(&'static str, &'static str, &'static str); 4] {
     ]
 }
 
-#[test]
-fn imported_strict_terminal_calls_preserve_local_exception_handlers() {
-    let directory = tempfile::tempdir().unwrap();
-    std::fs::write(directory.path().join("library.mjs"), r#"
+const IMPORTED_STRICT_TERMINAL_CALLS_PRESERVE_LOCAL_EXCEPTION_HANDLERS_SOURCE: &str = r#"
 function bad() { throw Error('marker'); }
 export function caught() { try { return bad(); } catch (error) { return error.message; } }
 export function viaParameter(fn) { try { return fn(); } catch (error) { return error.message; } }
 export function nested() { try { return bad(); } catch { try { return bad(); } catch { return null; } } }
 export function finalized(events) { try { return bad(); } catch { return 42; } finally { events.push('finally'); } }
 export { bad };
-"#).unwrap();
-    let entry = directory.path().join("entry.mjs");
-    std::fs::write(
-        &entry,
-        r#"
+"#;
+
+const IMPORTED_STRICT_TERMINAL_CALLS_PRESERVE_LOCAL_EXCEPTION_HANDLERS_SOURCE_2: &str = r#"
 import { caught, viaParameter, nested, finalized, bad } from './library.mjs';
 const events=[];
 console.log(JSON.stringify([caught(),viaParameter(bad),nested(),finalized(events),events]));
-"#,
+"#;
+
+#[test]
+fn imported_strict_terminal_calls_preserve_local_exception_handlers() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(
+        directory.path().join("library.mjs"),
+        IMPORTED_STRICT_TERMINAL_CALLS_PRESERVE_LOCAL_EXCEPTION_HANDLERS_SOURCE,
+    )
+    .unwrap();
+    let entry = directory.path().join("entry.mjs");
+    std::fs::write(
+        &entry,
+        IMPORTED_STRICT_TERMINAL_CALLS_PRESERVE_LOCAL_EXCEPTION_HANDLERS_SOURCE_2,
     )
     .unwrap();
     for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {

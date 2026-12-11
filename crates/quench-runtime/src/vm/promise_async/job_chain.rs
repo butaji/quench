@@ -286,7 +286,7 @@ impl Vm {
         match settled {
             Err(error) if error.is_execution_terminated() => ChainStep::Ran(Err(error)),
             _ => {
-                let role = AwaitRole::AsyncGeneratorYield(generator);
+                let role = AwaitRole::GeneratorYield(generator);
                 ChainStep::Settled(AwaitResume {
                     state: Some(state),
                     promise,
@@ -362,7 +362,7 @@ impl Vm {
             return None;
         }
         match role {
-            AwaitRole::AsyncFunction => {
+            AwaitRole::Function => {
                 // An async function's pending state keeps its frame (`AwaitState::suspended_frame`).
                 let frame = state.suspended_frame()?;
                 (frame.program == program).then_some(ChainedFront::Await(
@@ -371,12 +371,12 @@ impl Vm {
                     std::ptr::from_ref(frame),
                 ))
             }
-            AwaitRole::AsyncGeneratorYield(generator)
+            AwaitRole::GeneratorYield(generator)
                 if !reaction.rejected && self.requests_none_queued(generator) =>
             {
                 Some(ChainedFront::Yield { generator, promise })
             }
-            AwaitRole::AsyncGeneratorYield(_) | AwaitRole::AsyncGeneratorAwait(_) => None,
+            AwaitRole::GeneratorYield(_) | AwaitRole::GeneratorAwait(_) => None,
         }
     }
 

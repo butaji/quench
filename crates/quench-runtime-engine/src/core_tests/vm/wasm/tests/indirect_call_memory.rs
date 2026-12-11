@@ -203,8 +203,8 @@ fn growth_bodies(
 /// Two instances of `module` keep their own environments and memories; a table entry that borrows
 /// the first instance's function still calls with the second instance's memory.
 fn assert_foreign_instance_memory_call(vm: &mut Vm, module: &quench_runtime::WasmModule) {
-    let first = vm.instantiate_wasm_module(&module).unwrap();
-    let second = vm.instantiate_wasm_module(&module).unwrap();
+    let first = vm.instantiate_wasm_module(module).unwrap();
+    let second = vm.instantiate_wasm_module(module).unwrap();
     let first_env = vm.root_value(first.environment).unwrap();
     let second_env = vm.root_value(second.environment).unwrap();
     assert_ne!(first_env, second_env);

@@ -297,117 +297,159 @@ impl Engine {
         globals: &[WasmGlobal],
         operators: impl IntoIterator<Item = Result<Operator<'a>, BinaryReaderError>>,
     ) -> Result<WasmConstantExpression, Diagnostic> {
-        let error = |message: &str| Diagnostic::unsupported(name, message);
         let mut admitted = Vec::new();
         let mut operators = operators.into_iter();
         while let Some(operator) = operators.next() {
             let operator =
                 operator.map_err(|error| Diagnostic::unsupported(name, error.to_string()))?;
-            let operator = match operator {
-                Operator::RefI31 => ConstantOperator::I31,
-                Operator::ArrayNew { array_type_index } => ConstantOperator::Array {
-                    index: array_type_index,
-                    mode: ArrayConstructor::Repeated,
-                },
-                Operator::ArrayNewDefault { array_type_index } => ConstantOperator::Array {
-                    index: array_type_index,
-                    mode: ArrayConstructor::Default,
-                },
-                Operator::ArrayNewFixed {
-                    array_type_index,
-                    array_size,
-                } => ConstantOperator::Array {
-                    index: array_type_index,
-                    mode: ArrayConstructor::Fixed(array_size),
-                },
-                operator if super::gc::StructConstruction::from_operator(&operator).is_some() => {
-                    let (index, mode) =
-                        super::gc::StructConstruction::from_operator(&operator).unwrap();
-                    ConstantOperator::Struct { index, mode }
+            if let Operator::End = operator {
+                if operators.next().is_some() {
+                    return Err(Diagnostic::unsupported(
+                        name,
+                        "operators after Wasm constant expression end",
+                    ));
                 }
-                Operator::AnyConvertExtern => ConstantOperator::ExternalConversion(
-                    super::reference::ExternalConversion::Internalize,
-                ),
-                Operator::ExternConvertAny => ConstantOperator::ExternalConversion(
-                    super::reference::ExternalConversion::Externalize,
-                ),
-                Operator::RefNull { hty } => ConstantOperator::Null(hty),
-                Operator::I32Const { value } => ConstantOperator::Value(WasmValue::I32(value)),
-                Operator::I64Const { value } => ConstantOperator::Value(WasmValue::I64(value)),
-                Operator::V128Const { value } => {
-                    ConstantOperator::Value(WasmValue::V128(u128::from_le_bytes(*value.bytes())))
-                }
-                Operator::F32Const { value } => {
-                    ConstantOperator::Value(WasmValue::F32(value.bits()))
-                }
-                Operator::F64Const { value } => {
-                    ConstantOperator::Value(WasmValue::F64(value.bits()))
-                }
-                Operator::RefFunc { function_index } => ConstantOperator::Function(function_index),
-                Operator::GlobalGet { global_index } => {
-                    let global = globals
-                        .get(global_index as usize)
-                        .filter(|global| !global.mutable)
-                        .ok_or_else(|| error("invalid Wasm constant global dependency"))?;
-                    match &global.initial {
-                        WasmGlobalInitializer::Expression(WasmConstantExpression {
-                            representation: ConstantExpression::Known(value),
-                            expected: ty,
-                        }) if !ty.requires_declarations() => ConstantOperator::Value(*value),
-                        _ => ConstantOperator::Global(global_index),
-                    }
-                }
-                Operator::End => {
-                    if operators.next().is_some() {
-                        return Err(error("operators after Wasm constant expression end"));
-                    }
-                    let dependent = admitted.iter().any(|operator| {
-                        matches!(
-                            operator,
-                            ConstantOperator::Global(_)
-                                | ConstantOperator::ExternalConversion(_)
-                                | ConstantOperator::Array { .. }
-                                | ConstantOperator::Struct { .. }
-                                | ConstantOperator::Function(_)
-                                | ConstantOperator::Null(_)
-                        )
-                    });
-                    let expression = WasmConstantExpression {
-                        expected,
-                        representation: ConstantExpression::Dependent {
-                            operators: admitted.into(),
-                        },
-                    };
-                    return if dependent {
-                        Ok(expression)
-                    } else {
-                        expression
-                            .evaluate(name, None, |_| {
-                                unreachable!("static initializer has no instance dependencies")
-                            })
-                            .map(|value| WasmConstantExpression {
-                                expected,
-                                representation: ConstantExpression::Known(value),
-                            })
-                    };
-                }
-                operator => {
-                    if let Some(op) = I32BinaryOperator::from_wasm(&operator)
-                        .filter(|op| op.allowed_in_constant_expression())
-                    {
-                        ConstantOperator::I32(op)
-                    } else if let Some(op) = I64BinaryOperator::from_wasm(&operator)
-                        .filter(|op| op.allowed_in_constant_expression())
-                    {
-                        ConstantOperator::I64(op)
-                    } else {
-                        return Err(error("unsupported Wasm constant expression operator"));
-                    }
-                }
-            };
-            admitted.push(operator);
+                return finish_expression(name, expected, admitted);
+            }
+            admitted.push(admit_operator(name, globals, &operator)?);
         }
-        Err(error("missing Wasm constant expression end"))
+        Err(Diagnostic::unsupported(
+            name,
+            "missing Wasm constant expression end",
+        ))
+    }
+}
+
+/// Seals the admitted operators: a static expression evaluates now, a dependent one keeps them.
+fn finish_expression(
+    name: &str,
+    expected: WasmType,
+    admitted: Vec<ConstantOperator>,
+) -> Result<WasmConstantExpression, Diagnostic> {
+    let dependent = admitted.iter().any(|operator| {
+        matches!(
+            operator,
+            ConstantOperator::Global(_)
+                | ConstantOperator::ExternalConversion(_)
+                | ConstantOperator::Array { .. }
+                | ConstantOperator::Struct { .. }
+                | ConstantOperator::Function(_)
+                | ConstantOperator::Null(_)
+        )
+    });
+    let expression = WasmConstantExpression {
+        expected,
+        representation: ConstantExpression::Dependent {
+            operators: admitted.into(),
+        },
+    };
+    if dependent {
+        return Ok(expression);
+    }
+    expression
+        .evaluate(name, None, |_| {
+            unreachable!("static initializer has no instance dependencies")
+        })
+        .map(|value| WasmConstantExpression {
+            expected,
+            representation: ConstantExpression::Known(value),
+        })
+}
+
+fn admit_operator(
+    name: &str,
+    globals: &[WasmGlobal],
+    operator: &Operator<'_>,
+) -> Result<ConstantOperator, Diagnostic> {
+    if let Some(admitted) = value_or_reference(operator).or_else(|| literal(operator)) {
+        return Ok(admitted);
+    }
+    match *operator {
+        Operator::GlobalGet { global_index } => global_dependency(name, globals, global_index),
+        _ => binary_operator(name, operator),
+    }
+}
+
+/// The gc, reference and conversion operators a constant expression admits.
+fn value_or_reference(operator: &Operator<'_>) -> Option<ConstantOperator> {
+    Some(match *operator {
+        Operator::RefI31 => ConstantOperator::I31,
+        Operator::ArrayNew { array_type_index } => ConstantOperator::Array {
+            index: array_type_index,
+            mode: ArrayConstructor::Repeated,
+        },
+        Operator::ArrayNewDefault { array_type_index } => ConstantOperator::Array {
+            index: array_type_index,
+            mode: ArrayConstructor::Default,
+        },
+        Operator::ArrayNewFixed {
+            array_type_index,
+            array_size,
+        } => ConstantOperator::Array {
+            index: array_type_index,
+            mode: ArrayConstructor::Fixed(array_size),
+        },
+        Operator::AnyConvertExtern => {
+            ConstantOperator::ExternalConversion(super::reference::ExternalConversion::Internalize)
+        }
+        Operator::ExternConvertAny => {
+            ConstantOperator::ExternalConversion(super::reference::ExternalConversion::Externalize)
+        }
+        Operator::RefNull { hty } => ConstantOperator::Null(hty),
+        Operator::RefFunc { function_index } => ConstantOperator::Function(function_index),
+        _ => {
+            let (index, mode) = super::gc::StructConstruction::from_operator(operator)?;
+            ConstantOperator::Struct { index, mode }
+        }
+    })
+}
+
+/// The literal constants: integers, floats and vectors.
+fn literal(operator: &Operator<'_>) -> Option<ConstantOperator> {
+    Some(ConstantOperator::Value(match *operator {
+        Operator::I32Const { value } => WasmValue::I32(value),
+        Operator::I64Const { value } => WasmValue::I64(value),
+        Operator::V128Const { value } => WasmValue::V128(u128::from_le_bytes(*value.bytes())),
+        Operator::F32Const { value } => WasmValue::F32(value.bits()),
+        Operator::F64Const { value } => WasmValue::F64(value.bits()),
+        _ => return None,
+    }))
+}
+
+/// A global read: its value when it is an immutable known constant, else a dependency.
+fn global_dependency(
+    name: &str,
+    globals: &[WasmGlobal],
+    global_index: u32,
+) -> Result<ConstantOperator, Diagnostic> {
+    let global = globals
+        .get(global_index as usize)
+        .filter(|global| !global.mutable)
+        .ok_or_else(|| Diagnostic::unsupported(name, "invalid Wasm constant global dependency"))?;
+    Ok(match &global.initial {
+        WasmGlobalInitializer::Expression(WasmConstantExpression {
+            representation: ConstantExpression::Known(value),
+            expected: ty,
+        }) if !ty.requires_declarations() => ConstantOperator::Value(*value),
+        _ => ConstantOperator::Global(global_index),
+    })
+}
+
+/// The integer binary operators a constant expression admits.
+fn binary_operator(name: &str, operator: &Operator<'_>) -> Result<ConstantOperator, Diagnostic> {
+    if let Some(op) =
+        I32BinaryOperator::from_wasm(operator).filter(|op| op.allowed_in_constant_expression())
+    {
+        Ok(ConstantOperator::I32(op))
+    } else if let Some(op) =
+        I64BinaryOperator::from_wasm(operator).filter(|op| op.allowed_in_constant_expression())
+    {
+        Ok(ConstantOperator::I64(op))
+    } else {
+        Err(Diagnostic::unsupported(
+            name,
+            "unsupported Wasm constant expression operator",
+        ))
     }
 }
 

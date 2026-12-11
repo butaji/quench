@@ -171,7 +171,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let extensible = self.object_is_extensible(p, &[self.heap.root_value(target).unwrap()])?;
         let extensible = self.truthy(extensible);
-        let record = self.to_property_descriptor(p, self.heap.root_value(result).unwrap())?;
+        let record = self.property_descriptor_fields(p, self.heap.root_value(result).unwrap())?;
         let normalized = self.complete_property_descriptor(record)?;
         let record = self.own_descriptor_record(normalized);
         let current = self.heap.root_value(current).unwrap();

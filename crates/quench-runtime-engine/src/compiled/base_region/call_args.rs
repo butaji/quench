@@ -79,14 +79,13 @@ pub(crate) fn proven_arguments(
 }
 
 pub(super) fn unseeded() -> Seeds<'static> {
-    let seeds = Seeds {
+    Seeds {
         contracts: &[],
         observed: Observed::NONE,
         entering: &[],
         model: None,
         signless: &[],
-    };
-    seeds
+    }
 }
 
 /// Whether the analysis models `function` in full: no handler, generator, async body, dynamic scope access or
@@ -152,8 +151,10 @@ impl<'a> ProvenArgs<'a> {
         mut numbers: Vec<Register>,
         mut ints: Vec<Register>,
     ) -> Self {
-        (numbers.sort_unstable(), ints.sort_unstable());
-        (numbers.dedup(), ints.dedup());
+        numbers.sort_unstable();
+        ints.sort_unstable();
+        numbers.dedup();
+        ints.dedup();
         Self {
             function,
             constants,

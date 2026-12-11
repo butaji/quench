@@ -66,7 +66,7 @@ pub trait EngineLaneView {
 }
 impl EngineLaneView for LaneView {
     #[inline(always)]
-    fn invalidate_shape_bindings(&self) -> () {
+    fn invalidate_shape_bindings(&self) {
         quench_engine2_laneview_invalidate_shape_bindings(self)
     }
 }
@@ -96,7 +96,7 @@ pub fn ahead_program_fingerprint(program: &ResidualProgram) -> u64 {
 }
 
 #[inline(always)]
-pub fn reserve_lane_scratch(width: usize) -> () {
+pub fn reserve_lane_scratch(width: usize) {
     quench_engine2_fn_reserve_lane_scratch(width)
 }
 

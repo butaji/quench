@@ -310,19 +310,10 @@ impl Vm {
 
 impl AgentMethod {
     fn from_index(index: f64) -> Option<Self> {
-        Some(match index as u8 {
-            value if value == Self::Start as u8 => Self::Start,
-            value if value == Self::Broadcast as u8 => Self::Broadcast,
-            value if value == Self::Report as u8 => Self::Report,
-            value if value == Self::GetReport as u8 => Self::GetReport,
-            value if value == Self::Leaving as u8 => Self::Leaving,
-            value if value == Self::ReceiveBroadcast as u8 => Self::ReceiveBroadcast,
-            value if value == Self::Sleep as u8 => Self::Sleep,
-            value if value == Self::TryYield as u8 => Self::TryYield,
-            value if value == Self::TrySleep as u8 => Self::TrySleep,
-            value if value == Self::SetTimeout as u8 => Self::SetTimeout,
-            value if value == Self::MonotonicNow as u8 => Self::MonotonicNow,
-            _ => return None,
-        })
+        let index = index as u8;
+        AGENT_METHODS
+            .iter()
+            .map(|&(method, _, _)| method)
+            .find(|&method| method as u8 == index)
     }
 }

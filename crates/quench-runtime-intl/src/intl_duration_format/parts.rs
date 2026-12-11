@@ -270,8 +270,8 @@ fn digital_duration_parts(options: &DurationFormatOptions, fields: [f64; 10]) ->
 
 fn digital_date_parts(options: &DurationFormatOptions, fields: [f64; 10]) -> Vec<DurationPart> {
     let mut parts = Vec::new();
-    for index in 0..HOURS_INDEX {
-        let value = fields[index].abs();
+    for (index, field) in fields.iter().enumerate().take(HOURS_INDEX) {
+        let value = field.abs();
         if value == 0.0 && options.displays[index] == "auto" {
             continue;
         }

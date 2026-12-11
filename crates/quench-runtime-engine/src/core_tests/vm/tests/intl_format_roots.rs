@@ -178,7 +178,7 @@ fn take_segment_cursor(
     vm.heap.release_root(formatter_owner);
     vm.heap.release_root(segments_owner);
     vm.collect_now(program);
-    assert_cursor_owns_formatter_only(&vm, granularity, formatter_weak, segments_weak);
+    assert_cursor_owns_formatter_only(vm, granularity, formatter_weak, segments_weak);
     (
         iterator,
         iterator_owner,

@@ -255,6 +255,12 @@ impl NativeIdentities {
     }
 }
 
+impl Default for NativeIdentities {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ScriptTargets {
     pub fn with_len(len: usize) -> Self {
         Self {
@@ -323,7 +329,6 @@ impl Admission {
 
 impl CallTarget {
     #[inline]
-
     pub fn identity(self) -> Option<Value> {
         match self.callee {
             CalleeBinding::Identity(value) | CalleeBinding::Forwarded { callee: value, .. } => {
@@ -336,7 +341,6 @@ impl CallTarget {
 
 impl ScriptTargets {
     #[inline]
-
     pub fn clear(&mut self) {
         self.entries.fill(EMPTY_SCRIPT_CALL_TARGET);
         self.displaced = 0;
@@ -366,7 +370,6 @@ impl Admission {
 
 impl NativeIdentities {
     #[inline]
-
     pub fn forget(&mut self) {
         self.0 = [UNPROVEN; IDENTITY_SLOTS];
     }

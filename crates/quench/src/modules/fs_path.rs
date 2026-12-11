@@ -10,37 +10,7 @@ pub(super) fn validate(
 ) -> Result<RootId, RootedError> {
     let undefined = context.undefined();
     let value = super::url_shared_vm::to_path_if_file_url(context, undefined, &[value])?;
-    let has_null = if let Some(text) = context.string_text(value)? {
-        text.as_bytes().contains(&0)
-    } else if context.has_builtin_brand_rooted(value, BuiltinBrand::Uint8Array)? {
-        // Node's validator invokes the intrinsic typed-array operation, which also
-        // rejects detached and out-of-bounds views before crossing the host boundary.
-        let includes = context.with_startup_intrinsics(|context| {
-            let global = context.global_root()?;
-            let key = context.string_rooted("Uint8Array");
-            let constructor = context.get_property_rooted(global, key)?;
-            let key = context.string_rooted("prototype");
-            let prototype = context.get_property_rooted(constructor, key)?;
-            let key = context.string_rooted("includes");
-            context.get_property_rooted(prototype, key)
-        })?;
-        let zero = context.number(0.0);
-        let included = context.call_rooted(includes, value, &[zero])?;
-        context.truthy_rooted(included)?
-    } else {
-        let error = super::util_shared_vm::argument_type_error_with_expected(
-            context,
-            value,
-            name,
-            "of type string or an instance of Buffer or URL",
-        )?;
-        return Err(super::net_options_shared_vm::validator_error(
-            context,
-            error,
-            crate::modules::codes::INVALID_ARG_TYPE,
-        )?);
-    };
-    if has_null {
+    if contains_null(context, value, name)? {
         let error = super::util_shared_vm::argument_value_error(
             context,
             value,
@@ -54,6 +24,49 @@ pub(super) fn validate(
         )?);
     }
     Ok(value)
+}
+
+/// Whether a path string or byte view holds a null byte; any other type is a type error.
+fn contains_null(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<bool, RootedError> {
+    if let Some(text) = context.string_text(value)? {
+        return Ok(text.as_bytes().contains(&0));
+    }
+    if context.has_builtin_brand_rooted(value, BuiltinBrand::Uint8Array)? {
+        // Node's validator invokes the intrinsic typed-array operation, which also
+        // rejects detached and out-of-bounds views before crossing the host boundary.
+        let includes = uint8_includes(context)?;
+        let zero = context.number(0.0);
+        let included = context.call_rooted(includes, value, &[zero])?;
+        return context.truthy_rooted(included);
+    }
+    let error = super::util_shared_vm::argument_type_error_with_expected(
+        context,
+        value,
+        name,
+        "of type string or an instance of Buffer or URL",
+    )?;
+    Err(super::net_options_shared_vm::validator_error(
+        context,
+        error,
+        crate::modules::codes::INVALID_ARG_TYPE,
+    )?)
+}
+
+/// `Uint8Array.prototype.includes`, read from the startup intrinsics.
+fn uint8_includes(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
+    context.with_startup_intrinsics(|context| {
+        let global = context.global_root()?;
+        let key = context.string_rooted("Uint8Array");
+        let constructor = context.get_property_rooted(global, key)?;
+        let key = context.string_rooted("prototype");
+        let prototype = context.get_property_rooted(constructor, key)?;
+        let key = context.string_rooted("includes");
+        context.get_property_rooted(prototype, key)
+    })
 }
 
 fn bytes(context: &mut NativeContext<'_>, path: RootId) -> Result<Vec<u8>, RootedError> {

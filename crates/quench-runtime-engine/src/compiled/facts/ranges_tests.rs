@@ -105,7 +105,7 @@ fn bitwise_operands_outside_int32_or_unranged_are_any_int32() {
         IntRange::FULL
     );
     let small = |operand: Operand| {
-        (operand.register_index() == Some(0)).then(|| IntRange { min: 0, max: 255 })
+        (operand.register_index() == Some(0)).then_some(IntRange { min: 0, max: 255 })
     };
     assert_eq!(
         bitwise(&small, NumberBitwise::And, operands),

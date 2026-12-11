@@ -266,7 +266,7 @@ pub(super) fn specialize_script_calls(
         .iter_mut()
         .filter(|record| record.handler == general)
     {
-        let plain = undefined.is_some_and(|register| u16::from(register) == record.c);
+        let plain = undefined.is_some_and(|register| register == record.c);
         let returns = admits_returns && record.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
         let argc = ImmediateLayout::argument_count(record.imm());
         const _: () = assert!(FIXED_ARGUMENT_COPIES == COPY_COUNT_ASSERTED);

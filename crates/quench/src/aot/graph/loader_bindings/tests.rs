@@ -40,9 +40,11 @@ fn loader_factory_aliases_preserve_runtime_provenance_through_false_ts_assertion
         };
         fixture("factories", extension, &source, |graph, entry| {
             assert!(graph.requirements.is_empty(), "{:?}", graph.requirements);
-            assert!(graph
-                .files
-                .contains_key(&entry.with_file_name("dependency.cjs")));
+            assert!(
+                graph
+                    .files
+                    .contains_key(&entry.with_file_name("dependency.cjs"))
+            );
         });
     }
 }

@@ -162,7 +162,7 @@ fn route_exits(
 
 /// Copies the rows after the head, each exit taking its address from `addresses`, or `fallback` past them.
 fn copy_rows(
-    code: &mut Vec<u8>,
+    code: &mut [u8],
     head: usize,
     rows: &[Placed],
     addresses: &[Vec<usize>],

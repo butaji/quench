@@ -9,7 +9,7 @@ use super::request::{self, field as rq};
 use super::response::{self, BASIC, NULL_BODY_STATUSES, REDIRECT_STATUSES};
 
 use crate::modules::host_members::{captured, current, function, members};
-use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
 use crate::modules::webstreams_shared_vm::{
     self as web, byte, deferred, flag, literal, num, put_flag, readable, record, slots,
 };
@@ -335,90 +335,89 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
     let [state] = captured(c)?;
     let value = arg(c, args, 0);
     match member {
+        Member::OnResponse | Member::OnError | Member::OnAbort => {
+            response_member(c, member, state, value)
+        }
+        Member::BodyChunk | Member::BodyClose | Member::BodyError => {
+            body_member(c, member, state, value)
+        }
+        Member::SourceData
+        | Member::SourceEnd
+        | Member::SourceError
+        | Member::Pull
+        | Member::Cancel => source_member(c, member, state, value),
+    }
+}
+
+fn response_member(c: &mut Context<'_>, member: Member, state: RootId, value: RootId) -> Outcome {
+    match member {
         Member::OnResponse => on_response(c, state, value)?,
-        Member::OnError => {
-            if !flag(c, state, DONE)? {
-                let error = network_error(c, value)?;
-                fail(c, state, error)?;
-            } else if let Some(controller) = controller_state(c, state)? {
-                if byte::can_close(c, controller)? {
-                    byte::error(c, controller, value)?;
-                }
-            }
+        Member::OnError => on_error(c, state, value)?,
+        Member::OnAbort => on_abort(c, state)?,
+        _ => unreachable!("only the response members route to response_member"),
+    }
+    Ok(c.undefined())
+}
+
+fn on_error(c: &mut Context<'_>, state: RootId, value: RootId) -> Result<(), RootedError> {
+    if !flag(c, state, DONE)? {
+        let error = network_error(c, value)?;
+        return fail(c, state, error);
+    }
+    if let Some(controller) = controller_state(c, state)? {
+        if byte::can_close(c, controller)? {
+            byte::error(c, controller, value)?;
         }
-        Member::OnAbort => {
-            let signal = get(c, state, SIGNAL)?;
-            let reason = get(c, signal, "reason")?;
-            let client = get(c, state, CLIENT)?;
-            if !is_undefined(c, client) {
-                call_method(c, client, "destroy", &[])?;
-            }
-            if flag(c, state, RESPONDED)? {
-                if let Some(controller) = controller_state(c, state)? {
-                    if byte::can_close(c, controller)? {
-                        byte::error(c, controller, reason)?;
-                    }
-                }
-                let message = get(c, state, MESSAGE)?;
-                call_method(c, message, "destroy", &[])?;
-            } else {
-                fail(c, state, reason)?;
-            }
+    }
+    Ok(())
+}
+
+fn on_abort(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
+    let signal = get(c, state, SIGNAL)?;
+    let reason = get(c, signal, "reason")?;
+    let client = get(c, state, CLIENT)?;
+    if !is_undefined(c, client) {
+        call_method(c, client, "destroy", &[])?;
+    }
+    if !flag(c, state, RESPONDED)? {
+        return fail(c, state, reason);
+    }
+    if let Some(controller) = controller_state(c, state)? {
+        if byte::can_close(c, controller)? {
+            byte::error(c, controller, reason)?;
         }
+    }
+    let message = get(c, state, MESSAGE)?;
+    call_method(c, message, "destroy", &[])?;
+    Ok(())
+}
+
+fn body_member(c: &mut Context<'_>, member: Member, state: RootId, value: RootId) -> Outcome {
+    let client = get(c, state, CLIENT)?;
+    match member {
         Member::BodyChunk => {
-            let client = get(c, state, CLIENT)?;
             let bytes = c.view_bytes_rooted(value).unwrap_or_default();
             let chunk = crate::modules::buffer_shared_vm::from_vec(c, bytes)?;
             call_method(c, client, "write", &[chunk])?;
             write_next(c, state)?;
         }
         Member::BodyClose => {
-            let client = get(c, state, CLIENT)?;
             call_method(c, client, "end", &[])?;
         }
         Member::BodyError => {
-            let client = get(c, state, CLIENT)?;
             call_method(c, client, "destroy", &[])?;
             fail(c, state, value)?;
         }
-        Member::SourceData => {
-            if let Some(controller) = controller_state(c, state)? {
-                if byte::can_close(c, controller)? {
-                    let bytes = c.view_bytes_rooted(value).unwrap_or_default();
-                    if !bytes.is_empty() {
-                        let chunk = c.uint8_array_from_rooted(bytes)?;
-                        byte::enqueue(c, controller, chunk)?;
-                    }
-                    if readable::desired_size(c, controller)?.is_some_and(|size| size <= 0.0) {
-                        let source = get(c, state, SOURCE)?;
-                        call_method(c, source, "pause", &[])?;
-                    }
-                }
-            }
-        }
-        Member::SourceEnd => {
-            if let Some(controller) = controller_state(c, state)? {
-                if byte::can_close(c, controller)? {
-                    byte::close(c, controller)?;
-                    let object = get(c, controller, readable::field::SELF)?;
-                    let request = get(c, object, "byobRequest")?;
-                    if !is_nullish(c, request) {
-                        let zero = c.number(0.0);
-                        call_method(c, request, "respond", &[zero])?;
-                    }
-                }
-            }
-            finish_listening(c, state)?;
-        }
-        Member::SourceError => {
-            if let Some(controller) = controller_state(c, state)? {
-                if byte::can_close(c, controller)? {
-                    let error = network_error(c, value)?;
-                    byte::error(c, controller, error)?;
-                }
-            }
-            finish_listening(c, state)?;
-        }
+        _ => unreachable!("only the body members route to body_member"),
+    }
+    Ok(c.undefined())
+}
+
+fn source_member(c: &mut Context<'_>, member: Member, state: RootId, value: RootId) -> Outcome {
+    match member {
+        Member::SourceData => source_data(c, state, value)?,
+        Member::SourceEnd => source_end(c, state)?,
+        Member::SourceError => source_error(c, state, value)?,
         Member::Pull => {
             let source = get(c, state, SOURCE)?;
             call_method(c, source, "resume", &[])?;
@@ -432,8 +431,53 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
             finish_listening(c, state)?;
             return web::resolved_undefined(c);
         }
+        _ => unreachable!("only the source members route to source_member"),
     }
     Ok(c.undefined())
+}
+
+fn source_data(c: &mut Context<'_>, state: RootId, value: RootId) -> Result<(), RootedError> {
+    let Some(controller) = controller_state(c, state)? else {
+        return Ok(());
+    };
+    if !byte::can_close(c, controller)? {
+        return Ok(());
+    }
+    let bytes = c.view_bytes_rooted(value).unwrap_or_default();
+    if !bytes.is_empty() {
+        let chunk = c.uint8_array_from_rooted(bytes)?;
+        byte::enqueue(c, controller, chunk)?;
+    }
+    if readable::desired_size(c, controller)?.is_some_and(|size| size <= 0.0) {
+        let source = get(c, state, SOURCE)?;
+        call_method(c, source, "pause", &[])?;
+    }
+    Ok(())
+}
+
+fn source_end(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
+    if let Some(controller) = controller_state(c, state)? {
+        if byte::can_close(c, controller)? {
+            byte::close(c, controller)?;
+            let object = get(c, controller, readable::field::SELF)?;
+            let request = get(c, object, "byobRequest")?;
+            if !is_nullish(c, request) {
+                let zero = c.number(0.0);
+                call_method(c, request, "respond", &[zero])?;
+            }
+        }
+    }
+    finish_listening(c, state)
+}
+
+fn source_error(c: &mut Context<'_>, state: RootId, value: RootId) -> Result<(), RootedError> {
+    if let Some(controller) = controller_state(c, state)? {
+        if byte::can_close(c, controller)? {
+            let error = network_error(c, value)?;
+            byte::error(c, controller, error)?;
+        }
+    }
+    finish_listening(c, state)
 }
 
 /// Stops listening for the fetch's abort once its response body ended.

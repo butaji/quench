@@ -46,7 +46,7 @@ impl Vm {
     fn request_has_await(
         &self,
         request: &crate::bytecode::ModuleRequest,
-        dependency: &String,
+        dependency: &str,
         seen: &mut FxHashSet<String>,
     ) -> Result<bool, crate::stack::StackExhausted> {
         Ok(

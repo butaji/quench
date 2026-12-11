@@ -36,7 +36,11 @@ pub(super) fn widened(a: IntRange, b: IntRange) -> IntRange {
 /// the program compares with, where its test narrows it again (`ops::bounded`), not at every constant on its way, each
 /// of which cost the solve another walk of the loop's body (raytrace's compile: 1.60G Ir to 1.16G).
 pub(super) fn head_widened(a: IntRange, b: IntRange) -> IntRange {
-    widened_in(a, b, WIDENING.with(std::cell::Cell::get).max(Widening::Compared))
+    widened_in(
+        a,
+        b,
+        WIDENING.with(std::cell::Cell::get).max(Widening::Compared),
+    )
 }
 
 /// `widened` at the thresholds of widening stage `stage`.
@@ -55,12 +59,14 @@ fn widened_in(a: IntRange, b: IntRange, stage: Widening) -> IntRange {
 
 /// The power of two a widened bound starts from: 2^0.
 const FIRST_POWER: i64 = 1;
+/// The factor by which a widened bound's bit length grows per join round.
+const WIDTH_GROWTH: u32 = 2;
 
 /// The power of two past the magnitude `bound` at twice its bit length, saturating: a chain of joins doubles the bits
 /// a round, so it reaches int32's end within five rounds where the bits a round would take thirty-one.
 fn width(bound: i64) -> i64 {
     FIRST_POWER
-        .checked_shl(2 * (u64::BITS - bound.unsigned_abs().leading_zeros()))
+        .checked_shl(WIDTH_GROWTH * (u64::BITS - bound.unsigned_abs().leading_zeros()))
         .filter(|power| *power > 0)
         .unwrap_or(i64::MAX)
 }
@@ -155,25 +161,21 @@ pub(super) fn integer_hull(left: &Val, right: &Val, widen: Widen) -> Option<Val>
     if !integral {
         return None;
     }
-    Some(Val::Integer(crate::aot::residual::integral::widened(widen(a, b), a, b)))
+    Some(Val::Integer(crate::aot::residual::integral::widened(
+        widen(a, b),
+        a,
+        b,
+    )))
 }
 
 /// The lesser of two binary64s in the total order, where `-0` is below `+0` (`f64::min` leaves the zeros' order open).
 pub(in crate::aot::residual) fn total_min(a: f64, b: f64) -> f64 {
-    if a.total_cmp(&b).is_gt() {
-        b
-    } else {
-        a
-    }
+    if a.total_cmp(&b).is_gt() { b } else { a }
 }
 
 /// The greater of two binary64s in the total order (`total_min`).
 pub(in crate::aot::residual) fn total_max(a: f64, b: f64) -> f64 {
-    if a.total_cmp(&b).is_lt() {
-        b
-    } else {
-        a
-    }
+    if a.total_cmp(&b).is_lt() { b } else { a }
 }
 
 /// The join of an int32 kind and `undefined` or `null` (or an `Optional`): an `Optional` of the widened range,
@@ -220,7 +222,7 @@ pub(super) fn number_optional(left: &Val, right: &Val) -> Option<Val> {
     let numeric =
         |kind: &Val| kind.rank() == Some(RANK_NUMBER) || matches!(kind, Val::NumberOptional(_));
     ((a_absent || b_absent) && (numeric(left) || numeric(right)))
-        .then(|| Val::NumberOptional(a_null || b_null))
+        .then_some(Val::NumberOptional(a_null || b_null))
 }
 
 /// The most functions a closure set holds: its word's tag bits' (`closed_code::CLOSURE_TAG_MASK`), 0 for none.

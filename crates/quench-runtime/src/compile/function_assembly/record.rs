@@ -19,7 +19,7 @@ fn read_arguments_slot(
     let reads_binding = |op: Op| op.traits().has(Traits::FRAME_SLOT_READ);
     arguments_slot.filter(|slot| {
         (captures_locals && function.owner.arrows_reach_arguments(id, *slot))
-            || function.dynamic_eval
+            || function.modes.dynamic_eval
             || function.code.iter().any(|instruction| {
                 reads_binding(instruction.op()) && instruction.local_slot() == usize::from(*slot)
             })
@@ -63,7 +63,7 @@ fn function_identity_record(
         derived_constructor: options.derived_constructor,
         // Only a base class constructor's receiver is made by its own [[Construct]].
         constant_fields: if options.class_constructor && !options.derived_constructor {
-            std::mem::take(&mut function.constant_fields).into()
+            std::mem::take(&mut function.bookkeeping.constant_fields).into()
         } else {
             Default::default()
         },
@@ -148,7 +148,7 @@ pub(in crate::compile) fn function_record(
         identity,
     );
     BcFunction {
-        parameter_eval_arguments_error: function.parameter_eval_arguments_error,
+        parameter_eval_arguments_error: function.parameters.eval_arguments_error,
         unaliased_arguments,
         rest_alias: rest_alias && arguments_slot.is_some(),
         arguments_slot,
@@ -158,12 +158,12 @@ pub(in crate::compile) fn function_record(
         declared_functions: crate::heap::ThinBoxSlice::from_slice(&plan.names.declared_functions),
         local_registers: function.promoted_local_layout().into(),
         lexical_atoms: plan.body.atoms.into(),
-        binding_sites: function.binding_sites.into(),
+        binding_sites: function.records.binding_sites.into(),
         source_positions: function.source_positions.freeze(),
         code: function.code,
         wide: function.wide,
-        registers: function.max_reg,
-        handlers: function.handlers.into(),
+        registers: function.regs.max_reg,
+        handlers: function.records.handlers.into(),
         ..header
     }
 }

@@ -120,9 +120,7 @@ server.listen(0,'127.0.0.1',()=>http.get({host:'127.0.0.1',port:server.address()
     assert_eq!(observations[0], observations[1]);
 }
 
-#[test]
-fn headers_and_host_clone_markers_match_the_node_oracle() {
-    let source = r#"
+const HEADERS_AND_HOST_CLONE_MARKERS_MATCH_THE_NODE_ORACLE_SOURCE: &str = r#"
 const {markAsUncloneable}=require('worker_threads');
 const globals=['File','FormData','Headers','Request','Response'].map(name=>{const d=Object.getOwnPropertyDescriptor(globalThis,name);return [name,d.writable,d.enumerable,d.configurable,typeof globalThis[name]]});
 const h=new Headers([['X-Test',' a '],['x-test','b'],['set-cookie','a=1'],['set-cookie','b=2']]);
@@ -141,10 +139,16 @@ try{structuredClone({get x(){throw saved}})}catch(e){rows.push(e===saved)}
 const array=[1,2];markAsUncloneable(array);rows.push(structuredClone(array));
 console.log(JSON.stringify(rows));
 "#;
+
+#[test]
+fn headers_and_host_clone_markers_match_the_node_oracle() {
     let mut observations = Vec::new();
     for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
         let mut command = Command::new(executable);
-        command.args(["-e", source]);
+        command.args([
+            "-e",
+            HEADERS_AND_HOST_CLONE_MARKERS_MATCH_THE_NODE_ORACLE_SOURCE,
+        ]);
         if executable != "node" {
             command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
         }

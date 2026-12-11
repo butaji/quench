@@ -84,8 +84,7 @@ impl Heap {
         let previous =
             array.replace_property_storage(properties, inline_properties, &mut self.properties);
         self.properties.release(previous);
-        let value = self.alloc_array(array);
-        value
+        self.alloc_array(array)
     }
 
     pub(crate) fn initialize_object_properties(

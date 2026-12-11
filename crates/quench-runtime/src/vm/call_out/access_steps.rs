@@ -32,8 +32,8 @@ impl Vm {
         site: CallSite,
         store: KeyedStore,
     ) -> Result<(), JsError> {
-        let [object, index, value] =
-            [store.object, store.index, store.value].map(|register| self.owner_register(site.owner, register));
+        let [object, index, value] = [store.object, store.index, store.value]
+            .map(|register| self.owner_register(site.owner, register));
         let strict = store.strict || p.function(site.function as usize).strict;
         self.set_index_mode(p, object, index, value, strict)
     }

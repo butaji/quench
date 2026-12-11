@@ -227,13 +227,12 @@ fn between(
 ) -> Option<Between> {
     let code = region.instructions();
     let mut between = no_between();
-    for j in k + 1..code.len() {
+    for (j, &next) in code.iter().enumerate().skip(k + 1) {
         if lands.contains(j) {
             return None;
         }
-        let next = code[j];
         if CallForm::of(next.split_return().0) == Some(CallForm::Plain) {
-            return plans(next).then(|| Between { call: j, ..between });
+            return plans(next).then_some(Between { call: j, ..between });
         }
         match () {
             _ if quench_runtime::staged::meaning_residual::is_move_opcode(next)

@@ -1,8 +1,9 @@
 //! Synchronous child pipes have one OS owner and one bounded poll loop.
 use std::{
+    fs::File,
     io::{self, Read, Write},
-    os::fd::AsRawFd,
-    process::{Child, Output},
+    os::fd::{AsRawFd, OwnedFd},
+    process::{Child, ChildStdin, ExitStatus, Output},
     time::{Duration, Instant},
 };
 
@@ -22,190 +23,276 @@ pub(crate) struct CollectedOutput {
 }
 
 pub(crate) fn collect(
-    mut child: Child,
+    child: Child,
     max_buffer: f64,
     timeout: Option<Duration>,
     kill_signal: i32,
     input: &[u8],
 ) -> io::Result<CollectedOutput> {
-    let mut stdin = child.stdin.take();
-    let mut stdout_pipe = child
-        .stdout
-        .take()
-        .map(|pipe| std::fs::File::from(std::os::fd::OwnedFd::from(pipe)));
-    let mut stderr_pipe = child
-        .stderr
-        .take()
-        .map(|pipe| std::fs::File::from(std::os::fd::OwnedFd::from(pipe)));
-    if input.is_empty() {
-        stdin = None;
-    }
-    let initialized = (|| {
-        if let Some(pipe) = &stdin {
-            nonblocking(pipe.as_raw_fd())?;
-        }
-        if let Some(pipe) = &stdout_pipe {
-            nonblocking(pipe.as_raw_fd())?;
-        }
-        if let Some(pipe) = &stderr_pipe {
-            nonblocking(pipe.as_raw_fd())?;
-        }
-        Ok::<_, io::Error>(())
-    })();
-    if let Err(error) = initialized {
-        let mut ignored = None;
-        terminate(&child, kill_signal, &mut ignored);
-        drop(stdin);
-        drop(stdout_pipe);
-        drop(stderr_pipe);
-        let _ = child.wait();
+    let session = Session::new(child, max_buffer, timeout, kill_signal, input);
+    if let Err(error) = session.set_nonblocking() {
+        session.abort();
         return Err(error);
     }
-    let mut input_offset = 0;
-    let mut stdout = Vec::new();
-    let mut stderr = Vec::new();
-    let deadline = timeout.and_then(|duration| Instant::now().checked_add(duration));
+    session.run()
+}
+
+/// The three parent endpoints and the bookkeeping of one blocking collection.
+struct Session<'a> {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    stdout_pipe: Option<File>,
+    stderr_pipe: Option<File>,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+    input: &'a [u8],
+    input_offset: usize,
+    max_buffer: f64,
+    kill_signal: i32,
+    deadline: Option<Instant>,
     // Node's runner errors take precedence over a pipe's first error.
-    let mut error = None;
-    let mut pipe_error = None;
-    loop {
-        let status = match child.try_wait() {
-            Ok(status) => status,
-            Err(failure) => {
-                error = Some(failure.raw_os_error().unwrap_or(libc::EIO));
+    error: Option<i32>,
+    pipe_error: Option<i32>,
+}
+
+impl<'a> Session<'a> {
+    fn new(
+        mut child: Child,
+        max_buffer: f64,
+        timeout: Option<Duration>,
+        kill_signal: i32,
+        input: &'a [u8],
+    ) -> Self {
+        let stdin = child.stdin.take().filter(|_| !input.is_empty());
+        let stdout_pipe = child
+            .stdout
+            .take()
+            .map(|pipe| File::from(OwnedFd::from(pipe)));
+        let stderr_pipe = child
+            .stderr
+            .take()
+            .map(|pipe| File::from(OwnedFd::from(pipe)));
+        Self {
+            child,
+            stdin,
+            stdout_pipe,
+            stderr_pipe,
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+            input,
+            input_offset: 0,
+            max_buffer,
+            kill_signal,
+            deadline: timeout.and_then(|duration| Instant::now().checked_add(duration)),
+            error: None,
+            pipe_error: None,
+        }
+    }
+
+    fn set_nonblocking(&self) -> io::Result<()> {
+        if let Some(pipe) = &self.stdin {
+            nonblocking(pipe.as_raw_fd())?;
+        }
+        if let Some(pipe) = &self.stdout_pipe {
+            nonblocking(pipe.as_raw_fd())?;
+        }
+        if let Some(pipe) = &self.stderr_pipe {
+            nonblocking(pipe.as_raw_fd())?;
+        }
+        Ok(())
+    }
+
+    /// Reap a child whose pipes could not be prepared.
+    fn abort(mut self) {
+        let mut ignored = None;
+        terminate(&self.child, self.kill_signal, &mut ignored);
+        self.close_pipes();
+        let _ = self.child.wait();
+    }
+
+    fn close_pipes(&mut self) {
+        self.stdin = None;
+        self.stdout_pipe = None;
+        self.stderr_pipe = None;
+    }
+
+    fn run(mut self) -> io::Result<CollectedOutput> {
+        loop {
+            let status = match self.child.try_wait() {
+                Ok(status) => status,
+                Err(failure) => {
+                    self.error = Some(errno_of(&failure));
+                    break;
+                }
+            };
+            if let Some(status) = status.filter(|_| self.all_pipes_closed()) {
+                return Ok(self.finish(status));
+            }
+            if self
+                .deadline
+                .is_some_and(|deadline| Instant::now() >= deadline)
+            {
+                self.error = Some(libc::ETIMEDOUT);
                 break;
             }
-        };
-        if stdin.is_none() && stdout_pipe.is_none() && stderr_pipe.is_none() {
-            if let Some(status) = status {
-                return Ok(CollectedOutput {
-                    output: Output {
-                        status,
-                        stdout,
-                        stderr,
-                    },
-                    error: error.or(pipe_error),
-                });
+            let mut poll = self.poll_set();
+            let no_pipes = poll.iter().all(|pipe| pipe.fd < 0);
+            if no_pipes && self.deadline.is_none() {
+                let status = self.child.wait()?;
+                return Ok(self.finish(status));
+            }
+            match poll_channels(&mut poll, self.poll_timeout(no_pipes)) {
+                Ok(()) => self.service(&poll),
+                Err(failure) if failure.kind() == io::ErrorKind::Interrupted => {}
+                Err(failure) => {
+                    self.error = Some(errno_of(&failure));
+                    break;
+                }
+            }
+            if self.error.is_some() {
+                break;
             }
         }
-        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-            error = Some(libc::ETIMEDOUT);
-            break;
-        }
+        self.finish_after_loop()
+    }
+
+    fn all_pipes_closed(&self) -> bool {
+        self.stdin.is_none() && self.stdout_pipe.is_none() && self.stderr_pipe.is_none()
+    }
+
+    fn poll_set(&self) -> [libc::pollfd; CHANNELS] {
         let mut poll = [libc::pollfd {
             fd: -1,
             events: 0,
             revents: 0,
         }; CHANNELS];
-        if let Some(pipe) = &stdin {
-            poll[STDIN].fd = pipe.as_raw_fd();
-            poll[STDIN].events = libc::POLLOUT;
+        if let Some(pipe) = &self.stdin {
+            poll[STDIN] = poll_entry(pipe.as_raw_fd(), libc::POLLOUT);
         }
-        if let Some(pipe) = &stdout_pipe {
-            poll[STDOUT].fd = pipe.as_raw_fd();
-            poll[STDOUT].events = libc::POLLIN;
+        if let Some(pipe) = &self.stdout_pipe {
+            poll[STDOUT] = poll_entry(pipe.as_raw_fd(), libc::POLLIN);
         }
-        if let Some(pipe) = &stderr_pipe {
-            poll[STDERR].fd = pipe.as_raw_fd();
-            poll[STDERR].events = libc::POLLIN;
+        if let Some(pipe) = &self.stderr_pipe {
+            poll[STDERR] = poll_entry(pipe.as_raw_fd(), libc::POLLIN);
         }
-        let no_pipes = poll.iter().all(|pipe| pipe.fd < 0);
-        if no_pipes && deadline.is_none() {
-            let status = child.wait()?;
-            return Ok(CollectedOutput {
-                output: Output {
-                    status,
-                    stdout,
-                    stderr,
-                },
-                error: error.or(pipe_error),
-            });
+        poll
+    }
+
+    /// Milliseconds to block in `poll`: a short exit poll without pipes, else the remaining deadline.
+    fn poll_timeout(&self, no_pipes: bool) -> i32 {
+        if no_pipes {
+            return EXIT_POLL_MILLIS;
         }
-        let wait = if no_pipes {
-            EXIT_POLL_MILLIS
-        } else {
-            deadline.map_or(-1, |deadline| {
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                remaining
-                    .as_millis()
-                    .saturating_add(u128::from(remaining.subsec_nanos() % NANOS_PER_MILLI != 0))
-                    .min(i32::MAX as u128) as i32
-            })
-        };
-        if unsafe { libc::poll(poll.as_mut_ptr(), poll.len() as libc::nfds_t, wait) } < 0 {
-            let failure = io::Error::last_os_error();
-            if failure.kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            error = Some(failure.raw_os_error().unwrap_or(libc::EIO));
-            break;
-        }
+        self.deadline.map_or(-1, |deadline| {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            remaining
+                .as_millis()
+                .saturating_add(u128::from(remaining.subsec_nanos() % NANOS_PER_MILLI != 0))
+                .min(i32::MAX as u128) as i32
+        })
+    }
+
+    fn service(&mut self, poll: &[libc::pollfd; CHANNELS]) {
         if poll[STDIN].revents != 0 {
-            if let Some(pipe) = &mut stdin {
-                match pipe.write(&input[input_offset..]) {
-                    Ok(length) => {
-                        input_offset += length;
-                        if input_offset == input.len() {
-                            stdin = None;
-                        }
-                    }
-                    Err(error) if crate::io_transient::is_transient(error.kind()) => {}
-                    Err(failure) => {
-                        pipe_error
-                            .get_or_insert_with(|| failure.raw_os_error().unwrap_or(libc::EIO));
-                        stdin = None;
-                    }
-                }
-            }
+            self.write_stdin();
         }
         for index in [STDOUT, STDERR] {
             if poll[index].revents == 0 {
                 continue;
             }
-            let (pipe, bytes) = if index == STDOUT {
-                (&mut stdout_pipe, &mut stdout)
-            } else {
-                (&mut stderr_pipe, &mut stderr)
-            };
-            let Some(reader) = pipe.as_mut() else {
-                continue;
-            };
-            let mut buffer = [0; PIPE_READ_BYTES];
-            match reader.read(&mut buffer) {
-                Ok(0) => *pipe = None,
-                Ok(length) => bytes.extend_from_slice(&buffer[..length]),
-                Err(error) if crate::io_transient::is_transient(error.kind()) => {}
-                Err(failure) => {
-                    pipe_error.get_or_insert_with(|| failure.raw_os_error().unwrap_or(libc::EIO));
-                    *pipe = None;
-                }
-            }
-            if max_buffer > 0.0 && stdout.len().saturating_add(stderr.len()) as f64 > max_buffer {
-                error = Some(libc::ENOBUFS);
+            self.read_channel(index);
+            if self.exceeds_max_buffer() {
+                self.error = Some(libc::ENOBUFS);
                 break;
             }
         }
-        if error.is_some() {
-            break;
+    }
+
+    fn write_stdin(&mut self) {
+        let Some(pipe) = &mut self.stdin else {
+            return;
+        };
+        match pipe.write(&self.input[self.input_offset..]) {
+            Ok(length) => {
+                self.input_offset += length;
+                if self.input_offset == self.input.len() {
+                    self.stdin = None;
+                }
+            }
+            Err(error) if crate::io_transient::is_transient(error.kind()) => {}
+            Err(failure) => {
+                self.pipe_error.get_or_insert_with(|| errno_of(&failure));
+                self.stdin = None;
+            }
         }
     }
-    // Node closes every parent endpoint on timeout/overflow, including when a
-    // grandchild holds a pipe after the direct child exits. Reap before return.
-    if child.try_wait().unwrap_or(None).is_none() {
-        terminate(&child, kill_signal, &mut error);
+
+    fn read_channel(&mut self, index: usize) {
+        let (pipe, bytes) = if index == STDOUT {
+            (&mut self.stdout_pipe, &mut self.stdout)
+        } else {
+            (&mut self.stderr_pipe, &mut self.stderr)
+        };
+        let Some(reader) = pipe.as_mut() else {
+            return;
+        };
+        let mut buffer = [0; PIPE_READ_BYTES];
+        match reader.read(&mut buffer) {
+            Ok(0) => *pipe = None,
+            Ok(length) => bytes.extend_from_slice(&buffer[..length]),
+            Err(error) if crate::io_transient::is_transient(error.kind()) => {}
+            Err(failure) => {
+                self.pipe_error.get_or_insert_with(|| errno_of(&failure));
+                *pipe = None;
+            }
+        }
     }
-    drop(stdin);
-    drop(stdout_pipe);
-    drop(stderr_pipe);
-    let status = child.wait()?;
-    Ok(CollectedOutput {
-        output: Output {
-            status,
-            stdout,
-            stderr,
-        },
-        error: error.or(pipe_error),
-    })
+
+    fn exceeds_max_buffer(&self) -> bool {
+        self.max_buffer > 0.0
+            && self.stdout.len().saturating_add(self.stderr.len()) as f64 > self.max_buffer
+    }
+
+    fn finish_after_loop(mut self) -> io::Result<CollectedOutput> {
+        // Node closes every parent endpoint on timeout/overflow, including when a
+        // grandchild holds a pipe after the direct child exits. Reap before return.
+        if self.child.try_wait().unwrap_or(None).is_none() {
+            terminate(&self.child, self.kill_signal, &mut self.error);
+        }
+        self.close_pipes();
+        let status = self.child.wait()?;
+        Ok(self.finish(status))
+    }
+
+    fn finish(self, status: ExitStatus) -> CollectedOutput {
+        CollectedOutput {
+            output: Output {
+                status,
+                stdout: self.stdout,
+                stderr: self.stderr,
+            },
+            error: self.error.or(self.pipe_error),
+        }
+    }
+}
+
+fn poll_entry(fd: i32, events: i16) -> libc::pollfd {
+    libc::pollfd {
+        fd,
+        events,
+        revents: 0,
+    }
+}
+
+fn poll_channels(poll: &mut [libc::pollfd; CHANNELS], timeout: i32) -> io::Result<()> {
+    if unsafe { libc::poll(poll.as_mut_ptr(), poll.len() as libc::nfds_t, timeout) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+fn errno_of(failure: &io::Error) -> i32 {
+    failure.raw_os_error().unwrap_or(libc::EIO)
 }
 
 fn nonblocking(fd: i32) -> io::Result<()> {

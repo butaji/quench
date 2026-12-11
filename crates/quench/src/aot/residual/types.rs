@@ -35,7 +35,7 @@ fn absent_types(kind: &Val) -> u8 {
         Val::Null | Val::Ref(_) => NULL_TYPE,
         Val::Undefined => UNDEFINED_TYPE,
         Val::Nullish(_) | Val::Union(_, true) | Val::NullishStr => NULL_TYPE | UNDEFINED_TYPE,
-        Val::Optional(_, null) => UNDEFINED_TYPE | NULL_TYPE * u8::from(*null),
+        Val::Optional(_, null) => UNDEFINED_TYPE | (NULL_TYPE * u8::from(*null)),
         _ => 0,
     }
 }

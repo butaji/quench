@@ -11,7 +11,8 @@ impl Vm {
             return;
         };
         let before = self.frames.len();
-        self.materialize_lane_activations(cx.cast::<LaneContext>());
+        // SAFETY: the lane context is live while its run materializes.
+        unsafe { self.materialize_lane_activations(cx.cast::<LaneContext>()) };
         self.resume_deferred_caller(call_pc, before);
     }
 
@@ -31,12 +32,22 @@ impl Vm {
     /// leave the lane (`materialize_leaf_in_lane`), then every activation becomes a frame the
     /// general path runs. Nothing else materializes while a leaf runs: its records call
     /// nothing, and a getter's activation makes it first.
-    fn materialize_lane_exit(&mut self, cx: *mut LaneContext) {
+    ///
+    /// # Safety
+    ///
+    /// `cx` must be the live lane context of the exiting run.
+    unsafe fn materialize_lane_exit(&mut self, cx: *mut LaneContext) {
         materialize_running_leaf_in_lane(cx);
-        self.materialize_lane_activations(cx);
+        // SAFETY: the lane context is live while its run materializes.
+        unsafe { self.materialize_lane_activations(cx) };
     }
 
-    fn materialize_lane_activations(&mut self, cx: *mut LaneContext) {
+    /// Makes the lane's activations frames.
+    ///
+    /// # Safety
+    ///
+    /// `cx` must be the live lane context of the run that is materializing.
+    unsafe fn materialize_lane_activations(&mut self, cx: *mut LaneContext) {
         debug_assert!(
             unsafe { (*cx).leaf.call }.is_null(),
             "a running leaf materializes at the lane's exit"
@@ -57,7 +68,8 @@ impl Vm {
                 .map(Activation::frame_storage_bytes)
                 .sum::<usize>()
         );
-        let (mut run, states) = self.take_materialization(cx, &activations);
+        // SAFETY: the lane's context lives while its run materializes.
+        let (mut run, states) = unsafe { self.take_materialization(cx, &activations) };
         for (depth, ((activation, payload), state)) in activations
             .into_iter()
             .zip(payloads)
@@ -66,12 +78,13 @@ impl Vm {
         {
             self.materialize_activation(&mut run, depth, activation, payload, state);
         }
-        self.finish_materialization(cx, &mut run);
+        // SAFETY: the lane's context lives while its run materializes.
+        unsafe { self.finish_materialization(cx, &mut run) };
     }
 
     /// Takes the lane's stacks that materialization rebuilds the frames from, with each activation's state
     /// (`ActivationState::of`), and the frame count before any frame is made.
-    fn take_materialization(
+    unsafe fn take_materialization(
         &mut self,
         cx: *mut LaneContext,
         activations: &[Activation],
@@ -105,7 +118,7 @@ impl Vm {
 
     /// Ends a materialization: a deferred native's caller frames are its boundary's, the lane's values are
     /// cleared, and the lane continues in the innermost frame.
-    fn finish_materialization(&mut self, cx: *mut LaneContext, run: &mut MaterializeRun) {
+    unsafe fn finish_materialization(&mut self, cx: *mut LaneContext, run: &mut MaterializeRun) {
         debug_assert!(
             run.steps.next().is_none(),
             "every array step belongs to an activation"
@@ -123,12 +136,13 @@ impl Vm {
         self.lane_stack.values.clear();
         // The frames now hold the guards the activations were counted against.
         self.lane_stack.refresh_activation_limit();
-        self.enter_innermost_frame(cx, run.caller);
+        // SAFETY: the lane's context lives while its run materializes.
+        unsafe { self.enter_innermost_frame(cx, run.caller) };
     }
 
     /// Makes the lane continue in frame `caller`, the innermost, whose register file the general path's
     /// register access names from now on (`enter_frame_in_lane`).
-    fn enter_innermost_frame(&mut self, cx: *mut LaneContext, caller: usize) {
+    unsafe fn enter_innermost_frame(&mut self, cx: *mut LaneContext, caller: usize) {
         let registers = Registers(self.frames[caller].registers.as_mut_ptr());
         self.active.registers = registers.0;
         unsafe {
@@ -158,13 +172,14 @@ impl Vm {
         let cx = run.cx;
         let below = run.boundary.filter(|boundary| depth < boundary.activation);
         self.note_boundary_frame(run, depth);
-        // SAFETY: the pending calls and executing program outlive the lane run.
+        // SAFETY: the pending calls, executing program and caller's program outlive the lane run.
         let pending = unsafe { &mut *below.map_or((*cx).pending, |boundary| boundary.pending) };
         let executing_program =
             below.map_or(unsafe { (*cx).executing }, |boundary| boundary.executing);
         let code = self.activation_code(state.program);
-        let caller_program =
-            self.activation_caller_program(executing_program, &activation, state.program);
+        let caller_program = unsafe {
+            self.activation_caller_program(executing_program, &activation, state.program)
+        };
         let mut ret = self.resume_materialized_caller(run, depth, &activation);
         let (count, window) = activation_registers(code, &activation);
         let completion = self.activation_completion(&mut run.steps, &activation, payload, state);
@@ -178,8 +193,7 @@ impl Vm {
             window,
         };
         let call_guard = self.push_activation_frame(run, &frame, pending, &mut ret);
-        // Native callbacks and job roots are entered as frames of the general loop that finishes
-        // them; a body's callee is not.
+        // Native callbacks and job roots finish in the general loop; a body's callee does not.
         if !returns_to_native(&activation) {
             pend_materialized_call(pending, &ret, completion, call_guard, caller_program);
         }

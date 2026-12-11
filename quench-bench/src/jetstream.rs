@@ -137,18 +137,23 @@ pub(crate) fn fixture_path(name: &str) -> PathBuf {
 
 /// The corpus exposes Wasm cases under synthetic test names; their actual
 /// inputs live together under `wasm/<module>`.
+const WASM_SOURCE_MODULES: [(&str, &str); 8] = [
+    ("HashSet-wasm", "wasm/HashSet"),
+    ("gcc-loops-wasm", "wasm/gcc-loops"),
+    ("quicksort-wasm", "wasm/quicksort"),
+    ("tsf-wasm", "wasm/TSF"),
+    ("richards-wasm", "wasm/richards"),
+    ("sqlite3-wasm", "sqlite3"),
+    ("zlib-wasm", "wasm/zlib"),
+    ("argon2-wasm", "wasm/argon2"),
+];
+
 pub(crate) fn source_path(file: &Path) -> PathBuf {
-    let module = match test_name(file).as_str() {
-        "HashSet-wasm" => Some("wasm/HashSet"),
-        "gcc-loops-wasm" => Some("wasm/gcc-loops"),
-        "quicksort-wasm" => Some("wasm/quicksort"),
-        "tsf-wasm" => Some("wasm/TSF"),
-        "richards-wasm" => Some("wasm/richards"),
-        "sqlite3-wasm" => Some("sqlite3"),
-        "zlib-wasm" => Some("wasm/zlib"),
-        "argon2-wasm" => Some("wasm/argon2"),
-        _ => None,
-    };
+    let name = test_name(file);
+    let module = WASM_SOURCE_MODULES
+        .iter()
+        .find(|(test, _)| *test == name.as_str())
+        .map(|(_, module)| *module);
     match module {
         Some(module) => file
             .parent()
@@ -370,8 +375,10 @@ mod tests {
             source_path(&fixture_path("typescript-lib")),
             Path::new(SUITE_DIR)
         );
-        assert!(workspace
-            .join(source_path(&fixture_path("typescript-lib")))
-            .is_dir());
+        assert!(
+            workspace
+                .join(source_path(&fixture_path("typescript-lib")))
+                .is_dir()
+        );
     }
 }

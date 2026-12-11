@@ -2,7 +2,9 @@
 //! instructions and their program sites, with every jump target moved to where its instruction now starts.
 
 use super::ProgramPc;
-use quench_runtime::bytecode::{FieldBase, FieldLookup, FieldSite, ImmediateRole, ResidualProgram, WideInstruction};
+use quench_runtime::bytecode::{
+    FieldBase, FieldLookup, FieldSite, ImmediateRole, ResidualProgram, WideInstruction,
+};
 
 /// Each nested named read of `code` (`this.a.b`, one instruction over a `FieldSite`) as its two named reads, the
 /// second from the register the first writes; `None` where `code` has none. A nested site is a fusion of the
@@ -77,7 +79,9 @@ fn nested_pieces(
 
 /// Where each instruction of a code starts once `unfolded` is spliced in (its length, where it is one), then the
 /// length of the whole.
-pub(in crate::aot::residual) fn starts_of(unfolded: &[Option<(Vec<WideInstruction>, Vec<ProgramPc>)>]) -> Vec<u32> {
+pub(in crate::aot::residual) fn starts_of(
+    unfolded: &[Option<(Vec<WideInstruction>, Vec<ProgramPc>)>],
+) -> Vec<u32> {
     let mut starts = Vec::with_capacity(unfolded.len() + 1);
     let mut at = 0u32;
     for at_pc in unfolded {

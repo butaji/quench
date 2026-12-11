@@ -76,9 +76,9 @@ impl ConstructPlan {
         argument: impl Fn(u16) -> Value,
     ) {
         let fields = usize::from(self.fields).min(CONSTRUCT_PLAN_FIELDS);
-        for field in 0..fields {
+        for (field, value) in values.iter_mut().enumerate().take(fields) {
             let passed = argument(self.parameters[field]);
-            values[field] = if self.defaulted >> field & 1 != 0 && !vm.truthy(passed) {
+            *value = if self.defaulted >> field & 1 != 0 && !vm.truthy(passed) {
                 self.fallbacks[field]
             } else {
                 passed

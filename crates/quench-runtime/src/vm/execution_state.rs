@@ -20,15 +20,15 @@ pub struct ExecutionState {
 
 impl ExecutionState {
     /// The state of a VM just made.
-    pub(super) fn new(
+    pub(super) fn new<H: crate::Host>(
         interrupt: crate::ExecutionInterrupt,
         host_statics: crate::host::HostStatics,
-        (runs_lane, proper_tail_calls): (bool, bool),
+        host: &H,
     ) -> Self {
         Self {
             host_statics,
-            runs_lane,
-            proper_tail_calls,
+            runs_lane: host.runs_lane(),
+            proper_tail_calls: host.proper_tail_calls(),
             mode: ExecutionMode::default(),
             interrupt,
         }

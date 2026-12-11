@@ -392,16 +392,26 @@ impl<R: HostRegisters> ArithFrame<Concrete> for HostFrame<'_, R> {
     }
 
     /// The VM's binary operator of its operands. A raise is stashed for the runner.
-    fn general_binary(&mut self, _stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, ())> {
+    fn general_binary(
+        &mut self,
+        _stage: &mut Concrete,
+        binary: GeneralBinary,
+    ) -> Option<(u64, ())> {
         let [left, right] = self.binary_operands(binary);
         let result = self.vm.binary(self.program, binary.operator, left, right);
         stash_raise(&mut self.raised, result).map(|value| (value.to_bits(), ()))
     }
 
     /// The truth of the VM's binary operator of its operands. A raise is stashed for the runner.
-    fn general_decision(&mut self, _stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, ())> {
+    fn general_decision(
+        &mut self,
+        _stage: &mut Concrete,
+        binary: GeneralBinary,
+    ) -> Option<(u64, ())> {
         let [left, right] = self.binary_operands(binary);
-        let result = self.vm.binary_truthy(self.program, binary.operator, left, right);
+        let result = self
+            .vm
+            .binary_truthy(self.program, binary.operator, left, right);
         stash_raise(&mut self.raised, result).map(|holds| (Value::boolean(holds).to_bits(), ()))
     }
 

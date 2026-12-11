@@ -35,7 +35,7 @@ impl Vm {
         let hash = Self::atom_hash_str(name);
         let atom = match self.find_atom(hash, |atom| self.atom_units_equal_str(atom, name)) {
             Some(atom) => atom,
-            None => self.insert_dynamic_atom(JsString::from_str(name), hash),
+            None => self.insert_dynamic_atom(JsString::from_text(name), hash),
         };
         self.atom.name_memo.record(name, atom);
         atom

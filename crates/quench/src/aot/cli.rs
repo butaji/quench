@@ -48,62 +48,95 @@ fn set_once<T>(slot: &mut Option<T>, value: T, message: &str) -> Result<(), Stri
     Ok(())
 }
 
+/// The option values a command line gives, before they are checked against each other.
+#[derive(Default)]
+struct RawOptions {
+    entry: Option<PathBuf>,
+    output: Option<PathBuf>,
+    report: Option<PathBuf>,
+    sdk_report: Option<PathBuf>,
+    profile: Option<String>,
+    support: Option<SourceSupport>,
+    target_cpu: Option<String>,
+    target_triple: Option<String>,
+    engine_for_dynamic_code: bool,
+}
+
+impl RawOptions {
+    fn collect(arguments: Vec<String>) -> Result<Self, String> {
+        let mut raw = Self::default();
+        let mut arguments = arguments.into_iter();
+        while let Some(argument) = arguments.next() {
+            raw.accept(argument, &mut arguments)?;
+        }
+        Ok(raw)
+    }
+
+    /// Stores the option `argument`, with its value from `arguments`, or the entry file it names.
+    fn accept(
+        &mut self,
+        argument: String,
+        arguments: &mut impl Iterator<Item = String>,
+    ) -> Result<(), String> {
+        match argument.as_str() {
+            "-o" | "--output" | "--report" | "--sdk-report" | "--profile" | "--target-cpu"
+            | "--target" => {
+                let value = option_value(arguments, &argument)?;
+                self.store_value(&argument, value)
+            }
+            "--dynamic-source" | "--static-source" => set_once(
+                &mut self.support,
+                source_support_flag(&argument),
+                "source support specified more than once",
+            ),
+            "--engine-for-dynamic-code" => {
+                self.engine_for_dynamic_code = true;
+                Ok(())
+            }
+            option if option.starts_with('-') => {
+                Err(format!("unknown compile option {option}\n{USAGE}"))
+            }
+            _ => set_once(
+                &mut self.entry,
+                PathBuf::from(argument),
+                &format!("multiple entry files\n{USAGE}"),
+            ),
+        }
+    }
+
+    /// Stores the value of the valued option `argument`, given once.
+    fn store_value(&mut self, argument: &str, value: String) -> Result<(), String> {
+        match argument {
+            "-o" | "--output" => set_once(&mut self.output, value.into(), "output specified twice"),
+            "--report" => set_once(&mut self.report, value.into(), "report specified twice"),
+            "--sdk-report" => set_once(
+                &mut self.sdk_report,
+                value.into(),
+                "SDK report specified twice",
+            ),
+            "--profile" => set_once(&mut self.profile, value, "profile specified twice"),
+            "--target-cpu" => set_once(&mut self.target_cpu, value, "target CPU specified twice"),
+            _ => set_once(&mut self.target_triple, value, "target specified twice"),
+        }
+    }
+}
+
 impl Options {
     fn parse(arguments: Vec<String>) -> Result<Self, String> {
-        let mut arguments = arguments.into_iter();
-        let mut entry = None;
-        let mut output = None;
-        let mut report = None;
-        let mut sdk_report = None;
-        let mut profile = None;
-        let mut support = None;
-        let mut target_cpu = None;
-        let mut target_triple = None;
-        let mut engine_for_dynamic_code = false;
-        while let Some(argument) = arguments.next() {
-            match argument.as_str() {
-                "-o" | "--output" | "--report" | "--sdk-report" => {
-                    store_path_option(
-                        &argument,
-                        &mut arguments,
-                        (&mut output, &mut report, &mut sdk_report),
-                    )?;
-                }
-                "--profile" | "--target-cpu" | "--target" => {
-                    store_text_option(
-                        &argument,
-                        &mut arguments,
-                        (&mut profile, &mut target_cpu, &mut target_triple),
-                    )?;
-                }
-                "--dynamic-source" | "--static-source" => {
-                    set_once(
-                        &mut support,
-                        source_support_flag(&argument),
-                        "source support specified more than once",
-                    )?;
-                }
-                "--engine-for-dynamic-code" => engine_for_dynamic_code = true,
-                option if option.starts_with('-') => {
-                    return Err(format!("unknown compile option {option}\n{USAGE}"));
-                }
-                _ => set_once(
-                    &mut entry,
-                    PathBuf::from(argument),
-                    &format!("multiple entry files\n{USAGE}"),
-                )?,
-            }
-        }
-        let profile = checked_profile(profile)?;
+        let raw = RawOptions::collect(arguments)?;
+        let profile = checked_profile(raw.profile)?;
         Ok(Self {
-            entry: entry.ok_or(USAGE)?,
-            output: output.ok_or("compile requires -o BINARY")?,
-            report,
-            sdk_report,
+            entry: raw.entry.ok_or(USAGE)?,
+            output: raw.output.ok_or("compile requires -o BINARY")?,
+            report: raw.report,
+            sdk_report: raw.sdk_report,
             profile,
-            support: support.unwrap_or(SourceSupport::Automatic),
-            target: NativeTarget::from_names(target_cpu.as_deref(), target_triple.as_deref())?,
-            engine_for_dynamic_code,
+            support: raw.support.unwrap_or(SourceSupport::Automatic),
+            target: NativeTarget::from_names(
+                raw.target_cpu.as_deref(),
+                raw.target_triple.as_deref(),
+            )?,
+            engine_for_dynamic_code: raw.engine_for_dynamic_code,
         })
     }
 }
@@ -116,44 +149,6 @@ fn option_value(
     arguments
         .next()
         .ok_or_else(|| format!("missing value for {argument}"))
-}
-
-/// Stores a path option's value, one of `(output, report, sdk_report)` by its flag.
-fn store_path_option(
-    argument: &str,
-    arguments: &mut impl Iterator<Item = String>,
-    (output, report, sdk_report): (
-        &mut Option<PathBuf>,
-        &mut Option<PathBuf>,
-        &mut Option<PathBuf>,
-    ),
-) -> Result<(), String> {
-    let value = PathBuf::from(option_value(arguments, argument)?);
-    match argument {
-        "-o" | "--output" => set_once(output, value, "output specified twice"),
-        "--report" => set_once(report, value, "report specified twice"),
-        "--sdk-report" => set_once(sdk_report, value, "SDK report specified twice"),
-        _ => unreachable!(),
-    }
-}
-
-/// Stores a text option's value, one of `(profile, target_cpu, target_triple)` by its flag.
-fn store_text_option(
-    argument: &str,
-    arguments: &mut impl Iterator<Item = String>,
-    (profile, target_cpu, target_triple): (
-        &mut Option<String>,
-        &mut Option<String>,
-        &mut Option<String>,
-    ),
-) -> Result<(), String> {
-    let value = option_value(arguments, argument)?;
-    match argument {
-        "--profile" => set_once(profile, value, "profile specified twice"),
-        "--target-cpu" => set_once(target_cpu, value, "target CPU specified twice"),
-        "--target" => set_once(target_triple, value, "target specified twice"),
-        _ => unreachable!(),
-    }
 }
 
 /// The source-support choice a `--dynamic-source` or `--static-source` flag names.
@@ -254,9 +249,8 @@ fn build_bootstrap(program: &Path, output: &Path, builtins: Vec<String>) -> Resu
 /// Compiles the entry to `options.output`, as `quench` runs it. The Typed-Jones gate (`aot::jones`)
 /// decides whether the program is pure: a pure program writes its residual image. Any other
 /// program writes the engine image, which runs the residual `quench` would run first (`engine_image`).
-fn compile(options: Options) -> Result<(), String> {
-    // A compile is a throughput run: its analysis clones and frees small values by the million.
-    quench_alloc::QuenchAlloc::enable();
+/// The source entry and the output file of a compile, which may not be one another.
+fn destinations(options: &Options) -> Result<(PathBuf, PathBuf), String> {
     let entry = options
         .entry
         .canonicalize()
@@ -268,20 +262,38 @@ fn compile(options: Options) -> Result<(), String> {
     if output == entry || output.canonicalize().ok().as_ref() == Some(&entry) {
         return Err("compiled output cannot replace its source entry".into());
     }
-    let mut manifest = SourceManifest::default();
-    let graph = manifest.add_module_graph(&entry)?;
-    // The explicit choice wins; otherwise the runtime's source demands decide.
+    Ok((entry, output))
+}
+
+/// The report file a compile writes, if one was given.
+fn report_destination(options: &Options) -> Result<Option<PathBuf>, String> {
+    let report_path = options.report.as_deref().map(absolute_output).transpose()?;
+    if report_path.as_ref().is_some_and(|path| path.is_dir()) {
+        return Err("report destination is a directory".into());
+    }
+    Ok(report_path)
+}
+
+/// The image variant of a compile: the explicit choice wins; otherwise the runtime's source
+/// demands decide.
+fn select_variant(options: &Options, graph: &DependencyGraph) -> variant::Variant {
     let explicit = match options.support {
         SourceSupport::Dynamic => Some(NativeImageSupport::DynamicSource),
         SourceSupport::Static => Some(NativeImageSupport::Static),
         SourceSupport::Automatic => None,
     };
-    let variant = variant::select(explicit, &graph);
+    variant::select(explicit, graph)
+}
+
+fn compile(options: Options) -> Result<(), String> {
+    // A compile is a throughput run: its analysis clones and frees small values by the million.
+    quench_alloc::QuenchAlloc::enable();
+    let (entry, output) = destinations(&options)?;
+    let mut manifest = SourceManifest::default();
+    let graph = manifest.add_module_graph(&entry)?;
+    let variant = select_variant(&options, &graph);
     let support = variant.image_support();
-    let report_path = options.report.as_deref().map(absolute_output).transpose()?;
-    if report_path.as_ref().is_some_and(|path| path.is_dir()) {
-        return Err("report destination is a directory".into());
-    }
+    let report_path = report_destination(&options)?;
     check_destinations(
         &output,
         report_path.as_deref(),
@@ -290,42 +302,61 @@ fn compile(options: Options) -> Result<(), String> {
     )?;
     let mut report = compile_report(&entry, &output, &options, variant, support, &graph);
     let work = BuildDirectory::new(output.parent().ok_or("output has no parent")?)?;
-    let staged = work.0.join("image");
-    match jones::decide(
-        &entry,
+    let images = EngineImage {
+        entry: &entry,
+        output: &output,
+        report_path: report_path.as_deref(),
+        options: &options,
+        variant,
+        graph: &graph,
+        work: &work,
+    };
+    write_image(&images, manifest, &mut report)
+}
+
+/// Writes the image a compile decided on: the pure image the Typed-Jones gate accepts, else the
+/// engine image.
+fn write_image(
+    images: &EngineImage<'_>,
+    manifest: SourceManifest,
+    report: &mut Value,
+) -> Result<(), String> {
+    let staged = images.work.0.join("image");
+    let verdict = jones::decide(
+        images.entry,
         &staged,
-        &work.0,
-        &graph,
-        &options.target,
-        &mut report,
-    )? {
+        &images.work.0,
+        images.graph,
+        &images.options.target,
+        report,
+    )?;
+    match verdict {
         jones::Verdict::Residual => publish_pure(
-            &entry,
+            images.entry,
             &staged,
-            &output,
-            report_path.as_deref(),
-            &mut report,
+            images.output,
+            images.report_path,
+            report,
         ),
-        jones::Verdict::Refused(reason) => {
-            // The engine compiles dynamic code at run time; it is linked only for a program that runs some, and only
-            // where the command asks for it. Every other program the projection declines is refused.
-            let dynamic = super::residual::dynamic_code(graph.files.keys().map(PathBuf::as_path));
-            let Some(dynamic) = dynamic.as_ref().filter(|_| options.engine_for_dynamic_code) else {
-                return refuse(&reason, dynamic.as_deref(), report_path.as_deref(), &mut report);
-            };
-            report["engine_image"] = json!({"declined": reason, "dynamic_code": dynamic});
-            let images = EngineImage {
-                entry: &entry,
-                output: &output,
-                report_path: report_path.as_deref(),
-                options: &options,
-                variant,
-                graph: &graph,
-                work: &work,
-            };
-            engine_image(&images, manifest, &mut report)
-        }
+        jones::Verdict::Refused(reason) => engine_or_refuse(images, manifest, &reason, report),
     }
+}
+
+/// The engine image of a program the projection declined for `reason` when it runs dynamic code and the command
+/// asks for its engine; every other declined program is refused.
+fn engine_or_refuse(
+    images: &EngineImage<'_>,
+    manifest: SourceManifest,
+    reason: &str,
+    report: &mut Value,
+) -> Result<(), String> {
+    // The engine compiles dynamic code at run time, so it is linked only for a program that runs some.
+    let dynamic = super::residual::dynamic_code(images.graph.files.keys().map(PathBuf::as_path));
+    let Some(dynamic) = dynamic.as_ref().filter(|_| images.options.engine_for_dynamic_code) else {
+        return refuse(reason, dynamic.as_deref(), images.report_path, report);
+    };
+    report["engine_image"] = json!({"declined": reason, "dynamic_code": dynamic});
+    engine_image(images, manifest, report)
 }
 
 /// Refuses the program the projection declined for `reason`, with its report: the error names the reason, and
@@ -343,7 +374,9 @@ fn refuse(
     }
     write_report(report_path, report)?;
     Err(match dynamic {
-        Some(dynamic) => format!("refused: {reason}; it runs {dynamic}, which --engine-for-dynamic-code builds an engine image for"),
+        Some(dynamic) => format!(
+            "refused: {reason}; it runs {dynamic}, which --engine-for-dynamic-code builds an engine image for"
+        ),
         None => format!("refused: {reason}"),
     })
 }

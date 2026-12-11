@@ -2,6 +2,15 @@
 
 use super::common as shared;
 
+/// Length of a drive prefix (`C:`).
+pub(crate) const WIN32_DRIVE_PREFIX_LEN: usize = 2;
+/// Length of a drive root (`C:\`).
+pub(crate) const DRIVE_ROOT_LEN: usize = 3;
+/// Length of a UNC prefix (`\\`), which the server name starts after.
+pub(crate) const UNC_PREFIX_LEN: usize = 2;
+/// Length of a device namespace prefix (`\\.\` or `\\?\`).
+pub(crate) const DEVICE_NAMESPACE_PREFIX_LEN: usize = 4;
+
 pub(crate) fn resolve_root(chars: &[char]) -> (usize, String, bool) {
     let len = chars.len();
     let code = chars[0];
@@ -30,29 +39,28 @@ pub(crate) fn resolve_root(chars: &[char]) -> (usize, String, bool) {
     (0, String::new(), false)
 }
 
+/// The first index at or after `start` whose character fails `keep`, or the end.
+fn advance(chars: &[char], start: usize, keep: impl Fn(char) -> bool) -> usize {
+    let mut j = start;
+    while j < chars.len() && keep(chars[j]) {
+        j += 1;
+    }
+    j
+}
+
 pub(crate) fn unc_scan(chars: &[char]) -> Option<(usize, String, usize)> {
     let len = chars.len();
-    let mut j = 2usize;
-    let mut last = j;
-    while j < len && !shared::is_path_separator(chars[j]) {
-        j += 1;
-    }
-    if j >= len || j == last {
+    let first_end = advance(chars, UNC_PREFIX_LEN, |c| !shared::is_path_separator(c));
+    if first_end >= len || first_end == UNC_PREFIX_LEN {
         return None;
     }
-    let first_part: String = chars[last..j].iter().collect();
-    last = j;
-    while j < len && shared::is_path_separator(chars[j]) {
-        j += 1;
-    }
-    if j >= len || j == last {
+    let first_part: String = chars[UNC_PREFIX_LEN..first_end].iter().collect();
+    let separators_end = advance(chars, first_end, shared::is_path_separator);
+    if separators_end >= len || separators_end == first_end {
         return None;
     }
-    last = j;
-    while j < len && !shared::is_path_separator(chars[j]) {
-        j += 1;
-    }
-    Some((j, first_part, last))
+    let share_end = advance(chars, separators_end, |c| !shared::is_path_separator(c));
+    Some((share_end, first_part, separators_end))
 }
 
 pub(crate) fn match_unc(chars: &[char]) -> Option<(String, usize)> {
@@ -64,8 +72,38 @@ pub(crate) fn match_unc(chars: &[char]) -> Option<(String, usize)> {
         let share: String = chars[last..j].iter().collect();
         Some((format!("\\\\{first_part}\\{share}"), j))
     } else {
-        Some((format!("\\\\{first_part}"), 4))
+        Some((format!("\\\\{first_part}"), DEVICE_NAMESPACE_PREFIX_LEN))
     }
+}
+
+/// Folds the non-empty paths right to left; true once the result is complete.
+fn fold_paths(acc: &mut ResolveAcc, paths: &[String]) -> bool {
+    for path in paths.iter().rev().filter(|path| !path.is_empty()) {
+        let chars: Vec<char> = path.chars().collect();
+        let (root_end, device, is_absolute) = resolve_root(&chars);
+        match acc.fold(device, &chars[root_end..], is_absolute) {
+            Fold::Continue => {}
+            Fold::Skip => continue,
+            Fold::Break => return true,
+        }
+    }
+    false
+}
+
+/// The cwd itself when there is no drive and the paths are empty or a lone ".".
+fn rooted_cwd_answer(acc: &ResolveAcc, paths: &[String], cwd: &str) -> Option<String> {
+    let single_dot = paths.len() == 1 && (paths[0].is_empty() || paths[0] == ".");
+    if acc.device.is_empty()
+        && (paths.is_empty() || single_dot)
+        && cwd.chars().next().is_some_and(shared::is_path_separator)
+    {
+        return Some(if shared::WINDOWS {
+            cwd.to_owned()
+        } else {
+            cwd.replace('/', "\\")
+        });
+    }
+    None
 }
 
 pub(crate) fn resolve_strings(
@@ -74,30 +112,9 @@ pub(crate) fn resolve_strings(
     mut drive_cwd: impl FnMut(&str) -> String,
 ) -> String {
     let mut acc = ResolveAcc::default();
-    let mut complete = false;
-    for path in paths.iter().rev().filter(|path| !path.is_empty()) {
-        let chars: Vec<char> = path.chars().collect();
-        let (root_end, device, is_absolute) = resolve_root(&chars);
-        match acc.fold(device, &chars[root_end..], is_absolute) {
-            Fold::Continue => {}
-            Fold::Skip => continue,
-            Fold::Break => {
-                complete = true;
-                break;
-            }
-        }
-    }
-    if !complete {
-        let single_dot = paths.len() == 1 && (paths[0].is_empty() || paths[0] == ".");
-        if acc.device.is_empty()
-            && (paths.is_empty() || single_dot)
-            && cwd.chars().next().is_some_and(shared::is_path_separator)
-        {
-            return if shared::WINDOWS {
-                cwd.to_owned()
-            } else {
-                cwd.replace('/', "\\")
-            };
+    if !fold_paths(&mut acc, paths) {
+        if let Some(answer) = rooted_cwd_answer(&acc, paths, cwd) {
+            return answer;
         }
         let base = if acc.device.is_empty() {
             cwd.to_owned()
@@ -159,10 +176,6 @@ impl ResolveAcc {
         } else {
             format!("{}{tail}", self.device)
         };
-        if out.is_empty() {
-            ".".into()
-        } else {
-            out
-        }
+        if out.is_empty() { ".".into() } else { out }
     }
 }

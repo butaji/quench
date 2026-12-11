@@ -5,7 +5,7 @@
 //! `AssertionError` whose generated message follows Node's: a short `actual !== expected`
 //! line or a line diff of the values inspected one entry per line, the falsy call's own
 //! source for `ok`, and the throws/rejects/match families' explanations.
-use crate::modules::js::{node_state, Context};
+use crate::modules::js::{Context, node_state};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 #[path = "assert_shared_vm/comparison.rs"]
@@ -86,28 +86,30 @@ impl Assertion {
 
     /// The function's name, also the operator its failures report.
     fn name(self) -> &'static str {
-        match self {
-            Assertion::Ok => "ok",
-            Assertion::Fail => "fail",
-            Assertion::Equal => "equal",
-            Assertion::NotEqual => "notEqual",
-            Assertion::DeepEqual => "deepEqual",
-            Assertion::NotDeepEqual => "notDeepEqual",
-            Assertion::DeepStrictEqual => "deepStrictEqual",
-            Assertion::NotDeepStrictEqual => "notDeepStrictEqual",
-            Assertion::StrictEqual => "strictEqual",
-            Assertion::NotStrictEqual => "notStrictEqual",
-            Assertion::PartialDeepStrictEqual => "partialDeepStrictEqual",
-            Assertion::Match => "match",
-            Assertion::DoesNotMatch => "doesNotMatch",
-            Assertion::Throws => "throws",
-            Assertion::Rejects => "rejects",
-            Assertion::DoesNotThrow => "doesNotThrow",
-            Assertion::DoesNotReject => "doesNotReject",
-            Assertion::IfError => "ifError",
-            Assertion::Strict => "strict",
-        }
+        Self::NAMES[self.index()]
     }
+
+    const NAMES: [&'static str; 19] = [
+        "ok",
+        "fail",
+        "equal",
+        "notEqual",
+        "deepEqual",
+        "notDeepEqual",
+        "deepStrictEqual",
+        "notDeepStrictEqual",
+        "strictEqual",
+        "notStrictEqual",
+        "partialDeepStrictEqual",
+        "match",
+        "doesNotMatch",
+        "throws",
+        "rejects",
+        "doesNotThrow",
+        "doesNotReject",
+        "ifError",
+        "strict",
+    ];
 
     fn length(self) -> f64 {
         match self {
@@ -122,11 +124,15 @@ impl Assertion {
         }
     }
 
-    fn code(self) -> f64 {
+    fn index(self) -> usize {
         Self::ALL
             .iter()
             .position(|assertion| *assertion == self)
-            .unwrap_or_default() as f64
+            .unwrap_or_default()
+    }
+
+    fn code(self) -> f64 {
+        self.index() as f64
     }
 }
 

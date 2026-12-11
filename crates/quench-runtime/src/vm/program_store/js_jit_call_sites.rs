@@ -91,25 +91,7 @@ impl ProgramStore {
         let Ok(pc) = u32::try_from(pc) else {
             return;
         };
-        let key = (pc, opcode as u16);
-        let index = match counters
-            .call_sites
-            .binary_search_by_key(&key, |site| (site.pc, site.opcode))
-        {
-            Ok(index) => index,
-            Err(index) => {
-                counters.call_sites.insert(
-                    index,
-                    JsJitCallSiteCounters {
-                        pc,
-                        opcode: key.1,
-                        ..JsJitCallSiteCounters::default()
-                    },
-                );
-                index
-            }
-        };
-        let site = &mut counters.call_sites[index];
+        let site = call_site_row(&mut counters.call_sites, pc, opcode as u16);
         site.attempts = site.attempts.saturating_add(1);
         site.note_target(direct_target);
         let outcome_count = &mut site.outcomes[outcome as usize];
@@ -181,3 +163,27 @@ impl ProgramStore {
     }
 }
 
+/// The row for `(pc, opcode)`, inserted in key order the first time it is counted.
+#[cfg(feature = "native-execution")]
+fn call_site_row(
+    call_sites: &mut Vec<JsJitCallSiteCounters>,
+    pc: u32,
+    opcode: u16,
+) -> &mut JsJitCallSiteCounters {
+    let index = match call_sites.binary_search_by_key(&(pc, opcode), |site| (site.pc, site.opcode))
+    {
+        Ok(index) => index,
+        Err(index) => {
+            call_sites.insert(
+                index,
+                JsJitCallSiteCounters {
+                    pc,
+                    opcode,
+                    ..JsJitCallSiteCounters::default()
+                },
+            );
+            index
+        }
+    };
+    &mut call_sites[index]
+}

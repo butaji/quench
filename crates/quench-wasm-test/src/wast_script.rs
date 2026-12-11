@@ -3,7 +3,7 @@
 use crate::legacy_try::unfold_if_legacy;
 use crate::shared_wast::Store;
 use crate::wast_protocol;
-use quench_wasm::{features_for_path, inspect_binary_with, ModuleStatus};
+use quench_wasm::{ModuleStatus, features_for_path, inspect_binary_with};
 use wasmparser::WasmFeatures;
 use wast::lexer::Lexer;
 use wast::parser::{self, ParseBuffer};
@@ -98,24 +98,44 @@ fn score_directive(
     match directive {
         WastDirective::AssertMalformed {
             module, message, ..
-        } => score_malformed(line, module, message, features),
-        WastDirective::AssertMalformedCustom {
+        }
+        | WastDirective::AssertMalformedCustom {
             module, message, ..
         } => score_malformed(line, module, message, features),
         WastDirective::AssertInvalid {
             module, message, ..
-        } => score_invalid(line, module, message, features),
-        WastDirective::AssertInvalidCustom {
+        }
+        | WastDirective::AssertInvalidCustom {
             module, message, ..
         } => score_invalid(line, module, message, features),
         WastDirective::Module(module) => score_valid_module(line, module, features, store, true),
         WastDirective::ModuleDefinition(module) => {
-            let r = score_valid_module(line, module, features, store, false);
-            if r.passed {
-                store.define_quote(module, features);
-            }
-            r
+            score_module_definition(line, module, features, store)
         }
+        other => score_runtime_directive(line, other, features, store),
+    }
+}
+
+fn score_module_definition(
+    line: usize,
+    module: &mut QuoteWat<'_>,
+    features: WasmFeatures,
+    store: &mut Store,
+) -> DirectiveResult {
+    let result = score_valid_module(line, module, features, store, false);
+    if result.passed {
+        store.define_quote(module, features);
+    }
+    result
+}
+
+fn score_runtime_directive(
+    line: usize,
+    directive: &mut WastDirective<'_>,
+    features: WasmFeatures,
+    store: &mut Store,
+) -> DirectiveResult {
+    match directive {
         WastDirective::ModuleInstance {
             instance, module, ..
         } => {
@@ -216,43 +236,27 @@ fn score_valid_module(
     store: &mut Store,
     instantiate: bool,
 ) -> DirectiveResult {
-    let kind = "module".to_string();
-    let expected = "valid".to_string();
     match inspect_quote_with(module, features) {
         ModuleStatus::Valid => {
             if instantiate {
                 if let Err(got) = store.instantiate_quote(module, features) {
-                    return DirectiveResult {
-                        line,
-                        kind,
-                        passed: false,
-                        expected,
-                        got,
-                    };
+                    return module_result(line, false, got);
                 }
             }
-            DirectiveResult {
-                line,
-                kind,
-                passed: true,
-                expected,
-                got: "valid".to_string(),
-            }
+            module_result(line, true, "valid".to_string())
         }
-        ModuleStatus::ParseError(got) => DirectiveResult {
-            line,
-            kind,
-            passed: false,
-            expected,
-            got: format!("malformed: {got}"),
-        },
-        ModuleStatus::ValidateError(got) => DirectiveResult {
-            line,
-            kind,
-            passed: false,
-            expected,
-            got: format!("invalid: {got}"),
-        },
+        ModuleStatus::ParseError(got) => module_result(line, false, format!("malformed: {got}")),
+        ModuleStatus::ValidateError(got) => module_result(line, false, format!("invalid: {got}")),
+    }
+}
+
+fn module_result(line: usize, passed: bool, got: String) -> DirectiveResult {
+    DirectiveResult {
+        line,
+        kind: "module".to_string(),
+        passed,
+        expected: "valid".to_string(),
+        got,
     }
 }
 
@@ -295,13 +299,20 @@ fn directive_kind(directive: &WastDirective<'_>) -> &'static str {
         WastDirective::Register { .. } => "register",
         WastDirective::Invoke(_) => "invoke",
         WastDirective::AssertTrap { .. } => "assert_trap",
+        other => assertion_kind(other),
+    }
+}
+
+/// The kinds left after [`directive_kind`]'s own arms; `Wait` is the last one.
+fn assertion_kind(directive: &WastDirective<'_>) -> &'static str {
+    match directive {
         WastDirective::AssertReturn { .. } => "assert_return",
         WastDirective::AssertExhaustion { .. } => "assert_exhaustion",
         WastDirective::AssertUnlinkable { .. } => "assert_unlinkable",
         WastDirective::AssertException { .. } => "assert_exception",
         WastDirective::AssertSuspension { .. } => "assert_suspension",
         WastDirective::Thread(_) => "thread",
-        WastDirective::Wait { .. } => "wait",
+        _ => "wait",
     }
 }
 
@@ -316,7 +327,7 @@ fn inspect_quote_with(module: &mut QuoteWat<'_>, features: WasmFeatures) -> Modu
 #[cfg(test)]
 mod tests {
     use super::run_wast;
-    use quench_wasm::{inspect_binary, ModuleStatus};
+    use quench_wasm::{ModuleStatus, inspect_binary};
 
     #[test]
     fn assert_malformed_binary_passes() {

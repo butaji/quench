@@ -85,7 +85,8 @@ impl Vm {
             resizable: false,
             immutable: true,
         });
-        let value = self.heap.alloc(Cell::TypedArray {
+
+        self.heap.alloc(Cell::TypedArray {
             object: Box::new(crate::heap::BufferViewObject {
                 native: crate::heap::NativeView::typed(kind),
                 object: Self::empty_object(self.typed_array_proto(kind)),
@@ -93,8 +94,7 @@ impl Vm {
             }),
             buffer,
             length: crate::heap::ViewLength::fixed(length),
-        });
-        value
+        })
     }
 
     pub(in crate::vm) fn evaluate_dynamic_module(
@@ -113,11 +113,11 @@ impl Vm {
                 self.module_namespace_default(value)
             }
             "text" => {
-                let source = self.heap.alloc_string(JsString::from_str(&module.source));
+                let source = self.heap.alloc_string(JsString::from_text(&module.source));
                 self.module_namespace_default(source)
             }
             "json" => {
-                let source = self.heap.alloc_string(JsString::from_str(&module.source));
+                let source = self.heap.alloc_string(JsString::from_text(&module.source));
                 let value = self.json_parse(p, &[source])?;
                 self.module_namespace_default(value)
             }

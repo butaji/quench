@@ -177,7 +177,8 @@ fn with_semantic_context(
         );
         let vm = vm as *mut Vm;
         context.vm = vm.cast();
-        dispatch.bind_native_storage(vm);
+        // SAFETY: `vm` is the live test VM, which outlives the dispatch.
+        unsafe { dispatch.bind_native_storage(vm) };
         context.program = ProgramId::MAIN;
         let mut result = 0;
         let status = run(&mut context, &mut result);

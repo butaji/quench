@@ -69,23 +69,17 @@ fn collect(
     context.collect()?;
     Ok(context.undefined())
 }
-#[test]
-fn host_default_stack_policy_roots_callbacks_and_preserves_override_cache_and_throw() {
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let host = StackHost::default();
-        let output = host.output.clone();
-        let mut runtime = Runtime::new(host);
-        let create = r#"
+/// Creates the stack-policy fixtures: a saved error, a rejecting error and their reasons.
+const STACK_POLICY_CREATE: &str = r#"
             function capture() { return new Error('one'); }
             globalThis.saved = capture();
             globalThis.reason = {};
             globalThis.bad = new Error('bad');
             bad.fail = true; bad.reason = reason;
         "#;
-        let read = r#"
+
+/// Reads the stack policy's observable results, printing one line per check.
+const STACK_POLICY_READ: &str = r#"
             const first = saved.stack;
             print([first.sameGlobal, first.error === saved, first.message,
                    first.caller, first === saved.stack, stackCalls].join(':'));
@@ -97,7 +91,21 @@ fn host_default_stack_policy_roots_callbacks_and_preserves_override_cache_and_th
             Error.prepareStackTrace = false;
             print([new Error('last').stack.message, stackCalls].join(':'));
         "#;
-        let program = compile(&format!("{create}\ncollect();\n{read}"), "stack-policy.js").unwrap();
+
+#[test]
+fn host_default_stack_policy_roots_callbacks_and_preserves_override_cache_and_throw() {
+    for compile in [
+        Engine::specialize as fn(&str, &str) -> _,
+        Engine::specialize_unspecialized,
+    ] {
+        let host = StackHost::default();
+        let output = host.output.clone();
+        let mut runtime = Runtime::new(host);
+        let program = compile(
+            &format!("{STACK_POLICY_CREATE}\ncollect();\n{STACK_POLICY_READ}"),
+            "stack-policy.js",
+        )
+        .unwrap();
         runtime.execute(&program).unwrap();
         assert_eq!(
             &*output.borrow(),

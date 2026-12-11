@@ -1,7 +1,7 @@
 //! The JavaScript-bound value model of a projected answer, and the record filter every
 //! projection starts from.
 
-use super::super::wire::{RecordData, RecordType, Response, CLASS_IN};
+use super::super::wire::{CLASS_IN, RecordData, RecordType, Response};
 
 /// A JavaScript value in an answer, built on the VM thread.
 #[derive(Clone, Debug)]

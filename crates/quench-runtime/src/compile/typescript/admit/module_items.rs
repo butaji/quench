@@ -82,10 +82,10 @@ impl<'a> Admit<'a, '_> {
             return Vec::new();
         }
         let mut export = export;
-        if let ExportDefaultDeclarationKind::ClassDeclaration(_) = &export.declaration {
-            if let Some(produced) = self.decorated_default_class(&mut export) {
-                return produced;
-            }
+        if let ExportDefaultDeclarationKind::ClassDeclaration(_) = &export.declaration
+            && let Some(produced) = self.decorated_default_class(&mut export)
+        {
+            return produced;
         }
         vec![(Statement::ExportDefaultDeclaration(export), false)]
     }

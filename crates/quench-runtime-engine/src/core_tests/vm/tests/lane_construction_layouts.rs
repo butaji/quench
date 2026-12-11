@@ -268,7 +268,7 @@ fn assert_kept_layouts_round_trip(program: &quench_runtime::ResidualProgram) {
     let bytes: quench_runtime::KeptBytes = Rc::new(program.encode_trusted());
     let decoded = quench_runtime::ResidualProgram::decode_trusted(bytes).unwrap();
     let mut round = constant_field_layouts(&decoded);
-    let mut original = kept.clone();
+    let mut original = kept;
     round.sort();
     original.sort();
     assert_eq!(round, original);
@@ -347,8 +347,8 @@ fn assert_constant_fields_in_mode(
         let big = global(&mut vm, "Big");
         assert_eq!(vm.learned_receiver_slots(big), Some(8));
     }
-    vm.collect_slow(&program, false);
-    vm.collect_slow(&program, true);
+    vm.collect_slow(program, false);
+    vm.collect_slow(program, true);
     // A later Script of the same realm: `Vm::execute` installs a fresh realm for each program.
     vm.eval_script_source(program, rest, "constant-fields-after.js")
         .unwrap();

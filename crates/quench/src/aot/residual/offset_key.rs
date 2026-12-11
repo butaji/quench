@@ -45,7 +45,7 @@ impl Emitter<'_, '_> {
         else {
             return None;
         };
-        if u16::from(destination) != key {
+        if destination != key {
             return None;
         }
         // A constant, or a register the kinds hold one int32 in on every path (a binding the program never varies).

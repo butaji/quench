@@ -20,10 +20,7 @@ impl Vm {
         args: *const u64,
         out: *mut u64,
     ) -> Result<(), JsError> {
-        let code = self
-            .programs
-            .get(program)
-            .ok_or_else(|| JsError::validation("missing compiled Wasm program".into()))?;
+        let code = self.programs.get(program).ok_or_else(missing_program)?;
         let (params, result_type) = self.import_shape(program, function)?;
         let (callee, receiver) = self.import_endpoints(program, &code, env, function)?;
         // Allocation never collects, so the encoded arguments stay live.
@@ -31,7 +28,8 @@ impl Vm {
         let values = unsafe { self.import_values(&params, args) };
         if let Some(bits) = self.run_defined_import(program, env, function, &values, result_type)? {
             // SAFETY: the caller passes a result word.
-            return Ok(unsafe { *out = bits });
+            unsafe { *out = bits };
+            return Ok(());
         }
         let result = self.call_import_callee(
             program,
@@ -204,4 +202,9 @@ impl Vm {
             self.call_value(code, callee, receiver, values)
         }
     }
+}
+
+/// The error of an import whose program has no compiled code.
+fn missing_program() -> JsError {
+    JsError::validation("missing compiled Wasm program".into())
 }

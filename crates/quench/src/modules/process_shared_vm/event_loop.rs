@@ -93,14 +93,7 @@ pub(crate) fn finish_execution(
     );
     let checkpoint = run_exit_checkpoint(runtime, program, &process_control);
     if process_control.requested_exit_code().is_some() {
-        let exit = finish_requested_exit(runtime, program);
-        return if process_control.fatal_exception_handler_failed()
-            || process_control.fatal_uncaught_requested()
-        {
-            checkpoint.and(exit)
-        } else {
-            exit
-        };
+        return finish_requested(runtime, program, &process_control, checkpoint);
     }
     let shared_state = runtime.host_mut().shared_state();
     cleanup_environment(runtime, &shared_state);
@@ -114,6 +107,22 @@ pub(crate) fn finish_execution(
     let exit = emit_exit(runtime, program, exit_code);
 
     checkpoint.and(exit)
+}
+
+fn finish_requested(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+    process_control: &crate::modules::process_state::ProcessControl,
+    checkpoint: Result<(), String>,
+) -> Result<(), String> {
+    let exit = finish_requested_exit(runtime, program);
+    if process_control.fatal_exception_handler_failed()
+        || process_control.fatal_uncaught_requested()
+    {
+        checkpoint.and(exit)
+    } else {
+        exit
+    }
 }
 
 /// The checkpoint that ends a run: a module's jobs, then rounds of the drained checkpoint and
