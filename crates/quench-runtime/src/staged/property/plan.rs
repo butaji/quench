@@ -136,18 +136,12 @@ pub enum FieldPlan<'a> {
 /// `holds` is `None` where the value stored is of a type the slot's type holds. Otherwise it
 /// is the type the row tests the value for before it stores in place, so the slot's
 /// representation never widens under the raw write; a value of any other type stores through
-/// the VM, which joins the slot's type. `raw_double` marks a slot whose arena word is a raw
-/// double (`Representation::Float64`): the store writes the value's binary64 word (`PropertyFrame::stored_number`),
-/// never its tagged one, so a Number keeps no integer canonical form on its way in.
+/// the VM, which joins the slot's type.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct StoreArm {
     pub(crate) shape: u32,
     pub(crate) slot: u16,
     pub holds: Option<Type>,
-    pub(crate) raw_double: bool,
-    /// Whether the site left the record's storage form open (`Form::Either`): a raw store
-    /// then tests the inline flag at run time, which a proven arena run skips.
-    pub(crate) unformed: bool,
     /// Whether `shape` is an ahead image's layout id of a plain arena run (`ImageWord::Layout`):
     /// its guard compares the record's own word, which proves the form, so the store tests none.
     pub layout: bool,
@@ -164,8 +158,6 @@ impl StoreArm {
                 shape,
                 slot,
                 holds: None,
-                raw_double: false,
-                unformed: false,
                 layout: false,
             });
         }
@@ -178,42 +170,8 @@ impl StoreArm {
             shape,
             slot,
             holds: Some(holds),
-            raw_double: false,
-            unformed: false,
             layout: false,
         })
-    }
-
-    /// `StoreArm::of` for a slot whose arena words are raw doubles where `raw_double`: only a
-    /// value whose type the slot's holds, a Number, stores in place, as its binary64 word, and
-    /// only into a shape whose values its `form` leaves an arena run (a packed slot holds narrow
-    /// values, whatever its owner's type); an open form is tested when the store runs.
-    pub fn of_rep(
-        at: (u32, u16),
-        slot_ty: Type,
-        fact: Type,
-        (raw_double, form): (bool, Form),
-    ) -> Option<Self> {
-        let arm = Self::of(at, slot_ty, fact)?;
-        if !raw_double {
-            return Some(arm);
-        }
-        (arm.holds.is_none() && fact.is_subtype(Type::NUMBER) && form != Form::Packed).then_some(
-            Self {
-                raw_double: true,
-                unformed: form == Form::Either,
-                ..arm
-            },
-        )
-    }
-
-    /// This arm guarded by the layout id `shape` names (`layout`), where it stores a tagged word.
-    #[inline]
-    pub fn as_layout(self) -> Self {
-        Self {
-            layout: !self.raw_double,
-            ..self
-        }
     }
 }
 
@@ -236,13 +194,9 @@ pub enum StoreJoin {
 pub enum StorePlan<'a> {
     /// The first of `arms` whose exact shape the receiver has stores in place where the
     /// value, the barrier and the storage admit it; every other store runs through `join`.
-    /// `raw_double` and `tagged` say whether some arm stores a binary64 word, and whether some
-    /// arm stores a tagged word; `StorePlan::of` derives both from `arms` once.
     Own {
         arms: &'a [StoreArm],
         join: StoreJoin,
-        raw_double: bool,
-        tagged: bool,
     },
     /// A receiver whose layout id is `id` (a site's layout hint, `Object::hint_shape`) stores
     /// at `slot` in place: one compare of the record's own word proves its shape, form and
@@ -284,18 +238,7 @@ impl<'a> StorePlan<'a> {
     /// no arm.
     pub fn of(arms: &'a [StoreArm], join: StoreJoin) -> Self {
         match (arms.is_empty(), join) {
-            (false, join) => {
-                let (raw_double, tagged) =
-                    arms.iter().fold((false, false), |(raw, tagged), arm| {
-                        (raw || arm.raw_double, tagged || !arm.raw_double)
-                    });
-                Self::Own {
-                    arms,
-                    join,
-                    raw_double,
-                    tagged,
-                }
-            }
+            (false, join) => Self::Own { arms, join },
             (true, StoreJoin::Host) => Self::Host,
             (true, StoreJoin::Bound) => Self::Bound,
             (true, StoreJoin::Add) => Self::Add,

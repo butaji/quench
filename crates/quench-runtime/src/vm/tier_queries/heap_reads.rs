@@ -70,8 +70,6 @@ heap_reads! {
     fn set_entries(value: Value) -> Option<&'a crate::heap::Entries<Value>>;
     /// Whether `value` is a symbol (`Heap::is_symbol`).
     fn is_symbol(value: Value) -> bool;
-    /// Whether `shape`'s `slot` holds raw doubles (`Heap::slot_holds_raw_doubles`).
-    fn slot_holds_raw_doubles(shape: u32, slot: usize) -> bool;
     /// A v128 cell's bytes (`Heap::v128`).
     fn v128(value: Value) -> Option<[u8; crate::wasm::V128_BYTES]>;
     /// The object part of a function receiver (`Heap::function_receiver`).

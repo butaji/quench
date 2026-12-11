@@ -64,7 +64,7 @@ pub(super) fn append_property(
     }
     if !vector.has_inline_property_storage() {
         let before = vector.into_parts();
-        properties.push(&mut vector, value, shape, want);
+        properties.push(&mut vector, value, want);
         // An append within its range leaves the storage as it was; `set_shape` below
         // records the grown shape.
         if vector.into_parts() != before {
@@ -129,16 +129,10 @@ pub(super) unsafe fn read_exact_slot(
 }
 
 /// Whether a store that `widened` its slot's owner is left to the caller: a native-preserving
-/// store declines it, and so does one where Number slots hold raw doubles, whose widening may change
-/// the encoding of the words of other objects, which the caller's generic path recodes
-/// (`Heap::settle_widened`) before it stores.
+/// store declines it.
 #[inline(always)]
-pub(super) fn declines_widening(
-    widened: bool,
-    layout: PropertyStoreLayout,
-    properties: &ValueArena,
-) -> bool {
-    widened && (layout == PropertyStoreLayout::PreserveNative || properties.float_slots())
+pub(super) fn declines_widening(widened: bool, layout: PropertyStoreLayout) -> bool {
+    widened && layout == PropertyStoreLayout::PreserveNative
 }
 
 /// Stores `value` at `slot` of `data`, whose exact shape outside dictionary storage holds it:
@@ -155,8 +149,8 @@ pub(super) fn store_exact_slot(
 ) -> bool {
     // The caller matched the exact shape, which holds the slot outside dictionary storage.
     // SAFETY: the caller matched the exact shape, which holds the slot.
-    let (widened, ty) = unsafe { properties.note_exact_slot_word(data.shape(), slot, value) };
-    if declines_widening(widened, layout, properties) {
+    let widened = unsafe { properties.note_exact_slot_word(data.shape(), slot, value) };
+    if declines_widening(widened, layout) {
         return false;
     }
     // Code that held the object's values as constants retires before the write
@@ -167,10 +161,10 @@ pub(super) fn store_exact_slot(
     if let Some(start) = data.plain_arena_start() {
         debug_assert!(matches!(data.exact_storage(), ExactStorage::Plain(plain) if plain == start));
         // SAFETY: as below.
-        unsafe { properties.set_flat_at(start, slot, value, ty) };
+        unsafe { properties.set_flat_at(start, slot, value) };
         return true;
     }
-    store_by_storage(data, properties, slot, value, layout, ty)
+    store_by_storage(data, properties, slot, value, layout)
 }
 
 /// `store_exact_slot`'s store by the object's storage form, once the plain arena run is ruled
@@ -181,11 +175,10 @@ pub(super) fn store_by_storage(
     slot: usize,
     value: Value,
     layout: PropertyStoreLayout,
-    ty: crate::typed_ir::SlotType,
 ) -> bool {
     match data.exact_storage() {
         // SAFETY: as above.
-        ExactStorage::Plain(start) => unsafe { properties.set_flat_at(start, slot, value, ty) },
+        ExactStorage::Plain(start) => unsafe { properties.set_flat_at(start, slot, value) },
         // An object without extras was never a prototype: its store moves no epoch.
         ExactStorage::PackedInline => {
             if !store_packed_inline(data, properties, slot, value, layout) {
@@ -199,7 +192,7 @@ pub(super) fn store_by_storage(
         ExactStorage::Extended { inline } => {
             data.note_value_write(slot);
             // SAFETY: as above.
-            unsafe { store_extended_slot(data, properties, (slot, ty), value, inline) };
+            unsafe { store_extended_slot(data, properties, slot, value, inline) };
         }
         ExactStorage::Narrow => {
             if !store_narrow_run(data, properties, slot, value, layout) {
@@ -239,7 +232,7 @@ pub(super) fn store_packed_inline(
 pub(super) unsafe fn store_extended_slot(
     data: &mut Object,
     properties: &mut ValueArena,
-    (slot, ty): (usize, crate::typed_ir::SlotType),
+    slot: usize,
     value: Value,
     inline: bool,
 ) {
@@ -247,6 +240,6 @@ pub(super) unsafe fn store_extended_slot(
         data.store_extended_inline(slot, value);
     } else {
         // SAFETY: the caller proves that the property slot exists outside dictionary storage.
-        unsafe { properties.set_flat_unchecked(data.properties(), slot, value, ty) };
+        unsafe { properties.set_flat_unchecked(data.properties(), slot, value) };
     }
 }

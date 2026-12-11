@@ -22,7 +22,6 @@ impl Heap {
                 self.properties.note_slot_value(shape, slot, value);
             }
         }
-        self.settle_widened();
     }
 
     /// `property_set` of a primitive `value` over a primitive in `slot` of a cell object
@@ -174,7 +173,6 @@ impl Heap {
         // SAFETY: the caller proves the record live; `&mut self` is exclusive.
         let data = unsafe { self.object_records.get_live_mut_storing(record_id, value) };
         let stored = store_exact_slot(data, &mut self.properties, slot, value, layout);
-        self.settle_widened();
         stored
     }
 
@@ -203,7 +201,6 @@ impl Heap {
         // SAFETY: the caller's contract; `&mut self` is exclusive.
         let data = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
         let stored = store_exact_slot(data, &mut self.properties, slot, value, layout);
-        self.settle_widened();
         stored
     }
 
@@ -260,12 +257,12 @@ impl Heap {
         // SAFETY: the caller's contract.
         let record = unsafe { &*self.unlogged_object_record(record_id) };
         // Packed inline values: where the slot's owner already holds the value's class, the store
-        // widens nothing, so it is the value's narrow form into its half of the payload word, which
-        // encodes no slot type (`store_exact_slot`'s packed arm, without the join). A widening or
+        // widens nothing, so it is the value's narrow form into its half of the payload word
+        // (`store_exact_slot`'s packed arm, without the join). A widening or
         // unnarrowable store, or a marked object, takes the joining store below.
         if crate::staged::ic::layout_form(hint) == NATIVE_OBJECT_LAYOUT.inline_form && !record.holds_constant_mark()
             // SAFETY: the matched layout's shape holds `slot`.
-            && unsafe { self.properties.held_slot_word(crate::staged::ic::layout_shape(hint), usize::from(slot), value) }.is_some()
+            && unsafe { self.properties.held_slot_word(crate::staged::ic::layout_shape(hint), usize::from(slot), value) }
         {
             if let Some(narrow) = value.to_narrow() {
                 // SAFETY: the caller's contract; the layout's form is packed inline storage; the barrier admitted the store.
@@ -302,12 +299,12 @@ impl Heap {
         value: Value,
     ) -> bool {
         // SAFETY: the caller's contract.
-        let Some(ty) = (unsafe {
+        if !unsafe {
             self.properties
                 .held_slot_word(shape, usize::from(slot), value)
-        }) else {
+        } {
             return false;
-        };
+        }
         // SAFETY: as above; the barrier admitted the write.
         let record = unsafe { &*self.unlogged_object_record(record_id) };
         // A marked object's store retires its readers first (`store_exact_slot`).
@@ -316,10 +313,7 @@ impl Heap {
         }
         let start = record.proved_arena_start();
         // SAFETY: the run holds the shape's slots.
-        unsafe {
-            self.properties
-                .set_flat_at(start, usize::from(slot), value, ty)
-        };
+        unsafe { self.properties.set_flat_at(start, usize::from(slot), value) };
         true
     }
 }

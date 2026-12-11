@@ -38,7 +38,6 @@ impl Heap {
                 .register_derived_shape(shape as u32, length, parent);
         }
         self.join_live_slot_values();
-        self.recode_all_slots();
     }
     /// Moves the surviving young runs of `owners`, live direct objects and functions
     /// (`YoungOwner`), out of the nursery's young range, in the order of their starts, and

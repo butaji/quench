@@ -206,7 +206,7 @@ unsafe fn formed_nested_handler(
     second_layout: u32,
 ) -> Option<Handler> {
     // Each hop's class is its object's layout's (a flat run of tagged words or packed inline values,
-    // `nested_hop_class`), whose words the row then reads with no decode (`own_site_decodes`).
+    // `nested_hop_class`), whose words the row then reads with no decode.
     let base = unsafe { field_base_in_lane(cx, r, base) }?;
     let base_record = unsafe { vm(cx) }.heap_reads().record_object_value(base)?;
     let first_class = nested_hop_class(base_record.layout_id())?;

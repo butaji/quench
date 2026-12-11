@@ -4,22 +4,16 @@ use super::*;
 
 #[path = "field_sites/own_forms.rs"]
 mod own_forms;
-pub(crate) use own_forms::{
-    own_form_index, own_formed_handler, own_site_decode, own_site_decodes, own_site_form,
-    own_site_this,
-};
+pub(crate) use own_forms::{own_form_index, own_formed_handler, own_site_form, own_site_this};
 
 /// Own-field site numbers per storage form: the `this` and register sites of one form (`own_site`).
 const SITES_PER_FORM: u8 = 2;
-/// `OWN_FORMS` indices `own_form_index` names: an arena run of a plain hint (tagged or untagged),
-/// extras (tagged or untagged), packed inline values, a narrow run, and the hinted forms.
+/// `OWN_FORMS` indices `own_form_index` names: an arena run of a plain hint, extras, packed inline
+/// values, a narrow run, and the hinted forms.
 const PLAIN_TAGGED_FORM_INDEX: usize = 6;
-const PLAIN_UNTAGGED_FORM_INDEX: usize = 1;
 const EXTRAS_TAGGED_FORM_INDEX: usize = 7;
-const EXTRAS_UNTAGGED_FORM_INDEX: usize = 2;
 const INLINE_FORM_INDEX: usize = 3;
 const HINTED_TAGGED_FORM_INDEX: usize = 8;
-const HINTED_UNTAGGED_FORM_INDEX: usize = 4;
 const NARROW_FORM_INDEX: usize = 5;
 /// Offsets past `OWN_FORMS` of the site indices `own_site_form` names beyond the table.
 const TAGGED_SLOTS_OFFSET: usize = 7;
@@ -148,13 +142,11 @@ pub(crate) const fn store_formed_site(site: u8) -> bool {
 /// values'. Extras and narrow runs have none: their stores stay plain.
 pub(super) fn store_formed_handler<const OP: u16>(form: usize) -> Option<Handler> {
     match form {
-        PLAIN_UNTAGGED_FORM_INDEX | PLAIN_TAGGED_FORM_INDEX => {
-            Some(if const { this_store_op(OP) } {
-                generated_row!(OP, ACC_NONE, own_site(true, STORE_FLAT))
-            } else {
-                generated_row!(OP, ACC_NONE, own_site(false, STORE_FLAT))
-            })
-        }
+        PLAIN_TAGGED_FORM_INDEX => Some(if const { this_store_op(OP) } {
+            generated_row!(OP, ACC_NONE, own_site(true, STORE_FLAT))
+        } else {
+            generated_row!(OP, ACC_NONE, own_site(false, STORE_FLAT))
+        }),
         INLINE_FORM_INDEX => Some(if const { this_store_op(OP) } {
             generated_row!(OP, ACC_NONE, own_site(true, STORE_INLINE))
         } else {
@@ -241,7 +233,7 @@ pub(crate) const fn nested_hop_forms(site: u8) -> [Form; 2] {
 
 /// The storage-form class of a nested hop whose layout id is `layout`: `0` a flat run, `1` packed
 /// inline values; `None` for another form, whose hop keeps `NESTED_SITE`'s `Form::Either`. Reads the
-/// hint's form through `own_form_index`, which folds `FLOAT_SLOTS` at this requicken.
+/// hint's form through `own_form_index` at this requicken.
 pub(super) fn nested_hop_class(layout: u32) -> Option<usize> {
     match own_form_index(Some(layout)) {
         PLAIN_TAGGED_FORM_INDEX => Some(0),
@@ -408,10 +400,6 @@ pub(crate) const fn cell_own_site(site: u8) -> bool {
         || site == CELL_OWN_REGISTER
         || site == CELL_RUN_THIS
         || site == CELL_RUN_REGISTER
-        || site == CELL_FLOAT_RUN_THIS
-        || site == CELL_FLOAT_RUN_REGISTER
-        || site == CELL_FLOAT_EXTRAS_THIS
-        || site == CELL_FLOAT_EXTRAS_REGISTER
         || site == CELL_EXTRAS_THIS
         || site == CELL_EXTRAS_REGISTER
 }

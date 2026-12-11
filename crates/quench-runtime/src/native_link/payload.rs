@@ -67,10 +67,12 @@ fn runtime_sections<'a>(file: &'a object::File<'a>) -> Result<Vec<RuntimeSection
     file.sections()
         .filter_map(|section| {
             let included = match section.flags() {
-                object::SectionFlags::Elf { sh_flags } => {
-                    sh_flags & u64::from(object::elf::SHF_ALLOC) != 0
+                object::SectionFlags::Elf { sh_flags, .. } => {
+                    sh_flags.contains(object::elf::SHF_ALLOC)
                 }
-                object::SectionFlags::MachO { flags } => flags & object::macho::S_ATTR_DEBUG == 0,
+                object::SectionFlags::MachO { flags, .. } => {
+                    !flags.contains(object::macho::S_ATTR_DEBUG)
+                }
                 _ => {
                     return Some(Err(
                         "native payload verification requires ELF or Mach-O sections".into(),
@@ -325,8 +327,15 @@ fn imported_symbols(file: &object::File<'_>) -> Result<Vec<(Vec<u8>, Vec<u8>)>, 
         .imports()
         .map_err(|error| error.to_string())?
         .into_iter()
-        .map(|import| (import.name().to_vec(), import.library().to_vec()))
-        .collect();
+        .map(|import| {
+            let import = import.map_err(|error| error.to_string())?;
+            let name = import
+                .name()
+                .into_name()
+                .ok_or_else(|| "native payload import identified by ordinal".to_string())?;
+            Ok((name.to_vec(), import.library().to_vec()))
+        })
+        .collect::<Result<_, String>>()?;
     imports.sort();
     Ok(imports)
 }
@@ -371,7 +380,7 @@ mod tests {
             });
         let Some(data) = data else {
             assert!(
-                file.imports().unwrap().is_empty(),
+                file.imports().unwrap().next().is_none(),
                 "a dynamically linked fixture must have loader records"
             );
             return;

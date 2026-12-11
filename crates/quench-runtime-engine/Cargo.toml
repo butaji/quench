@@ -29,7 +29,7 @@ quench-stack = { path = "../quench-stack" }
 oxc_ast = { workspace = true }
 smallvec = { version = "1.15.2", features = ["const_generics"] }
 rustc-hash = "2.1"
-object = { version = "=0.39.1", default-features = false, features = ["read_core", "elf", "macho", "std"] }
+object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "macho", "std"] }
 wasmparser = "0.247"
 cranelift-codegen = { version = "=0.137.1", default-features = false, features = ["std", "host-arch", "x86", "arm64"] }
 cranelift-frontend = { version = "=0.137.1", default-features = false, features = ["std"] }

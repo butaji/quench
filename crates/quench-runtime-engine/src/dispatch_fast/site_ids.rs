@@ -115,25 +115,12 @@ pub(crate) const CELL_OWN_THIS: u8 = own_site(true, OWN_FORMS.len() + 6);
 
 pub(crate) const CELL_OWN_REGISTER: u8 = own_site(false, OWN_FORMS.len() + 6);
 
-/// The cell-own sites whose hint layout keeps its slots in an arena run of tagged words, where
-/// float slots are off for the process (`switches::float_slots`): the row reads the slot
-/// untested and undecoded, as an own-field site of that form does (`OWN_FORMS`), so the read
+/// The cell-own sites whose hint layout keeps its slots in an arena run of tagged words: the row
+/// reads the slot untested, as an own-field site of that form does (`OWN_FORMS`), so the read
 /// is the slot load past the layout guard.
 pub(crate) const CELL_RUN_THIS: u8 = own_site(true, OWN_FORMS.len() + 7);
 
 pub(crate) const CELL_RUN_REGISTER: u8 = own_site(false, OWN_FORMS.len() + 7);
-
-/// The cell-own sites of an arena run of slot words where slots hold raw doubles (`switches::float_slots`, every JIT
-/// mode): the row folds the layout's form and decodes the word as a float slot's (`decode_float_word`), with no
-/// test of the switch or the hint layout's form, as an own-field site of the untagged run form does.
-pub(crate) const CELL_FLOAT_RUN_THIS: u8 = own_site(true, OWN_FORMS.len() + 31);
-
-pub(crate) const CELL_FLOAT_RUN_REGISTER: u8 = own_site(false, OWN_FORMS.len() + 31);
-
-/// The float cell-own sites of a run with an extras block (a function with many static members, `EXTRAS_FORM`).
-pub(crate) const CELL_FLOAT_EXTRAS_THIS: u8 = own_site(true, OWN_FORMS.len() + 32);
-
-pub(crate) const CELL_FLOAT_EXTRAS_REGISTER: u8 = own_site(false, OWN_FORMS.len() + 32);
 
 /// The cell-own sites of a run with an extras block where slots hold tagged words: the slot load past the layout guard.
 pub(crate) const CELL_EXTRAS_THIS: u8 = own_site(true, OWN_FORMS.len() + 33);
